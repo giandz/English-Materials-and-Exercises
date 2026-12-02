@@ -53,6 +53,9 @@
   .trip-bar .spacer{ flex:1; }
 
   /* ── passenger: the GPS frame ── */
+  /* the activity frame never grows past the viewport: fitFrame() sizes the map */
+  .drive-frame, .gps{ margin-left:auto; margin-right:auto; }
+  .map-slot .map-wrap, .windscreen .map-wrap{ margin-left:auto !important; margin-right:auto !important; }
   .gps{ border-radius:22px; padding:10px; background:#23262d; box-shadow:0 6px 22px rgba(0,0,0,.22); margin-bottom:14px; }
   .gps-head{ display:flex; align-items:center; gap:12px; padding:4px 6px 10px; color:#fff; }
   .gps-emoji{ font-size:2.4rem; line-height:1; background:#fff; border-radius:14px; width:3.3rem; height:3.3rem; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
@@ -82,18 +85,18 @@
   /* ── driver: windscreen + dashboard ── */
   .windscreen{ border-radius:22px 22px 10px 10px; padding:8px; background:#2b2f37; margin-bottom:0; }
   .windscreen .map-wrap{ margin:0; border:0; border-radius:16px 16px 6px 6px; overflow:hidden; }
-  .dash{ display:grid; grid-template-columns:1fr auto; gap:12px; align-items:center; background:#2b2f37; color:#fff; border-radius:10px 10px 22px 22px; padding:12px 14px 16px; margin-bottom:14px;
-    touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-  .steer{ display:grid; grid-template-columns:auto auto auto; grid-template-rows:auto auto; align-items:center; justify-content:center; gap:6px 10px; }
-  .sig-btn{ width:64px; height:64px; border-radius:50%; font-size:1.8rem; padding:0; background:#3a3f4a; border:2px solid #555c6a; color:#fff; touch-action:manipulation; }
+  .dash{ display:grid; grid-template-columns:auto auto; grid-template-areas:"steer pedals" "extra extra" "ask ask"; justify-content:space-around; gap:8px 12px; align-items:center; background:#2b2f37; color:#fff; border-radius:10px 10px 22px 22px; padding:8px 12px 10px; margin-bottom:14px;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .steer{ grid-area:steer; display:flex; align-items:center; gap:8px; }
+  .sig-btn{ width:52px; height:52px; border-radius:50%; font-size:1.45rem; padding:0; background:#3a3f4a; border:2px solid #555c6a; color:#fff; touch-action:manipulation; }
   .sig-btn:hover{ background:#444a57; }
   .sig-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; animation:blink .8s steps(1) infinite; }
   @keyframes blink{ 50%{ background:#8a5a00; } }
-  .wheel-wrap{ grid-row:1 / span 2; grid-column:2; display:flex; flex-direction:column; align-items:center; gap:6px; }
-  #wheel{ width:92px; height:92px; transition:transform .25s ease; }
+  .wheel-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; }
+  #wheel{ width:68px; height:68px; transition:transform .25s ease; }
   #wheel.live{ transition:none; }     /* free driving: the wheel follows the steering frame by frame */
-  .steer-extra{ grid-column:1 / span 3; justify-self:center; display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
-  .uturn-btn{ font-size:.9rem; font-weight:700; padding:6px 14px; background:#3a3f4a; border-color:#555c6a; color:#fff; }
+  .steer-extra{ grid-area:extra; justify-self:center; display:flex; gap:6px; flex-wrap:wrap; justify-content:center; align-items:center; }
+  .uturn-btn{ font-size:.8rem; font-weight:700; padding:4px 10px; background:#3a3f4a; border-color:#555c6a; color:#fff; }
   .uturn-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; }
   .speed{ display:flex; gap:3px; align-items:flex-end; height:16px; }
   .speed i{ display:block; width:8px; border-radius:2px; background:#48505e; }
@@ -101,11 +104,11 @@
   .speed i:nth-child(4){ height:11px; } .speed i:nth-child(5){ height:13px; } .speed i:nth-child(6){ height:16px; }
   .speed i.on{ background:#51cf66; }
   .speed i.on:nth-child(n+5){ background:#fcc419; }
-  .pedals{ display:flex; gap:10px; align-items:flex-end; }
+  .pedals{ grid-area:pedals; display:flex; gap:8px; align-items:flex-end; }
   .pedal{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border-radius:16px; font-weight:700; color:#fff; padding:0; touch-action:none; }
-  .pedal .pe{ font-size:1.9rem; line-height:1; }
+  .pedal .pe{ font-size:1.5rem; line-height:1; }
   .pedal span:last-child{ font-size:.8rem; }
-  #brakeBtn{ width:78px; height:78px; background:#c92a2a; border:2px solid #ff8787; }
+  #brakeBtn{ width:64px; height:64px; background:#c92a2a; border:2px solid #ff8787; }
   #brakeBtn span:last-child{ font-size:.72rem; line-height:1.1; text-align:center; }
   #brakeBtn .pe-rev{ display:none; }
   #brakeBtn.rev{ background:#495057; border-color:#f8f9fa; }
@@ -129,6 +132,9 @@
   .opt-note{ font-size:.78rem; color:#aab3c2; margin:6px 0 0; }
   .car-drawer select{ font-family:inherit; font-size:.9rem; padding:5px 8px; border-radius:8px; border:1px solid #555c6a; background:#1e2127; color:#fff; min-width:0; flex:1; }
   .car-drawer .row{ display:flex; align-items:center; gap:8px; }
+  .veh-stats{ display:grid; grid-template-columns:auto 1fr; gap:1px 8px; font-size:.75rem; color:#c8cfdb; align-items:center; }
+  .veh-stats .dots{ letter-spacing:1px; color:#b197fc; font-size:.7rem; white-space:nowrap; }
+  .veh-stats .dots i{ font-style:normal; color:#4a505c; }
   .swatch{ width:22px; height:22px; border-radius:50%; border:2px solid #fff; flex:0 0 auto; }
   .slider-row{ display:flex; align-items:center; gap:8px; font-size:.85rem; }
   .slider-row input{ flex:1; min-width:0; accent-color:#7048e8; }
@@ -143,11 +149,11 @@
   @media (max-width:520px){ .opt-grid{ grid-template-columns:1fr; } }
   .dash.free #sigU{ display:none; }
   .dash.free .sig-btn[aria-pressed="true"]{ animation:none; background:#7048e8; border-color:#b197fc; }
-  #gasBtn{ width:78px; height:112px; background:#2b8a3e; border:2px solid #8ce99a; }
+  #gasBtn{ width:60px; height:88px; background:#2b8a3e; border:2px solid #8ce99a; }
   .pedal.down{ transform:scale(.94); filter:brightness(1.25); }
   .dash.ask .sig-btn:not([aria-pressed="true"]){ animation:askme 1s ease-in-out infinite; }
   @keyframes askme{ 50%{ box-shadow:0 0 0 6px rgba(255,212,59,.55); } }
-  .ask-note{ display:none; grid-column:1 / -1; text-align:center; font-weight:700; color:#ffd43b; font-size:.95rem; margin-top:-4px; }
+  .ask-note{ display:none; grid-area:ask; text-align:center; font-weight:700; color:#ffd43b; font-size:.95rem; margin-top:-4px; }
   .dash.ask .ask-note{ display:block; }
   /* 👣 my way: back-up camera guide lines */
   .way-guides .guide{ fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
@@ -160,15 +166,31 @@
   .keys-note{ font-size:.75rem; color:var(--text-muted); margin:-6px 0 12px; }
   @media (pointer:coarse){ .keys-note{ display:none; } }
   @media (max-width:420px){
-    .sig-btn{ width:54px; height:54px; font-size:1.5rem; }
-    #wheel{ width:70px; height:70px; }
-    #brakeBtn{ width:66px; height:66px; } #gasBtn{ width:66px; height:96px; }
+    .dash{ gap:6px 8px; padding:8px 8px 10px; }
+    .steer{ gap:5px; }
+    .sig-btn{ width:44px; height:44px; font-size:1.2rem; }
+    #wheel{ width:56px; height:56px; }
+    #brakeBtn{ width:54px; height:54px; } #gasBtn{ width:52px; height:76px; }
+    .pedal .pe{ font-size:1.3rem; }
     .pedals{ gap:6px; }
+    .uturn-btn{ padding:4px 8px; }
+    .pill-word{ display:none; }
   }
-  @media (max-width:440px){
-    .dash{ grid-template-columns:1fr; }
-    .pedals{ justify-content:center; }
-  }
+
+  /* wide, short screens: steering wheel | windscreen | pedals, side by side */
+  .drive-frame.side{ display:grid; grid-template-areas:"steer screen pedals" "extra screen pedals"; grid-template-rows:1fr auto; align-items:center; gap:8px 12px; width:max-content; max-width:100%; background:#2b2f37; color:#fff; border-radius:22px; padding:8px 12px; margin-bottom:14px; position:relative; }
+  .drive-frame.side .dash{ display:contents; }
+  .drive-frame.side .steer{ align-self:end; }
+  .drive-frame.side .steer-extra{ align-self:start; max-width:200px; }
+  .drive-frame.side .windscreen{ grid-area:screen; padding:0; border-radius:16px; }
+  .drive-frame.side .windscreen .map-wrap{ border-radius:16px; }
+  .drive-frame.side .ask-note{ position:absolute; left:0; right:0; bottom:14px; margin:0; pointer-events:none; text-shadow:0 1px 3px #000; }
+
+  .gps.side{ display:grid; grid-template-columns:auto minmax(200px, 1fr); grid-template-rows:auto 1fr; column-gap:12px; width:max-content; max-width:100%; }
+  .gps.side #gpsMapSlot{ grid-column:1; grid-row:1 / span 2; align-self:center; }
+  .gps.side .gps-head{ grid-column:2; grid-row:1; }
+  .gps.side .gps-foot{ grid-column:2; grid-row:2; align-content:flex-start; flex-direction:column; align-items:stretch; max-width:260px; }
+  .gps.side .gps-turns{ flex:0 0 auto; }
 
   body:not([data-role="driver"]) .for-driver, body:not([data-role="passenger"]) .for-passenger{ display:none !important; }
 
@@ -269,7 +291,8 @@
       </div>
     </div>
 
-    <div class="windscreen for-driver" id="driverMapSlot" data-dict="off"></div>
+    <div class="drive-frame for-driver" id="driveFrame">
+    <div class="windscreen" id="driverMapSlot" data-dict="off"></div>
 
     <div class="map-wrap" id="mapWrap" data-dict="off">
       <svg id="mapSvg" viewBox="0 0 480 480" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -283,7 +306,7 @@
       </div>
     </div>
 
-    <div class="dash for-driver" id="dash" data-dict="off">
+    <div class="dash" id="dash" data-dict="off">
       <div class="steer">
         <button type="button" class="sig-btn" id="sigL" aria-pressed="false" aria-label="Turn left at the next corner" title="Turn left (←)">⬅️</button>
         <div class="wheel-wrap">
@@ -296,20 +319,19 @@
           <div class="speed" id="speedBars" aria-hidden="true"></div>
         </div>
         <button type="button" class="sig-btn" id="sigR" aria-pressed="false" aria-label="Turn right at the next corner" title="Turn right (→)">➡️</button>
-        <div class="steer-extra">
+      </div>
+      <div class="steer-extra">
           <button type="button" class="uturn-btn" id="sigU" aria-pressed="false" title="U-turn (U)">↩️ U-turn</button>
           <button type="button" class="uturn-btn" id="wayBtn" aria-pressed="true" title="Show where the car is going: guide lines over the next squares, as a back-up camera shows them (M)">👣 My way</button>
           <button type="button" class="uturn-btn" id="optsBtn" aria-expanded="false" aria-controls="carDrawer" title="Driving mode, car and controls (O)">⚙️ Options</button>
-        </div>
-        <div class="steer-extra">
-          <span class="mode-pill" id="modePill">🛟 Driver assist</span>
-        </div>
+        <span class="mode-pill" id="modePill">🛟 Driver assist</span>
       </div>
       <div class="pedals">
         <button type="button" class="pedal" id="brakeBtn" aria-label="Brake. Keep holding when stopped to reverse" title="Brake — keep holding when stopped to back up (↓ or S)"><span class="pe"><span class="pe-brake">🛑</span><span class="pe-rev">⏪</span></span><span>Brake /<br>Reverse</span></button>
         <button type="button" class="pedal" id="gasBtn" aria-label="Gas"><span class="pe">⛽</span><span>Gas</span></button>
       </div>
       <div class="ask-note">⬅️ Left or right? ➡️</div>
+    </div>
     </div>
 
     <div class="car-drawer for-driver" id="carDrawer" hidden data-dict="off" role="region" aria-label="Options">
@@ -331,6 +353,7 @@
         <div class="opt-box">
           <label class="opt-label" for="optVehicle">Car</label>
           <select id="optVehicle"></select>
+          <div class="veh-stats" id="vehStats"></div>
         </div>
         <div class="opt-box">
           <label class="opt-label" for="optColor">Colour</label>
@@ -701,6 +724,73 @@
   }
 
   /* ═══════════════ starting a trip ═══════════════ */
+  // ── the activity frame (windscreen + dashboard, or the whole GPS) is never
+  // taller or wider than the viewport: the map is square, so its side is the
+  // smaller of the free width and the height left over by the frame's chrome
+  function fitFrame() {
+    if (S.screen !== 'game') return;
+    const wrap = $('mapWrap'), driver = S.role === 'driver';
+    const frame = driver ? $('driveFrame') : document.querySelector('.gps');
+    // the height the frame may use; set when the window really changes size (see
+    // queueFit), not as a phone's address bar slides in and out while scrolling
+    const vh = fitSize.h, MARGIN = 12;
+    const keepY = window.scrollY;               // measuring shrinks the page for a moment: keep the scroll where it is
+    const room = vh - MARGIN * 2;
+    frame.classList.remove('side'); frame.style.maxWidth = '';
+    const avail = frame.parentElement.clientWidth;
+    const pad = driver ? 16 : 20;
+    const setSide = s => { wrap.style.width = s + 'px'; wrap.style.maxWidth = '100%'; };
+    let side = avail;
+    for (let i = 0; i < 3; i++) {               // chrome height depends on the width (wrapping)
+      let chrome;
+      if (driver) chrome = pad + $('dash').offsetHeight;   // windscreen padding + dashboard
+      else {
+        const cs = getComputedStyle(frame);
+        chrome = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
+          document.querySelector('.gps-head').offsetHeight + document.querySelector('.gps-foot').offsetHeight;
+      }
+      side = Math.max(140, Math.floor(Math.min(avail - pad, room - chrome)));
+      setSide(side);
+      frame.style.maxWidth = Math.min(avail, Math.max(side + pad, driver ? 400 : 340)) + 'px';
+    }
+    if (driver && fitSize.w > fitSize.h) {
+      // a wide, short screen: try wheel | windscreen | pedals in one row
+      frame.classList.add('side'); frame.style.maxWidth = '';
+      setSide(100);
+      const st = frame.querySelector('.steer'), ex = frame.querySelector('.steer-extra'), pe = frame.querySelector('.pedals');
+      const sideChrome = Math.max(st.offsetWidth, ex.offsetWidth) + pe.offsetWidth + 24 + 24 + 2;   // gaps + padding
+      const s2 = Math.floor(Math.min(avail - sideChrome, room - 16));
+      const fits = Math.max(st.offsetHeight + ex.offsetHeight + 8, pe.offsetHeight) + 16 <= room;
+      if (fits && s2 > side * 1.15) setSide(s2);
+      else { frame.classList.remove('side'); setSide(side); frame.style.maxWidth = Math.min(avail, Math.max(side + pad, 400)) + 'px'; }
+    } else if (!driver && fitSize.w > fitSize.h) {
+      // a wide, short screen: the map beside the destination and the way
+      frame.classList.add('side'); frame.style.maxWidth = '';
+      setSide(100);
+      const col = Math.max(document.querySelector('.gps-head').offsetWidth, document.querySelector('.gps-foot').offsetWidth);
+      const colH = document.querySelector('.gps-head').offsetHeight + document.querySelector('.gps-foot').offsetHeight;
+      const s2 = Math.floor(Math.min(avail - col - 12 - pad, room - pad));
+      if (colH + pad <= room && s2 > side * 1.15) setSide(s2);
+      else { frame.classList.remove('side'); setSide(side); frame.style.maxWidth = Math.min(avail, Math.max(side + pad, 340)) + 'px'; }
+    }
+    applyMapView();
+    if (window.scrollY !== keepY) window.scrollTo(window.scrollX, keepY);
+  }
+  // Only a real change of window size refits the frame: a new width, or a
+  // height change bigger than a phone's address bar. (Refitting as the address
+  // bar shows and hides would resize the page under the finger while scrolling.)
+  const fitSize = { w: window.innerWidth, h: window.innerHeight };
+  let fitQueued = false;
+  function queueFit() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitFrame(); }); }
+  function onWinResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (w === fitSize.w && Math.abs(h - fitSize.h) < 140) return;
+    fitSize.w = w; fitSize.h = h;
+    queueFit();
+  }
+  window.addEventListener('resize', onWinResize);
+  window.addEventListener('orientationchange', () => setTimeout(onWinResize, 250));
+
   function startGame(seed, role, leg) {
     const city = generateCity(seed, LEVEL);
     if (!city) { $('setupHint').textContent = 'Sorry, try another number.'; return; }
@@ -725,6 +815,7 @@
     $('rolePill').textContent = role === 'driver' ? '🚗 Driver' : '🧭 Passenger';
     $('stopTotal').textContent = city.stops.length;
 
+    fitFrame();
     if (role === 'driver') {
       mapView.z = 2.4; applyMapView();
       startDriving();
@@ -747,6 +838,7 @@
   }
 
   function showLeg() {
+    queueFit();
     const city = S.city, done = S.leg >= city.stops.length;
     $('stopNow').textContent = Math.min(S.leg + 1, city.stops.length);
     $('legPrev').disabled = S.leg <= 0;
@@ -838,7 +930,9 @@
   });
 
   /* ═══════════════ DRIVER: the car ═══════════════ */
-  const ACCEL = 30, BRAKE = 95, COAST = 14, VMAX = 52, AUTO = 70, CURVE_V = 28, UTURN_V = 11, VREV = 16, ACCEL_REV = 18;
+  // (how fast each vehicle speeds up, brakes, turns and grips: VEHICLES[…].p, with ⚙️ Options)
+  const COAST = 14, AUTO = 70, CURVE_V = 28, UTURN_V = 11, VREV = 16, ACCEL_REV = 18;
+  const GRIP_A = 40;            // sideways pull a tyre with grip 1 holds before the car runs wide (map units / s²)
   const input = { gas: false, brake: false, left: false, right: false };
   const car = { verts: [], sm: null, s: 0, v: 0, signal: null, waiting: false, el: null, layer: null, still: 0, blink: 0, arrivedLeg: -1, L: CAR_LEN, W: CAR_WID };
   let driveRaf = 0, lastT = 0;
@@ -871,10 +965,11 @@
   }
   // forget the road far behind the car, so the list stays short
   function trim() {
-    if (!car.sm) return;
+    if (!car.sm) return 0;
     let i = 0;
     car.sm.vertexS.forEach((vs, k) => { if (vs <= car.s) i = k; });
-    if (i > 6) car.verts.splice(0, i - 6);          // (a few squares kept, to back up along)
+    if (i > 6) { car.verts.splice(0, i - 6); return i - 6; }          // (a few squares kept, to back up along)
+    return 0;
   }
 
   // The square ahead: where does the car go next? Indicator first, then
@@ -903,15 +998,50 @@
     return { verts: verts.concat([vtx(J.r + DV[out][0], J.c + DV[out][1])]), signal: used ? null : signal };
   }
   function decide() {
+    const before = car.verts, signal = car.signal;
     const p = planNext(car.verts, car.signal);
     if (!p) return false;
     car.verts = p.verts;
     if (p.signal !== car.signal) { car.signal = p.signal; renderSignals(); }
-    trim(); rebuild();
+    const cut = trim(); rebuild();
+    car.lastPlan = { before, signal, cut, after: car.verts };       // kept, so a late indicator can still change it (redecide)
+    return true;
+  }
+  // The car decides what to do at a square a little before it gets there (it
+  // has to: it is long, and it starts to turn before the middle of the square).
+  // An indicator switched on just after that — while the car is still in the
+  // square before the junction — changes the decision, as long as the car has
+  // not started to go the old way: the new line must pass exactly where the car is now.
+  function redecide() {
+    const lp = car.lastPlan;
+    if (!lp || lp.after !== car.verts || car.v < 0 || !car.sm) return false;
+    const p = planNext(lp.before, car.signal);
+    const verts = (p ? p.verts : lp.before).slice(lp.cut);
+    const sm = samplesFor(verts), now = sampleAt(car.sm, car.s);
+    // the car must still be (almost) on the new line: where the two ways part
+    // is still ahead of it, or only just behind (then it slides over a hair)
+    let best = -1, bd = Infinity;
+    sm.forEach((q, i) => {
+      if (Math.abs(q.s - car.s) > 6) return;
+      const d = Math.hypot(q.x - now.x, q.y - now.y);
+      if (d < bd && q.hx * now.hx + q.hy * now.hy > 0.99) { bd = d; best = i; }
+    });
+    if (best < 0 || bd > 1.2) return false;
+    const s1 = sm[best].s;
+    if (!p) {                                       // the new choice is to wait: only if it can still stop in time
+      const stopS = sm.vertexS[verts.length - 1] - CELL / 2 - car.L / 2 - 1;
+      if (s1 > stopS - car.v * car.v / (2 * AUTO)) return false;
+    }
+    car.verts = verts; car.sm = sm; car.s = s1;
+    car.lastPlan = p ? { before: lp.before, signal: car.signal, cut: lp.cut, after: verts } : null;
+    if (p && p.signal !== car.signal) car.signal = p.signal;
+    car.waiting = !p;
+    wayKey = '';
+    renderSignals();
     return true;
   }
 
-  /* ── 👣 my way: a dotted line over the next two squares, as the car will go ──
+  /* ── 👣 my way: guide lines over the next couple of seconds, as the car will go ──
      Looked ahead with planNext(), indicator and all, so it bends when an
      indicator is on and stops at a T-junction that is still waiting for one. */
   let wayKey = '', waySm = null, wayEnd = 0, wayWaits = false;
@@ -924,7 +1054,7 @@
     // squares ahead of the car (not the one it is on)
     const ahead = v => v.filter((x, k) => k > i && !(x.r === here.r && x.c === here.c));   // (a U-turn point counts as its square)
     wayWaits = false;
-    while (ahead(verts).length < 3 && guard++ < 6) {
+    while (ahead(verts).length < 4 && guard++ < 8) {
       const p = planNext(verts, signal);
       if (!p) { wayWaits = true; break; }
       verts = p.verts; signal = p.signal;
@@ -932,80 +1062,134 @@
     waySm = verts === car.verts ? car.sm : samplesFor(verts);
     const a = ahead(verts);
     const idx = x => verts.indexOf(x);
-    if (a.length >= 3) wayEnd = (waySm.vertexS[idx(a[1])] + waySm.vertexS[idx(a[2])]) / 2;      // the far edge of the 2nd square
+    if (a.length >= 4) wayEnd = waySm.vertexS[idx(a[3])];                                        // as far as it has looked ahead
     else wayEnd = waySm.vertexS[verts.length - 1] - CELL / 2 - car.L / 2 - 1;                    // where it will stop and wait
   }
   /* The guide lines, as a back-up camera draws them: two lines the width of
-     the car either side of where it will go, in three bands — red nearest the
-     car, then yellow, then green — with a short tick across at the end of each
-     band. The bands are fixed distances (a third of the full line each), so a
-     line cut short, at a T-junction or a wall, shows only red, or red and yellow. */
+     the car either side of where it will go, in three bands, with a short tick
+     across at the end of each band. The bands are time at the speed the car is
+     going now — red as far as it gets in half a second, yellow to 1 s, green
+     to 1.5 s — so the lines grow as the car speeds up and shrink as it slows down.
+     (Stopped, they show a little crawl's worth, so they never vanish.) A line
+     cut short, at a T-junction or a wall, shows only the bands it reaches. */
   const GUIDE_COLORS = ['hsl(0, 50%, 50%)', 'hsl(60, 50%, 50%)', 'hsl(120, 50%, 50%)'];   // red · yellow · green
+  const GUIDE_TIMES = [0.5, 1, 1.5];               // seconds: where red, yellow and green end
+  const GUIDE_MIN_V = 8;                           // the speed the lines show when the car is (nearly) stopped
+  function guideLength() { return Math.max(Math.abs(car.v), GUIDE_MIN_V) * GUIDE_TIMES[2]; }
   function hideWay() { car.wayEl.innerHTML = ''; car.wayAsk.setAttribute('opacity', 0); }
-  // pts: [{x, y, hx, hy}] from the car outwards, the way it moves; full: the length of a whole line
-  function drawGuides(pts, full) {
+  // pts: [{x, y, hx, hy}] from the car outwards, the way it moves
+  // whole: the line runs its full length (nothing cut it short). Then the bands
+  // are shares of the line as drawn, so the last one always ends exactly at its
+  // end and its tick never comes and goes with rounding.
+  function drawGuides(pts, whole) {
     car.wayEl.innerHTML = '';
     if (pts.length < 2) return;
-    const w = car.W / 2 + 1.4, band = full / 3;
+    const v = Math.max(Math.abs(car.v), GUIDE_MIN_V);
+    let ends = GUIDE_TIMES.map(t => v * t);
+    const w = car.W / 2 + 1.4;
+    // distance along the line at each point
     let along = 0;
-    const withS = pts.map((p, i) => { if (i) along += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y); return Object.assign({ s: along }, p); });
+    const P = pts.map((p, i) => { if (i) along += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y); return Object.assign({ s: along }, p); });
+    // the point exactly `d` along the line (between two samples): the bands are cut there,
+    // so a band's ends never jump from one frame to the next
+    const at = d => {
+      for (let i = 1; i < P.length; i++) if (P[i].s >= d) {
+        const a = P[i - 1], b = P[i], f = b.s > a.s ? (d - a.s) / (b.s - a.s) : 0;
+        return { s: d, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, hx: b.hx, hy: b.hy };
+      }
+      return null;
+    };
+    if (whole) ends = GUIDE_TIMES.map(t => along * t / GUIDE_TIMES[2]);
     const side = (p, sd) => [p.x - p.hy * w * sd, p.y + p.hx * w * sd];
-    for (let k = 0; k < 3; k++) {
-      const a = k * band, z = (k + 1) * band;
-      const seg = withS.filter(p => p.s >= a - 1e-6 && p.s <= z + 1e-6);
-      if (seg.length < 2) break;
+    let from = 0;
+    for (let k = 0; k < 3 && from < along; k++) {
+      const z = Math.min(ends[k], along);
+      const seg = [at(from) || P[0]].concat(P.filter(p => p.s > from && p.s < z), [at(z) || P[P.length - 1]]);
       const col = GUIDE_COLORS[k];
       [-1, 1].forEach(sd => {
-        const d = seg.map((p, i) => (i ? 'L' : 'M') + side(p, sd).map(n => n.toFixed(1)).join(' ')).join(' ');
+        const d = seg.map((p, i) => (i ? 'L' : 'M') + side(p, sd).map(n => n.toFixed(2)).join(' ')).join(' ');
         car.wayEl.appendChild(svgEl('path', { d, class: 'guide', stroke: col }));
       });
-      // the tick across at the far end of the band, pointing in
-      const e = seg[seg.length - 1];
-      if (e.s >= z - 2) [-1, 1].forEach(sd => {
-        const [x0, y0] = side(e, sd), [x1, y1] = [x0 + e.hy * 3 * sd, y0 - e.hx * 3 * sd];
-        car.wayEl.appendChild(svgEl('path', { d: `M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}`, class: 'guide', stroke: col }));
-      });
+      // the tick across at the far end of the band, pointing in — only where the band is complete
+      if (ends[k] <= along + 1e-6) {
+        const e = seg[seg.length - 1];
+        [-1, 1].forEach(sd => {
+          const [x0, y0] = side(e, sd), x1 = x0 + e.hy * 3 * sd, y1 = y0 - e.hx * 3 * sd;
+          car.wayEl.appendChild(svgEl('path', { d: `M${x0.toFixed(2)} ${y0.toFixed(2)}L${x1.toFixed(2)} ${y1.toFixed(2)}`, class: 'guide', stroke: col }));
+        });
+      }
+      from = z;
     }
   }
   function drawWay() {
     if (!car.wayEl) return;
     if (!showWay || S.leg >= S.city.stops.length || align) { hideWay(); return; }
     if (free.on) { drawFreeWay(); return; }
-    const full = CELL * 2;
+    const len = guideLength();
     if (car.v < -0.5 || (pedal.reversing && car.v <= 0.5)) {              // backing up: the way back, along the road it came
-      const s0 = car.s - car.L / 2 - 1, s1 = Math.max(car.L / 2 + 2, s0 - full);
+      const s0 = car.s - (car.trailer ? SEMI.rear : car.L / 2) - 1, s1 = Math.max(1, s0 - len);
       const pts = [];
-      for (let q = s0; q >= s1; q -= 2) { const p = sampleAt(car.sm, q); pts.push({ x: p.x, y: p.y, hx: -p.hx, hy: -p.hy }); }
-      drawGuides(pts, full);
+      for (let q = s0; q > s1; q -= 2) { const p = sampleAt(car.sm, q); pts.push({ x: p.x, y: p.y, hx: -p.hx, hy: -p.hy }); }
+      const pe = sampleAt(car.sm, s1);
+      pts.push({ x: pe.x, y: pe.y, hx: -pe.hx, hy: -pe.hy });
+      drawGuides(pts, s0 - s1 >= len - 0.01);
       car.wayAsk.setAttribute('opacity', 0);
       return;
     }
     const key = car.verts.length + ':' + car.verts.map(v => v.x + ',' + v.y).join(';') + '|' + car.signal;
     if (key !== wayKey) { wayKey = key; planWay(); }
-    const s0 = car.s + car.L / 2 + 1, s1 = Math.max(s0, Math.min(wayEnd, s0 + full));
+    const s0 = car.s + car.L / 2 + 1, s1 = Math.max(s0, Math.min(wayEnd, s0 + len));
     const pts = [];
     for (let q = s0; q < s1; q += 2) pts.push(sampleAt(waySm, q));
     const pe = sampleAt(waySm, s1);
     pts.push(pe);
-    drawGuides(pts, full);
-    // a "?" where it will stop: left or right?
-    car.wayAsk.setAttribute('opacity', wayWaits ? 1 : 0);
+    drawGuides(pts, s1 - s0 >= len - 0.01);
+    // a "?" where it will stop: left or right? (once the lines reach it)
+    const ask = wayWaits && s1 >= wayEnd - 0.5;
+    car.wayAsk.setAttribute('opacity', ask ? 1 : 0);
     car.wayAsk.setAttribute('transform', `translate(${(pe.x + pe.hx * 9).toFixed(1)} ${(pe.y + pe.hy * 9).toFixed(1)})`);
   }
-  // free driving: where the car goes over the next square if the wheel
-  // stays as it is now (backwards while backing up), up to anything in the way
+  // free driving: where the car goes if the wheel stays as it is now
+  // (backwards while backing up), up to anything in the way
   function drawFreeWay() {
-    const back = car.v < -0.5 || (pedal.reversing && car.v <= 0.5), dir = back ? -1 : 1, st = steerAngle();
+    const back = car.v < -0.5 || (pedal.reversing && car.v <= 0.5), dir = back ? -1 : 1, st = steerAt(steerAngle(), car.v);
     let x = free.x, y = free.y, th = free.th;
-    const full = CELL;                                                     // one square: half the assisted line
+    const len = guideLength();
+    if (back && car.trailer) { drawTrailerWay(st, len); return; }
     x += Math.cos(th) * dir * (car.L / 2 + 1); y += Math.sin(th) * dir * (car.L / 2 + 1);
     const pts = [];
-    for (let s = 0; s <= full; s += 3) {
+    let whole = false;
+    for (let s = 0; ; ) {
       if (groundAt(x, y) === 'wall') break;
       pts.push({ x, y, hx: Math.cos(th) * dir, hy: Math.sin(th) * dir });
-      const p = freeMove(st, x, y, th, dir * 3); x = p.x; y = p.y; th = p.th;
+      const step = Math.min(2, len - s);
+      if (step <= 1e-6) { whole = true; break; }                          // the whole length, to the end exactly
+      const p = freeMove(st, x, y, th, dir * step); x = p.x; y = p.y; th = p.th;
+      s += step;
     }
-    drawGuides(pts, full);
+    drawGuides(pts, whole);
+    car.wayAsk.setAttribute('opacity', 0);
+  }
+  // 🚛 backing a semi: the lines start at the back of the trailer and go where
+  // the trailer will go with the wheel as it is now (it swings the other way)
+  function drawTrailerWay(st, len) {
+    let x = free.x, y = free.y, th = free.th, phi = car.trailer.phi, H = hitchAt(x, y, th);
+    const rearOf = (H, phi) => ({ x: H.x - Math.cos(phi) * (SEMI.rear - SEMI.hitch + 1), y: H.y - Math.sin(phi) * (SEMI.rear - SEMI.hitch + 1) });
+    const pts = [];
+    let whole = false, s = 0, prev = rearOf(H, phi);
+    for (let i = 0; i < 400; i++) {
+      if (groundAt(prev.x, prev.y) === 'wall') break;
+      pts.push({ x: prev.x, y: prev.y, hx: -Math.cos(phi), hy: -Math.sin(phi) });
+      if (s >= len - 1e-6) { whole = true; break; }
+      const p = freeMove(st, x, y, th, -0.5), H1 = hitchAt(p.x, p.y, p.th);
+      phi = trailerAfter(phi, H, H1); H = H1; x = p.x; y = p.y; th = p.th;
+      if (Math.abs(wrapA(th - phi)) > SEMI.JACK) break;               // it would jackknife there
+      const r = rearOf(H, phi), ds = Math.hypot(r.x - prev.x, r.y - prev.y);
+      if (s + ds > len) {                                            // the last bit, to the length exactly
+        const f = (len - s) / ds; prev = { x: prev.x + (r.x - prev.x) * f, y: prev.y + (r.y - prev.y) * f }; s = len;
+      } else { prev = r; s += ds; }
+    }
+    drawGuides(pts, whole);
     car.wayAsk.setAttribute('opacity', 0);
   }
   function setShowWay(on) {
@@ -1016,6 +1200,65 @@
   }
   $('wayBtn').addEventListener('click', () => setShowWay(!showWay));
 
+  /* ── 🚛 the semi's trailer ──
+     The trailer hangs on the tractor's fifth wheel (the hitch, a little in front
+     of the tractor's back end) and its back wheels follow the hitch, as a real
+     trailer's do: forwards it cuts the corners, backwards it swings the other
+     way and can jackknife. With driver assist it simply follows the road, as
+     the semis in the city's traffic do. */
+  const SEMI = { hitch: TRACTOR_LEN / 2 - 2.6, c: 14.3, d: 24, L: TRAILER_LEN, W: SEMI_WID, JACK: 1.4 };
+  SEMI.back = SEMI.hitch + SEMI.c;                       // tractor centre → trailer centre, along the road
+  SEMI.rear = SEMI.back + SEMI.L / 2;                    // tractor centre → back of the trailer
+  const wrapA = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+  const hitchAt = (x, y, th) => ({ x: x - Math.cos(th) * SEMI.hitch, y: y - Math.sin(th) * SEMI.hitch });
+  // the trailer's angle after the hitch moves from H0 to H1: its back wheels stay put and it swings to point at the hitch
+  function trailerAfter(phi, H0, H1) {
+    const ax = H0.x - Math.cos(phi) * SEMI.d, ay = H0.y - Math.sin(phi) * SEMI.d, dx = H1.x - ax, dy = H1.y - ay;
+    return dx * dx + dy * dy < 1e-9 ? phi : Math.atan2(dy, dx);
+  }
+  const trailerPose = (H, phi) => ({ x: H.x - Math.cos(phi) * SEMI.c, y: H.y - Math.sin(phi) * SEMI.c, th: phi });
+  function trailerBlocked(H, phi) {
+    const p = trailerPose(H, phi), hx = Math.cos(phi), hy = Math.sin(phi), l = SEMI.L / 2, w = SEMI.W / 2;
+    return [[l, w], [l, -w], [-l, w], [-l, -w], [0, w], [0, -w], [-l, 0]]
+      .some(([a, b]) => groundAt(p.x + hx * a - hy * b, p.y + hy * a + hx * b) === 'wall');
+  }
+  // on the road (driver assist): the trailer on the lane behind the tractor
+  function trailerOnRoad() {
+    const q = sampleAt(car.sm, Math.max(0, car.s - SEMI.back));
+    return { x: q.x, y: q.y, th: Math.atan2(q.hy, q.hx) };
+  }
+  function placeTrailer() {
+    const t = car.trailer;
+    if (!t) return;
+    if (free.on || align) { t.phi = free.th; t.pose = trailerPose(hitchAt(free.x, free.y, free.th), t.phi); }
+    else { t.pose = trailerOnRoad(); t.phi = t.pose.th; }
+    t.ease = 0;
+  }
+  // each frame, after the tractor has moved (free driving moves the trailer itself, in freeStep)
+  function updateTrailer(dt) {
+    const t = car.trailer;
+    if (!t || !t.pose) return;
+    if (free.on && !align) return;
+    if (align) {
+      const H1 = hitchAt(free.x, free.y, free.th);
+      t.phi = trailerAfter(t.phi, t.H || H1, H1); t.H = H1;
+      t.pose = trailerPose(H1, t.phi);
+      return;
+    }
+    const target = trailerOnRoad();
+    if (t.ease > 0) {                                     // just back on the road: swing over to it, not jump
+      t.ease = Math.max(0, t.ease - dt);
+      const k = Math.min(1, dt * 6);
+      t.pose = { x: t.pose.x + (target.x - t.pose.x) * k, y: t.pose.y + (target.y - t.pose.y) * k, th: t.pose.th + wrapA(target.th - t.pose.th) * k };
+    } else t.pose = target;
+    t.phi = t.pose.th;
+  }
+  function drawTrailer() {
+    const t = car.trailer;
+    if (!t || !t.pose) return;
+    t.el.setAttribute('transform', `translate(${t.pose.x.toFixed(2)} ${t.pose.y.toFixed(2)}) rotate(${(t.pose.th * 180 / Math.PI).toFixed(1)})`);
+  }
+
   function placeCarAtStart() {
     const st = S.city.start, [dr, dc] = DV[st.dir];
     const a = vtx(st.r, st.c);
@@ -1024,18 +1267,47 @@
     car.s = car.sm.vertexS[1]; car.v = 0; car.signal = null; car.waiting = false; car.still = 0; car.arrivedLeg = -1;
     const p = sampleAt(car.sm, car.s);
     Object.assign(free, { x: p.x, y: p.y, th: Math.atan2(p.hy, p.hx) });
+    placeTrailer();
     renderSignals();
   }
 
   /* ── the car: type and colour from ⚙️ Options ── */
+  // p: how it drives.
+  //   accel  — how fast it speeds up (map units / s²; a square is 60)
+  //   vmax   — top speed (map units / s)
+  //   brake  — how hard it stops
+  //   turnR  — the tightest turn at full lock, free driving (smaller = tighter)
+  //   handling — how quickly the wheel turns while ⬅️ ➡️ are held (× the steering sensitivity)
+  //   grip   — how much it can turn at speed before it runs wide; with driver
+  //            assist, how fast it takes corners
   const VEHICLES = {
-    car:    { label: '🚗 Car',        L: CAR_LEN,    W: CAR_WID,    make: c => makeCarEl(c) },
-    taxi:   { label: '🚕 Taxi',       L: CAR_LEN,    W: CAR_WID,    make: () => makeTaxiEl(), fixed: '#fbc02d' },
-    pickup: { label: '🛻 Pickup',     L: PICKUP_LEN, W: PICKUP_WID, make: c => makePickupEl(c) },
-    van:    { label: '🚐 Van',        L: VAN_LEN,    W: VAN_WID,    make: c => makeVanEl(c) },
-    moto:   { label: '🏍️ Motorbike',  L: MOTO_LEN,   W: MOTO_WID,   make: c => makeMotoEl(c) },
-    bus:    { label: '🚌 Bus',        L: BUS_LEN,    W: BUS_WID,    make: c => makeBusEl([c, shade(c, -0.45)]) }
+    car:    { label: '🚗 Car',        L: CAR_LEN,    W: CAR_WID,    make: c => makeCarEl(c),
+              p: { accel: 30, vmax: 52, brake: 95, turnR: 22, handling: 1,    grip: 1 } },
+    taxi:   { label: '🚕 Taxi',       L: CAR_LEN,    W: CAR_WID,    make: () => makeTaxiEl(), fixed: '#fbc02d',
+              p: { accel: 32, vmax: 54, brake: 95, turnR: 21, handling: 1.05, grip: 1 } },
+    pickup: { label: '🛻 Pickup',     L: PICKUP_LEN, W: PICKUP_WID, make: c => makePickupEl(c),
+              p: { accel: 26, vmax: 50, brake: 82, turnR: 27, handling: 0.9,  grip: 0.85 } },
+    van:    { label: '🚐 Van',        L: VAN_LEN,    W: VAN_WID,    make: c => makeVanEl(c),
+              p: { accel: 22, vmax: 46, brake: 80, turnR: 26, handling: 0.85, grip: 0.8 } },
+    moto:   { label: '🏍️ Motorbike',  L: MOTO_LEN,   W: MOTO_WID,   make: c => makeMotoTwoUp(c), smallLamps: true,
+              p: { accel: 44, vmax: 60, brake: 85, turnR: 15, handling: 1.35, grip: 1.15 } },
+    bus:    { label: '🚌 Bus',        L: BUS_LEN,    W: BUS_WID,    make: c => makeBusEl([c, shade(c, -0.45)]),
+              p: { accel: 13, vmax: 38, brake: 60, turnR: 36, handling: 0.65, grip: 0.65 } },
+    semi:   { label: '🚛 Semi',       L: TRACTOR_LEN, W: SEMI_WID,  make: c => makeTractorEl(c), trailer: true,
+              p: { accel: 11, vmax: 40, brake: 55, turnR: 28, handling: 0.6,  grip: 0.7 } }
   };
+  const P = () => (VEHICLES[opts.vehicle] || VEHICLES.car).p;
+  // 🏍️ in this game the motorbike carries two: the rider and a passenger behind
+  function makeMotoTwoUp(color) {
+    const g = makeMotoEl(color), front = g.querySelector('[data-rider]');
+    const shoulders = svgEl('ellipse', { cx: -2.3, cy: 0, rx: 1.0, ry: 1.5, fill: '#5d4037', 'data-rider': '1' });
+    const helmet = svgEl('circle', { cx: -1.8, cy: 0, r: 0.88, fill: '#fafafa', stroke: 'rgba(0,0,0,0.4)', 'stroke-width': 0.25, 'data-rider': '1' });
+    g.insertBefore(shoulders, front);
+    g.insertBefore(helmet, front);
+    return g;
+  }
+  // the big ones are for when you choose them: a new visit always starts in something smaller
+  const NOT_DEFAULT = ['bus', 'semi'];
   // the colours, with their names: a little colour vocabulary on the side
   const COLORS = [['red', '#e53935'], ['blue', '#1e88e5'], ['yellow', '#fdd835'], ['white', '#f5f5f5'], ['black', '#263238'],
     ['green', '#43a047'], ['orange', '#fb8c00'], ['grey', '#9e9e9e'], ['purple', '#8e24aa'], ['pink', '#ec407a'], ['brown', '#795548']];
@@ -1048,10 +1320,23 @@
     const color = V.fixed || (COLORS.find(c => c[0] === opts.color) || COLORS[0])[1];
     car.L = V.L; car.W = V.W;
     const body = V.make(color);
-    // indicator lamps: front and back corners on each side
-    [['L', -1], ['R', 1]].forEach(([side, sd]) => [car.L / 2 - 1.2, -car.L / 2 + 0.6].forEach(x =>
+    // indicator lamps: front and back corners on each side (on a motorbike, little ones
+    // on the ends of the handlebars and beside the tail lamp)
+    if (V.smallLamps) [['L', -1], ['R', 1]].forEach(([side, sd]) => [[1.9, 1.55], [-car.L / 2 + 0.5, 0.75]].forEach(([x, y]) =>
+      body.appendChild(svgEl('rect', { x: x - 0.3, y: sd * y - 0.25, width: 0.6, height: 0.5, rx: 0.2, class: 'blinker blinker-' + side }))));
+    else [['L', -1], ['R', 1]].forEach(([side, sd]) => [car.L / 2 - 1.2, -car.L / 2 + 0.6].forEach(x =>
       body.appendChild(svgEl('rect', { x: x - 0.6, y: sd * (car.W / 2) - 0.75, width: 1.6, height: 1.5, rx: 0.4, class: 'blinker blinker-' + side }))));
     return body;
+  }
+  // 🚛 the semi's trailer: a white box with a stripe in the cab's colour, its own indicators at the back
+  function trailerBody() {
+    const V = VEHICLES[opts.vehicle] || VEHICLES.car;
+    if (!V.trailer) return null;
+    const color = (COLORS.find(c => c[0] === opts.color) || COLORS[0])[1];
+    const el = makeTrailerEl(['#eceff1', color]);
+    [['L', -1], ['R', 1]].forEach(([side, sd]) =>
+      el.appendChild(svgEl('rect', { x: -SEMI.L / 2 + 0.4, y: sd * (SEMI.W / 2) - 0.75, width: 1.6, height: 1.5, rx: 0.4, class: 'blinker blinker-' + side })));
+    return el;
   }
   function makeCar() {
     car.layer = svgEl('g', { id: 'playerCar', 'pointer-events': 'none' });
@@ -1066,7 +1351,16 @@
     car.layer.appendChild(car.wayAsk);
     car.el = carBody();
     car.layer.appendChild(car.el);
+    setTrailer();
     svg.appendChild(car.layer);
+  }
+  function setTrailer() {
+    if (car.trailer) { car.trailer.el.remove(); car.trailer = null; }
+    const el = trailerBody();
+    if (!el) return;
+    car.layer.appendChild(el);                       // over the tractor: the trailer rests on its fifth wheel
+    car.trailer = { el, phi: 0, pose: null, ease: 0 };
+    if (car.sm) placeTrailer();
   }
   // a new type or colour while driving: the same car, a new body
   function restyleCar() {
@@ -1074,6 +1368,7 @@
     const nb = carBody();
     car.layer.replaceChild(nb, car.el);
     car.el = nb;
+    setTrailer();
     wayKey = '';
     if (car.sm) { drawCar(); drawWay(); }
   }
@@ -1095,9 +1390,10 @@
 
   function curveCap(s) {
     const sm = car.sm;
-    for (const u of sm.uturns) if (s > u.s0 - 22 && s < u.s1) return UTURN_V;
+    const k = Math.sqrt(P().grip);                       // more grip, faster round corners
+    for (const u of sm.uturns) if (s > u.s0 - 22 && s < u.s1) return UTURN_V * k;
     const a = sampleAt(sm, s), b = sampleAt(sm, s + 16);
-    return a.hx * b.hx + a.hy * b.hy < 0.92 ? CURVE_V : Infinity;
+    return a.hx * b.hx + a.hy * b.hy < 0.92 ? CURVE_V * k : Infinity;
   }
 
   // Pedals → speed, the same in both modes. Speed is signed: backwards is
@@ -1112,7 +1408,7 @@
   // stop that counts as arriving, so stopping at a place with the brake held still arrives
   const REV_DELAY = 0.7;
   function pedals(dt, done, vmax) {
-    const gasFull = 3 / opts.gasSens;                                     // seconds to full throttle (0.6 s in the middle)
+    const p = P(), gasFull = 3 / opts.gasSens;                                     // seconds to full throttle (0.6 s in the middle)
     pedal.throttle = input.gas ? Math.min(1, pedal.throttle + dt / gasFull) : Math.max(0, pedal.throttle - dt / 0.15);
     const thr = CURVES[opts.gasCurve].f(pedal.throttle);
     // the brake pedal: braking until stopped, then (still held) backing up
@@ -1122,10 +1418,11 @@
       if (car.v < -0.5 || pedal.stillHeld > REV_DELAY) pedal.reversing = true;
     } else { pedal.stillHeld = 0; if (car.v > -0.5) pedal.reversing = false; }
     let target = 0, rate = COAST;
-    if (input.gas) { target = vmax * thr; rate = car.v < 0 ? BRAKE : (car.v < target ? ACCEL : COAST); }
-    else if (input.brake && pedal.reversing) { target = -VREV; rate = car.v > 0 ? BRAKE : ACCEL_REV; }
-    else if (input.brake) { target = 0; rate = BRAKE; }
-    if (done) { target = 0; rate = BRAKE; }
+    const revAcc = Math.min(ACCEL_REV, p.accel * 0.7), vrev = Math.min(VREV, p.vmax * 0.35);
+    if (input.gas) { target = vmax * thr; rate = car.v < 0 ? p.brake : (car.v < target ? p.accel : COAST); }
+    else if (input.brake && pedal.reversing) { target = -vrev; rate = car.v > 0 ? p.brake : revAcc; }
+    else if (input.brake) { target = 0; rate = p.brake; }
+    if (done) { target = 0; rate = p.brake; }
     if (car.v < target) car.v = Math.min(target, car.v + rate * dt);
     else if (car.v > target) car.v = Math.max(target, car.v - rate * dt);
   }
@@ -1141,6 +1438,7 @@
     else if (free.on) freeStep(dt, done);
     else assistStep(dt, done);
 
+    updateTrailer(dt);
     car.blink = (car.blink + dt) % 0.8;
     car.still = Math.abs(car.v) < 0.8 ? car.still + dt : 0;
     checkArrival();
@@ -1159,7 +1457,7 @@
     if (car.v >= 0 && car.s >= edgeS - car.L / 2 - 4) car.waiting = !decide();
     else car.waiting = false;
 
-    pedals(dt, done, VMAX);
+    pedals(dt, done, P().vmax);
     const cap = curveCap(car.s);
     if (Math.abs(car.v) > cap) car.v = Math.sign(car.v) * Math.max(cap, Math.abs(car.v) - AUTO * dt);
     if (car.waiting && car.v > 0) {
@@ -1168,7 +1466,7 @@
       if (car.s >= stopS) car.v = 0;
     }
     // backing up goes back along the way the car came, as far as it remembers
-    const total = car.sm[car.sm.length - 1].s, minS = car.L / 2 + 2;
+    const total = car.sm[car.sm.length - 1].s, minS = (car.trailer ? SEMI.rear : car.L / 2) + 2;
     car.s = Math.max(minS, Math.min(total - 0.01, car.s + car.v * dt));
     if (car.s <= minS && car.v < 0) car.v = 0;
   }
@@ -1177,7 +1475,7 @@
      it is pointed, slowly on the grass, and stops against buildings, water and
      the edge of the map ── */
   const free = { on: false, x: 0, y: 0, th: 0, steer: 0 };
-  const TURN_R = 22, VGRASS = 14;
+  const VGRASS = 14;
   // what is under a point: 'road', 'grass' or 'wall'
   function groundAt(x, y) {
     if (x < 0 || y < 0 || x >= COLS * CELL || y >= ROWS * CELL) return 'wall';
@@ -1212,7 +1510,7 @@
   // the time held, steerAngle() what the wheels do with it.
   const STEER_BACK = 0.45;                        // seconds to straighten from full lock
   function updateSteer(dt) {
-    const want = steerInput(), full = 5 / opts.steerSens;
+    const want = steerInput(), full = 5 / (opts.steerSens * P().handling);
     if (want) {
       const rate = (Math.sign(free.steer) === -want ? 2 : 1) / full;      // turning the other way: back through the middle faster
       free.steer = Math.max(-1, Math.min(1, free.steer + want * rate * dt));
@@ -1222,18 +1520,36 @@
     }
   }
   function steerAngle() { return Math.sign(free.steer) * CURVES[opts.steerCurve].f(Math.abs(free.steer)); }
+  // what the wheels really do at speed v: past the grip, the car can't turn as
+  // tight as the wheel says and runs wide
+  function steerAt(st, v) {
+    const p = P(), lim = p.turnR * GRIP_A * p.grip / Math.max(1, v * v);
+    return Math.sign(st) * Math.min(Math.abs(st), lim);
+  }
   function freeMove(st, x, y, th, ds) {
-    const nth = th + ds / TURN_R * st;
+    const nth = th + ds / P().turnR * st;
     return { x: x + Math.cos(nth) * ds, y: y + Math.sin(nth) * ds, th: nth };
   }
   function freeStep(dt, done) {
     const onGrass = groundAt(free.x, free.y) !== 'road';
-    pedals(dt, done, onGrass ? VGRASS : VMAX);
-    if (onGrass && Math.abs(car.v) > VGRASS) car.v = Math.sign(car.v) * Math.max(VGRASS, Math.abs(car.v) - BRAKE * dt);
+    const vg = Math.min(VGRASS, P().vmax);
+    pedals(dt, done, onGrass ? vg : P().vmax);
+    if (onGrass && Math.abs(car.v) > vg) car.v = Math.sign(car.v) * Math.max(vg, Math.abs(car.v) - P().brake * dt);
     updateSteer(dt);
-    const n = freeMove(steerAngle(), free.x, free.y, free.th, car.v * dt);
-    if (freeBlocked(n.x, n.y, n.th)) { if (Math.abs(car.v) > 12) bump();   /* (a gentle touch while parking is no bump) */ car.v = 0; }
-    else Object.assign(free, n);
+    const n = freeMove(steerAt(steerAngle(), car.v), free.x, free.y, free.th, car.v * dt);
+    const t = car.trailer;
+    let phi = null, H1 = null;
+    if (t) { H1 = hitchAt(n.x, n.y, n.th); phi = trailerAfter(t.phi, hitchAt(free.x, free.y, free.th), H1); }
+    if (t && Math.abs(wrapA(n.th - phi)) > SEMI.JACK && Math.abs(wrapA(n.th - phi)) > Math.abs(wrapA(free.th - t.phi))) {
+      car.v = 0; jackknife();                                         // folding up any further: stop
+    } else if (freeBlocked(n.x, n.y, n.th) || (t && trailerBlocked(H1, phi))) { if (Math.abs(car.v) > 12) bump();   /* (a gentle touch while parking is no bump) */ car.v = 0; }
+    else { Object.assign(free, n); if (t) { t.phi = phi; t.pose = trailerPose(H1, phi); } }
+  }
+  let jackAt = 0;
+  function jackknife() {
+    if (performance.now() - jackAt < 2500) return;
+    jackAt = performance.now();
+    toast('⚠️ Jackknife! Drive forward to straighten the trailer.');
   }
   let bumpAt = 0;
   function bump() {
@@ -1255,6 +1571,7 @@
       Object.assign(free, { x: p.x, y: p.y, th: Math.atan2(p.hy, p.hx) });
       car.signal = null; car.waiting = false;
       free.on = true;
+      if (car.trailer && car.trailer.pose) { car.trailer.phi = car.trailer.pose.th; car.trailer.pose = trailerPose(hitchAt(free.x, free.y, free.th), car.trailer.phi); }
     } else if (car.sm) {
       startAlign();                                            // the car drives itself back into a lane, then assist takes over
       return;
@@ -1384,6 +1701,7 @@
       return;
     }
     align = { segs: plan.segs, seg: 0, at: 0, then: { verts: plan.lane.verts, s: plan.lane.s } };
+    if (car.trailer) car.trailer.H = hitchAt(free.x, free.y, free.th);
     input.left = input.right = false;
     renderMode(); renderSignals();
     $('modeNote').textContent = '🛟 Back to the lane…';
@@ -1414,6 +1732,7 @@
     car.v = t.back ? 0 : Math.max(0, car.v);
     car.signal = null; car.waiting = false;
     free.on = false;
+    if (car.trailer) car.trailer.ease = 0.8;
     wayKey = '';
     renderMode(); renderSignals();
   }
@@ -1422,7 +1741,8 @@
     $('modeNote').textContent = align ? '🛟 Back to the lane…' : free.on
       ? 'You steer. ⬅️ ➡️: hold longer to turn more.'
       : 'The car keeps to its lane. ⬅️ ➡️ turn at the next corner.';
-    $('modePill').textContent = free.on ? '🎮 Free driving' : '🛟 Driver assist';
+    $('modePill').innerHTML = free.on ? '🎮<span class="pill-word"> Free driving</span>' : '🛟<span class="pill-word"> Driver assist</span>';
+    $('modePill').title = free.on ? 'Free driving' : 'Driver assist';
     $('dash').classList.toggle('free', free.on);
     document.querySelectorAll('.free-only').forEach(el => el.classList.toggle('off', !free.on));
     $('sigL').setAttribute('aria-label', free.on ? 'Steer left (hold)' : 'Turn left at the next corner');
@@ -1464,10 +1784,11 @@
     car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)})`);
     // rear lamps: white while backing up, red when braking or stopped
     const lamp = car.v < -0.5 || (pedal.reversing && input.brake) ? TAIL.rev : (input.brake || Math.abs(car.v) < 0.5) ? TAIL.brake : TAIL.off;
-    car.el.querySelectorAll('[data-tail]').forEach(e => e.setAttribute('fill', lamp));
+    car.layer.querySelectorAll('[data-tail]').forEach(e => e.setAttribute('fill', lamp));
+    drawTrailer();
     const on = car.blink < 0.4, st = free.on ? steerInput() || (Math.abs(steerAngle()) > 0.25 ? Math.sign(free.steer) : 0) : 0;
-    car.el.querySelectorAll('.blinker-L').forEach(e => e.classList.toggle('on', on && (car.signal === 'L' || car.signal === 'U' || st < 0)));
-    car.el.querySelectorAll('.blinker-R').forEach(e => e.classList.toggle('on', on && (car.signal === 'R' || st > 0)));
+    car.layer.querySelectorAll('.blinker-L').forEach(e => e.classList.toggle('on', on && (car.signal === 'L' || car.signal === 'U' || st < 0)));
+    car.layer.querySelectorAll('.blinker-R').forEach(e => e.classList.toggle('on', on && (car.signal === 'R' || st > 0)));
     // the camera follows the car
     mapView.cx = p.x; mapView.cy = p.y; applyMapView();
   }
@@ -1496,7 +1817,14 @@
     $('wheel').style.transform = 'rotate(' + deg + 'deg)';
     $('wheel').classList.toggle('live', free.on);
   }
-  function setSignal(sg) { if (free.on) return; car.signal = car.signal === sg ? null : sg; renderSignals(); }
+  function setSignal(sg) {
+    if (free.on || align) return;
+    // (an indicator that was just used up at this junction and is pressed
+    // again changes nothing: the car is already turning that way)
+    car.signal = car.signal === sg ? null : sg;
+    redecide();
+    renderSignals();
+  }
   // ⬅️ ➡️: an indicator to switch on with driver assist; held down to steer when driving freely
   function steerBtn(btn, side) {
     btn.addEventListener('click', () => setSignal(side));
@@ -1517,7 +1845,7 @@
   let lastDash = '';
   function renderDash() {
     const ask = !free.on && car.waiting && car.v < 0.5 && !car.signal;
-    const bars = Math.round(Math.abs(car.v) / VMAX * 6), back = car.v < -0.5;
+    const bars = Math.round(Math.abs(car.v) / 54 * 6), back = car.v < -0.5;
     const key = bars + '|' + ask + '|' + back;
     if (key === lastDash) return;
     lastDash = key;
@@ -1584,7 +1912,7 @@
     let o = {};
     try { o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}') || {}; } catch (e) { o = {}; }
     o = Object.assign({}, OPT_DEFAULTS, o);
-    if (!VEHICLES[o.vehicle]) o.vehicle = 'car';
+    if (!VEHICLES[o.vehicle] || NOT_DEFAULT.includes(o.vehicle)) o.vehicle = 'car';
     if (!CURVES[o.steerCurve]) o.steerCurve = 'linear';
     if (!CURVES[o.gasCurve]) o.gasCurve = 'linear';
     o.steerSens = Math.max(1, Math.min(10, +o.steerSens || 5));
@@ -1604,7 +1932,21 @@
     ['optSteerCurve', 'optGasCurve'].forEach(id => { $(id).innerHTML = Object.keys(CURVES).map(k => '<option value="' + k + '">' + CURVES[k].label + '</option>').join(''); });
     syncOptions();
   }
+  // the vehicle's stats, as ●●●○○ against the other vehicles
+  const STAT_DEFS = [
+    ['Top speed', p => p.vmax], ['Acceleration', p => p.accel],
+    ['Handling', p => p.handling / p.turnR], ['Grip', p => p.grip]
+  ];
+  function vehicleStats(key) {
+    const all = Object.values(VEHICLES).map(v => v.p), me = VEHICLES[key].p;
+    return STAT_DEFS.map(([label, f]) => {
+      const xs = all.map(f), lo = Math.min(...xs), hi = Math.max(...xs);
+      const n = 1 + Math.round(4 * (f(me) - lo) / ((hi - lo) || 1));
+      return '<span>' + label + '</span><span class="dots" aria-label="' + n + ' of 5">' + '●'.repeat(n) + '<i>' + '●'.repeat(5 - n) + '</i></span>';
+    }).join('');
+  }
   function syncOptions() {
+    $('vehStats').innerHTML = vehicleStats(opts.vehicle);
     $('optVehicle').value = opts.vehicle;
     $('optColor').value = opts.color;
     const fixed = !!VEHICLES[opts.vehicle].fixed;
