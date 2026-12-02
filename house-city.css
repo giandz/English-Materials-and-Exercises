@@ -1,0 +1,69 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   house-city.css — the map's own styles, for house-city.js (the City Playground
+   engine). Link it after house.css on any page with the city map. The
+   playground's editing tools (hotbar, drawers, dialogs) keep their styles in
+   the playground page.
+   ══════════════════════════════════════════════════════════════════════════ */
+  :root{ --slot-accent:#185fa5; --slot-accent-soft:#e6f1fb; }
+  html[data-theme="dark"]{ --slot-accent:#6aa9ec; --slot-accent-soft:#1f3346; }
+  .map-wrap{
+    width:100%;
+    border-radius:var(--radius);
+    /*overflow:hidden;*/
+    border:.5px solid var(--color-border-tertiary);
+    margin-bottom:1.25rem;
+  }
+  #mapSvg{overflow:visible; width:100%; height:auto; display:block; }
+  /* Touch: a finger dragged on the map draws/moves instead of scrolling
+     the page. Without this, mobile browsers claim the gesture as a
+     scroll and cancel the pointer events after the first square. Path
+     and Pin only use taps, so the map scrolls normally with those. */
+  #mapSvg{ touch-action:none; -webkit-touch-callout:none; }
+  body.map-pannable #mapSvg{ touch-action:pan-y; }
+  #mapSvg.zoomed{ overflow:hidden; touch-action:none; }
+  #mapSvg.panning{ cursor:grabbing; }
+  body.space-pan #mapSvg{ cursor:grab; }
+
+  /* ═══════════ Pan / zoom buttons and full screen ═══════════ */
+  .map-wrap{ position:relative; }
+  .map-tools{
+    position:absolute; z-index:5; top:8px; left:8px;
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .map-tools button{
+    width:36px; height:36px; padding:0; border-radius:10px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    font-family:inherit; font-size:20px; font-weight:600; line-height:1; color:var(--color-text-primary);
+    background:color-mix(in srgb, var(--color-background-primary) 88%, transparent);
+    border:1px solid var(--color-border-secondary);
+    box-shadow:0 2px 8px rgba(0,0,0,.15);
+  }
+  .map-tools button:hover{ border-color:var(--slot-accent); }
+  .map-tools button:focus-visible{ outline:2px solid var(--slot-accent); outline-offset:1px; }
+  .map-tools button:disabled{ opacity:.4; cursor:default; }
+  .map-tools svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .map-tools .zoom-pct{
+    font-size:0.7143rem; font-weight:600; text-align:center; color:var(--text-secondary);
+    background:color-mix(in srgb, var(--color-background-primary) 80%, transparent); border-radius:6px; padding:1px 0;
+  }
+  @media (max-width:520px){ .map-tools{ top:5px; left:5px; gap:3px; } .map-tools button{ width:30px; height:30px; font-size:17px; } .map-tools svg{ width:15px; height:15px; } }
+  .map-tools .fs-exit{ display:none; }
+  body.map-full .map-tools .fs-enter{ display:none; }
+  body.map-full .map-tools .fs-exit{ display:block; }
+
+  body.map-full{ overflow:hidden; }
+  body.map-full .page > :not(.map-wrap){ display:none; }
+  body.map-full .map-wrap{
+    position:fixed; inset:0; z-index:800; margin:0;
+    border:0; border-radius:0; overflow:hidden;
+    background:var(--color-background-primary);
+    padding-bottom:var(--dock-h, 90px);
+  }
+  body.map-full #mapSvg{ width:100%; height:100%; }
+  body.map-full .map-tools{ top:calc(10px + env(safe-area-inset-top, 0px)); left:calc(10px + env(safe-area-inset-left, 0px)); }
+  .building-symbol{ font-size:30px; pointer-events:none; user-select:none; }
+  .pin-symbol{ font-size:64px; pointer-events:none; user-select:none; cursor:pointer; }
+
+  /* a map to look at (HouseCityConfig.editor:false): no square reacts to a tap, empty squares are just grass */
+  #mapSvg.city-view-only .cell-hit{ pointer-events:none !important; }
+  #mapSvg.city-view-only .cell-hit:not([data-has-building]){ stroke:none !important; fill:transparent !important; }

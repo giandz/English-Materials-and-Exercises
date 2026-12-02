@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>City Playground — 8×8</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<link rel="stylesheet" href="house-city.css">
+<style>
+  :root{
+    --color-background-primary: #ffffff;
+    --color-background-secondary: #f7f7f8;
+    --color-text-primary: #1a1a1a;
+    --color-text-secondary: #5b5b60;
+    --color-text-tertiary: #8b8b90;
+    --color-border-secondary: #e3e3e6;
+    --color-border-tertiary: #ebebee;
+    --border-radius-lg: 12px;
+    --font-mono: "SF Mono", "JetBrains Mono", monospace;
+
+    --text-primary: var(--color-text-primary);
+    --text-secondary: var(--color-text-secondary);
+    --text-muted: var(--color-text-tertiary);
+    --text-accent: #185fa5;
+    --surface-1: var(--color-background-secondary);
+    --surface-2: var(--color-background-primary);
+    --border: var(--color-border-tertiary);
+    --radius: var(--border-radius-lg);
+  }
+
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{
+    margin:0;
+    background:var(--color-background-primary);
+    color:var(--color-text-primary);
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height:1.6;
+    touch-action:manipulation;
+    -webkit-user-select:none;
+    user-select:none;
+    overscroll-behavior:none;
+  }
+  .page{ max-width:900px; margin:0 auto; padding:28px 20px 150px; }
+
+  h1{ font-size:1.3rem; font-weight:600; letter-spacing:-0.01em; margin:0 0 4px; }
+  .subtitle{ font-size:0.9286rem; color:var(--text-secondary); margin:0 0 4px; }
+
+  .sec-div{font-size:0.7857rem;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);display:flex;align-items:center;gap:8px;margin:1.75rem 0 1rem;}
+  .sec-div::before,.sec-div::after{content:'';flex:1;height:.5px;background:var(--border);}
+
+
+
+  .tool-pool{
+    align-items:center;
+  }
+  .tool-pool[hidden], .tool-status[hidden]{ display:none; }
+  button.action-btn{
+    font-family:inherit;
+    font-size:0.8929rem;
+    font-weight:600;
+    padding:7px 16px;
+    border-radius:100px;
+    border:.5px solid var(--border);
+    cursor:pointer;
+    background:var(--surface-2);
+    color:var(--text-secondary);
+  }
+  button.action-btn.active{
+    background:var(--text-accent);
+    color:#fff;
+    border-color:var(--text-accent);
+  }
+
+  .size-label{
+    font-size:0.8929rem;
+    color:var(--text-secondary);
+    align-self:center;
+  }
+  .size-select{
+    font-family:inherit;
+    font-size:0.8929rem;
+    padding:6px 10px;
+    border-radius:8px;
+    border:.5px solid var(--border);
+    background:var(--surface-2);
+    color:var(--text-primary);
+  }
+
+  .pool-heading{
+    font-size:0.7857rem;
+    font-weight:500;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--text-muted);
+    margin:1.5rem 0 10px;
+  }
+  .pool{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    min-height:52px;
+    padding:12px;
+    background:var(--surface-1);
+    border-radius:var(--radius);
+    margin-bottom:.75rem;
+  }
+
+  .chip{
+    width:46px;
+    height:46px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:22px;
+    background:var(--surface-2);
+    border:.5px solid var(--border);
+    border-radius:9px;
+    cursor:grab;
+    touch-action:none;
+    box-shadow:0 1px 2px rgba(0,0,0,0.05);
+    flex-shrink:0;
+  }
+  /* Build-drawer place chips: emoji over a caption, like the hotbar slots.
+     The caption lives only in the drawer — placed buildings are drawn in
+     the SVG from data-symbol and never get it. */
+  .place-chip{
+    width:74px; height:auto; min-height:62px;
+    flex-direction:column; gap:3px;
+    padding:7px 3px 6px;
+  }
+  #placePool{ display:grid; grid-template-columns:repeat(auto-fill, minmax(66px, 1fr)); gap:8px; }
+  #placePool .place-chip{ width:auto; }
+  .place-chip-emoji{ font-size:22px; line-height:1; }
+  .place-chip-name{
+    font-size:0.75rem; font-weight:600; line-height:1.15;
+    color:var(--text-secondary); text-align:center;
+    overflow-wrap:break-word; hyphens:manual;
+  }
+  .place-chip.dragging{ width:46px !important; height:46px !important; min-height:0; padding:0; }
+  .place-chip.dragging .place-chip-name{ display:none; }
+
+  .chip.dragging{
+    position:fixed;
+    z-index:999;
+    pointer-events:none;
+    box-shadow:0 8px 20px rgba(0,0,0,0.18);
+    transform:scale(1.08);
+    cursor:grabbing;
+  }
+
+  .stamp-chip{
+    width:46px;
+    height:46px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:#f4f1ea;
+    border:.5px solid var(--border);
+    border-radius:9px;
+    cursor:grab;
+    touch-action:none;
+    box-shadow:0 1px 2px rgba(0,0,0,0.05);
+    flex-shrink:0;
+    overflow:hidden;
+  }
+  .stamp-chip svg{ width:100%; height:100%; display:block; }
+  .stamp-chip.dragging{
+    position:fixed;
+    z-index:999;
+    pointer-events:none;
+    box-shadow:0 8px 20px rgba(0,0,0,0.18);
+    transform:scale(1.08);
+    cursor:grabbing;
+  }
+
+  .tool-status{
+    font-size:0.8571rem;
+    color:var(--text-accent);
+    margin:-.25rem 0 .75rem;
+  }
+
+
+  /* ═══════════ Hotbar (bottom-center toolbar) + tool drawers ═══════════ */
+
+  .dock{
+    position:fixed; z-index:900;
+    left:50%; bottom:calc(12px + env(safe-area-inset-bottom, 0px));
+    transform:translateX(-50%);
+    display:flex; flex-direction:column; align-items:center; gap:8px;
+    width:max-content; max-width:calc(100vw - 16px);
+    pointer-events:none;            /* only the hotbar and open drawer catch clicks */
+  }
+  .dock > *{ pointer-events:auto; }
+
+  .hotbar{
+    display:flex; align-items:stretch; gap:4px;
+    padding:5px;
+    background:var(--color-background-primary);
+    border:1px solid var(--color-border-secondary);
+    border-radius:14px;
+    box-shadow:0 6px 24px rgba(0,0,0,.18);
+  }
+  .hotbar-divider{ width:1px; margin:6px 3px; background:var(--color-border-secondary); }
+
+  .slot{
+    position:relative;
+    width:clamp(42px, 12vw, 60px);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+    padding:7px 2px 6px;
+    font:inherit; color:var(--text-secondary);
+    background:var(--surface-1);
+    border:1px solid var(--border);
+    border-radius:10px;
+    cursor:pointer;
+    -webkit-appearance:none; appearance:none;
+    transition:background .12s ease, box-shadow .12s ease, color .12s ease;
+  }
+  .slot:hover{ background:var(--surface-2); }
+  .slot:focus-visible{ outline:2px solid var(--slot-accent); outline-offset:2px; }
+  .slot-emoji{ font-size:22px; line-height:1; transition:transform .12s ease; }
+  .slot-word{ font-size:11px; font-weight:600; line-height:1.1; letter-spacing:.01em; }
+  .slot-key{
+    position:absolute; top:2px; left:4px;
+    font-size:9px; font-weight:600; line-height:1; color:var(--text-muted);
+  }
+  .slot.is-active{
+    background:var(--slot-accent-soft);
+    color:var(--slot-accent);
+    box-shadow:inset 0 0 0 2px var(--slot-accent);
+    border-color:transparent;
+  }
+  .slot.is-active .slot-emoji{ transform:translateY(-1px) scale(1.08); }
+  .slot.is-active .slot-key{ color:var(--slot-accent); }
+
+  .drawer{
+    width:min(560px, calc(100vw - 16px));
+    max-height:min(46vh, 420px);
+    overflow-y:auto; overscroll-behavior:contain;
+    padding:10px 14px 14px;
+    background:var(--color-background-primary);
+    border:1px solid var(--color-border-secondary);
+    border-radius:14px;
+    box-shadow:0 6px 24px rgba(0,0,0,.18);
+  }
+  .drawer[hidden]{ display:none; }
+  .drawer-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+  .drawer-title{ font-size:1rem; font-weight:650; margin:0; }
+  .drawer-close{
+    border:0; background:transparent; color:var(--text-secondary);
+    font:22px/1 sans-serif; padding:2px 6px 4px; border-radius:8px; cursor:pointer;
+  }
+  .drawer-close:hover{ background:var(--surface-1); }
+  .drawer-label{ font-size:0.8571rem; font-weight:600; color:var(--text-secondary); margin:8px 0 6px; }
+  .drawer .pool{ margin-bottom:0; padding:10px; }
+  .drawer .tool-pool{ gap:8px; }
+  .brush-row{ display:flex; flex-wrap:wrap; gap:6px; align-items:stretch; }
+  .brush-divider{ width:1px; margin:4px 2px; background:var(--color-border-secondary); }
+  .brush{
+    width:60px; display:flex; flex-direction:column; align-items:center; gap:3px;
+    padding:7px 2px 6px; font:inherit; color:var(--text-secondary);
+    background:var(--surface-1); border:1px solid var(--border); border-radius:10px; cursor:pointer;
+  }
+  .brush:hover{ background:var(--surface-2); }
+  .brush-emoji{ font-size:20px; line-height:1; }
+  @media (max-width:420px){ .brush{ width:54px; } .brush-row{ gap:5px; } }
+  .brush-word{ font-size:0.7857rem; font-weight:600; line-height:1.1; }
+  .brush[aria-checked="true"]{ background:var(--slot-accent-soft); color:var(--slot-accent); box-shadow:inset 0 0 0 2px var(--slot-accent); border-color:transparent; }
+  .drawer-hint{ font-size:0.8571rem; color:var(--text-muted); margin:8px 0 0; line-height:1.45; }
+  .drawer .tool-status{ margin:8px 0 0; color:var(--slot-accent); }
+
+  .chip.is-selected{ box-shadow:0 0 0 2px var(--slot-accent); background:var(--slot-accent-soft); }
+  .stamp-chip.is-selected{ box-shadow:0 0 0 2px var(--slot-accent); }
+  /* active-chip badge on the Build slot; the slot can be dragged from */
+  .slot[data-tool="build"]{ touch-action:none; }
+  .slot-badge{
+    position:absolute; top:-7px; right:-7px;
+    width:22px; height:22px; border-radius:6px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:13px; line-height:1; overflow:hidden;
+    background:var(--color-background-primary);
+    border:1.5px solid var(--slot-accent);
+    box-shadow:0 1px 4px rgba(0,0,0,.18);
+    pointer-events:none;
+  }
+  .slot-badge svg{ width:100%; height:100%; display:block; }
+
+  .size-dialog{
+    border:1px solid var(--color-border-secondary);
+    border-radius:14px;
+    padding:16px 18px 18px;
+    background:var(--color-background-primary);
+    color:var(--color-text-primary);
+    box-shadow:0 12px 40px rgba(0,0,0,.25);
+    width:min(340px, calc(100vw - 32px));
+  }
+  .size-dialog::backdrop{ background:rgba(0,0,0,.34); }
+  .size-dialog h2{ font-size:1.0714rem; font-weight:650; margin:0 0 12px; }
+  .size-grid{ display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; }
+  .options-dialog{ width:min(400px, calc(100vw - 32px)); }
+  .opt-section{ border-top:1px solid var(--color-border-secondary); padding-top:12px; margin-top:12px; }
+  .opt-title{ font-size:0.9286rem; font-weight:650; margin:0 0 8px; color:var(--text-primary); }
+  .opt-note{ font-size:0.8929rem; line-height:1.45; color:var(--text-secondary); margin:0 0 10px; }
+  .opt-check{ display:flex; align-items:center; gap:8px; font-size:0.9286rem; cursor:pointer; }
+  .opt-check input{ width:16px; height:16px; margin:0; accent-color:var(--slot-accent); }
+  .opt-select{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; font-size:0.9286rem; }
+  .opt-select select{ font:inherit; padding:3px 6px; border-radius:6px; border:1px solid var(--color-border-secondary);
+    background:var(--color-background-primary); color:var(--color-text-primary); }
+  .opt-row{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .opt-status{ font-size:0.8929rem; margin:8px 0 0; color:var(--slot-accent); min-height:1em; }
+  .opt-status.is-error{ color:#c62828; }
+  html[data-theme="dark"] .opt-status.is-error{ color:#ef7a7a; }
+  .size-actions{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:16px; }
+  .size-actions .right{ display:flex; gap:8px; }
+  button.action-btn.primary{ background:var(--slot-accent); border-color:var(--slot-accent); color:#fff; }
+  button.action-btn.danger{ color:#c62828; }
+
+  .help-btn{
+    position:fixed; z-index:999; top:106px; right:14px;
+    width:38px; height:38px; border-radius:50%; padding:0;
+    display:flex; align-items:center; justify-content:center;
+    font-size:16px; line-height:1; cursor:pointer;
+    background:var(--color-background-primary);
+    border:1px solid var(--color-border-secondary);
+    box-shadow:0 2px 8px rgba(0,0,0,0.12);
+  }
+  .help-btn:hover{ background:var(--surface-1); }
+  .help-btn:focus-visible{ outline:2px solid var(--slot-accent); outline-offset:2px; }
+  .help-dialog{ width:min(420px, calc(100vw - 32px)); }
+  .help-list{ margin:0; padding-left:1.1em; font-size:0.9643rem; line-height:1.55; color:var(--text-secondary); }
+  .help-list li{ margin-bottom:6px; }
+  .help-list strong{ color:var(--text-primary); font-weight:600; }
+  html[data-theme="dark"] button.action-btn.danger{ color:#ef7a7a; }
+
+  @media (max-width:420px){
+    .slot{ padding:6px 1px 5px; }
+    .slot-emoji{ font-size:19px; }
+    .slot-word{ font-size:10px; }
+    .slot-key{ display:none; }
+  }
+  @media (hover:none){ .slot-key{ display:none; } }
+  @media (prefers-reduced-motion: reduce){
+    .slot, .slot-emoji{ transition:none; }
+  }
+
+  footer{ text-align:center; font-size:0.8571rem; color:var(--text-muted); margin-top:2rem; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <span class="cefr-tag cefr-a1">A1 · Giving Directions</span>
+  <h1>City Playground — 8×8</h1>
+  <p class="subtitle">A free-form map for practicing directions out loud. No scoring — build any city you like!</p>
+
+  <div class="map-wrap">
+    <svg id="mapSvg" viewBox="0 0 480 480" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="map-tools" role="toolbar" aria-label="Map view">
+      <button type="button" id="zoomInBtn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <div class="zoom-pct" id="zoomPct" aria-live="polite">100%</div>
+      <button type="button" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out (−)">−</button>
+      <button type="button" id="zoomFitBtn" aria-label="Show the whole map" title="Show the whole map (0)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16" stroke-width="1.2"/></svg>
+      </button>
+      <button type="button" id="fullBtn" aria-label="Full screen" title="Full screen (F)">
+        <svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        <svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <footer>Free Practice — Giving Directions (A1)</footer>
+</div>
+
+<div class="dock" id="dock">
+
+  <section class="drawer" id="drawer-build" hidden aria-labelledby="drawerTitleBuild">
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="drawerTitleBuild">🏗️ Build</h2>
+      <button type="button" class="drawer-close" aria-label="Hide drawer">×</button>
+    </div>
+    <div class="drawer-label">Places</div>
+    <div class="pool" id="placePool"></div>
+    <div class="drawer-label">Special road tiles</div>
+    <div class="pool" id="stampPool"></div>
+    <p class="drawer-hint">Drag a chip onto the grid, or tap it to drop it in the first empty square.</p>
+  </section>
+
+  <section class="drawer" id="drawer-water" hidden aria-labelledby="drawerTitleWater">
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="drawerTitleWater">🌊 Water &amp; ground</h2>
+      <button type="button" class="drawer-close" aria-label="Hide drawer">×</button>
+    </div>
+    <div class="brush-row" id="brushRow" role="radiogroup" aria-label="Paint">
+      <button type="button" class="brush" data-brush="water" role="radio" aria-checked="true"><span class="brush-emoji" aria-hidden="true">🌊</span><span class="brush-word">Water</span></button>
+      <span class="brush-divider" aria-hidden="true"></span>
+      <button type="button" class="brush" data-brush="grass" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">🟩</span><span class="brush-word">Grass</span></button>
+      <button type="button" class="brush" data-brush="dirt" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">🟫</span><span class="brush-word">Dirt</span></button>
+      <button type="button" class="brush" data-brush="sand" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">🟨</span><span class="brush-word">Sand</span></button>
+      <button type="button" class="brush" data-brush="snow" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">⬜</span><span class="brush-word">Snow</span></button>
+    </div>
+    <p class="drawer-hint">Water makes rivers. Grass, dirt, sand and snow only change the colour of the ground — roads, places and routes stay the same. Drag from a square that already has that colour to erase it.</p>
+  </section>
+
+  <section class="drawer" id="drawer-path" hidden aria-labelledby="drawerTitlePath">
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="drawerTitlePath">🧭 Path</h2>
+      <button type="button" class="drawer-close" aria-label="Hide drawer">×</button>
+    </div>
+    <div class="pool tool-pool" id="pathOptions">
+      <label class="size-label" for="pathColorSelect">Color</label>
+      <select class="size-select" id="pathColorSelect"></select>
+      <button class="action-btn" id="clearPathsBtn">Erase all paths</button>
+    </div>
+    <p class="tool-status" id="pathStatus">Click a place chip to start a route.</p>
+  </section>
+
+  <section class="drawer" id="drawer-label" hidden aria-labelledby="drawerTitleLabel">
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="drawerTitleLabel">🏷️ Label</h2>
+      <button type="button" class="drawer-close" aria-label="Hide drawer">×</button>
+    </div>
+    <div class="pool tool-pool" id="labelOptions">
+      <input type="text" class="size-select" id="labelTextInput" placeholder="Name..." style="flex:1;min-width:140px;">
+      <button class="action-btn" id="labelOrientToggle">↔️ Horizontal</button>
+      <button class="action-btn" id="clearLabelsBtn">Erase all labels</button>
+    </div>
+    <p class="tool-status" id="labelStatus">Type a name, then click a square to place it. Click a placed label to remove it, or drag to move it.</p>
+  </section>
+
+  <section class="drawer" id="drawer-pin" hidden aria-labelledby="drawerTitlePin">
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="drawerTitlePin">📍 Pin</h2>
+      <button type="button" class="drawer-close" aria-label="Hide drawer">×</button>
+    </div>
+    <div class="pool tool-pool">
+      <div id="pinPool" style="display:flex;flex-wrap:wrap;gap:8px;flex:1;"></div>
+      <button class="action-btn" id="clearPinsBtn">Remove all pins</button>
+    </div>
+    <p class="tool-status" id="pinStatus">Pick a color, then tap a place on the map. Tap the same pin again to remove it.</p>
+  </section>
+
+  <nav class="hotbar" id="hotbar" role="toolbar" aria-label="Map tools">
+    <button type="button" class="slot" data-tool="build" aria-pressed="false" aria-controls="drawer-build"><span class="slot-key" aria-hidden="true">1</span><span class="slot-emoji" aria-hidden="true">🏗️</span><span class="slot-word">Build</span></button>
+    <button type="button" class="slot" data-tool="road"  aria-pressed="true"><span class="slot-key" aria-hidden="true">2</span><span class="slot-emoji" aria-hidden="true">🛣️</span><span class="slot-word">Road</span></button>
+    <button type="button" class="slot" data-tool="water" aria-pressed="false" aria-controls="drawer-water"><span class="slot-key" aria-hidden="true">3</span><span class="slot-emoji" aria-hidden="true">🌊</span><span class="slot-word">Water</span></button>
+    <button type="button" class="slot" data-tool="path"  aria-pressed="false" aria-controls="drawer-path"><span class="slot-key" aria-hidden="true">4</span><span class="slot-emoji" aria-hidden="true">🧭</span><span class="slot-word">Path</span></button>
+    <button type="button" class="slot" data-tool="label" aria-pressed="false" aria-controls="drawer-label"><span class="slot-key" aria-hidden="true">5</span><span class="slot-emoji" aria-hidden="true">🏷️</span><span class="slot-word">Label</span></button>
+    <button type="button" class="slot" data-tool="pin"   aria-pressed="false" aria-controls="drawer-pin"><span class="slot-key" aria-hidden="true">6</span><span class="slot-emoji" aria-hidden="true">📍</span><span class="slot-word">Pin</span></button>
+    <span class="hotbar-divider" aria-hidden="true"></span>
+    <button type="button" class="slot" id="optionsSlot" aria-haspopup="dialog" aria-controls="optionsDialog"><span class="slot-key" aria-hidden="true">7</span><span class="slot-emoji" aria-hidden="true">⚙️</span><span class="slot-word">Options</span></button>
+  </nav>
+</div>
+
+<button type="button" class="help-btn" id="helpBtn" aria-haspopup="dialog" aria-controls="helpDialog" aria-label="How to play" title="How to play">❓</button>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+
+<dialog class="size-dialog help-dialog" id="helpDialog" aria-labelledby="helpDialogTitle">
+  <h2 id="helpDialogTitle">❓ How to play</h2>
+  <ul class="help-list">
+    <li>Pick a tool in the toolbar at the bottom, or press <strong>1–7</strong>.</li>
+    <li><strong>🛣️ Road</strong> and <strong>🌊 Water</strong>: click or drag on the map to draw. Drag over it again to erase.</li>
+    <li>In the <strong>🌊 Water</strong> drawer you can also paint the ground: <strong>🟩 grass</strong>, <strong>🟫 dirt</strong>, <strong>🟨 sand</strong> or <strong>⬜ snow</strong>. It only changes the colour.</li>
+    <li>Tap <strong>🛣️ Road</strong> again to switch to <strong>🛤️ Railroad</strong>. Trains only go from one <strong>🚉 train station</strong> to another.</li>
+    <li><strong>🏗️ Build</strong>: drag a place onto the map. Tap it to remove it, or drag it to move it. The last place you picked shows on the Build button — drag from the button to add another one.</li>
+    <li><strong>⚓ Ferry</strong>: put it next to water. Routes can sail from one ferry to another.</li>
+    <li><strong>🚇 Subway</strong>: routes can go from one station to any other station.</li>
+    <li><strong>🧭 Path</strong>, <strong>🏷️ Label</strong> and <strong>📍 Pin</strong> open a drawer with options. Tap the tool again to hide it.</li>
+    <li><strong>🚗 Cars</strong>, <strong>🚌 buses</strong>, vans, <strong>🏍️ motorcycles</strong>, trucks, <strong>🚆 trains</strong> and <strong>🚢 ships</strong> move around by themselves. People 🚶 walk on the sidewalks (and across open ground to places away from the road), cross at the zebra crossings when their signal shows the walking figure, or take a footbridge. Cars park in front of the place they visit (or in a 🅿️ lot next door) while the driver goes in; people hail 🚕 taxis, and wait at 🚏 bus stops for the bus. An ✈️ airport goes beside a <strong>runway</strong> (from the special tiles) at least 3 squares long; runways only run in a straight line. Traffic stops at red <strong>🚦 lights</strong> and at railroad crossings when the red lights flash. Trains obey <strong>rail signals</strong> beside the track (green go, yellow a train is coming, red stop); the signals with a white frame are <strong>chain signals</strong> in front of junctions, and blue on them means only some ways out are free. You can turn it off in <strong>⚙️ Options</strong>.</li>
+    <li><strong>🔍 Zoom</strong>: use <strong>+</strong> and <strong>−</strong> at the top left of the map, the mouse wheel, or pinch with two fingers. To move around, drag with two fingers, with the right mouse button, or hold <strong>Space</strong> and drag. The square button shows the whole map again, and the corner button makes the map full screen (<strong>F</strong>).</li>
+    <li><strong>⚙️ Options</strong>: change the grid size, save your city to a file or open a saved one, or clear the grid.</li>
+  </ul>
+  <div class="size-actions" style="justify-content:flex-end;">
+    <button type="button" class="action-btn primary" id="helpCloseBtn">Got it</button>
+  </div>
+</dialog>
+
+<dialog class="size-dialog options-dialog" id="optionsDialog" aria-labelledby="optionsDialogTitle">
+  <div class="drawer-head">
+    <h2 id="optionsDialogTitle" style="margin:0;">⚙️ Options</h2>
+    <button type="button" class="drawer-close" id="optionsCloseX" aria-label="Close">×</button>
+  </div>
+
+  <section class="opt-section" aria-labelledby="optSizeTitle">
+    <h3 class="opt-title" id="optSizeTitle">Grid size</h3>
+    <div class="size-grid">
+      <label class="size-label" for="colsSelect">Columns</label>
+      <select class="size-select" id="colsSelect"></select>
+      <label class="size-label" for="rowsSelect">Rows</label>
+      <select class="size-select" id="rowsSelect"></select>
+    </div>
+    <div class="opt-row"><button type="button" class="action-btn primary" id="resizeBtn">Apply size</button></div>
+  </section>
+
+  <section class="opt-section" aria-labelledby="optFileTitle">
+    <h3 class="opt-title" id="optFileTitle">Save &amp; open</h3>
+    <p class="opt-note">Save the whole city — size, tiles, places, pins, labels and routes — to a file, or open a file you saved before.</p>
+    <div class="opt-row">
+      <button type="button" class="action-btn" id="saveBtn">💾 Save to file</button>
+      <button type="button" class="action-btn" id="loadBtn">📂 Open file</button>
+      <input type="file" id="loadInput" accept=".json,application/json" hidden>
+    </div>
+    <p class="opt-status" id="fileStatus" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="opt-section" aria-labelledby="optTrafficTitle">
+    <h3 class="opt-title" id="optTrafficTitle">Traffic</h3>
+    <label class="opt-check"><input type="checkbox" id="trafficToggle"> 🚗 Traffic, 🚆 trains, 🚢 ships and 🚦 signals</label>
+    <label class="opt-select">🚦 Junction lights
+      <select id="lightStyle">
+        <option value="mastcount">On a mast arm, with a countdown</option>
+        <option value="post">On a post at the corner</option>
+        <option value="mast">On a mast arm over the lane</option>
+        <option value="span">Hanging from span wires</option>
+        <option value="countdown">With a countdown</option>
+      </select>
+    </label>
+    <p class="opt-note" style="margin-top:6px;">Cars, vans, pickups and motorcycles drive on the right between places and roads at the edge of the map; buses run between the edges and big places like the 🏫 school or 🏥 hospital, and semis only cross from one edge to another. Cars visiting a place park in one of its five spaces (or in a 🅿️ lot next door) while the driver goes in for a while; 🚕 taxis pick up people who hail them, and buses stop at 🚏 bus stops to let people off at the front and on at the back. If you change the streets, they look for another way, or turn round and go back. They stop at red lights and at flashing railroad crossings. Trains run between stations and track at the edge of the map; the track is split into blocks with rail signals, and chain signals (white frame) guard the junctions, so trains never crash or block each other. Planes fly in from off the map, line up with the runway, land and taxi into the ✈️ airport, or taxi out, take off and fly away — small planes need 3 runway squares in a row, big jets 5, and only one plane uses a runway at a time. Ships sail along the water, under bridges, and call at ⚓ ferry terminals; when two meet head-on they both steer to starboard, and they go round ships that are stopped or in the way. It's only decoration.</p>
+  </section>
+
+  <section class="opt-section" aria-labelledby="optStreetTitle">
+    <h3 class="opt-title" id="optStreetTitle">Street names</h3>
+    <label class="opt-check"><input type="checkbox" id="streetNamesToggle"> 🪧 Street and avenue names</label>
+    <p class="opt-note" style="margin-top:6px;">A road along a row is a street (Main St., Oak St., Park Rd.…), a road along a column is an avenue (1st Ave., 2nd Ave.…), written short as on signs: St. Street, Rd. Road, Ln. Lane, Dr. Drive, Blvd. Boulevard, Ave. Avenue. The names follow the roads as you build. They are labels, like the 🏷️ Label tool’s: drag one to move it (then it is saved with the city), tap one to take it away.</p>
+  </section>
+
+  <section class="opt-section" aria-labelledby="optClearTitle">
+    <h3 class="opt-title" id="optClearTitle">Clear</h3>
+    <p class="opt-note">Removes everything on the map, including labels and routes. Save first if you want to keep it.</p>
+    <div class="opt-row"><button type="button" class="action-btn danger" id="clearAllBtn">Clear grid</button></div>
+  </section>
+</dialog>
+
+<script src="house.js"></script>
+<script src="house-city.js"></script>
+</body>
+</html>

@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Backseat Driver — Easy City</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<link rel="stylesheet" href="house-city.css">
+<!-- Backseat Driver -->
+<style>
+  .page{ max-width:760px; padding:20px 14px 40px; }
+
+  /* ── setup ── */
+  .bd-card{ background:var(--surface-2); border:.5px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); padding:16px; margin-bottom:14px; }
+  .bd-step{ display:flex; align-items:center; gap:8px; font-size:1rem; font-weight:700; margin:0 0 4px; }
+  .bd-step .num{ display:inline-flex; align-items:center; justify-content:center; width:1.6rem; height:1.6rem; border-radius:50%; background:var(--color-background-info); color:var(--color-text-info); font-size:.85rem; }
+  .bd-note{ font-size:.8667rem; color:var(--text-secondary); margin:0 0 10px; }
+  .seed-row{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+  #seedInput{ font-family:var(--font-mono); font-size:1.6rem; font-weight:700; letter-spacing:.12em; width:6.4em; text-align:center; padding:6px 10px; border-radius:12px; }
+  .role-row{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
+  .role-btn{ display:flex; flex-direction:column; align-items:center; gap:3px; padding:14px 10px; border-radius:16px; border:2px solid var(--color-border-secondary); background:var(--surface-1); text-align:center; }
+  .role-btn .big{ font-size:2.4rem; line-height:1.1; }
+  .role-btn b{ font-size:1.05rem; }
+  .role-btn span:last-child{ font-size:.8rem; color:var(--text-secondary); font-weight:400; }
+  .role-btn[aria-pressed="true"]{ border-color:var(--text-accent); background:var(--color-background-info); box-shadow:0 0 0 2px var(--text-accent) inset; }
+  .start-row{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:4px; }
+  .primary-btn{ font-size:1.05rem; font-weight:700; padding:10px 26px; background:var(--text-accent); border-color:var(--text-accent); color:#fff; }
+  .primary-btn:hover{ background:var(--text-accent); filter:brightness(1.08); }
+  .primary-btn:disabled{ opacity:.45; cursor:default; filter:none; }
+  #setupHint{ font-size:.8667rem; color:var(--text-secondary); }
+
+  /* ── trip bar ── */
+  .trip-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:10px; font-size:.8667rem; color:var(--text-secondary); }
+  .trip-bar b{ color:var(--text-primary); }
+  .city-code{ font-family:var(--font-mono); font-weight:700; color:var(--text-primary); letter-spacing:.06em; }
+  .stop-step{ display:inline-flex; align-items:center; gap:4px; }
+  .stop-step button{ padding:2px 9px; font-size:.8rem; }
+  .stop-step button:disabled{ opacity:.35; cursor:default; }
+  .role-pill{ font-weight:700; padding:3px 11px; border-radius:20px; background:var(--color-background-info); color:var(--color-text-info); }
+  .trip-bar .spacer{ flex:1; }
+
+  /* ── passenger: the GPS frame ── */
+  .gps{ border-radius:22px; padding:10px; background:#23262d; box-shadow:0 6px 22px rgba(0,0,0,.22); margin-bottom:14px; }
+  .gps-head{ display:flex; align-items:center; gap:12px; padding:4px 6px 10px; color:#fff; }
+  .gps-emoji{ font-size:2.4rem; line-height:1; background:#fff; border-radius:14px; width:3.3rem; height:3.3rem; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+  .gps-words{ display:flex; flex-direction:column; line-height:1.25; }
+  .gps-small{ font-size:.8rem; color:#aab3c2; text-transform:uppercase; letter-spacing:.05em; font-weight:600; }
+  .gps-words b{ font-size:1.35rem; }
+  .gps .map-wrap{ margin:0; border:0; border-radius:14px; overflow:hidden; background:#8bc76b; }
+  .gps-foot{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 4px 2px; }
+  .gps-turns{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; flex:1 1 220px; }
+  .turn-chip{ display:inline-flex; flex-direction:column; align-items:center; gap:3px; line-height:1; background:#363b45; color:#fff; border-radius:10px; padding:6px 8px; }
+  .turn-icon{ display:inline-flex; align-items:center; gap:2px; font-size:1.3rem; }
+  .turn-street{ font-size:.68rem; font-weight:700; white-space:nowrap; background:#1f6f43; color:#fff; border-radius:3px; padding:2px 4px; }
+  .turn-chip.place{ background:#fff; }
+  .turn-chip.dest{ box-shadow:0 0 0 2px #4da3ff; }
+  .turn-chip small{ font-size:.85rem; }
+  .turn-sep{ color:#7d8696; font-weight:700; }
+  .gps-btns{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .arrived-btn{ font-size:1.05rem; font-weight:700; padding:10px 18px; background:#2f9e44; border-color:#2f9e44; color:#fff; }
+  .arrived-btn:hover{ background:#2b8a3e; }
+  .names-check{ display:inline-flex; align-items:center; gap:5px; font-size:.8rem; color:#c8cfdb; }
+  .place-name{ font-size:10px; font-weight:700; fill:#1a1a1a; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round; font-family:var(--font-sans); }
+  body.names-off #nameLayer{ display:none; }
+  .dest-ring{ fill:none; stroke:#ff3b30; stroke-width:3; animation:ring 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
+  @keyframes ring{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.35; transform:scale(1.12); } }
+  .leg-start{ font-size:20px; }
+
+  /* ── driver: windscreen + dashboard ── */
+  .windscreen{ border-radius:22px 22px 10px 10px; padding:8px; background:#2b2f37; margin-bottom:0; }
+  .windscreen .map-wrap{ margin:0; border:0; border-radius:16px 16px 6px 6px; overflow:hidden; }
+  .dash{ display:grid; grid-template-columns:1fr auto; gap:12px; align-items:center; background:#2b2f37; color:#fff; border-radius:10px 10px 22px 22px; padding:12px 14px 16px; margin-bottom:14px;
+    touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .steer{ display:grid; grid-template-columns:auto auto auto; grid-template-rows:auto auto; align-items:center; justify-content:center; gap:6px 10px; }
+  .sig-btn{ width:64px; height:64px; border-radius:50%; font-size:1.8rem; padding:0; background:#3a3f4a; border:2px solid #555c6a; color:#fff; touch-action:manipulation; }
+  .sig-btn:hover{ background:#444a57; }
+  .sig-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; animation:blink .8s steps(1) infinite; }
+  @keyframes blink{ 50%{ background:#8a5a00; } }
+  .wheel-wrap{ grid-row:1 / span 2; grid-column:2; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  #wheel{ width:92px; height:92px; transition:transform .25s ease; }
+  #wheel.live{ transition:none; }     /* free driving: the wheel follows the steering frame by frame */
+  .steer-extra{ grid-column:1 / span 3; justify-self:center; display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .uturn-btn{ font-size:.9rem; font-weight:700; padding:6px 14px; background:#3a3f4a; border-color:#555c6a; color:#fff; }
+  .uturn-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; }
+  .speed{ display:flex; gap:3px; align-items:flex-end; height:16px; }
+  .speed i{ display:block; width:8px; border-radius:2px; background:#48505e; }
+  .speed i:nth-child(1){ height:5px; } .speed i:nth-child(2){ height:7px; } .speed i:nth-child(3){ height:9px; }
+  .speed i:nth-child(4){ height:11px; } .speed i:nth-child(5){ height:13px; } .speed i:nth-child(6){ height:16px; }
+  .speed i.on{ background:#51cf66; }
+  .speed i.on:nth-child(n+5){ background:#fcc419; }
+  .pedals{ display:flex; gap:10px; align-items:flex-end; }
+  .pedal{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border-radius:16px; font-weight:700; color:#fff; padding:0; touch-action:none; }
+  .pedal .pe{ font-size:1.9rem; line-height:1; }
+  .pedal span:last-child{ font-size:.8rem; }
+  #brakeBtn{ width:78px; height:78px; background:#c92a2a; border:2px solid #ff8787; }
+  #revBtn{ width:64px; height:64px; background:#495057; border:2px solid #adb5bd; }
+  #revBtn .pe{ font-size:1.5rem; }
+  .speed.back i.on{ background:#f8f9fa; }
+  .uturn-btn.mode-btn[aria-pressed="true"]{ background:#7048e8; border-color:#b197fc; }
+  .dash.free #sigU{ display:none; }
+  .dash.free .sig-btn[aria-pressed="true"]{ animation:none; background:#7048e8; border-color:#b197fc; }
+  #gasBtn{ width:78px; height:112px; background:#2b8a3e; border:2px solid #8ce99a; }
+  .pedal.down{ transform:scale(.94); filter:brightness(1.25); }
+  .dash.ask .sig-btn:not([aria-pressed="true"]){ animation:askme 1s ease-in-out infinite; }
+  @keyframes askme{ 50%{ box-shadow:0 0 0 6px rgba(255,212,59,.55); } }
+  .ask-note{ display:none; grid-column:1 / -1; text-align:center; font-weight:700; color:#ffd43b; font-size:.95rem; margin-top:-4px; }
+  .dash.ask .ask-note{ display:block; }
+  .way-line{ fill:none; stroke:#ffd43b; stroke-width:2.6; stroke-linecap:round; stroke-dasharray:0.1 5; filter:drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+  .way-ask circle{ fill:#ffd43b; stroke:#5c4400; stroke-width:1; }
+  .way-ask text{ font-size:9px; font-weight:800; fill:#3b2c00; font-family:var(--font-sans); }
+  .blinker{ fill:#7a5a14; }
+  .blinker.on{ fill:#ffb300; }
+  #driverStop{ font-size:.9333rem; margin:0 0 10px; }
+  .keys-note{ font-size:.75rem; color:var(--text-muted); margin:-6px 0 12px; }
+  @media (pointer:coarse){ .keys-note{ display:none; } }
+  @media (max-width:420px){
+    .sig-btn{ width:54px; height:54px; font-size:1.5rem; }
+    #wheel{ width:70px; height:70px; }
+    #brakeBtn{ width:66px; height:66px; } #gasBtn{ width:66px; height:96px; } #revBtn{ width:54px; height:54px; }
+    .pedals{ gap:6px; }
+  }
+  @media (max-width:440px){
+    .dash{ grid-template-columns:1fr; }
+    .pedals{ justify-content:center; }
+  }
+
+  body:not([data-role="driver"]) .for-driver, body:not([data-role="passenger"]) .for-passenger{ display:none !important; }
+
+  /* ── finish, toast, help ── */
+  .finish{ text-align:center; background:var(--good-bg); border:1px solid var(--color-border-success); color:var(--good); border-radius:var(--border-radius-lg); padding:14px; margin-bottom:14px; }
+  .finish b{ font-size:1.15rem; display:block; margin-bottom:8px; }
+  .finish .row{ display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  #toast{ position:fixed; left:50%; top:18px; transform:translate(-50%, -140%); z-index:1200; background:var(--surface-2); color:var(--text-primary);
+    border:1px solid var(--border); border-radius:999px; box-shadow:0 8px 22px rgba(0,0,0,.2); padding:9px 18px; font-weight:700; font-size:1rem;
+    transition:transform .3s ease, opacity .3s ease; opacity:0; pointer-events:none; max-width:calc(100vw - 24px); text-align:center; }
+  #toast.show{ transform:translate(-50%, 0); opacity:1; }
+  .phrases{ margin-top:0; }
+  .phrases summary{ font-weight:600; }
+  .phrase-cols{ display:grid; grid-template-columns:1fr 1fr; gap:4px 18px; padding:10px 14px 12px; }
+  .phrase-cols h3{ grid-column:auto; font-size:.8rem; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); margin:.4rem 0 .1rem; }
+  .phrase-cols ul{ margin:0; padding-left:1.1rem; font-size:.9rem; line-height:1.6; }
+  @media (max-width:520px){ .phrase-cols{ grid-template-columns:1fr; } }
+  .how{ font-size:.9rem; margin:0; padding-left:1.2rem; line-height:1.6; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+
+  <span class="cefr-tag cefr-a1">A1 · Giving Directions</span>
+  <h1>🚗 Backseat Driver — Easy City</h1>
+  <p class="subtitle">Work in pairs. One student drives. The other student has the map and gives directions.</p>
+
+  <!-- ═════ SETUP ═════ -->
+  <section id="setup">
+    <div class="bd-card">
+      <p class="bd-step"><span class="num">1</span> City number</p>
+      <p class="bd-note">You and your partner need the <b>same</b> number. One of you presses 🎲 and says the number. The other writes it.</p>
+      <div class="seed-row">
+        <input type="text" id="seedInput" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="City number">
+        <button type="button" id="newSeedBtn">🎲 New city</button>
+      </div>
+    </div>
+
+    <div class="bd-card">
+      <p class="bd-step"><span class="num">2</span> Who are you?</p>
+      <div class="role-row">
+        <button type="button" class="role-btn" data-role="driver" aria-pressed="false"><span class="big">🚗</span><b>Driver</b><span>You drive the car. Listen to your partner.</span></button>
+        <button type="button" class="role-btn" data-role="passenger" aria-pressed="false"><span class="big">🧭</span><b>Passenger</b><span>You have the map. Tell the driver where to go.</span></button>
+      </div>
+      <div class="start-row">
+        <button type="button" class="primary-btn" id="startBtn" disabled>Start ▶</button>
+        <span id="setupHint" role="status"></span>
+      </div>
+    </div>
+
+    <div class="bd-card">
+      <p class="bd-step">How to play</p>
+      <ol class="how">
+        <li>The car starts at home 🏡. There are 6 stops.</li>
+        <li><b>Passenger:</b> look at the map. Tell the driver the way: <i>“Go straight. Turn left at the bank. Turn right onto Oak Street.”</i></li>
+        <li><b>Driver:</b> listen and drive. Ask questions: <i>“Left or right?”</i></li>
+        <li>Stop next to the place. The passenger presses <b>✅ We’re here!</b></li>
+        <li><b>Driver:</b> want more? Press <b>🛟 Driver assist</b> to change to <b>🎮 Free driving</b>: you steer the car yourself.</li>
+        <li>Then go to the next stop. The last stop is home!</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ═════ GAME ═════ -->
+  <section id="game" hidden>
+    <div class="trip-bar">
+      <span>🏙️ City <span class="city-code" id="cityCode"></span></span>
+      <span class="stop-step">Stop
+        <button type="button" id="legPrev" aria-label="Back one stop" title="Back one stop">◀</button>
+        <b><span id="stopNow">1</span> / <span id="stopTotal">6</span></b>
+        <button type="button" id="legNext" aria-label="Next stop" title="Next stop">▶</button>
+      </span>
+      <span class="role-pill" id="rolePill"></span>
+      <span class="spacer"></span>
+      <button type="button" id="changeBtn">⚙️ Change</button>
+    </div>
+
+    <div class="finish" id="finish" hidden>
+      <b>🎉 Well done! You finished the trip.</b>
+      <div class="row">
+        <button type="button" id="againBtn">🔁 Same city again</button>
+        <button type="button" id="newTripBtn">🎲 New city</button>
+      </div>
+    </div>
+
+    <p id="driverStop" class="for-driver"></p>
+    <p class="keys-note for-driver" id="keysNote">Keyboard: ↑ gas · ↓ brake · S reverse · ← → turn · U U-turn · F free driving · M my way</p>
+
+    <div class="gps for-passenger" data-dict="off">
+      <div class="gps-head" id="gpsDest"></div>
+      <div class="map-slot" id="gpsMapSlot"></div>
+      <div class="gps-foot">
+        <div class="gps-turns" id="gpsTurns" aria-label="The way"></div>
+        <div class="gps-btns">
+          <label class="names-check"><input type="checkbox" id="namesToggle" checked> 🏷️ Names</label>
+          <button type="button" class="arrived-btn" id="arrivedBtn">✅ We’re here!</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="windscreen for-driver" id="driverMapSlot" data-dict="off"></div>
+
+    <div class="map-wrap" id="mapWrap" data-dict="off">
+      <svg id="mapSvg" viewBox="0 0 480 480" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="map-tools" role="toolbar" aria-label="Map view">
+        <button type="button" id="zoomInBtn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+        <div class="zoom-pct" id="zoomPct" aria-live="polite">100%</div>
+        <button type="button" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <button type="button" id="zoomFitBtn" aria-label="Show the whole map" title="Show the whole map (0)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16" stroke-width="1.2"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="dash for-driver" id="dash" data-dict="off">
+      <div class="steer">
+        <button type="button" class="sig-btn" id="sigL" aria-pressed="false" aria-label="Turn left at the next corner" title="Turn left (←)">⬅️</button>
+        <div class="wheel-wrap">
+          <svg id="wheel" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="42" fill="none" stroke="#e9ecef" stroke-width="9"/>
+            <circle cx="50" cy="50" r="11" fill="#e9ecef"/>
+            <path d="M50 50 L12 44 M50 50 L88 44 M50 50 L50 91" stroke="#e9ecef" stroke-width="8" stroke-linecap="round"/>
+            <circle cx="50" cy="9" r="4" fill="#f59f00"/>
+          </svg>
+          <div class="speed" id="speedBars" aria-hidden="true"></div>
+        </div>
+        <button type="button" class="sig-btn" id="sigR" aria-pressed="false" aria-label="Turn right at the next corner" title="Turn right (→)">➡️</button>
+        <div class="steer-extra">
+          <button type="button" class="uturn-btn" id="sigU" aria-pressed="false" title="U-turn (U)">↩️ U-turn</button>
+          <button type="button" class="uturn-btn" id="wayBtn" aria-pressed="true" title="Show where the car is going: a dotted line over the next two squares (M)">👣 My way</button>
+          <button type="button" class="uturn-btn mode-btn" id="modeBtn" aria-pressed="false">🛟 Driver assist</button>
+        </div>
+      </div>
+      <div class="pedals">
+        <button type="button" class="pedal" id="revBtn" aria-label="Reverse: back up" title="Reverse: hold to back up (S)"><span class="pe">⏪</span><span>Reverse</span></button>
+        <button type="button" class="pedal" id="brakeBtn" aria-label="Brake"><span class="pe">🛑</span><span>Brake</span></button>
+        <button type="button" class="pedal" id="gasBtn" aria-label="Gas"><span class="pe">⛽</span><span>Gas</span></button>
+      </div>
+      <div class="ask-note">⬅️ Left or right? ➡️</div>
+    </div>
+
+    <details class="phrases">
+      <summary>💬 Useful language</summary>
+      <div class="phrase-cols">
+        <div>
+          <h3>🧭 Passenger</h3>
+          <ul>
+            <li>Go straight.</li>
+            <li>Turn left. / Turn right.</li>
+            <li>Turn left at the bank.</li>
+            <li>Turn right onto Oak Street.</li>
+            <li>Go along First Avenue.</li>
+            <li>Take the first / second right.</li>
+            <li>Go past the school.</li>
+            <li>At the end of the road, turn left.</li>
+            <li>Make a U-turn.</li>
+            <li>Back up! / Reverse a little.</li>
+            <li>Slow down! / Stop here!</li>
+            <li>It’s on your left / right.</li>
+            <li>It’s on Main Street.</li>
+            <li>It’s on the corner of Oak Street and Second Avenue.</li>
+            <li>It’s next to the park.</li>
+            <li>It’s opposite the café.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>🚗 Driver</h3>
+          <ul>
+            <li>Where now?</li>
+            <li>Left or right?</li>
+            <li>Here? / Is it here?</li>
+            <li>Straight on?</li>
+            <li>Which street?</li>
+            <li>Sorry, can you say that again?</li>
+            <li>I see a bank. What now?</li>
+          </ul>
+          <h3>🪧 Street names</h3>
+          <ul>
+            <li>St. = Street · Rd. = Road · Ln. = Lane</li>
+            <li>Dr. = Drive · Blvd. = Boulevard · Ave. = Avenue</li>
+            <li>1st Ave. = First Avenue · 2nd = second · 3rd = third · 4th = fourth</li>
+          </ul>
+          <h3>🏙️ Places</h3>
+          <ul>
+            <li>🏫 school · 🍞 bakery · 🌳 park · 🏦 bank</li>
+            <li>☕ café · 💊 pharmacy · 🏥 hospital</li>
+            <li>🧸 toy store · 👟 shoe store · 🐶 pet shop</li>
+            <li>🍦 ice cream shop · ⛪ church · 🏠 house</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <footer>Free Practice — Giving Directions (A1) · Backseat Driver, easy city</footer>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+
+<script src="house.js"></script>
+<script>
+  // the city map only: no editing tools, no traffic, street names on, and the page keeps its own title
+  window.HouseCityConfig = { editor: false, retitle: false, traffic: false, streetNames: true };
+</script>
+<script src="house-city.js"></script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   BACKSEAT DRIVER — the game, on top of house-city.js (the City Playground
+   engine, shared with the playground).
+
+   The engine draws the tiles and the street names, keeps the grid and knows
+   the road geometry. This script only
+     · turns a city number into a city (generateCity), the same on every device,
+     · loads it with the engine's own loadCity(),
+     · gives the driver a car with pedals and indicators, and
+     · gives the passenger a GPS: the route to the next stop.
+   The two students are on two screens, so nothing is sent between them: the
+   same city number gives both the same streets, the same places and the same
+   stops in the same order. The ◀ ▶ beside "Stop 2 of 6" puts a screen back in
+   step if one of them gets ahead.
+
+   Levels: this file is the EASY city (8×8, plain roads, no traffic, places with
+   easy names). Medium (12×12) and hard (16×16) only need a new LEVEL object —
+   size, places and how many roads to take away — and later the extra tiles.
+   ══════════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  const LEVEL = {
+    key: 'easy', size: 8, salt: 0x0E45E,
+    nPlaces: 9,            // places on the map with a name
+    nStops: 5,             // stops before going back home
+    minLeg: 4,             // a leg is at least this many road squares long
+    dropStub: 0.55,        // chance a road running off the map is taken away
+    dropInner: 0.22,       // chance a stretch between two crossings is taken away
+    maxEmpty: 0.16,        // at most this much of the map far from any road
+    minJunctions: 4,
+    fillerChance: 0.6,     // houses and offices on the other roadside squares
+    home: ['🏡', 'home'],
+    fillers: ['🏠', '🏢'],
+    places: [
+      ['🏫', 'school'], ['🍞', 'bakery'], ['🌳', 'park'], ['🏦', 'bank'],
+      ['☕', 'café'], ['💊', 'pharmacy'], ['🏥', 'hospital'], ['🧸', 'toy store'],
+      ['👟', 'shoe store'], ['🍦', 'ice cream shop'], ['🐶', 'pet shop'], ['⛪', 'church']
+    ]
+  };
+
+  /* ═══════════════ CITY GENERATOR (seed → the same city on every device) ═══════════════
+     Everything here is worked out from the city number alone, with its own
+     random-number generator (never Math.random), so the driver's screen and the
+     passenger's screen build exactly the same streets, places and stops. */
+  const DIRS4 = ['N', 'E', 'S', 'W'];
+  const DV = { N: [-1, 0], S: [1, 0], E: [0, 1], W: [0, -1] };
+  const BACK = { N: 'S', S: 'N', E: 'W', W: 'E' };
+  const TO_LEFT = { N: 'W', W: 'S', S: 'E', E: 'N' };
+  const TO_RIGHT = { N: 'E', E: 'S', S: 'W', W: 'N' };
+
+  function makeRng(seed) {           // mulberry32
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function shuffled(arr, rand) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
+
+  // Road lines across the map: 1–2 squares in from the edge, then every 3rd or
+  // 4th square, so each block is one or two places deep and every place in a
+  // block touches a road.
+  function roadLines(rand, n) {
+    const out = [];
+    let p = 1 + Math.floor(rand() * 2);
+    while (p <= n - 2) { out.push(p); p += 2 + Math.floor(rand() * 2); }
+    return out;
+  }
+
+  function makeGeo(n) {
+    const K = (r, c) => r * n + c;
+    const RC = k => [Math.floor(k / n), k % n];
+    const inside = (r, c) => r >= 0 && r < n && c >= 0 && c < n;
+    const nbrs = (road, k) => { const [r, c] = RC(k); return DIRS4.filter(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return inside(rr, cc) && road.has(K(rr, cc)); }); };
+    return { n, K, RC, inside, nbrs };
+  }
+
+  // Shortest drive from one place to another: from any road square beside
+  // `from` to any road square beside `to`. A turn costs a little extra, so of
+  // two equally short ways the one with fewer turns wins. No U-turns.
+  function routeBetween(geo, road, from, to) {
+    const { K, RC, inside } = geo;
+    const side = p => DIRS4.map(d => [p.r + DV[d][0], p.c + DV[d][1]]).filter(([r, c]) => inside(r, c) && road.has(K(r, c))).map(([r, c]) => K(r, c));
+    const starts = side(from), goals = new Set(side(to));
+    if (!starts.length || !goals.size) return null;
+    const dist = new Map(), prev = new Map(), done = new Set(), open = [];
+    const sk = (k, d) => k + ':' + d;
+    starts.forEach(k => { dist.set(sk(k, '-'), 0); open.push([k, '-']); });
+    let best = null;
+    while (open.length) {
+      let bi = 0;
+      for (let i = 1; i < open.length; i++) if (dist.get(sk(...open[i])) < dist.get(sk(...open[bi]))) bi = i;
+      const [k, d] = open.splice(bi, 1)[0];
+      const key = sk(k, d);
+      if (done.has(key)) continue;
+      done.add(key);
+      if (goals.has(k)) { best = key; break; }
+      const [r, c] = RC(k);
+      DIRS4.forEach(nd => {
+        if (d !== '-' && nd === BACK[d]) return;
+        const rr = r + DV[nd][0], cc = c + DV[nd][1];
+        if (!inside(rr, cc) || !road.has(K(rr, cc))) return;
+        const nk = sk(K(rr, cc), nd), cost = dist.get(key) + 1 + (d !== '-' && nd !== d ? 0.6 : 0);
+        if (!dist.has(nk) || cost < dist.get(nk) - 1e-9) { dist.set(nk, cost); prev.set(nk, key); open.push([K(rr, cc), nd]); }
+      });
+    }
+    if (!best) return null;
+    const path = [];
+    for (let s = best; s; s = prev.get(s)) path.unshift(Number(s.split(':')[0]));
+    return path.map(k => { const [r, c] = RC(k); return { r, c }; });
+  }
+
+  function connected(geo, road) {
+    if (!road.size) return false;
+    const first = road.values().next().value, seen = new Set([first]), q = [first];
+    while (q.length) {
+      const k = q.pop(), [r, c] = geo.RC(k);
+      geo.nbrs(road, k).forEach(d => { const nk = geo.K(r + DV[d][0], c + DV[d][1]); if (!seen.has(nk)) { seen.add(nk); q.push(nk); } });
+    }
+    return seen.size === road.size;
+  }
+
+  function generateCity(seedNum, L) {
+    const rand = makeRng((seedNum * 2654435761) ^ L.salt);
+    const n = L.size, geo = makeGeo(n), { K, RC } = geo;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const rows = roadLines(rand, n), cols = roadLines(rand, n);
+      let road = new Set();
+      rows.forEach(r => { for (let c = 0; c < n; c++) road.add(K(r, c)); });
+      cols.forEach(c => { for (let r = 0; r < n; r++) road.add(K(r, c)); });
+
+      // the stretches of road between crossings (and from the last crossing to the edge)
+      const segs = [];
+      const cut = (line, across, horiz) => {
+        const br = [-1].concat(across, [n]);
+        for (let i = 0; i < br.length - 1; i++) {
+          const a = br[i] + 1, b = br[i + 1] - 1;
+          if (a > b) continue;
+          const cells = [];
+          for (let j = a; j <= b; j++) cells.push(horiz ? K(line, j) : K(j, line));
+          segs.push({ cells, stub: br[i] === -1 || br[i + 1] === n });
+        }
+      };
+      rows.forEach(r => cut(r, cols, true));
+      cols.forEach(c => cut(c, rows, false));
+
+      // take some stretches away for corners, T-junctions and dead ends,
+      // as long as every road still joins up
+      shuffled(segs, rand).forEach(s => {
+        if (rand() >= (s.stub ? L.dropStub : L.dropInner)) return;
+        const trial = new Set(road);
+        s.cells.forEach(k => trial.delete(k));
+        let changed = true;
+        while (changed) { changed = false; trial.forEach(k => { if (!geo.nbrs(trial, k).length) { trial.delete(k); changed = true; } }); }
+        if (trial.size >= n * 2 && connected(geo, trial)) road = trial;
+      });
+
+      // places go on squares beside a road
+      const cand = [];
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        if (road.has(K(r, c))) continue;
+        if (DIRS4.some(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return geo.inside(rr, cc) && road.has(K(rr, cc)); })) cand.push({ r, c });
+      }
+      if (cand.length < L.nPlaces + 6) continue;
+      // not too much empty land: most squares should be a road or beside one
+      if (n * n - road.size - cand.length > n * n * L.maxEmpty) continue;
+      // and some real junctions to give directions at
+      if ([...road].filter(k => geo.nbrs(road, k).length >= 3).length < L.minJunctions) continue;
+      const spots = shuffled(cand, rand);
+      const home = Object.assign({ sym: L.home[0], name: L.home[1], home: true }, spots[0]);
+      const places = shuffled(L.places, rand).slice(0, L.nPlaces).map((p, i) => Object.assign({ sym: p[0], name: p[1] }, spots[i + 1]));
+      const fillers = [];
+      spots.slice(L.nPlaces + 1).forEach(s => { const x = rand(); if (x < L.fillerChance) fillers.push(Object.assign({ sym: x < L.fillerChance * 0.75 ? L.fillers[0] : L.fillers[1] }, s)); });
+
+      // the stops: a different place each time, never just next door
+      const stops = [];
+      let cur = home, ok = true, pool = places.slice();
+      for (let i = 0; i < L.nStops; i++) {
+        const order = shuffled(pool, rand);
+        let pickP = null;
+        for (const p of order) { const rt = routeBetween(geo, road, cur, p); if (rt && rt.length >= L.minLeg) { pickP = p; break; } }
+        if (!pickP) pickP = order.find(p => routeBetween(geo, road, cur, p));
+        if (!pickP) { ok = false; break; }
+        stops.push(pickP); pool = pool.filter(p => p !== pickP); cur = pickP;
+      }
+      if (!ok) continue;
+      stops.push(home);                                   // …and back home at the end
+      const legs = stops.map((s, i) => routeBetween(geo, road, i ? stops[i - 1] : home, s));
+      if (legs.some(l => !l || l.length < 1)) continue;
+      const r0 = legs[0], a = r0[0], b = r0[1] || r0[0];
+      const startDir = b.r < a.r ? 'N' : b.r > a.r ? 'S' : b.c > a.c ? 'E' : b.c < a.c ? 'W' : DIRS4.find(d => road.has(K(a.r + DV[d][0], a.c + DV[d][1]))) || 'E';
+      return {
+        n, road: [...road].map(k => { const [r, c] = RC(k); return { r, c }; }),
+        home, places, fillers, stops, legs, start: { r: a.r, c: a.c, dir: startDir }
+      };
+    }
+    return null;
+  }
+
+  // What the GPS shows for a leg: where it starts, the turns in order, and
+  // which side the place is on. Each step says which square it is on and which
+  // way the car is going there, so the page can look up the street name.
+  function legManeuvers(leg, dest) {
+    const dirs = [];
+    for (let i = 1; i < leg.length; i++) {
+      const a = leg[i - 1], b = leg[i];
+      dirs.push(b.r < a.r ? 'N' : b.r > a.r ? 'S' : b.c > a.c ? 'E' : 'W');
+    }
+    const axis = d => (d === 'E' || d === 'W') ? 'EW' : 'NS';
+    const turns = [];
+    for (let i = 1; i < dirs.length; i++) {
+      const t = dirs[i] === TO_LEFT[dirs[i - 1]] ? 'L' : dirs[i] === TO_RIGHT[dirs[i - 1]] ? 'R' : null;
+      if (t) turns.push({ t, at: leg[i + 1], axis: axis(dirs[i]) });     // the road turned onto
+    }
+    let side = null;
+    const last = leg[leg.length - 1], d = dirs[dirs.length - 1];
+    if (d) {
+      const toDest = dest.r < last.r ? 'N' : dest.r > last.r ? 'S' : dest.c > last.c ? 'E' : 'W';
+      side = toDest === TO_LEFT[d] ? 'L' : toDest === TO_RIGHT[d] ? 'R' : 'A';
+    }
+    return { turns, side, first: dirs[0] ? { at: leg[0], axis: axis(dirs[0]) } : null, lastRoad: d ? { at: last, axis: axis(d) } : null };
+  }
+
+
+  // (the engine is set up by HouseCityConfig on the page: a map only, no traffic, street names on)
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const the = p => p.home ? 'home' : 'the ' + p.name;
+
+  /* ═══════════════ state ═══════════════ */
+  const S = { seed: null, role: null, city: null, leg: 0, screen: 'setup' };
+
+  function seedText(n) { const s = String(n).padStart(6, '0'); return s.slice(0, 3) + ' ' + s.slice(3); }
+  function parseSeed(t) { const d = String(t || '').replace(/\D/g, ''); return d.length === 6 ? Number(d) : null; }
+  function randomSeed() { return Math.floor(Math.random() * 1000000); }
+
+  /* ═══════════════ setup screen ═══════════════ */
+  const seedInput = $('seedInput'), startBtn = $('startBtn');
+  function setSeedField(n) { seedInput.value = seedText(n); checkSetup(); }
+  seedInput.addEventListener('input', () => {
+    const d = seedInput.value.replace(/\D/g, '').slice(0, 6);
+    seedInput.value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d;
+    checkSetup();
+  });
+  $('newSeedBtn').addEventListener('click', () => setSeedField(randomSeed()));
+  document.querySelectorAll('.role-btn').forEach(b => b.addEventListener('click', () => {
+    S.role = b.dataset.role;
+    document.querySelectorAll('.role-btn').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    checkSetup();
+  }));
+  function checkSetup() {
+    const ok = parseSeed(seedInput.value) != null && !!S.role;
+    startBtn.disabled = !ok;
+    $('setupHint').textContent = parseSeed(seedInput.value) == null ? 'Write 6 numbers, or press 🎲.' : !S.role ? 'Choose: driver or passenger.' : 'Ready!';
+  }
+  startBtn.addEventListener('click', () => {
+    const n = parseSeed(seedInput.value);
+    if (n == null || !S.role) return;
+    startGame(n, S.role, 0);
+  });
+  $('changeBtn').addEventListener('click', showSetup);
+
+  function showSetup() {
+    S.screen = 'setup';
+    stopDriving();
+    $('setup').hidden = false; $('game').hidden = true;
+    if (S.seed != null) seedInput.value = seedText(S.seed);
+    document.querySelectorAll('.role-btn').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.role === S.role)));
+    checkSetup();
+    window.scrollTo(0, 0);
+  }
+
+  /* ═══════════════ starting a trip ═══════════════ */
+  function startGame(seed, role, leg) {
+    const city = generateCity(seed, LEVEL);
+    if (!city) { $('setupHint').textContent = 'Sorry, try another number.'; return; }
+    S.seed = seed; S.role = role; S.city = city; S.leg = leg || 0; S.screen = 'game';
+    try { history.replaceState(null, '', '#city=' + String(seed).padStart(6, '0') + '&role=' + role); } catch (e) { /* file:// or sandbox */ }
+
+    // the engine's own city format
+    const cells = [];
+    city.road.forEach(p => cells.push({ r: p.r, c: p.c, kind: 'road' }));
+    city.places.concat(city.fillers, [city.home]).forEach(p => cells.push({ r: p.r, c: p.c, kind: 'building', symbol: p.sym }));
+    // street names from the city number too: streets get names in a shuffled
+    // order, avenues are numbered from the left (1st Ave., 2nd Ave.…)
+    const words = shuffled(STREET_NAMES, makeRng(seed ^ 0x5717EE7));
+    HouseCity.setStreetNamer((kind, n) => kind === 'street' ? words[n % words.length] : AVENUE_NAMES[n % AVENUE_NAMES.length]);
+    loadCity({ cols: city.n, rows: city.n, cells, labels: [], paths: [], terrain: [] });
+    HouseCity.redrawStreetNames();
+
+    $('setup').hidden = true; $('game').hidden = false;
+    document.body.dataset.role = role;
+    $(role === 'driver' ? 'driverMapSlot' : 'gpsMapSlot').appendChild($('mapWrap'));
+    $('cityCode').textContent = seedText(seed);
+    $('rolePill').textContent = role === 'driver' ? '🚗 Driver' : '🧭 Passenger';
+    $('stopTotal').textContent = city.stops.length;
+
+    if (role === 'driver') {
+      mapView.z = 2.4; applyMapView();
+      startDriving();
+    } else {
+      stopDriving();
+      mapView.z = 1; applyMapView();
+      drawNames();
+    }
+    showLeg();
+    window.scrollTo(0, 0);
+  }
+
+  // ◀ ▶: put this screen back in step with the partner's
+  $('legPrev').addEventListener('click', () => setLeg(S.leg - 1));
+  $('legNext').addEventListener('click', () => setLeg(S.leg + 1));
+  function setLeg(i) {
+    if (!S.city) return;
+    S.leg = Math.max(0, Math.min(S.city.stops.length, i));
+    showLeg();
+  }
+
+  function showLeg() {
+    const city = S.city, done = S.leg >= city.stops.length;
+    $('stopNow').textContent = Math.min(S.leg + 1, city.stops.length);
+    $('legPrev').disabled = S.leg <= 0;
+    $('legNext').disabled = done;
+    $('finish').hidden = !done;
+    document.body.classList.toggle('trip-done', done);
+    if (S.role === 'passenger') showGps(); else showDriverLeg();
+  }
+
+  /* ═══════════════ PASSENGER: the GPS ═══════════════ */
+  const ROUTE_COLOR = 'blue';
+  let markLayer = null;
+
+  function ensureMarkLayer() {
+    if (markLayer && markLayer.isConnected) return markLayer;
+    markLayer = svgEl('g', { id: 'gpsMarks', 'pointer-events': 'none' });
+    svg.appendChild(markLayer);
+    return markLayer;
+  }
+
+  // Place names under the pictures — on the passenger's map only. The driver
+  // sees the pictures and has to understand the names.
+  function drawNames() {
+    const old = svg.querySelector('#nameLayer'); if (old) old.remove();
+    const g = svgEl('g', { id: 'nameLayer', 'pointer-events': 'none' });
+    S.city.places.concat([S.city.home]).forEach(p => {
+      const t = svgEl('text', { x: p.c * CELL + CELL / 2, y: p.r * CELL + CELL - 4, class: 'place-name', 'text-anchor': 'middle' });
+      t.textContent = p.name;
+      g.appendChild(t);
+    });
+    svg.appendChild(g);
+    document.body.classList.toggle('names-off', !$('namesToggle').checked);
+  }
+  $('namesToggle').addEventListener('change', () => document.body.classList.toggle('names-off', !$('namesToggle').checked));
+
+  function showGps() {
+    const city = S.city, i = S.leg;
+    clearAllPaths();
+    const ml = ensureMarkLayer(); ml.innerHTML = '';
+    const nameLayer = svg.querySelector('#nameLayer');
+    if (nameLayer) svg.appendChild(nameLayer);           // names above the route
+    if (i >= city.stops.length) {
+      $('gpsDest').innerHTML = '<span class="gps-emoji">🎉</span><span class="gps-words"><span class="gps-small">You are home!</span><b>Trip finished</b></span>';
+      $('gpsTurns').innerHTML = '';
+      $('arrivedBtn').hidden = true;
+      return;
+    }
+    const from = i ? city.stops[i - 1] : city.home, to = city.stops[i], leg = city.legs[i];
+    $('gpsDest').innerHTML = '<span class="gps-emoji">' + to.sym + '</span><span class="gps-words"><span class="gps-small">' +
+      (to.home ? 'Last stop' : 'Stop ' + (i + 1)) + ' · go to</span><b>' + esc(the(to)) + '</b></span>';
+    $('arrivedBtn').hidden = false;
+
+    // the route, drawn with the playground's own path style
+    const pts = [midpoint(cellCenter(from.r, from.c), cellCenter(leg[0].r, leg[0].c))];
+    leg.forEach(p => pts.push(cellCenter(p.r, p.c)));
+    pts.push(midpoint(cellCenter(leg[leg.length - 1].r, leg[leg.length - 1].c), cellCenter(to.r, to.c)));
+    const flags = pts.map(() => false);
+    const curved = pts.map((p, k) => k > 0 && k < pts.length - 1);
+    drawPathVisual(pts, flags, flags.slice(), pts.map(() => null), flags.slice(), PATH_COLORS.find(p => p.name === ROUTE_COLOR), true,
+      { r: from.r, c: from.c }, { r: to.r, c: to.c }, ROUTE_COLOR, curved);
+    if (nameLayer) svg.appendChild(nameLayer);
+    svg.appendChild(ml);
+
+    // a pulsing ring on the place to go, and a flag where the leg starts
+    const cx = to.c * CELL + CELL / 2, cy = to.r * CELL + CELL / 2;
+    ml.appendChild(svgEl('circle', { cx, cy, r: CELL * 0.48, class: 'dest-ring' }));
+    const st = svgEl('text', { x: from.c * CELL + CELL * 0.86, y: from.r * CELL + CELL * 0.2, class: 'leg-start', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+    st.textContent = '🚩';
+    ml.appendChild(st);
+
+    // the turns, as pictures only: saying them is the passenger's job
+    // the turns as pictures, each with the street it goes onto, as a GPS shows them
+    const m = legManeuvers(leg, to);
+    const road = st => st ? (HouseCity.streetName(st.at.r, st.at.c, st.axis) || '') : '';
+    const chip = (icon, cls, label, street) => '<span class="turn-chip ' + (cls || '') + '" title="' + esc(label + (street ? ' · ' + HouseCity.inFull(street) : '')) + '" aria-label="' + esc(label + (street ? ', ' + HouseCity.inFull(street) : '')) + '">' +
+      '<span class="turn-icon">' + icon + '</span>' + (street ? '<span class="turn-street">' + esc(street) + '</span>' : '') + '</span>';
+    const sep = '<span class="turn-sep" aria-hidden="true">›</span>';
+    let html = chip(from.sym, 'place', 'start', road(m.first));
+    m.turns.forEach(t => { html += sep + chip(t.t === 'L' ? '⬅️' : '➡️', '', t.t === 'L' ? 'left' : 'right', road(t)); });
+    html += sep + chip(to.sym + '<small>' + (m.side === 'L' ? '⬅️' : m.side === 'R' ? '➡️' : '⬆️') + '</small>', 'place dest',
+      m.side === 'L' ? 'on the left' : m.side === 'R' ? 'on the right' : 'in front', road(m.lastRoad));
+    $('gpsTurns').innerHTML = html;
+  }
+
+  $('arrivedBtn').addEventListener('click', () => {
+    const to = S.city.stops[S.leg];
+    toast('✅ ' + (to.home ? 'Home!' : capital(the(to)) + '!') + (S.leg + 1 < S.city.stops.length ? ' Next stop…' : ''));
+    setLeg(S.leg + 1);
+  });
+
+  /* ═══════════════ DRIVER: the car ═══════════════ */
+  const ACCEL = 30, BRAKE = 95, COAST = 14, VMAX = 52, AUTO = 70, CURVE_V = 28, UTURN_V = 11, VREV = 16, ACCEL_REV = 18;
+  const input = { gas: false, brake: false, reverse: false, left: false, right: false };
+  const car = { verts: [], sm: null, s: 0, v: 0, signal: null, waiting: false, el: null, layer: null, still: 0, blink: 0, arrivedLeg: -1 };
+  let driveRaf = 0, lastT = 0;
+
+  const vtx = (r, c) => ({ x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, r, c, cell: true });
+  const lastV = () => car.verts[car.verts.length - 1];
+  function headingOf(a, b) { const dx = b.x - a.x, dy = b.y - a.y; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'E' : 'W') : (dy > 0 ? 'S' : 'N'); }
+  function roadExits(r, c) {
+    return DIRS4.filter(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return inGrid(rr, cc) && isRoadCarrier(grid[rr][cc]); });
+  }
+
+  // the line the car follows through a list of squares, with a little straight
+  // road past the last one, so that square is a proper corner of the line (its
+  // arc length is exact) and never the end of it
+  function samplesFor(verts) {
+    const pts = verts.map(v => ({ x: v.x, y: v.y }));
+    const a = pts[pts.length - 2], b = pts[pts.length - 1], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    pts.push({ x: b.x + (b.x - a.x) / l * CELL / 2, y: b.y + (b.y - a.y) / l * CELL / 2 });
+    return tripSamples(pts, pts.map(() => false), CAR_LANE, null);
+  }
+  function rebuild() {
+    const old = car.sm ? sampleAt(car.sm, car.s) : null;
+    car.sm = samplesFor(car.verts);
+    if (old) {
+      let best = 0, bd = Infinity;
+      car.sm.forEach((q, i) => { const d = (q.x - old.x) ** 2 + (q.y - old.y) ** 2; if (d < bd && q.hx * old.hx + q.hy * old.hy > 0) { bd = d; best = i; } });
+      car.s = car.sm[best].s;
+    }
+    wayKey = '';
+  }
+  // forget the road far behind the car, so the list stays short
+  function trim() {
+    if (!car.sm) return;
+    let i = 0;
+    car.sm.vertexS.forEach((vs, k) => { if (vs <= car.s) i = k; });
+    if (i > 6) car.verts.splice(0, i - 6);          // (a few squares kept, to back up along)
+  }
+
+  // The square ahead: where does the car go next? Indicator first, then
+  // straight on, then the only way the road goes. A T-junction with no
+  // indicator on waits for one (→ null). A dead end, or ↩️, turns the car round.
+  // Works on a copy, so the dotted "my way" line can look ahead the same way.
+  // → { verts, signal } after that square, or null to wait.
+  function planNext(verts, signal) {
+    const J = verts[verts.length - 1], din = headingOf(verts[verts.length - 2], J);
+    const ex = roadExits(J.r, J.c).filter(d => d !== BACK[din]);
+    if (signal === 'U' || !ex.length) {
+      const [dr, dc] = DV[din];
+      const deadEnd = !ex.length, atEdge = deadEnd && !inGrid(J.r + dr, J.c + dc);   // the road runs off the map: turn at the edge
+      const off = atEdge ? CELL / 2 - UTURN_REACH - 2 : deadEnd ? -UTURN_REACH : -4;
+      const v = verts.slice(0, -1);
+      v.push({ x: J.x + dc * off, y: J.y + dr * off, r: J.r, c: J.c, cell: false }, vtx(J.r - dr, J.c - dc));
+      return { verts: v, signal: signal === 'U' ? null : signal };
+    }
+    let out = null;
+    if (signal === 'L' && ex.includes(TO_LEFT[din])) out = TO_LEFT[din];
+    else if (signal === 'R' && ex.includes(TO_RIGHT[din])) out = TO_RIGHT[din];
+    else if (ex.includes(din)) out = din;
+    else if (ex.length === 1) out = ex[0];
+    else return null;
+    const used = (out === TO_LEFT[din] && signal === 'L') || (out === TO_RIGHT[din] && signal === 'R');
+    return { verts: verts.concat([vtx(J.r + DV[out][0], J.c + DV[out][1])]), signal: used ? null : signal };
+  }
+  function decide() {
+    const p = planNext(car.verts, car.signal);
+    if (!p) return false;
+    car.verts = p.verts;
+    if (p.signal !== car.signal) { car.signal = p.signal; renderSignals(); }
+    trim(); rebuild();
+    return true;
+  }
+
+  /* ── 👣 my way: a dotted line over the next two squares, as the car will go ──
+     Looked ahead with planNext(), indicator and all, so it bends when an
+     indicator is on and stops at a T-junction that is still waiting for one. */
+  let wayKey = '', waySm = null, wayEnd = 0, wayWaits = false;
+  let showWay = (() => { try { return localStorage.getItem('backseat-show-way') !== 'off'; } catch (e) { return true; } })();
+  function planWay() {
+    let i = 0;
+    car.sm.vertexS.forEach((vs, k) => { if (vs <= car.s) i = k; });
+    const here = carCell();
+    let verts = car.verts, signal = car.signal, guard = 0;
+    // squares ahead of the car (not the one it is on)
+    const ahead = v => v.filter((x, k) => k > i && !(x.r === here.r && x.c === here.c));   // (a U-turn point counts as its square)
+    wayWaits = false;
+    while (ahead(verts).length < 3 && guard++ < 6) {
+      const p = planNext(verts, signal);
+      if (!p) { wayWaits = true; break; }
+      verts = p.verts; signal = p.signal;
+    }
+    waySm = verts === car.verts ? car.sm : samplesFor(verts);
+    const a = ahead(verts);
+    const idx = x => verts.indexOf(x);
+    if (a.length >= 3) wayEnd = (waySm.vertexS[idx(a[1])] + waySm.vertexS[idx(a[2])]) / 2;      // the far edge of the 2nd square
+    else wayEnd = waySm.vertexS[verts.length - 1] - CELL / 2 - CAR_LEN / 2 - 1;                    // where it will stop and wait
+  }
+  function drawWay() {
+    if (!car.wayEl) return;
+    if (!showWay || S.leg >= S.city.stops.length) { car.wayEl.setAttribute('d', ''); car.wayAsk.setAttribute('opacity', 0); return; }
+    if (align) { car.wayEl.setAttribute('d', ''); car.wayAsk.setAttribute('opacity', 0); return; }
+    if (free.on) { drawFreeWay(); return; }
+    if (car.v < -0.5 || (input.reverse && car.v <= 0.5)) {                 // backing up: the way back, along the road it came
+      const s0 = car.s - CAR_LEN / 2 - 2, s1 = Math.max(CAR_LEN / 2 + 2, s0 - CELL * 2);
+      let d = '';
+      for (let q = s0; q >= s1; q -= 2) { const p = sampleAt(car.sm, q); d += (d ? ' L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1); }
+      car.wayEl.setAttribute('d', d);
+      car.wayAsk.setAttribute('opacity', 0);
+      return;
+    }
+    const key = car.verts.length + ':' + car.verts.map(v => v.x + ',' + v.y).join(';') + '|' + car.signal;
+    if (key !== wayKey) { wayKey = key; planWay(); }
+    const s0 = car.s + CAR_LEN / 2 + 2, s1 = Math.max(s0, wayEnd);
+    let d = '';
+    for (let s = s0; s <= s1; s += 2) { const p = sampleAt(waySm, s); d += (d ? ' L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1); }
+    const pe = sampleAt(waySm, s1);
+    if (s1 > s0) d += ' L' + pe.x.toFixed(1) + ' ' + pe.y.toFixed(1);
+    car.wayEl.setAttribute('d', d);
+    // a "?" where it will stop: left or right?
+    car.wayAsk.setAttribute('opacity', wayWaits ? 1 : 0);
+    car.wayAsk.setAttribute('transform', `translate(${(pe.x + pe.hx * 9).toFixed(1)} ${(pe.y + pe.hy * 9).toFixed(1)})`);
+  }
+  // free driving: where the car goes over the next square if the wheel
+  // stays as it is now (backwards while backing up), up to anything in the way
+  function drawFreeWay() {
+    const back = car.v < -0.5 || (input.reverse && car.v <= 0.5), dir = back ? -1 : 1, st = free.steer;
+    let x = free.x, y = free.y, th = free.th, d = '';
+    const startOff = dir * (CAR_LEN / 2 + 2);
+    let p = freeMove(st, x, y, th, 0);
+    x += Math.cos(th) * startOff; y += Math.sin(th) * startOff;
+    for (let s = 0; s <= CELL; s += 3) {                                  // one square ahead: half the assisted line
+      if (groundAt(x, y) === 'wall') break;
+      d += (d ? ' L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+      p = freeMove(st, x, y, th, dir * 3); x = p.x; y = p.y; th = p.th;
+    }
+    car.wayEl.setAttribute('d', d);
+    car.wayAsk.setAttribute('opacity', 0);
+  }
+  function setShowWay(on) {
+    showWay = !!on;
+    try { localStorage.setItem('backseat-show-way', on ? 'on' : 'off'); } catch (e) { /* private mode */ }
+    $('wayBtn').setAttribute('aria-pressed', String(showWay));
+    drawWay();
+  }
+  $('wayBtn').addEventListener('click', () => setShowWay(!showWay));
+
+  function placeCarAtStart() {
+    const st = S.city.start, [dr, dc] = DV[st.dir];
+    const a = vtx(st.r, st.c);
+    car.verts = [{ x: a.x - dc * CELL, y: a.y - dr * CELL, r: st.r - dr, c: st.c - dc, cell: true }, a, vtx(st.r + dr, st.c + dc)];
+    car.sm = null; rebuild();
+    car.s = car.sm.vertexS[1]; car.v = 0; car.signal = null; car.waiting = false; car.still = 0; car.arrivedLeg = -1;
+    const p = sampleAt(car.sm, car.s);
+    Object.assign(free, { x: p.x, y: p.y, th: Math.atan2(p.hy, p.hx) });
+    renderSignals();
+  }
+
+  function makeCar() {
+    car.layer = svgEl('g', { id: 'playerCar', 'pointer-events': 'none' });
+    const body = makeCarEl('#e53935');
+    // indicator lamps: front and back corners on each side
+    [['L', -1], ['R', 1]].forEach(([side, sd]) => [CAR_LEN / 2 - 1.2, -CAR_LEN / 2 + 0.6].forEach(x =>
+      body.appendChild(svgEl('rect', { x: x - 0.6, y: sd * (CAR_WID / 2) - 0.75, width: 1.6, height: 1.5, rx: 0.4, class: 'blinker blinker-' + side }))));
+    // the dotted line goes under the car
+    car.wayEl = svgEl('path', { class: 'way-line', d: '' });
+    car.wayAsk = svgEl('g', { class: 'way-ask', opacity: 0 });
+    car.wayAsk.appendChild(svgEl('circle', { r: 6.5 }));
+    const q = svgEl('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central', y: 0.5 });
+    q.textContent = '?';
+    car.wayAsk.appendChild(q);
+    car.layer.appendChild(car.wayEl);
+    car.layer.appendChild(car.wayAsk);
+    car.layer.appendChild(body);
+    car.el = body;
+    svg.appendChild(car.layer);
+  }
+
+  function startDriving() {
+    align = null; free.on = false;
+    $('wayBtn').setAttribute('aria-pressed', String(showWay));
+    makeCar();
+    placeCarAtStart();
+    setFreeMode(false);
+    drawCar();
+    if (!driveRaf) { lastT = 0; driveRaf = requestAnimationFrame(step); }
+  }
+  function stopDriving() {
+    if (driveRaf) cancelAnimationFrame(driveRaf);
+    driveRaf = 0;
+    releaseAll();
+  }
+
+  function curveCap(s) {
+    const sm = car.sm;
+    for (const u of sm.uturns) if (s > u.s0 - 22 && s < u.s1) return UTURN_V;
+    const a = sampleAt(sm, s), b = sampleAt(sm, s + 16);
+    return a.hx * b.hx + a.hy * b.hy < 0.92 ? CURVE_V : Infinity;
+  }
+
+  // Pedals → speed, the same in both modes. Speed is signed: backwards is
+  // below 0. ⛽ speeds up forwards; ⏪ Reverse (or S) brakes first, then backs
+  // up slowly; 🛑 brakes; nothing pressed rolls to a stop.
+  function pedals(dt, done, vmax) {
+    let target = 0, rate = COAST;
+    if (input.gas) { target = vmax; rate = car.v < 0 ? BRAKE : ACCEL; }
+    else if (input.reverse) { target = -VREV; rate = car.v > 0 ? BRAKE : ACCEL_REV; }
+    if (input.brake || done) { target = 0; rate = BRAKE; }
+    if (car.v < target) car.v = Math.min(target, car.v + rate * dt);
+    else if (car.v > target) car.v = Math.max(target, car.v - rate * dt);
+  }
+
+  function step(t) {
+    driveRaf = requestAnimationFrame(step);
+    const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
+    lastT = t;
+    if (!car.sm || S.screen !== 'game') return;
+    const done = S.leg >= S.city.stops.length;
+
+    if (align) alignStep(dt);
+    else if (free.on) freeStep(dt, done);
+    else assistStep(dt, done);
+
+    car.blink = (car.blink + dt) % 0.8;
+    car.still = Math.abs(car.v) < 0.8 ? car.still + dt : 0;
+    checkArrival();
+    if (svg.lastChild !== car.layer) svg.appendChild(car.layer);     // the car above everything, street names included
+    drawCar();
+    drawWay();
+    renderDash();
+    if (free.on) renderWheel();
+  }
+
+  /* ── 🛟 driver assist (the default): the car keeps to its lane ── */
+  function assistStep(dt, done) {
+    // the next square: decide as late as possible, just before the car reaches it
+    const vS = car.sm.vertexS[car.verts.length - 1], edgeS = vS - CELL / 2;
+    if (car.v >= 0 && car.s >= edgeS - CAR_LEN / 2 - 4) car.waiting = !decide();
+    else car.waiting = false;
+
+    pedals(dt, done, VMAX);
+    const cap = curveCap(car.s);
+    if (Math.abs(car.v) > cap) car.v = Math.sign(car.v) * Math.max(cap, Math.abs(car.v) - AUTO * dt);
+    if (car.waiting && car.v > 0) {
+      const stopS = car.sm.vertexS[car.verts.length - 1] - CELL / 2 - CAR_LEN / 2 - 1;
+      car.v = Math.min(car.v, Math.sqrt(2 * AUTO * Math.max(0, stopS - car.s)));
+      if (car.s >= stopS) car.v = 0;
+    }
+    // backing up goes back along the way the car came, as far as it remembers
+    const total = car.sm[car.sm.length - 1].s, minS = CAR_LEN / 2 + 2;
+    car.s = Math.max(minS, Math.min(total - 0.01, car.s + car.v * dt));
+    if (car.s <= minS && car.v < 0) car.v = 0;
+  }
+
+  /* ── 🎮 free driving: no assist. ⬅️ ➡️ steer while held; the car goes where
+     it is pointed, slowly on the grass, and stops against buildings, water and
+     the edge of the map ── */
+  const free = { on: false, x: 0, y: 0, th: 0, steer: 0 };
+  const TURN_R = 22, VGRASS = 14;
+  // what is under a point: 'road', 'grass' or 'wall'
+  function groundAt(x, y) {
+    if (x < 0 || y < 0 || x >= COLS * CELL || y >= ROWS * CELL) return 'wall';
+    const c = Math.floor(x / CELL), r = Math.floor(y / CELL), cell = grid[r][c];
+    if (isRoadCarrier(cell)) return 'road';
+    if (cell.kind === 'building') {
+      // the building itself, not its pavement — nor its parking spaces, so a car can park in them
+      const ix = x - c * CELL, iy = y - r * CELL, m = 9, park = parkingFor(r, c);
+      return ix > (park.W || m) && ix < CELL - (park.E || m) && iy > (park.N || m) && iy < CELL - (park.S || m) ? 'wall' : 'grass';
+    }
+    if (cell.kind === 'river' || cell.kind === 'rail' || (cell.terrain === 'water')) return 'wall';
+    return 'grass';
+  }
+  // parking spaces only change with the map, so they are worked out once per city
+  let parkCache = {}, parkCity = null;
+  function parkingFor(r, c) {
+    if (parkCity !== S.city) { parkCache = {}; parkCity = S.city; }
+    const k = r + ',' + c;
+    return parkCache[k] || (parkCache[k] = HouseCity.parkingSides(r, c));
+  }
+  function carCorners(x, y, th) {
+    const hx = Math.cos(th), hy = Math.sin(th), l = CAR_LEN / 2, w = CAR_WID / 2;
+    return [[l, w], [l, -w], [-l, w], [-l, -w], [l, 0], [-l, 0]].map(([a, b]) => [x + hx * a - hy * b, y + hy * a + hx * b]);
+  }
+  function freeBlocked(x, y, th) { return carCorners(x, y, th).some(([px, py]) => groundAt(px, py) === 'wall'); }
+  function steerInput() { return (input.right ? 1 : 0) - (input.left ? 1 : 0); }     // the keys / buttons held: -1, 0, 1
+  // The wheel turns further the longer ⬅️ / ➡️ is held — full lock after
+  // STEER_FULL seconds — and goes back to straight by itself when let go.
+  // free.steer runs from -1 (full left) to 1 (full right).
+  const STEER_FULL = 1.0, STEER_BACK = 0.45;      // seconds to full lock · to straighten from full lock
+  function updateSteer(dt) {
+    const want = steerInput();
+    if (want) {
+      const rate = (Math.sign(free.steer) === -want ? 2 : 1) / STEER_FULL;      // turning the other way: back through the middle faster
+      free.steer = Math.max(-1, Math.min(1, free.steer + want * rate * dt));
+    } else if (free.steer) {
+      const back = dt / STEER_BACK;
+      free.steer = Math.abs(free.steer) <= back ? 0 : free.steer - Math.sign(free.steer) * back;
+    }
+  }
+  function freeMove(st, x, y, th, ds) {
+    const nth = th + ds / TURN_R * st;
+    return { x: x + Math.cos(nth) * ds, y: y + Math.sin(nth) * ds, th: nth };
+  }
+  function freeStep(dt, done) {
+    const onGrass = groundAt(free.x, free.y) !== 'road';
+    pedals(dt, done, onGrass ? VGRASS : VMAX);
+    if (onGrass && Math.abs(car.v) > VGRASS) car.v = Math.sign(car.v) * Math.max(VGRASS, Math.abs(car.v) - BRAKE * dt);
+    updateSteer(dt);
+    const n = freeMove(free.steer, free.x, free.y, free.th, car.v * dt);
+    if (freeBlocked(n.x, n.y, n.th)) { if (Math.abs(car.v) > 12) bump();   /* (a gentle touch while parking is no bump) */ car.v = 0; }
+    else Object.assign(free, n);
+  }
+  let bumpAt = 0;
+  function bump() {
+    if (performance.now() - bumpAt < 1500) return;
+    bumpAt = performance.now();
+    toast('💥 Bump! Back up with ⏪ Reverse.');
+  }
+
+  // Switching modes: free driving starts from where the car is; driver
+  // assist puts it back in the lane of the nearest road square, facing the
+  // way of the road closest to where the car points.
+  function setFreeMode(on) {
+    if (align) return;                                         // already on its way back to the lane
+    if (on === free.on && car.sm) { renderMode(); return; }
+    input.left = input.right = false;
+    free.steer = 0;
+    if (on) {
+      const p = sampleAt(car.sm, car.s);
+      Object.assign(free, { x: p.x, y: p.y, th: Math.atan2(p.hy, p.hx) });
+      car.signal = null; car.waiting = false;
+      free.on = true;
+    } else if (car.sm) {
+      startAlign();                                            // the car drives itself back into a lane, then assist takes over
+      return;
+    } else free.on = false;
+    wayKey = '';
+    renderMode(); renderSignals();
+  }
+
+  /* ── back to driver assist: the car finds the nearest place it can join a
+     lane, and drives itself there (forwards, or backwards if forwards is
+     blocked — out of a parking space, say), lining up with the lane ── */
+  const ALIGN_V = 24, ALIGN_V_BACK = 14;
+  let align = null;      // { segs:[{poses:[{x,y,th,s}], len, back}], seg, at, then:{verts, s} }
+
+  // every way the car could join a lane near it: a road square, a way along it,
+  // and how far along — scored by distance, and by how far the car would have to turn
+  function laneOptions() {
+    const out = [], hx = Math.cos(free.th), hy = Math.sin(free.th);
+    const r0 = Math.floor(free.y / CELL), c0 = Math.floor(free.x / CELL);
+    for (let rad = 1; rad <= Math.max(ROWS, COLS) && !out.length; rad += 2) {
+      for (let r = r0 - rad; r <= r0 + rad; r++) for (let c = c0 - rad; c <= c0 + rad; c++) {
+        if (!inGrid(r, c) || !isRoadCarrier(grid[r][c])) continue;
+        const ways = roadExits(r, c);
+        (ways.length ? ways : DIRS4).forEach(dir => {
+          const [dr, dc] = DV[dir], cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2;
+          const ahead = inGrid(r + dr, c + dc) && isRoadCarrier(grid[r + dr][c + dc]);
+          const proj = (free.x - cx) * dc + (free.y - cy) * dr;                       // how far along the road the car is
+          const lx = cx - dr * CAR_LANE, ly = cy + dc * CAR_LANE;                       // the right-hand lane through the square
+          const side = Math.abs((free.x - lx) * -dr + (free.y - ly) * dc);              // how far the car is from it
+          const lead = Math.max(16, Math.min(40, side * 1.4));                          // join a little further on, not right beside
+          [1, -1].forEach(way => {                                                      // forwards, or backwards
+            let along = proj + way * lead;
+            along = Math.max(-CELL / 2 + 4, Math.min(ahead ? CELL : -2, along));
+            const tx = lx + dc * along, ty = ly + dr * along;
+            const turn = 1 - (hx * dc + hy * dr);                                       // 0 = already facing that way
+            const cost = Math.hypot(tx - free.x, ty - free.y) + 30 * turn + (way < 0 ? 25 : 0);
+            out.push({ r, c, dir, along, tx, ty, way, cost });
+          });
+        });
+      }
+    }
+    return out.sort((a, b) => a.cost - b.cost);
+  }
+  // the lane (as the assist follows it) for an option, and where on it the car joins
+  function laneFor(o) {
+    const [dr, dc] = DV[o.dir], a = vtx(o.r, o.c);
+    const verts = [{ x: a.x - dc * CELL, y: a.y - dr * CELL, r: o.r - dr, c: o.c - dc, cell: true }, a];
+    if (inGrid(o.r + dr, o.c + dc) && isRoadCarrier(grid[o.r + dr][o.c + dc])) verts.push(vtx(o.r + dr, o.c + dc));
+    else verts.push({ x: a.x + dc * 4, y: a.y + dr * 4, r: o.r, c: o.c, cell: false }, vtx(o.r - dr, o.c - dc));   // a dead end: turn round here
+    const sm = samplesFor(verts);
+    let best = 0, bd = Infinity;
+    sm.forEach((q, i) => { const d = (q.x - o.tx) ** 2 + (q.y - o.ty) ** 2; if (d < bd && q.hx * dc + q.hy * dr > 0.7) { bd = d; best = i; } });
+    return { verts, sm, s: sm[best].s, pose: sm[best] };
+  }
+  // a smooth curve from a pose to the lane: leaving along the heading (or
+  // straight back, way -1), arriving along the lane
+  function alignCurve(start, o, lane, way) {
+    const P0 = { x: start.x, y: start.y }, P3 = { x: lane.pose.x, y: lane.pose.y };
+    const hx = Math.cos(start.th), hy = Math.sin(start.th), ex = lane.pose.hx, ey = lane.pose.hy;
+    const k = Math.max(8, Math.hypot(P3.x - P0.x, P3.y - P0.y) / 2.4), w = way;
+    const P1 = { x: P0.x + w * hx * k, y: P0.y + w * hy * k }, P2 = { x: P3.x - w * ex * k, y: P3.y - w * ey * k };
+    const poses = [];
+    let len = 0, prev = null;
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48, u = 1 - t;
+      const x = u * u * u * P0.x + 3 * u * u * t * P1.x + 3 * u * t * t * P2.x + t * t * t * P3.x;
+      const y = u * u * u * P0.y + 3 * u * u * t * P1.y + 3 * u * t * t * P2.y + t * t * t * P3.y;
+      const dx = 3 * u * u * (P1.x - P0.x) + 6 * u * t * (P2.x - P1.x) + 3 * t * t * (P3.x - P2.x);
+      const dy = 3 * u * u * (P1.y - P0.y) + 6 * u * t * (P2.y - P1.y) + 3 * t * t * (P3.y - P2.y);
+      let th = (!dx && !dy) ? (i ? poses[i - 1].th : start.th) : Math.atan2(dy, dx) + (w < 0 ? Math.PI : 0);   // backing: it points against the way it moves
+      if (prev) len += Math.hypot(x - prev.x, y - prev.y);
+      poses.push({ x, y, th, s: len });
+      prev = { x, y };
+    }
+    return { poses, len, back: w < 0 };
+  }
+  // the car backing straight up from where it is, `dist` long
+  function backStraight(start, dist) {
+    const poses = [], hx = Math.cos(start.th), hy = Math.sin(start.th);
+    for (let i = 0; i <= 8; i++) { const d = dist * i / 8; poses.push({ x: start.x - hx * d, y: start.y - hy * d, th: start.th, s: d }); }
+    return { poses, len: dist, back: true };
+  }
+  // a part the car can really drive: nothing in the way, and no tighter a
+  // turn than a car can make (a turning circle of about MIN_R)
+  const MIN_R = 13;
+  function clear(seg, skip) {
+    const ps = seg.poses;
+    for (let i = 1; i < ps.length; i++) {
+      if (i > (skip || 0) && freeBlocked(ps[i].x, ps[i].y, ps[i].th)) return false;
+      let d = ps[i].th - ps[i - 1].th;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      const ds = ps[i].s - ps[i - 1].s;
+      if (ds > 0.01 && Math.abs(d) / ds > 1 / MIN_R) return false;
+    }
+    return true;
+  }
+  function startAlign() {
+    // Every way of getting there is tried — straight into the lane; backing
+    // straight out a little first (out of a parking space, off a wall) and
+    // then in; or backing into it in one curve, as you leave a parking space —
+    // and the shortest wins, backing up counting a little extra.
+    const all = laneOptions();
+    const opts = all.filter(o => o.way > 0).slice(0, 16), backs = all.filter(o => o.way < 0).slice(0, 10);
+    const start = { x: free.x, y: free.y, th: free.th };
+    const cost = segs => segs.reduce((t, g) => t + g.len * (g.back ? 1.6 : 1), 0) + (segs.length - 1) * 20;
+    let plan = null;
+    const consider = (segs, lane) => { const c = cost(segs); if (!plan || c < plan.cost) plan = { segs, lane, cost: c }; };
+    for (const backUp of [0, 10, 18, 26, 34]) {
+      const pre = backUp ? backStraight(start, backUp) : null;
+      if (pre && !clear(pre, 2)) break;                        // can't even back up that far
+      const from = pre ? pre.poses[pre.poses.length - 1] : start;
+      for (const o of opts) {
+        const lane = laneFor(o), seg = alignCurve(from, o, lane, 1);
+        if (clear(seg, pre ? 0 : 4)) consider(pre ? [pre, seg] : [seg], lane);
+      }
+    }
+    for (const o of backs) {
+      const lane = laneFor(o), seg = alignCurve(start, o, lane, -1);
+      if (clear(seg, 4)) consider([seg], lane);
+    }
+    if (!plan) {                                             // nowhere it can drive to: put it in the nearest lane straight away
+      const o = laneOptions()[0];
+      if (!o) return;
+      const lane = laneFor(o);
+      finishAlign({ verts: lane.verts, s: lane.s, back: false });
+      return;
+    }
+    align = { segs: plan.segs, seg: 0, at: 0, then: { verts: plan.lane.verts, s: plan.lane.s } };
+    input.left = input.right = false;
+    renderMode(); renderSignals();
+    $('modeBtn').textContent = '🛟 Back to the lane…';
+  }
+  function alignStep(dt) {
+    const seg = align.segs[align.seg], last = align.seg === align.segs.length - 1;
+    const v = seg.back ? ALIGN_V_BACK : ALIGN_V;
+    // speed up gently, and slow down at the end of each part (a stop between backing up and going)
+    const left = seg.len - align.at, cur = (seg.back ? -1 : 1) * car.v;
+    const sp = Math.max(5, Math.min(v, Math.max(0, cur) + 40 * dt, left * 2 + (last && !seg.back ? 10 : 5)));
+    car.v = seg.back ? -sp : sp;
+    align.at = Math.min(seg.len, align.at + sp * dt);
+    const ps = seg.poses;
+    let i = 1;
+    while (i < ps.length - 1 && ps[i].s < align.at) i++;
+    const a = ps[i - 1], b = ps[i], f = b.s > a.s ? (align.at - a.s) / (b.s - a.s) : 1;
+    let dth = b.th - a.th;
+    while (dth > Math.PI) dth -= 2 * Math.PI;
+    while (dth < -Math.PI) dth += 2 * Math.PI;
+    Object.assign(free, { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, th: a.th + dth * f });
+    if (align.at < seg.len) return;
+    if (!last) { align.seg++; align.at = 0; car.v = 0; return; }
+    const t = align.then; t.back = seg.back; align = null; finishAlign(t);
+  }
+  function finishAlign(t) {
+    car.verts = t.verts; car.sm = null; rebuild();
+    car.s = t.s;
+    car.v = t.back ? 0 : Math.max(0, car.v);
+    car.signal = null; car.waiting = false;
+    free.on = false;
+    wayKey = '';
+    renderMode(); renderSignals();
+  }
+  function renderMode() {
+    $('modeBtn').setAttribute('aria-pressed', String(free.on));
+    $('modeBtn').textContent = free.on ? '🎮 Free driving' : '🛟 Driver assist';
+    $('modeBtn').title = free.on ? 'Free driving: you steer. Press for driver assist (the car keeps to its lane).' : 'Driver assist: the car keeps to its lane. Press to drive freely.';
+    $('dash').classList.toggle('free', free.on);
+    $('sigL').setAttribute('aria-label', free.on ? 'Steer left (hold)' : 'Turn left at the next corner');
+    $('sigR').setAttribute('aria-label', free.on ? 'Steer right (hold)' : 'Turn right at the next corner');
+    $('sigL').title = free.on ? 'Steer left — hold longer to turn more (←)' : 'Turn left (←)';
+    $('sigR').title = free.on ? 'Steer right — hold longer to turn more (→)' : 'Turn right (→)';
+    $('keysNote').textContent = free.on
+      ? 'Keyboard: ↑ gas · ↓ brake · S reverse · ← → steer (hold longer to turn more) · F assist · M my way'
+      : 'Keyboard: ↑ gas · ↓ brake · S reverse · ← → turn · U U-turn · F free driving · M my way';
+  }
+  $('modeBtn').addEventListener('click', () => setFreeMode(!free.on));
+
+  function carPose() {
+    if (free.on) return { x: free.x, y: free.y, hx: Math.cos(free.th), hy: Math.sin(free.th) };
+    return sampleAt(car.sm, car.s);
+  }
+  function carCell() {
+    if (free.on) return { r: Math.floor(free.y / CELL), c: Math.floor(free.x / CELL) };
+    const p = sampleAt(car.sm, car.s);
+    const x = p.x + p.hy * CAR_LANE, y = p.y - p.hx * CAR_LANE;      // back to the middle of the road
+    return { r: Math.floor(y / CELL), c: Math.floor(x / CELL) };
+  }
+
+  function checkArrival() {
+    if (S.leg >= S.city.stops.length || car.still < 0.5 || car.arrivedLeg === S.leg) return;
+    const here = carCell(), to = S.city.stops[S.leg], J = lastV();
+    const beside = p => Math.abs(p.r - to.r) + Math.abs(p.c - to.c) === 1;
+    const parked = free.on && here.r === to.r && here.c === to.c;          // in one of its parking spaces
+    // beside the place — or waiting at a T-junction with the place right in front
+    if (!beside(here) && !parked && !(!free.on && car.waiting && beside(J))) return;
+    car.arrivedLeg = S.leg;
+    toast('📍 ' + (to.home ? 'You are home!' : 'You stopped at ' + the(to) + '!'));
+    setLeg(S.leg + 1);
+  }
+
+  function drawCar() {
+    const p = carPose();
+    const ang = Math.atan2(p.hy, p.hx) * 180 / Math.PI;
+    car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)})`);
+    // rear lamps: white while backing up, red when braking or stopped
+    const lamp = car.v < -0.5 || (input.reverse && Math.abs(car.v) < 0.5) ? TAIL.rev : (input.brake || Math.abs(car.v) < 0.5) ? TAIL.brake : TAIL.off;
+    car.el.querySelectorAll('[data-tail]').forEach(e => e.setAttribute('fill', lamp));
+    const on = car.blink < 0.4, st = free.on ? steerInput() || (Math.abs(free.steer) > 0.25 ? Math.sign(free.steer) : 0) : 0;
+    car.el.querySelectorAll('.blinker-L').forEach(e => e.classList.toggle('on', on && (car.signal === 'L' || car.signal === 'U' || st < 0)));
+    car.el.querySelectorAll('.blinker-R').forEach(e => e.classList.toggle('on', on && (car.signal === 'R' || st > 0)));
+    // the camera follows the car
+    mapView.cx = p.x; mapView.cy = p.y; applyMapView();
+  }
+
+  function showDriverLeg() {
+    const done = S.leg >= S.city.stops.length;
+    $('driverStop').innerHTML = done
+      ? '🎉 <b>Trip finished!</b> You drove to every stop.'
+      : (S.leg === 0 ? 'Start the car. Your passenger knows the way.' : 'Stop ' + (S.leg + 1) + ' of ' + S.city.stops.length + '. Ask your passenger: <i>Where now?</i>');
+  }
+
+  /* ── the dashboard ── */
+  function renderSignals() {
+    const st = free.on ? steerInput() : 0;
+    $('sigL').setAttribute('aria-pressed', String(free.on ? st < 0 : car.signal === 'L'));
+    $('sigR').setAttribute('aria-pressed', String(free.on ? st > 0 : car.signal === 'R'));
+    $('sigU').setAttribute('aria-pressed', String(car.signal === 'U'));
+    renderWheel();
+  }
+  // the steering wheel: with driver assist it shows the indicator; when driving freely, how far it is turned
+  let wheelDeg = null;
+  function renderWheel() {
+    const deg = free.on ? Math.round(free.steer * 120) : (car.signal === 'L' ? -35 : car.signal === 'R' ? 35 : car.signal === 'U' ? -90 : 0);
+    if (deg === wheelDeg) return;
+    wheelDeg = deg;
+    $('wheel').style.transform = 'rotate(' + deg + 'deg)';
+    $('wheel').classList.toggle('live', free.on);
+  }
+  function setSignal(sg) { if (free.on) return; car.signal = car.signal === sg ? null : sg; renderSignals(); }
+  // ⬅️ ➡️: an indicator to switch on with driver assist; held down to steer when driving freely
+  function steerBtn(btn, side) {
+    btn.addEventListener('click', () => setSignal(side));
+    btn.addEventListener('pointerdown', e => {
+      if (!free.on) return;
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch (_) { }
+      input[side === 'L' ? 'left' : 'right'] = true; renderSignals();
+    });
+    const up = () => { if (!free.on) return; input[side === 'L' ? 'left' : 'right'] = false; renderSignals(); };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => btn.addEventListener(ev, up));
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  steerBtn($('sigL'), 'L');
+  steerBtn($('sigR'), 'R');
+  $('sigU').addEventListener('click', () => setSignal('U'));
+
+  let lastDash = '';
+  function renderDash() {
+    const ask = !free.on && car.waiting && car.v < 0.5 && !car.signal;
+    const bars = Math.round(Math.abs(car.v) / VMAX * 6), back = car.v < -0.5;
+    const key = bars + '|' + ask + '|' + back;
+    if (key === lastDash) return;
+    lastDash = key;
+    $('speedBars').innerHTML = Array.from({ length: 6 }, (_, i) => '<i class="' + (i < bars ? 'on' : '') + '"></i>').join('');
+    $('speedBars').classList.toggle('back', back);
+    $('dash').classList.toggle('ask', ask);
+  }
+
+  function holdPedal(btn, key) {
+    const down = e => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (_) { } input[key] = true; btn.classList.add('down'); };
+    const up = () => { input[key] = false; btn.classList.remove('down'); };
+    btn.addEventListener('pointerdown', down);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => btn.addEventListener(ev, up));
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  holdPedal($('gasBtn'), 'gas');
+  holdPedal($('brakeBtn'), 'brake');
+  holdPedal($('revBtn'), 'reverse');
+  function releaseAll() {
+    input.gas = input.brake = input.reverse = input.left = input.right = false;
+    document.querySelectorAll('.pedal.down').forEach(b => b.classList.remove('down'));
+    if (car.el) renderSignals();
+  }
+  window.addEventListener('blur', releaseAll);
+
+  // keyboard: ↑ / W gas · ↓ brake · S reverse · ← → / A D indicators (held: steering, in free driving)
+  // · U U-turn · F free driving / driver assist · M my way
+  const KEYS = { ArrowUp: 'gas', w: 'gas', W: 'gas', ArrowDown: 'brake', ' ': 'brake', s: 'reverse', S: 'reverse' };
+  const PEDAL_BTN = { gas: 'gasBtn', brake: 'brakeBtn', reverse: 'revBtn' };
+  const STEER = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
+  window.addEventListener('keydown', e => {
+    if (S.screen !== 'game' || S.role !== 'driver' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (KEYS[e.key]) { e.preventDefault(); input[KEYS[e.key]] = true; $(PEDAL_BTN[KEYS[e.key]]).classList.add('down'); return; }
+    if (STEER[e.key] && free.on) { e.preventDefault(); input[STEER[e.key]] = true; renderSignals(); return; }
+    if (e.repeat) return;
+    if (STEER[e.key]) { e.preventDefault(); setSignal(STEER[e.key] === 'left' ? 'L' : 'R'); }
+    else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); setSignal('U'); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); setFreeMode(!free.on); }
+    else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); setShowWay(!showWay); }
+  });
+  window.addEventListener('keyup', e => {
+    if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
+    if (STEER[e.key]) { input[STEER[e.key]] = false; renderSignals(); }
+  });
+
+  /* ═══════════════ shared bits ═══════════════ */
+  function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+  $('newTripBtn').addEventListener('click', () => { S.seed = randomSeed(); showSetup(); setSeedField(S.seed); });
+  $('againBtn').addEventListener('click', () => startGame(S.seed, S.role, 0));
+
+  /* ═══════════════ start ═══════════════ */
+  // A reload keeps the city and the role: #city=482917&role=driver
+  const h = /city=(\d{6})/.exec(location.hash), hr = /role=(driver|passenger)/.exec(location.hash);
+  if (h && hr) startGame(Number(h[1]), hr[1], 0);
+  else { setSeedField(randomSeed()); showSetup(); }
+
+  // for the tests
+  window.BackseatDriver = { generateCity: s => generateCity(s, LEVEL), state: S, car, input, free, LEVEL, legManeuvers };
+})();
+
+</script>
+</body>
+</html>

@@ -761,6 +761,7 @@
     const next = (t && t !== 'grass') ? t : undefined;
     if (cell.terrain === next) return;
     if (next) cell.terrain = next; else delete cell.terrain;
+    if (cell.kind === 'special' && cell.special && cell.special.indexOf('tunnel-') === 0) refreshTile(r, c);   // its bank takes the new ground colour
     if (!terrainFrame) terrainFrame = requestAnimationFrame(() => { terrainFrame = 0; renderTerrain(); });
   }
 
@@ -2198,56 +2199,34 @@
       return;
     }
 
-    // ── Tunnel: road stub styled exactly like a normal road arm,
-    // leading into a hill with an upright inverted-U (∩) portal arch
-    // marking the entrance — same visual language as the road network.
+    // ── Tunnel: a road arm running in under a grassy bank, through a
+    // concrete portal drawn like an overpass deck's edge (same concrete,
+    // parapet lines and cast shadow as the road–highway underpass).
     const entranceDir = { "tunnel-n": "N", "tunnel-s": "S", "tunnel-e": "E", "tunnel-w": "W" }[special];
-    const farDir = OPPOSITE[entranceDir];
-
-    // hill occupies the half of the cell opposite the entrance
-    const hill = document.createElementNS(SVG_NS, "rect");
-    const hillThickness = CELL * 0.58;
-    let nearEdge; // coordinate of the hill's edge facing the entrance
-    if (farDir === 'N') { hill.setAttribute("x", x0); hill.setAttribute("y", y0); hill.setAttribute("width", CELL); hill.setAttribute("height", hillThickness); nearEdge = y0 + hillThickness; }
-    if (farDir === 'S') { hill.setAttribute("x", x0); hill.setAttribute("y", y0 + CELL - hillThickness); hill.setAttribute("width", CELL); hill.setAttribute("height", hillThickness); nearEdge = y0 + CELL - hillThickness; }
-    if (farDir === 'W') { hill.setAttribute("x", x0); hill.setAttribute("y", y0); hill.setAttribute("width", hillThickness); hill.setAttribute("height", CELL); nearEdge = x0 + hillThickness; }
-    if (farDir === 'E') { hill.setAttribute("x", x0 + CELL - hillThickness); hill.setAttribute("y", y0); hill.setAttribute("width", hillThickness); hill.setAttribute("height", CELL); nearEdge = x0 + CELL - hillThickness; }
-    hill.setAttribute("fill", "#7a5c3e");
-    art.appendChild(hill);
-
-    // road arm + sidewalk, from the entrance edge to the cell center —
-    // drawn with the exact same colors/width as the rest of the road tileset
     const on = { N: false, S: false, E: false, W: false };
     on[entranceDir] = true;
     drawArmSet(art, cx, cy, r, c, on, ARM_W, roadColor, { sidewalk: true, laneLines: true, crossings: false });
-
-    // Inverted-U portal arch, rotated so its flat side faces the
-    // entrance (the connection) and sits flush against the hill,
-    // capping off the visible end of the road stub. 10% larger than
-    // the original size.
-    const archW = ARM_W * 1.5 * 1.1 * 1.05, archH = ARM_W * 1.15 * 1.1 * 1.05, radius = archW / 2;
-    let archPath;
-    if (entranceDir === 'S') {
-      const left = cx - archW / 2, right = cx + archW / 2;
-      const flatY = nearEdge, midY = nearEdge - (archH - radius);
-      archPath = `M ${left} ${flatY} L ${left} ${midY} A ${radius} ${radius} 0 0 1 ${right} ${midY} L ${right} ${flatY} Z`;
-    } else if (entranceDir === 'N') {
-      const left = cx - archW / 2, right = cx + archW / 2;
-      const flatY = nearEdge, midY = nearEdge + (archH - radius);
-      archPath = `M ${left} ${flatY} L ${left} ${midY} A ${radius} ${radius} 0 0 0 ${right} ${midY} L ${right} ${flatY} Z`;
-    } else if (entranceDir === 'E') {
-      const top = cy - archW / 2, bottom = cy + archW / 2;
-      const flatX = nearEdge, midX = nearEdge - (archH - radius);
-      archPath = `M ${flatX} ${top} L ${midX} ${top} A ${radius} ${radius} 0 0 0 ${midX} ${bottom} L ${flatX} ${bottom} Z`;
-    } else { // 'W'
-      const top = cy - archW / 2, bottom = cy + archW / 2;
-      const flatX = nearEdge, midX = nearEdge + (archH - radius);
-      archPath = `M ${flatX} ${top} L ${midX} ${top} A ${radius} ${radius} 0 0 1 ${midX} ${bottom} L ${flatX} ${bottom} Z`;
-    }
-    const arch = document.createElementNS(SVG_NS, "path");
-    arch.setAttribute("d", archPath);
-    arch.setAttribute("fill", "#241a10");
-    art.appendChild(arch);
+    // drawn for an east entrance, then turned to face the real one
+    const turn = { E: 0, S: 90, W: 180, N: 270 }[entranceDir];
+    const g = svgEl('g', turn ? { transform: `rotate(${turn} ${cx} ${cy})` } : {});
+    const bank = CELL * 0.36, xe = x0 + bank, band = 7, mouthW = ARM_W + 2;
+    // the bank is the same colour as the ground the tunnel is dug into
+    const ground = preview ? null : grid[r] && grid[r][c] && grid[r][c].terrain;
+    g.appendChild(svgEl('rect', { x: x0, y: y0, width: bank, height: CELL, fill: (TERRAINS[ground] && TERRAINS[ground].color) || '#8bc76b' }));     // the bank over the tunnel
+    // the portal apron: concrete wing walls either side of the road, out half a square from the portal
+    const sw = ARM_W / 2 + SIDEWALK_EXTRA, ax = xe + CELL / 2;
+    [-1, 1].forEach(sd => {
+      const yEdge = cy + sd * CELL / 2, yIn = cy + sd * sw, yEnd = cy + sd * (sw + 3);
+      g.appendChild(svgEl('path', { d: `M ${xe} ${yEdge} L ${xe} ${yIn} L ${ax} ${yIn} L ${ax} ${yEnd} Z`, fill: '#a9a59a' }));
+      g.appendChild(svgEl('line', { x1: xe, y1: yEdge, x2: ax, y2: yEnd, stroke: '#5f5b52', 'stroke-width': 1.2 }));      // top of the wing wall
+      g.appendChild(svgEl('line', { x1: xe, y1: yIn, x2: ax, y2: yIn, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': 1 }));     // foot of the wall
+    });
+    // the shadow cast onto the road lives in a layer above the traffic (see drawPortalShades), so vehicles pass through it
+    if (preview) g.appendChild(svgEl('rect', { x: xe, y: y0, width: 3.5, height: CELL, fill: 'rgba(0,0,0,0.25)' }));
+    g.appendChild(svgEl('rect', { x: xe - band, y: y0, width: band, height: CELL, fill: '#8f8b80' }));                  // concrete portal
+    g.appendChild(svgEl('line', { x1: xe - 0.6, x2: xe - 0.6, y1: y0, y2: y0 + CELL, stroke: '#5f5b52', 'stroke-width': 1.2 }));   // parapet
+    g.appendChild(svgEl('line', { x1: xe - band + 0.6, x2: xe - band + 0.6, y1: y0, y2: y0 + CELL, stroke: '#5f5b52', 'stroke-width': 1.2 }));
+    art.appendChild(g);
   }
 
   // Reuses the exact same renderer used for tiles actually placed on
@@ -3544,7 +3523,7 @@
         if (cell.kind === 'special' && cell.special && cell.special.indexOf('tunnel-') === 0) {
           const entranceDir = { "tunnel-n": "N", "tunnel-s": "S", "tunnel-e": "E", "tunnel-w": "W" }[cell.special];
           const searchDir = OPPOSITE[entranceDir];
-          const [dr, dc] = DIRVEC[searchDir];
+          const [dr, dc] = DIRVEC[searchDir], k1 = cellKey(r, c);
           let rr = r + dr, cc = c + dc, dist = 1;
           while (rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS) {
             const other = grid[rr][cc];
@@ -4308,7 +4287,7 @@
   const LAMP_ON = { r: '#ff3b30', y: '#ffcc00', g: '#34c759' }, LAMP_OFF = { r: '#4a2323', y: '#4a4123', g: '#22432a' };
   const TAIL = { off: '#7a2a26', brake: '#ff2d1a', rev: '#ffffff' }; // rear lamps: driving, stopped, backing up
 
-  let trafficOn = true, vehicles = [], vehLayer = null, sigLayer = null, signals = [];
+  let trafficOn = true, vehicles = [], vehLayer = null, sigLayer = null, signals = [], tunnelVehLayer = null;
   let rafId = 0, lastT = 0, clock = 0, roadSpawnIn = 0.6, trainSpawnIn = 1.5;
   let netSig = '', carGraph = null, trainGraph = null, junctions = new Set();
   let footLayer = null, pedLayer = null, deckVehLayer = null;
@@ -4668,12 +4647,85 @@
     sigLayer = svgEl('g', { id: 'signalLayer' });
     footLayer = svgEl('g', { id: 'footbridgeLayer' });
     deckVehLayer = svgEl('g', { id: 'deckCarLayer', 'clip-path': 'url(#carClip)' });
+    // vehicles going through a tunnel are drawn here, masked out from each
+    // portal onwards, so they slide in under the portal and bank
+    const tunnelClip = svgEl('g', { id: 'tunnelCarClip', 'clip-path': 'url(#carClip)' });
+    tunnelVehLayer = svgEl('g', { id: 'tunnelCarLayer', mask: 'url(#tunnelMask)' });
+    tunnelClip.appendChild(tunnelVehLayer);
     pedLayer = svgEl('g', { id: 'pedLayer', 'clip-path': 'url(#carClip)' });
     airLayer = svgEl('g', { id: 'airLayer', 'clip-path': 'url(#carClip)' }); planes = [];
-    [trailLayer, shipLayer, bridgeLayer, vehLayer, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { l.style.pointerEvents = 'none'; });
     // above the roads, water and places, below labels and routes
     const before = svg.querySelector('#labelLayer') || svg.querySelector('#pathLayer');
-    [trailLayer, shipLayer, bridgeLayer, vehLayer, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { if (before) svg.insertBefore(l, before); else svg.appendChild(l); });
+    [trailLayer, shipLayer, bridgeLayer, vehLayer, tunnelClip, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { l.style.pointerEvents = 'none'; if (before) svg.insertBefore(l, before); else svg.appendChild(l); });
+    buildTunnelMask();
+    drawPortalShades();
+  }
+  // the shadow each tunnel portal casts onto its road, drawn above the
+  // vehicles so they drive through the shade
+  let shadeLayer = null;
+  function drawPortalShades() {
+    if (!shadeLayer) shadeLayer = svgEl('g', { id: 'portalShadeLayer', 'pointer-events': 'none' });
+    const after = svg.querySelector('#tunnelCarClip');
+    if (after) { if (after.nextSibling !== shadeLayer) svg.insertBefore(shadeLayer, after.nextSibling); }
+    else if (!shadeLayer.isConnected) { const b = svg.querySelector('#labelLayer') || svg.querySelector('#pathLayer'); if (b) svg.insertBefore(shadeLayer, b); else svg.appendChild(shadeLayer); }
+    shadeLayer.innerHTML = '';
+    const ENT = { "tunnel-n": "N", "tunnel-s": "S", "tunnel-e": "E", "tunnel-w": "W" };
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const d = ENT[grid[r][c].special];
+      if (grid[r][c].kind !== 'special' || !d) continue;
+      const [dr, dc] = DIRVEC[d], ctr = cellCenter(r, c), back = PORTAL_OFF;   // the face is PORTAL_OFF past the centre, away from the entrance
+      const fx = ctr.x - dc * back, fy = ctr.y - dr * back;
+      shadeLayer.appendChild(svgEl('rect', dc
+        ? { x: dc > 0 ? fx : fx - 3.5, y: r * CELL, width: 3.5, height: CELL, fill: 'rgba(0,0,0,0.25)' }
+        : { x: c * CELL, y: dr > 0 ? fy : fy - 3.5, width: CELL, height: 3.5, fill: 'rgba(0,0,0,0.25)' }));
+    }
+  }
+
+  // The mask over the tunnel layer: everything shows except the strip
+  // underground between each pair of tunnel portals.
+  const PORTAL_OFF = CELL * (0.5 - 0.36);        // the portal face, past the tunnel square's centre (matches the bank drawn on the tile)
+  function buildTunnelMask() {
+    const defs = svg.querySelector('#carDefs');
+    if (!defs) return;
+    let m = defs.querySelector('#tunnelMask');
+    if (!m) { m = svgEl('mask', { id: 'tunnelMask', maskUnits: 'userSpaceOnUse', x: -CELL, y: -CELL, width: (COLS + 2) * CELL, height: (ROWS + 2) * CELL }); defs.appendChild(m); }
+    m.innerHTML = '';
+    m.appendChild(svgEl('rect', { x: -CELL, y: -CELL, width: (COLS + 2) * CELL, height: (ROWS + 2) * CELL, fill: '#fff' }));
+    const ENT = { "tunnel-n": "N", "tunnel-s": "S", "tunnel-e": "E", "tunnel-w": "W" }, hw = CELL * 0.42;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const d = ENT[grid[r][c].special];
+      if (grid[r][c].kind !== 'special' || !d) continue;
+      // from this portal face, underground in the far direction, to the next tunnel facing back (or the map edge)
+      const far = OPPOSITE[d], [dr, dc] = DIRVEC[far], ctr = cellCenter(r, c);
+      const face = { x: ctr.x + dc * PORTAL_OFF, y: ctr.y + dr * PORTAL_OFF };
+      let rr = r + dr, cc = c + dc, end = null;
+      while (inGrid(rr, cc)) {
+        if (grid[rr][cc].kind === 'special' && ENT[grid[rr][cc].special] === far) { const o = cellCenter(rr, cc); end = { x: o.x - dc * PORTAL_OFF, y: o.y - dr * PORTAL_OFF }; break; }
+        rr += dr; cc += dc;
+      }
+      if (!end) end = { x: ctr.x + dc * CELL * (COLS + ROWS), y: ctr.y + dr * CELL * (COLS + ROWS) };
+      const x1 = dc ? Math.min(face.x, end.x) : ctr.x - hw, x2 = dc ? Math.max(face.x, end.x) : ctr.x + hw;
+      const y1 = dr ? Math.min(face.y, end.y) : ctr.y - hw, y2 = dr ? Math.max(face.y, end.y) : ctr.y + hw;
+      m.appendChild(svgEl('rect', { x: x1, y: y1, width: x2 - x1, height: y2 - y1, fill: '#000' }));
+    }
+  }
+  // stretches of a route that run underground, as [from, to] distances along it
+  function tunnelSpans(sm) {
+    if (sm.tunSpans) return sm.tunSpans;
+    const spans = [];
+    let open = null;
+    for (let i = 0; i < sm.length; i++) {
+      if (sm[i].hid && open === null) open = sm[i].s;
+      if (!sm[i].hid && open !== null) { spans.push([open, sm[i].s]); open = null; }
+    }
+    if (open !== null) spans.push([open, sm[sm.length - 1].s]);
+    return (sm.tunSpans = spans);
+  }
+  // is any part of the vehicle in, or about to enter, a tunnel?
+  function inTunnel(v) {
+    if (v.type !== 'road' || !v.trip || !v.trip.tun || !v.trip.tun.some(Boolean) || !tunnelVehLayer) return false;
+    const a = v.s - (v.length || 20) - 4, b = v.s + (v.half || 8) + 4;
+    return tunnelSpans(v.sm).some(([s0, s1]) => b >= s0 - 12 && a <= s1 + 12);
   }
 
   // Signals stand on the right-hand corner of each approach. Junctions get a
@@ -6062,6 +6114,7 @@
       // coming round a bend, keep the bend's full arm so its curve is kept
       const pv = pts[cut - 1], inBend = pv && Math.abs(((ctr.x - pv.x) * (nx.x - ctr.x) + (ctr.y - pv.y) * (nx.y - ctr.y)) /
                  ((Math.hypot(ctr.x - pv.x, ctr.y - pv.y) || 1) * l)) < 0.01;
+      const R = CELL / 2;
       const d = Math.min(l, inBend ? R - 0.4 : R - UTURN_REACH - 1.5);
       pts.push({ x: ctr.x + (nx.x - ctr.x) / l * d, y: ctr.y + (nx.y - ctr.y) / l * d }, { x: ctr.x, y: ctr.y }); hidden.push(false, false);
     }
@@ -7023,6 +7076,7 @@
       if (before) svg.insertBefore(taxiLayer, before); else svg.appendChild(taxiLayer);
     }
     taxiLayer.innerHTML = '';
+    drawPortalShades();
     airportRunways().forEach(rw => {
       const F = runwayFrame(rw, 1);
       ['near', 'far'].forEach(which => {
@@ -7177,6 +7231,7 @@
     const sig = gridSignature();
     if (sig !== netSig) {
       rebuildNetwork(); netSig = sig;
+      buildTunnelMask();
       checkPlanes();
       const ends = roadEndpoints();
       vehicles.slice().forEach(v => {
@@ -7346,14 +7401,14 @@
     return inGrid(r, c) && isOverpass(grid[r][c]) && v.trip.keys.includes('H:' + r + ',' + c) ? deckVehLayer : vehLayer;
   }
   function placeUnits(v, total) {
-      const lay = deckLayerFor(v);
+      const tun = inTunnel(v), lay = tun ? tunnelVehLayer : deckLayerFor(v);
       if (lay && v.el.parentNode !== lay) lay.appendChild(v.el);
       const pull = v.pull || 0;
       v.units.forEach((u, i) => {
         const su = v.s - u.back, q = sampleAt(v.sm, su);
         const p = pull ? { x: q.x - q.hy * pull, y: q.y + q.hx * pull, hx: q.hx, hy: q.hy, hid: q.hid, s: q.s } : q;
         Object.assign(u, { x: p.x, y: p.y, hx: p.hx, hy: p.hy });
-        let op = (su < 0 || su > total || p.hid) ? 0 : 1;
+        let op = (su < 0 || su > total || (p.hid && !tun)) ? 0 : 1;   // in a tunnel the mask hides it, right at the portal
         if (op) { if (v.fadeIn) op = Math.min(op, su / v.fade); if (v.fadeOut) op = Math.min(op, (total - su) / v.fade); }
         op = Math.max(0, Math.min(1, op));
         u.on = op > 0.05;
