@@ -56,8 +56,11 @@
 
    ── HouseListen.build({ container, items, scoreEl, totalEl, title, hint })
      item: { say:'thirteen', options:['13','30'], correct:0, note:'thir<b>TEEN</b>' }   // note: optional, shown when right
-     Tap 🔊 to hear it (HouseSpeak, or the browser's voice), then tap what you heard.
+     Tap 🔊 to hear it, then tap what you heard.
      Right: green, and it says it again. Wrong: red and crossed out — try again. One point for each item.
+     The voice is the 🔊 Read aloud widget's (house.js): its voice, speed and pitch, read through
+     HouseReadAloud. A page without that widget gets a 🗣️ Voice menu above the items instead; the choice is
+     saved under the same name ('house-speak-voice'), so the widget and the dictionary use it too.
 
    ── HouseGrid.build({ container, items, scoreEl, totalEl })
      item: { title, yes:'can', no:'can’t', pronoun:'It',
@@ -208,6 +211,9 @@
     + '.hv-lrow .hv-chip{ min-height:2.3rem; padding:4px 12px; }'
     + '.hv-lnote{ flex-basis:100%; font-size:.8rem; color:var(--good,#2f7d3a); padding-left:3.2rem; }'
     + '.hv-lnote:empty{ display:none; }'
+    + '.hv-voice{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 .6rem; font-size:.8333rem; font-weight:600; color:var(--text-secondary,#5b5b60); }'
+    + '.hv-voice[hidden]{ display:none; }'
+    + '.hv-voice select{ flex:1 1 12rem; max-width:22rem; font-family:inherit; font-size:.8667rem; padding:5px 8px; border-radius:8px; border:1px solid var(--color-border-secondary,#e3e3e6); background:var(--color-background-primary,#fff); color:var(--text-primary,#1a1a1a); }'
     /* ── HouseWordFamily ── */
     + '.hv-wf-wrap{ overflow-x:auto; }'
     + '.hv-wf{ width:100%; border-collapse:separate; border-spacing:6px; table-layout:fixed; min-width:30rem; margin:-6px; }'
@@ -672,11 +678,106 @@
   }
 
   /* ══ HouseListen ══════════════════════════════════════════════════════ */
+  /* ── the voice: the 🔊 Read aloud widget's, or our own menu when the page has no widget ── */
+  var VKEY = { voice: 'house-speak-voice', rate: 'house-speak-rate', pitch: 'house-speak-pitch' };
+  var NOVELTY = /\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Hysterical|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Eloquence|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|Junior|Ralph|Fred|Kathy)\b/i;
+  var PREFERRED = ['Samantha', 'Microsoft Aria', 'Microsoft Jenny', 'Microsoft Ava', 'Microsoft Zira', 'Google US English', 'Alex'];
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsPut(k, v) { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch (e) { /* private mode */ } }
+  function lsNum(k, d) { var v = parseFloat(lsGet(k)); return v >= 0.5 && v <= 1.5 ? v : d; }
+  function synth() { return global.speechSynthesis || null; }
+  /* the page has the Read aloud widget (house.js puts its 🔊 in the rail) */
+  function widget() { return !!(global.HouseReadAloud && global.HouseReadAloud.read && document.getElementById('house-tts-toggle')); }
+  function accent() { return document.documentElement.getAttribute('data-dict-accent') || 'en-US'; }
+  function langOf(v) { return String(v.lang || '').replace('_', '-').toLowerCase(); }
+  function enVoices() {
+    var s = synth(); if (!s) return [];
+    try { return (s.getVoices() || []).filter(function (v) { return /^en(-|$)/.test(langOf(v)) && !NOVELTY.test(v.name); }); } catch (e) { return []; }
+  }
+  /* "Automatic": the same choice as the widget's */
+  function autoVoice(vs) {
+    var want = accent().toLowerCase();
+    var score = function (v) {
+      var p = -1; PREFERRED.some(function (n, i) { if (v.name.indexOf(n) === 0) { p = i; return true; } return false; });
+      return (langOf(v) === want ? 20 : 4) + (v.localService ? 10 : 0) + (p >= 0 ? 6 - p * 0.5 : 0) + (/natural|neural|premium|enhanced/i.test(v.name) ? 3 : 0) + (v.default ? 1 : 0);
+    };
+    return vs.slice().sort(function (a, b) { return score(b) - score(a); })[0] || null;
+  }
+  function voiceNow() {
+    var vs = enVoices(), uri = lsGet(VKEY.voice);
+    return (uri && vs.filter(function (v) { return v.voiceURI === uri || v.name === uri; })[0]) || autoVoice(vs);
+  }
+  /* the 🔊 pulses while it speaks */
+  function pulse(btn) {
+    if (!btn) return;
+    btn.classList.remove('is-speaking'); void btn.offsetWidth; btn.classList.add('is-speaking');
+    var t0 = Date.now(), s = synth();
+    clearInterval(btn._hvPulse);
+    btn._hvPulse = setInterval(function () {
+      var busy = s && s.speaking;
+      if ((Date.now() - t0 > 400 && !busy) || Date.now() - t0 > 8000) { clearInterval(btn._hvPulse); btn.classList.remove('is-speaking'); }
+    }, 150);
+  }
   function speak(text, btn) {
+    if (!text) return;
     try {
-      if (global.HouseSpeak && global.HouseSpeak.speak) return global.HouseSpeak.speak(text, btn);
-      if (global.speechSynthesis) { var u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.85; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+      if (widget()) { global.HouseReadAloud.read(text); pulse(btn); return; }   /* the widget's voice, speed and pitch */
+      var s = synth(); if (!s || !global.SpeechSynthesisUtterance) return;
+      s.cancel();
+      if (s.paused) s.resume();                          /* Chrome can get stuck paused */
+      var u = new SpeechSynthesisUtterance(text), v = voiceNow();
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = accent();
+      u.rate = lsNum(VKEY.rate, 0.9); u.pitch = lsNum(VKEY.pitch, 1);
+      s.speak(u);                                        /* in the tap itself: iOS needs that */
+      pulse(btn);
     } catch (e) { /* no speech */ }
+  }
+  /* the 🗣️ Voice menu: only on a page without the widget */
+  function regionName(lang) {
+    var code = String(lang || '').replace('_', '-');
+    try { if (global.Intl && Intl.DisplayNames) return new Intl.DisplayNames(['en'], { type: 'language' }).of(code); } catch (e) { /* odd tag */ }
+    return code;
+  }
+  function fillVoiceMenu(sel) {
+    var vs = enVoices(), auto = autoVoice(vs), uri = lsGet(VKEY.voice), groups = {};
+    vs.forEach(function (v) { var g = regionName(v.lang); (groups[g] = groups[g] || []).push(v); });
+    var want = regionName(accent());
+    var names = Object.keys(groups).sort(function (a, b) { return (b === want) - (a === want) || a.localeCompare(b); });
+    sel.innerHTML = '<option value="">Automatic' + (auto ? ' (' + esc(auto.name) + ')' : '') + '</option>' + names.map(function (g) {
+      return '<optgroup label="' + esc(g) + '">' + groups[g].map(function (v) {
+        return '<option value="' + esc(v.voiceURI) + '"' + (uri && (v.voiceURI === uri || v.name === uri) ? ' selected' : '') + '>' + esc(v.name) + (v.localService ? '' : ' · online') + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+    sel.disabled = !vs.length;
+  }
+  function voiceMenu() {
+    var row = el('label', 'hv-voice'), sel = el('select');
+    row.setAttribute('data-dict', 'off');
+    row.appendChild(el('span', 'hv-voice-label', '🗣️ Voice'));
+    row.appendChild(sel);
+    fillVoiceMenu(sel);
+    sel.addEventListener('change', function () {
+      lsPut(VKEY.voice, sel.value || null);
+      document.querySelectorAll('.hv-voice select').forEach(function (o) { if (o !== sel) fillVoiceMenu(o); });   /* every menu on the page */
+      speak('Hello! This is my voice.');
+    });
+    return row;
+  }
+  /* the widget comes when house.js starts (it may be after this page's script): the menu goes then */
+  function syncVoiceMenus() {
+    var has = widget();
+    document.querySelectorAll('.hv-voice').forEach(function (r) { r.hidden = has; });
+    if (!has) document.querySelectorAll('.hv-voice select').forEach(fillVoiceMenu);
+  }
+  var voiceWatch = false;
+  function watchVoices() {
+    if (voiceWatch) return;
+    voiceWatch = true;
+    var s = synth();
+    if (s && s.addEventListener) s.addEventListener('voiceschanged', syncVoiceMenus);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(syncVoiceMenus, 0); });
+    global.addEventListener('load', syncVoiceMenus);
+    setTimeout(syncVoiceMenus, 0);
   }
   function buildListen(o) {
     injectStyles();
@@ -685,6 +786,7 @@
     var card = el('div', 'hv-card hv-lcard'), grid = el('div', 'hv-listen'), done = 0;
     if (o.title) card.appendChild(el('div', 'hv-title', o.title));
     if (o.hint) card.appendChild(el('div', 'hv-hint', o.hint));
+    if (synth()) { var vm = voiceMenu(); vm.hidden = widget(); card.appendChild(vm); watchVoices(); }
     card.appendChild(grid);
     card.appendChild(el('div', 'hv-done', '✓ ' + (o.note || 'Great listening!')));
     box.appendChild(card);
