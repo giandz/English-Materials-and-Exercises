@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>English Phonemes — Initial Sounds Poster</title>
+<script>
+// Applies the saved/system theme and text size to <html> before anything
+// paints, so there's no flash of the wrong theme or a reflow on load.
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+/* ── Poster tokens ───────────────────────────────────────────────────────────
+   Structural ones alias house tokens so they follow the theme; the nine box
+   tints cycle through the grid (header background / phoneme + accent colour). */
+:root{
+  --ink: var(--text-primary);
+  --mid: var(--text-secondary);
+  --rule: var(--color-border-secondary);
+  --cream: var(--surface-1);
+  --font-head: var(--font-sans);
+  --c1:#e8effb; --c1b:#2a4f9a;  --c2:#fbede5; --c2b:#a44a1f;  --c3:#e9f5e1; --c3b:#3f7a1f;
+  --c4:#f5e8fb; --c4b:#7a2fa0;  --c5:#fbf1dc; --c5b:#8a5a00;  --c6:#e0f5ee; --c6b:#16775a;
+  --c7:#fbe6ea; --c7b:#a8324f;  --c8:#e8e8fb; --c8b:#4040a8;  --c9:#f4f4dc; --c9b:#6b6b12;
+}
+@media (prefers-color-scheme: dark){ :root{
+  --c1:#1c2a44; --c1b:#9fbdf2;  --c2:#3a2418; --c2b:#f2b596;  --c3:#1e3316; --c3b:#a9d98a;
+  --c4:#33203d; --c4b:#d6a3ef;  --c5:#3a2d10; --c5b:#f0c870;  --c6:#123329; --c6b:#7fd8b8;
+  --c7:#3a1c24; --c7b:#f2a0b4;  --c8:#22224a; --c8b:#b0b0f5;  --c9:#30300f; --c9b:#d6d680;
+} }
+html[data-theme="light"]{
+  --c1:#e8effb; --c1b:#2a4f9a;  --c2:#fbede5; --c2b:#a44a1f;  --c3:#e9f5e1; --c3b:#3f7a1f;
+  --c4:#f5e8fb; --c4b:#7a2fa0;  --c5:#fbf1dc; --c5b:#8a5a00;  --c6:#e0f5ee; --c6b:#16775a;
+  --c7:#fbe6ea; --c7b:#a8324f;  --c8:#e8e8fb; --c8b:#4040a8;  --c9:#f4f4dc; --c9b:#6b6b12;
+}
+html[data-theme="dark"]{
+  --c1:#1c2a44; --c1b:#9fbdf2;  --c2:#3a2418; --c2b:#f2b596;  --c3:#1e3316; --c3b:#a9d98a;
+  --c4:#33203d; --c4b:#d6a3ef;  --c5:#3a2d10; --c5b:#f0c870;  --c6:#123329; --c6b:#7fd8b8;
+  --c7:#3a1c24; --c7b:#f2a0b4;  --c8:#22224a; --c8b:#b0b0f5;  --c9:#30300f; --c9b:#d6d680;
+}
+
+/* ── Poster layout (sizes in rem so the 🔎 slider scales them) ──────────── */
+.page { max-width: 1200px; }
+.poster-header { text-align: center; margin-bottom: 2.5rem; }
+.poster-eyebrow { font-family: var(--font-head); font-size: .7333rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mid); margin: 0 0 0.6rem; }
+.poster-title { font-family: var(--font-head); font-size: clamp(1.7333rem, 5vw, 2.9333rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
+.poster-title span { display: inline-block; background: var(--ink); color: var(--cream); padding: 2px 12px 4px; border-radius: 6px; margin: 0 2px; }
+.poster-sub { font-size: .9333rem; color: var(--mid); margin: 0.6rem 0 0; font-family: var(--font-head); letter-spacing: 0.04em; }
+.poster-rule { width: 48px; height: 3px; background: var(--ink); margin: 1rem auto 0; border-radius: 2px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1.25rem; max-width: 1200px; margin: 0 auto; }
+.pbox { border-radius: var(--radius); overflow: hidden; border: 1.5px solid var(--rule); background: var(--surface-2); }
+.pbox-header { padding: 14px 18px 12px; display: flex; align-items: baseline; gap: 10px; border-bottom: 1.5px solid var(--rule); }
+.phoneme { font-family: var(--font-head); font-size: 1.4667rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1; }
+.spelling-hint { font-family: var(--font-head); font-size: .7333rem; color: var(--mid); letter-spacing: 0.04em; }
+.pbox-body { padding: 12px 14px 14px; display: flex; flex-wrap: wrap; gap: 7px; }
+.chip { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 8px 6px; border-radius: 10px;
+        border: 1px solid var(--rule); background: var(--cream); min-width: 58px; }
+.chip-emoji { font-size: 1.4667rem; line-height: 1; }
+.chip-word { font-size: .8rem; font-weight: 500; letter-spacing: 0.01em; text-align: center; color: var(--ink); line-height: 1.2; }
+/* the start of the word is the point of the poster */
+.chip-word u { text-decoration-thickness: 2px; text-underline-offset: 2px; color: var(--accent); font-weight: 700; }
+
+.pbox:nth-child(9n+1){ --tint:var(--c1); --accent:var(--c1b); } .pbox:nth-child(9n+2){ --tint:var(--c2); --accent:var(--c2b); }
+.pbox:nth-child(9n+3){ --tint:var(--c3); --accent:var(--c3b); } .pbox:nth-child(9n+4){ --tint:var(--c4); --accent:var(--c4b); }
+.pbox:nth-child(9n+5){ --tint:var(--c5); --accent:var(--c5b); } .pbox:nth-child(9n+6){ --tint:var(--c6); --accent:var(--c6b); }
+.pbox:nth-child(9n+7){ --tint:var(--c7); --accent:var(--c7b); } .pbox:nth-child(9n+8){ --tint:var(--c8); --accent:var(--c8b); }
+.pbox:nth-child(9n+9){ --tint:var(--c9); --accent:var(--c9b); }
+.pbox-header { background: var(--tint); }
+.phoneme { color: var(--accent); }
+.chip { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+.poster-footer { text-align: center; margin-top: 2.5rem; font-family: var(--font-head); font-size: .7333rem; letter-spacing: 0.1em; color: var(--mid); text-transform: uppercase; }
+
+/* ── Speakable chips ──────────────────────────────────────────────────── */
+.chip { font: inherit; color: inherit; cursor: pointer; -webkit-appearance: none; appearance: none;
+        transition: background .12s ease, box-shadow .12s ease; }
+.chip:hover { background: var(--surface-2); }
+.chip:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.chip.is-speaking { background: var(--surface-2); box-shadow: 0 0 0 2px var(--accent); }
+.chip.is-speaking .chip-emoji { animation: chip-say .45s ease; }
+@keyframes chip-say { 0%,100%{ transform: translateY(0); } 40%{ transform: translateY(-4px) scale(1.12); } }
+@media (prefers-reduced-motion: reduce){ .chip.is-speaking .chip-emoji { animation: none; } }
+.no-speech .chip[data-say]:not([data-audio]) { cursor: default; opacity: .75; }
+
+.speak-hint { text-align: center; font-size: .8667rem; color: var(--mid); margin: -1.5rem 0 1.75rem; }
+.speak-voice { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 6px; font-size: .7667rem; color: var(--text-muted); }
+.speak-voice select {
+  font: inherit; font-size: .8rem; color: var(--text-primary); cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  padding: 4px 24px 4px 10px; max-width: min(300px, 70vw); text-overflow: ellipsis;
+  border: 1px solid var(--rule); border-radius: 999px;
+  background-color: var(--surface-1);
+  background-image: linear-gradient(45deg, transparent 50%, var(--mid) 50%), linear-gradient(135deg, var(--mid) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 55%, calc(100% - 9px) 55%;
+  background-size: 4px 4px; background-repeat: no-repeat;
+}
+.speak-voice select:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.speak-voice select:disabled { cursor: default; opacity: .7; }
+html[data-theme="dark"] .speak-voice select { color-scheme: dark; }
+html[data-theme="light"] .speak-voice select { color-scheme: light; }
+
+@media print { .grid { gap: 0.75rem; } .speak-hint { display: none; } }
+@media (max-width: 480px) {
+  .grid { grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .pbox-header { padding: 10px 12px 9px; flex-wrap: wrap; gap: 2px 8px; }
+  .pbox-body { padding: 10px 10px 12px; gap: 5px; }
+  .phoneme { font-size: 1.2rem; } .chip { min-width: 48px; padding: 5px 7px; } .chip-emoji { font-size: 1.2rem; } .chip-word { font-size: .7333rem; }
+}
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a1">A1 · Beginner</span>
+
+  <header class="poster-header">
+    <p class="poster-eyebrow">English phonics</p>
+    <h1 class="poster-title">Initial <span>Sounds</span></h1>
+    <p class="poster-sub">consonant sounds at the start of words</p>
+    <div class="poster-rule"></div>
+  </header>
+
+  <div class="speak-hint" id="speakHint">🔊 Tap a word to hear it.
+    <label class="speak-voice">Voice <select id="speakVoice"><option>Device default</option></select></label>
+  </div>
+
+  <div class="grid">
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/b/</span><span class="spelling-hint">spelled b</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="bag" aria-label="bag"><span class="chip-emoji" aria-hidden="true">👜</span><span class="chip-word"><u>b</u>ag</span></button>
+        <button type="button" class="chip" data-say="ball" aria-label="ball"><span class="chip-emoji" aria-hidden="true">⚽</span><span class="chip-word"><u>b</u>all</span></button>
+        <button type="button" class="chip" data-say="banana" aria-label="banana"><span class="chip-emoji" aria-hidden="true">🍌</span><span class="chip-word"><u>b</u>anana</span></button>
+        <button type="button" class="chip" data-say="bear" aria-label="bear"><span class="chip-emoji" aria-hidden="true">🐻</span><span class="chip-word"><u>b</u>ear</span></button>
+        <button type="button" class="chip" data-say="bed" aria-label="bed"><span class="chip-emoji" aria-hidden="true">🛏️</span><span class="chip-word"><u>b</u>ed</span></button>
+        <button type="button" class="chip" data-say="bell" aria-label="bell"><span class="chip-emoji" aria-hidden="true">🔔</span><span class="chip-word"><u>b</u>ell</span></button>
+        <button type="button" class="chip" data-say="bike" aria-label="bike"><span class="chip-emoji" aria-hidden="true">🚲</span><span class="chip-word"><u>b</u>ike</span></button>
+        <button type="button" class="chip" data-say="bus" aria-label="bus"><span class="chip-emoji" aria-hidden="true">🚌</span><span class="chip-word"><u>b</u>us</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/k/</span><span class="spelling-hint">spelled c · k</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="cake" aria-label="cake"><span class="chip-emoji" aria-hidden="true">🎂</span><span class="chip-word"><u>c</u>ake</span></button>
+        <button type="button" class="chip" data-say="car" aria-label="car"><span class="chip-emoji" aria-hidden="true">🚗</span><span class="chip-word"><u>c</u>ar</span></button>
+        <button type="button" class="chip" data-say="cat" aria-label="cat"><span class="chip-emoji" aria-hidden="true">🐈</span><span class="chip-word"><u>c</u>at</span></button>
+        <button type="button" class="chip" data-say="cow" aria-label="cow"><span class="chip-emoji" aria-hidden="true">🐄</span><span class="chip-word"><u>c</u>ow</span></button>
+        <button type="button" class="chip" data-say="cup" aria-label="cup"><span class="chip-emoji" aria-hidden="true">☕</span><span class="chip-word"><u>c</u>up</span></button>
+        <button type="button" class="chip" data-say="key" aria-label="key"><span class="chip-emoji" aria-hidden="true">🔑</span><span class="chip-word"><u>k</u>ey</span></button>
+        <button type="button" class="chip" data-say="king" aria-label="king"><span class="chip-emoji" aria-hidden="true">🤴</span><span class="chip-word"><u>k</u>ing</span></button>
+        <button type="button" class="chip" data-say="kite" aria-label="kite"><span class="chip-emoji" aria-hidden="true">🪁</span><span class="chip-word"><u>k</u>ite</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/tʃ/</span><span class="spelling-hint">spelled ch</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="chair" aria-label="chair"><span class="chip-emoji" aria-hidden="true">🪑</span><span class="chip-word"><u>ch</u>air</span></button>
+        <button type="button" class="chip" data-say="cheese" aria-label="cheese"><span class="chip-emoji" aria-hidden="true">🧀</span><span class="chip-word"><u>ch</u>eese</span></button>
+        <button type="button" class="chip" data-say="cherry" aria-label="cherry"><span class="chip-emoji" aria-hidden="true">🍒</span><span class="chip-word"><u>ch</u>erry</span></button>
+        <button type="button" class="chip" data-say="chess" aria-label="chess"><span class="chip-emoji" aria-hidden="true">♟️</span><span class="chip-word"><u>ch</u>ess</span></button>
+        <button type="button" class="chip" data-say="chicken" aria-label="chicken"><span class="chip-emoji" aria-hidden="true">🐔</span><span class="chip-word"><u>ch</u>icken</span></button>
+        <button type="button" class="chip" data-say="child" aria-label="child"><span class="chip-emoji" aria-hidden="true">🧒</span><span class="chip-word"><u>ch</u>ild</span></button>
+        <button type="button" class="chip" data-say="chocolate" aria-label="chocolate"><span class="chip-emoji" aria-hidden="true">🍫</span><span class="chip-word"><u>ch</u>ocolate</span></button>
+        <button type="button" class="chip" data-say="church" aria-label="church"><span class="chip-emoji" aria-hidden="true">⛪</span><span class="chip-word"><u>ch</u>urch</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/d/</span><span class="spelling-hint">spelled d</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="dance" aria-label="dance"><span class="chip-emoji" aria-hidden="true">💃</span><span class="chip-word"><u>d</u>ance</span></button>
+        <button type="button" class="chip" data-say="deer" aria-label="deer"><span class="chip-emoji" aria-hidden="true">🦌</span><span class="chip-word"><u>d</u>eer</span></button>
+        <button type="button" class="chip" data-say="dice" aria-label="dice"><span class="chip-emoji" aria-hidden="true">🎲</span><span class="chip-word"><u>d</u>ice</span></button>
+        <button type="button" class="chip" data-say="dinosaur" aria-label="dinosaur"><span class="chip-emoji" aria-hidden="true">🦖</span><span class="chip-word"><u>d</u>inosaur</span></button>
+        <button type="button" class="chip" data-say="doctor" aria-label="doctor"><span class="chip-emoji" aria-hidden="true">🩺</span><span class="chip-word"><u>d</u>octor</span></button>
+        <button type="button" class="chip" data-say="dog" aria-label="dog"><span class="chip-emoji" aria-hidden="true">🐕</span><span class="chip-word"><u>d</u>og</span></button>
+        <button type="button" class="chip" data-say="dolphin" aria-label="dolphin"><span class="chip-emoji" aria-hidden="true">🐬</span><span class="chip-word"><u>d</u>olphin</span></button>
+        <button type="button" class="chip" data-say="door" aria-label="door"><span class="chip-emoji" aria-hidden="true">🚪</span><span class="chip-word"><u>d</u>oor</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/f/</span><span class="spelling-hint">spelled f · ph</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="fire" aria-label="fire"><span class="chip-emoji" aria-hidden="true">🔥</span><span class="chip-word"><u>f</u>ire</span></button>
+        <button type="button" class="chip" data-say="fish" aria-label="fish"><span class="chip-emoji" aria-hidden="true">🐟</span><span class="chip-word"><u>f</u>ish</span></button>
+        <button type="button" class="chip" data-say="five" aria-label="five"><span class="chip-emoji" aria-hidden="true">5️⃣</span><span class="chip-word"><u>f</u>ive</span></button>
+        <button type="button" class="chip" data-say="foot" aria-label="foot"><span class="chip-emoji" aria-hidden="true">🦶</span><span class="chip-word"><u>f</u>oot</span></button>
+        <button type="button" class="chip" data-say="fork" aria-label="fork"><span class="chip-emoji" aria-hidden="true">🍴</span><span class="chip-word"><u>f</u>ork</span></button>
+        <button type="button" class="chip" data-say="fox" aria-label="fox"><span class="chip-emoji" aria-hidden="true">🦊</span><span class="chip-word"><u>f</u>ox</span></button>
+        <button type="button" class="chip" data-say="phone" aria-label="phone"><span class="chip-emoji" aria-hidden="true">📱</span><span class="chip-word"><u>ph</u>one</span></button>
+        <button type="button" class="chip" data-say="photo" aria-label="photo"><span class="chip-emoji" aria-hidden="true">📷</span><span class="chip-word"><u>ph</u>oto</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/g/</span><span class="spelling-hint">spelled g · gu · gh</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="game" aria-label="game"><span class="chip-emoji" aria-hidden="true">🎮</span><span class="chip-word"><u>g</u>ame</span></button>
+        <button type="button" class="chip" data-say="gift" aria-label="gift"><span class="chip-emoji" aria-hidden="true">🎁</span><span class="chip-word"><u>g</u>ift</span></button>
+        <button type="button" class="chip" data-say="girl" aria-label="girl"><span class="chip-emoji" aria-hidden="true">👧</span><span class="chip-word"><u>g</u>irl</span></button>
+        <button type="button" class="chip" data-say="goat" aria-label="goat"><span class="chip-emoji" aria-hidden="true">🐐</span><span class="chip-word"><u>g</u>oat</span></button>
+        <button type="button" class="chip" data-say="gold" aria-label="gold"><span class="chip-emoji" aria-hidden="true">🥇</span><span class="chip-word"><u>g</u>old</span></button>
+        <button type="button" class="chip" data-say="goose" aria-label="goose"><span class="chip-emoji" aria-hidden="true">🪿</span><span class="chip-word"><u>g</u>oose</span></button>
+        <button type="button" class="chip" data-say="guitar" aria-label="guitar"><span class="chip-emoji" aria-hidden="true">🎸</span><span class="chip-word"><u>gu</u>itar</span></button>
+        <button type="button" class="chip" data-say="ghost" aria-label="ghost"><span class="chip-emoji" aria-hidden="true">👻</span><span class="chip-word"><u>gh</u>ost</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/h/</span><span class="spelling-hint">spelled h</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="hammer" aria-label="hammer"><span class="chip-emoji" aria-hidden="true">🔨</span><span class="chip-word"><u>h</u>ammer</span></button>
+        <button type="button" class="chip" data-say="hand" aria-label="hand"><span class="chip-emoji" aria-hidden="true">✋</span><span class="chip-word"><u>h</u>and</span></button>
+        <button type="button" class="chip" data-say="hat" aria-label="hat"><span class="chip-emoji" aria-hidden="true">🎩</span><span class="chip-word"><u>h</u>at</span></button>
+        <button type="button" class="chip" data-say="heart" aria-label="heart"><span class="chip-emoji" aria-hidden="true">❤️</span><span class="chip-word"><u>h</u>eart</span></button>
+        <button type="button" class="chip" data-say="honey" aria-label="honey"><span class="chip-emoji" aria-hidden="true">🍯</span><span class="chip-word"><u>h</u>oney</span></button>
+        <button type="button" class="chip" data-say="horse" aria-label="horse"><span class="chip-emoji" aria-hidden="true">🐎</span><span class="chip-word"><u>h</u>orse</span></button>
+        <button type="button" class="chip" data-say="hospital" aria-label="hospital"><span class="chip-emoji" aria-hidden="true">🏥</span><span class="chip-word"><u>h</u>ospital</span></button>
+        <button type="button" class="chip" data-say="house" aria-label="house"><span class="chip-emoji" aria-hidden="true">🏠</span><span class="chip-word"><u>h</u>ouse</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/dʒ/</span><span class="spelling-hint">spelled j · g</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="jacket" aria-label="jacket"><span class="chip-emoji" aria-hidden="true">🧥</span><span class="chip-word"><u>j</u>acket</span></button>
+        <button type="button" class="chip" data-say="jeans" aria-label="jeans"><span class="chip-emoji" aria-hidden="true">👖</span><span class="chip-word"><u>j</u>eans</span></button>
+        <button type="button" class="chip" data-say="jellyfish" aria-label="jellyfish"><span class="chip-emoji" aria-hidden="true">🪼</span><span class="chip-word"><u>j</u>ellyfish</span></button>
+        <button type="button" class="chip" data-say="judge" aria-label="judge"><span class="chip-emoji" aria-hidden="true">🧑‍⚖️</span><span class="chip-word"><u>j</u>udge</span></button>
+        <button type="button" class="chip" data-say="juice" aria-label="juice"><span class="chip-emoji" aria-hidden="true">🧃</span><span class="chip-word"><u>j</u>uice</span></button>
+        <button type="button" class="chip" data-say="gem" aria-label="gem"><span class="chip-emoji" aria-hidden="true">💎</span><span class="chip-word"><u>g</u>em</span></button>
+        <button type="button" class="chip" data-say="giraffe" aria-label="giraffe"><span class="chip-emoji" aria-hidden="true">🦒</span><span class="chip-word"><u>g</u>iraffe</span></button>
+        <button type="button" class="chip" data-say="gym" aria-label="gym"><span class="chip-emoji" aria-hidden="true">🏋️</span><span class="chip-word"><u>g</u>ym</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/l/</span><span class="spelling-hint">spelled l</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="laptop" aria-label="laptop"><span class="chip-emoji" aria-hidden="true">💻</span><span class="chip-word"><u>l</u>aptop</span></button>
+        <button type="button" class="chip" data-say="leaf" aria-label="leaf"><span class="chip-emoji" aria-hidden="true">🍃</span><span class="chip-word"><u>l</u>eaf</span></button>
+        <button type="button" class="chip" data-say="leg" aria-label="leg"><span class="chip-emoji" aria-hidden="true">🦵</span><span class="chip-word"><u>l</u>eg</span></button>
+        <button type="button" class="chip" data-say="lemon" aria-label="lemon"><span class="chip-emoji" aria-hidden="true">🍋</span><span class="chip-word"><u>l</u>emon</span></button>
+        <button type="button" class="chip" data-say="lion" aria-label="lion"><span class="chip-emoji" aria-hidden="true">🦁</span><span class="chip-word"><u>l</u>ion</span></button>
+        <button type="button" class="chip" data-say="lips" aria-label="lips"><span class="chip-emoji" aria-hidden="true">👄</span><span class="chip-word"><u>l</u>ips</span></button>
+        <button type="button" class="chip" data-say="lock" aria-label="lock"><span class="chip-emoji" aria-hidden="true">🔒</span><span class="chip-word"><u>l</u>ock</span></button>
+        <button type="button" class="chip" data-say="lollipop" aria-label="lollipop"><span class="chip-emoji" aria-hidden="true">🍭</span><span class="chip-word"><u>l</u>ollipop</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/m/</span><span class="spelling-hint">spelled m</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="mango" aria-label="mango"><span class="chip-emoji" aria-hidden="true">🥭</span><span class="chip-word"><u>m</u>ango</span></button>
+        <button type="button" class="chip" data-say="map" aria-label="map"><span class="chip-emoji" aria-hidden="true">🗺️</span><span class="chip-word"><u>m</u>ap</span></button>
+        <button type="button" class="chip" data-say="milk" aria-label="milk"><span class="chip-emoji" aria-hidden="true">🥛</span><span class="chip-word"><u>m</u>ilk</span></button>
+        <button type="button" class="chip" data-say="money" aria-label="money"><span class="chip-emoji" aria-hidden="true">💰</span><span class="chip-word"><u>m</u>oney</span></button>
+        <button type="button" class="chip" data-say="monkey" aria-label="monkey"><span class="chip-emoji" aria-hidden="true">🐒</span><span class="chip-word"><u>m</u>onkey</span></button>
+        <button type="button" class="chip" data-say="moon" aria-label="moon"><span class="chip-emoji" aria-hidden="true">🌙</span><span class="chip-word"><u>m</u>oon</span></button>
+        <button type="button" class="chip" data-say="mouse" aria-label="mouse"><span class="chip-emoji" aria-hidden="true">🐭</span><span class="chip-word"><u>m</u>ouse</span></button>
+        <button type="button" class="chip" data-say="mushroom" aria-label="mushroom"><span class="chip-emoji" aria-hidden="true">🍄</span><span class="chip-word"><u>m</u>ushroom</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/n/</span><span class="spelling-hint">spelled n · kn</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="nail" aria-label="nail"><span class="chip-emoji" aria-hidden="true">💅</span><span class="chip-word"><u>n</u>ail</span></button>
+        <button type="button" class="chip" data-say="nest" aria-label="nest"><span class="chip-emoji" aria-hidden="true">🪺</span><span class="chip-word"><u>n</u>est</span></button>
+        <button type="button" class="chip" data-say="night" aria-label="night"><span class="chip-emoji" aria-hidden="true">🌃</span><span class="chip-word"><u>n</u>ight</span></button>
+        <button type="button" class="chip" data-say="nine" aria-label="nine"><span class="chip-emoji" aria-hidden="true">9️⃣</span><span class="chip-word"><u>n</u>ine</span></button>
+        <button type="button" class="chip" data-say="nose" aria-label="nose"><span class="chip-emoji" aria-hidden="true">👃</span><span class="chip-word"><u>n</u>ose</span></button>
+        <button type="button" class="chip" data-say="nut" aria-label="nut"><span class="chip-emoji" aria-hidden="true">🥜</span><span class="chip-word"><u>n</u>ut</span></button>
+        <button type="button" class="chip" data-say="knife" aria-label="knife"><span class="chip-emoji" aria-hidden="true">🔪</span><span class="chip-word"><u>kn</u>ife</span></button>
+        <button type="button" class="chip" data-say="knot" aria-label="knot"><span class="chip-emoji" aria-hidden="true">🪢</span><span class="chip-word"><u>kn</u>ot</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/p/</span><span class="spelling-hint">spelled p</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="panda" aria-label="panda"><span class="chip-emoji" aria-hidden="true">🐼</span><span class="chip-word"><u>p</u>anda</span></button>
+        <button type="button" class="chip" data-say="pear" aria-label="pear"><span class="chip-emoji" aria-hidden="true">🍐</span><span class="chip-word"><u>p</u>ear</span></button>
+        <button type="button" class="chip" data-say="pen" aria-label="pen"><span class="chip-emoji" aria-hidden="true">🖊️</span><span class="chip-word"><u>p</u>en</span></button>
+        <button type="button" class="chip" data-say="pencil" aria-label="pencil"><span class="chip-emoji" aria-hidden="true">✏️</span><span class="chip-word"><u>p</u>encil</span></button>
+        <button type="button" class="chip" data-say="penguin" aria-label="penguin"><span class="chip-emoji" aria-hidden="true">🐧</span><span class="chip-word"><u>p</u>enguin</span></button>
+        <button type="button" class="chip" data-say="pig" aria-label="pig"><span class="chip-emoji" aria-hidden="true">🐖</span><span class="chip-word"><u>p</u>ig</span></button>
+        <button type="button" class="chip" data-say="pizza" aria-label="pizza"><span class="chip-emoji" aria-hidden="true">🍕</span><span class="chip-word"><u>p</u>izza</span></button>
+        <button type="button" class="chip" data-say="popcorn" aria-label="popcorn"><span class="chip-emoji" aria-hidden="true">🍿</span><span class="chip-word"><u>p</u>opcorn</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/kw/</span><span class="spelling-hint">spelled qu</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="quack" aria-label="quack"><span class="chip-emoji" aria-hidden="true">🦆</span><span class="chip-word"><u>qu</u>ack</span></button>
+        <button type="button" class="chip" data-say="quarter" aria-label="quarter"><span class="chip-emoji" aria-hidden="true">🪙</span><span class="chip-word"><u>qu</u>arter</span></button>
+        <button type="button" class="chip" data-say="queen" aria-label="queen"><span class="chip-emoji" aria-hidden="true">👸</span><span class="chip-word"><u>qu</u>een</span></button>
+        <button type="button" class="chip" data-say="question" aria-label="question"><span class="chip-emoji" aria-hidden="true">❓</span><span class="chip-word"><u>qu</u>estion</span></button>
+        <button type="button" class="chip" data-say="quick" aria-label="quick"><span class="chip-emoji" aria-hidden="true">⏩</span><span class="chip-word"><u>qu</u>ick</span></button>
+        <button type="button" class="chip" data-say="quiet" aria-label="quiet"><span class="chip-emoji" aria-hidden="true">🤫</span><span class="chip-word"><u>qu</u>iet</span></button>
+        <button type="button" class="chip" data-say="quiz" aria-label="quiz"><span class="chip-emoji" aria-hidden="true">📝</span><span class="chip-word"><u>qu</u>iz</span></button>
+        <button type="button" class="chip" data-say="quote" aria-label="quote"><span class="chip-emoji" aria-hidden="true">💬</span><span class="chip-word"><u>qu</u>ote</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/r/</span><span class="spelling-hint">spelled r · wr</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="rabbit" aria-label="rabbit"><span class="chip-emoji" aria-hidden="true">🐇</span><span class="chip-word"><u>r</u>abbit</span></button>
+        <button type="button" class="chip" data-say="rain" aria-label="rain"><span class="chip-emoji" aria-hidden="true">🌧️</span><span class="chip-word"><u>r</u>ain</span></button>
+        <button type="button" class="chip" data-say="rainbow" aria-label="rainbow"><span class="chip-emoji" aria-hidden="true">🌈</span><span class="chip-word"><u>r</u>ainbow</span></button>
+        <button type="button" class="chip" data-say="rice" aria-label="rice"><span class="chip-emoji" aria-hidden="true">🍚</span><span class="chip-word"><u>r</u>ice</span></button>
+        <button type="button" class="chip" data-say="ring" aria-label="ring"><span class="chip-emoji" aria-hidden="true">💍</span><span class="chip-word"><u>r</u>ing</span></button>
+        <button type="button" class="chip" data-say="robot" aria-label="robot"><span class="chip-emoji" aria-hidden="true">🤖</span><span class="chip-word"><u>r</u>obot</span></button>
+        <button type="button" class="chip" data-say="rocket" aria-label="rocket"><span class="chip-emoji" aria-hidden="true">🚀</span><span class="chip-word"><u>r</u>ocket</span></button>
+        <button type="button" class="chip" data-say="write" aria-label="write"><span class="chip-emoji" aria-hidden="true">✍️</span><span class="chip-word"><u>wr</u>ite</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/s/</span><span class="spelling-hint">spelled s · c</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="salad" aria-label="salad"><span class="chip-emoji" aria-hidden="true">🥗</span><span class="chip-word"><u>s</u>alad</span></button>
+        <button type="button" class="chip" data-say="seal" aria-label="seal"><span class="chip-emoji" aria-hidden="true">🦭</span><span class="chip-word"><u>s</u>eal</span></button>
+        <button type="button" class="chip" data-say="six" aria-label="six"><span class="chip-emoji" aria-hidden="true">6️⃣</span><span class="chip-word"><u>s</u>ix</span></button>
+        <button type="button" class="chip" data-say="sock" aria-label="sock"><span class="chip-emoji" aria-hidden="true">🧦</span><span class="chip-word"><u>s</u>ock</span></button>
+        <button type="button" class="chip" data-say="soap" aria-label="soap"><span class="chip-emoji" aria-hidden="true">🧼</span><span class="chip-word"><u>s</u>oap</span></button>
+        <button type="button" class="chip" data-say="sun" aria-label="sun"><span class="chip-emoji" aria-hidden="true">☀️</span><span class="chip-word"><u>s</u>un</span></button>
+        <button type="button" class="chip" data-say="circle" aria-label="circle"><span class="chip-emoji" aria-hidden="true">⭕</span><span class="chip-word"><u>c</u>ircle</span></button>
+        <button type="button" class="chip" data-say="city" aria-label="city"><span class="chip-emoji" aria-hidden="true">🏙️</span><span class="chip-word"><u>c</u>ity</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/ʃ/</span><span class="spelling-hint">spelled sh · s</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="shark" aria-label="shark"><span class="chip-emoji" aria-hidden="true">🦈</span><span class="chip-word"><u>sh</u>ark</span></button>
+        <button type="button" class="chip" data-say="sheep" aria-label="sheep"><span class="chip-emoji" aria-hidden="true">🐑</span><span class="chip-word"><u>sh</u>eep</span></button>
+        <button type="button" class="chip" data-say="shell" aria-label="shell"><span class="chip-emoji" aria-hidden="true">🐚</span><span class="chip-word"><u>sh</u>ell</span></button>
+        <button type="button" class="chip" data-say="ship" aria-label="ship"><span class="chip-emoji" aria-hidden="true">🚢</span><span class="chip-word"><u>sh</u>ip</span></button>
+        <button type="button" class="chip" data-say="shirt" aria-label="shirt"><span class="chip-emoji" aria-hidden="true">👕</span><span class="chip-word"><u>sh</u>irt</span></button>
+        <button type="button" class="chip" data-say="shoe" aria-label="shoe"><span class="chip-emoji" aria-hidden="true">👟</span><span class="chip-word"><u>sh</u>oe</span></button>
+        <button type="button" class="chip" data-say="shower" aria-label="shower"><span class="chip-emoji" aria-hidden="true">🚿</span><span class="chip-word"><u>sh</u>ower</span></button>
+        <button type="button" class="chip" data-say="sugar" aria-label="sugar"><span class="chip-emoji" aria-hidden="true">🍬</span><span class="chip-word"><u>s</u>ugar</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/t/</span><span class="spelling-hint">spelled t</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="taxi" aria-label="taxi"><span class="chip-emoji" aria-hidden="true">🚕</span><span class="chip-word"><u>t</u>axi</span></button>
+        <button type="button" class="chip" data-say="ten" aria-label="ten"><span class="chip-emoji" aria-hidden="true">🔟</span><span class="chip-word"><u>t</u>en</span></button>
+        <button type="button" class="chip" data-say="tent" aria-label="tent"><span class="chip-emoji" aria-hidden="true">⛺</span><span class="chip-word"><u>t</u>ent</span></button>
+        <button type="button" class="chip" data-say="tiger" aria-label="tiger"><span class="chip-emoji" aria-hidden="true">🐅</span><span class="chip-word"><u>t</u>iger</span></button>
+        <button type="button" class="chip" data-say="tomato" aria-label="tomato"><span class="chip-emoji" aria-hidden="true">🍅</span><span class="chip-word"><u>t</u>omato</span></button>
+        <button type="button" class="chip" data-say="tooth" aria-label="tooth"><span class="chip-emoji" aria-hidden="true">🦷</span><span class="chip-word"><u>t</u>ooth</span></button>
+        <button type="button" class="chip" data-say="toy" aria-label="toy"><span class="chip-emoji" aria-hidden="true">🧸</span><span class="chip-word"><u>t</u>oy</span></button>
+        <button type="button" class="chip" data-say="turtle" aria-label="turtle"><span class="chip-emoji" aria-hidden="true">🐢</span><span class="chip-word"><u>t</u>urtle</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/θ/</span><span class="spelling-hint">spelled th · voiceless</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="thanks" aria-label="thanks"><span class="chip-emoji" aria-hidden="true">🙏</span><span class="chip-word"><u>th</u>anks</span></button>
+        <button type="button" class="chip" data-say="thief" aria-label="thief"><span class="chip-emoji" aria-hidden="true">🥷</span><span class="chip-word"><u>th</u>ief</span></button>
+        <button type="button" class="chip" data-say="think" aria-label="think"><span class="chip-emoji" aria-hidden="true">🤔</span><span class="chip-word"><u>th</u>ink</span></button>
+        <button type="button" class="chip" data-say="thirsty" aria-label="thirsty"><span class="chip-emoji" aria-hidden="true">🥤</span><span class="chip-word"><u>th</u>irsty</span></button>
+        <button type="button" class="chip" data-say="three" aria-label="three"><span class="chip-emoji" aria-hidden="true">3️⃣</span><span class="chip-word"><u>th</u>ree</span></button>
+        <button type="button" class="chip" data-say="thumb" aria-label="thumb"><span class="chip-emoji" aria-hidden="true">👍</span><span class="chip-word"><u>th</u>umb</span></button>
+        <button type="button" class="chip" data-say="thunder" aria-label="thunder"><span class="chip-emoji" aria-hidden="true">⛈️</span><span class="chip-word"><u>th</u>under</span></button>
+        <button type="button" class="chip" data-say="Thursday" aria-label="Thursday"><span class="chip-emoji" aria-hidden="true">🗓️</span><span class="chip-word"><u>Th</u>ursday</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/ð/</span><span class="spelling-hint">spelled th · voiced</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="that" aria-label="that"><span class="chip-emoji" aria-hidden="true">👉</span><span class="chip-word"><u>th</u>at</span></button>
+        <button type="button" class="chip" data-say="them" aria-label="them"><span class="chip-emoji" aria-hidden="true">🫂</span><span class="chip-word"><u>th</u>em</span></button>
+        <button type="button" class="chip" data-say="then" aria-label="then"><span class="chip-emoji" aria-hidden="true">⏭️</span><span class="chip-word"><u>th</u>en</span></button>
+        <button type="button" class="chip" data-say="there" aria-label="there"><span class="chip-emoji" aria-hidden="true">📍</span><span class="chip-word"><u>th</u>ere</span></button>
+        <button type="button" class="chip" data-say="these" aria-label="these"><span class="chip-emoji" aria-hidden="true">⬇️</span><span class="chip-word"><u>th</u>ese</span></button>
+        <button type="button" class="chip" data-say="they" aria-label="they"><span class="chip-emoji" aria-hidden="true">👥</span><span class="chip-word"><u>th</u>ey</span></button>
+        <button type="button" class="chip" data-say="this" aria-label="this"><span class="chip-emoji" aria-hidden="true">👇</span><span class="chip-word"><u>th</u>is</span></button>
+        <button type="button" class="chip" data-say="those" aria-label="those"><span class="chip-emoji" aria-hidden="true">↗️</span><span class="chip-word"><u>th</u>ose</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/v/</span><span class="spelling-hint">spelled v</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="vampire" aria-label="vampire"><span class="chip-emoji" aria-hidden="true">🧛</span><span class="chip-word"><u>v</u>ampire</span></button>
+        <button type="button" class="chip" data-say="van" aria-label="van"><span class="chip-emoji" aria-hidden="true">🚐</span><span class="chip-word"><u>v</u>an</span></button>
+        <button type="button" class="chip" data-say="vase" aria-label="vase"><span class="chip-emoji" aria-hidden="true">🏺</span><span class="chip-word"><u>v</u>ase</span></button>
+        <button type="button" class="chip" data-say="vegetables" aria-label="vegetables"><span class="chip-emoji" aria-hidden="true">🥦</span><span class="chip-word"><u>v</u>egetables</span></button>
+        <button type="button" class="chip" data-say="vest" aria-label="vest"><span class="chip-emoji" aria-hidden="true">🦺</span><span class="chip-word"><u>v</u>est</span></button>
+        <button type="button" class="chip" data-say="video" aria-label="video"><span class="chip-emoji" aria-hidden="true">📹</span><span class="chip-word"><u>v</u>ideo</span></button>
+        <button type="button" class="chip" data-say="violin" aria-label="violin"><span class="chip-emoji" aria-hidden="true">🎻</span><span class="chip-word"><u>v</u>iolin</span></button>
+        <button type="button" class="chip" data-say="volcano" aria-label="volcano"><span class="chip-emoji" aria-hidden="true">🌋</span><span class="chip-word"><u>v</u>olcano</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/w/</span><span class="spelling-hint">spelled w · wh</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="watch" aria-label="watch"><span class="chip-emoji" aria-hidden="true">⌚</span><span class="chip-word"><u>w</u>atch</span></button>
+        <button type="button" class="chip" data-say="water" aria-label="water"><span class="chip-emoji" aria-hidden="true">💧</span><span class="chip-word"><u>w</u>ater</span></button>
+        <button type="button" class="chip" data-say="wave" aria-label="wave"><span class="chip-emoji" aria-hidden="true">👋</span><span class="chip-word"><u>w</u>ave</span></button>
+        <button type="button" class="chip" data-say="window" aria-label="window"><span class="chip-emoji" aria-hidden="true">🪟</span><span class="chip-word"><u>w</u>indow</span></button>
+        <button type="button" class="chip" data-say="wolf" aria-label="wolf"><span class="chip-emoji" aria-hidden="true">🐺</span><span class="chip-word"><u>w</u>olf</span></button>
+        <button type="button" class="chip" data-say="worm" aria-label="worm"><span class="chip-emoji" aria-hidden="true">🪱</span><span class="chip-word"><u>w</u>orm</span></button>
+        <button type="button" class="chip" data-say="whale" aria-label="whale"><span class="chip-emoji" aria-hidden="true">🐋</span><span class="chip-word"><u>wh</u>ale</span></button>
+        <button type="button" class="chip" data-say="wheel" aria-label="wheel"><span class="chip-emoji" aria-hidden="true">🛞</span><span class="chip-word"><u>wh</u>eel</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/j/</span><span class="spelling-hint">spelled y · u</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="yacht" aria-label="yacht"><span class="chip-emoji" aria-hidden="true">⛵</span><span class="chip-word"><u>y</u>acht</span></button>
+        <button type="button" class="chip" data-say="yarn" aria-label="yarn"><span class="chip-emoji" aria-hidden="true">🧶</span><span class="chip-word"><u>y</u>arn</span></button>
+        <button type="button" class="chip" data-say="yawn" aria-label="yawn"><span class="chip-emoji" aria-hidden="true">🥱</span><span class="chip-word"><u>y</u>awn</span></button>
+        <button type="button" class="chip" data-say="yellow" aria-label="yellow"><span class="chip-emoji" aria-hidden="true">💛</span><span class="chip-word"><u>y</u>ellow</span></button>
+        <button type="button" class="chip" data-say="yes" aria-label="yes"><span class="chip-emoji" aria-hidden="true">✅</span><span class="chip-word"><u>y</u>es</span></button>
+        <button type="button" class="chip" data-say="yo-yo" aria-label="yo-yo"><span class="chip-emoji" aria-hidden="true">🪀</span><span class="chip-word"><u>y</u>o-yo</span></button>
+        <button type="button" class="chip" data-say="young" aria-label="young"><span class="chip-emoji" aria-hidden="true">👶</span><span class="chip-word"><u>y</u>oung</span></button>
+        <button type="button" class="chip" data-say="unicorn" aria-label="unicorn"><span class="chip-emoji" aria-hidden="true">🦄</span><span class="chip-word"><u>u</u>nicorn</span></button>
+      </div>
+    </div>
+
+    <div class="pbox">
+      <div class="pbox-header"><span class="phoneme">/z/</span><span class="spelling-hint">spelled z · x</span></div>
+      <div class="pbox-body">
+        <button type="button" class="chip" data-say="zebra" aria-label="zebra"><span class="chip-emoji" aria-hidden="true">🦓</span><span class="chip-word"><u>z</u>ebra</span></button>
+        <button type="button" class="chip" data-say="zero" aria-label="zero"><span class="chip-emoji" aria-hidden="true">0️⃣</span><span class="chip-word"><u>z</u>ero</span></button>
+        <button type="button" class="chip" data-say="zigzag" aria-label="zigzag"><span class="chip-emoji" aria-hidden="true">〰️</span><span class="chip-word"><u>z</u>igzag</span></button>
+        <button type="button" class="chip" data-say="zip" aria-label="zip"><span class="chip-emoji" aria-hidden="true">🤐</span><span class="chip-word"><u>z</u>ip</span></button>
+        <button type="button" class="chip" data-say="zombie" aria-label="zombie"><span class="chip-emoji" aria-hidden="true">🧟</span><span class="chip-word"><u>z</u>ombie</span></button>
+        <button type="button" class="chip" data-say="zoo" aria-label="zoo"><span class="chip-emoji" aria-hidden="true">🐘</span><span class="chip-word"><u>z</u>oo</span></button>
+        <button type="button" class="chip" data-say="zucchini" aria-label="zucchini"><span class="chip-emoji" aria-hidden="true">🥒</span><span class="chip-word"><u>z</u>ucchini</span></button>
+        <button type="button" class="chip" data-say="xylophone" aria-label="xylophone"><span class="chip-emoji" aria-hidden="true">🎶</span><span class="chip-word"><u>x</u>ylophone</span></button>
+      </div>
+    </div>
+
+  </div>
+
+  <footer class="poster-footer">English phonics &nbsp;·&nbsp; initial sounds</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<!-- HouseSpeak — inline until it is migrated into house.js (the project's house.js doesn't carry it yet) -->
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   HOUSE SPEAK — tap-to-hear for individual words.
+
+   Any element with data-say="word" becomes speakable. If it also has
+   data-audio="audio/word.mp3" that recording plays first, and the browser's
+   own speech synthesis is used only when the file is missing or fails.
+
+   The element gets .is-speaking while it plays.
+
+   Optional voice picker: put <select id="speakVoice"> on the page and it is
+   filled with this device's English voices, grouped by accent. The choice is
+   remembered per device and the last word is replayed in the new voice.
+   ══════════════════════════════════════════════════════════════════════════ */
+(function (global) {
+  'use strict';
+  if (global.HouseSpeak) return; // house.js already provides it
+
+  var LANG = 'en-US';
+  var RATE = 0.85;
+  var SAFETY_MS = 3000; // single words finish well inside this
+  var STORE_KEY = 'house-speak-voice';
+
+  // Good, widely shipped voices, tried in order (on-device voices first, so an
+  // offline classroom doesn't silently pick a voice that needs the network).
+  var PREFERRED = ['Samantha', 'Microsoft Aria', 'Microsoft Jenny', 'Microsoft Ava',
+                   'Microsoft Zira', 'Google US English', 'Alex'];
+  // macOS/iOS list novelty and Eloquence voices under English; never offer those as pronunciation models.
+  var NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|fred|kathy|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley)(\s|\(|$)/i;
+
+  var synth = ('speechSynthesis' in global && 'SpeechSynthesisUtterance' in global) ? global.speechSynthesis : null;
+  var voice = null;
+  var voices = [];      // English voices currently offered, indexed by <option value>
+  var current = null;   // strong reference: Chrome can garbage-collect an in-flight utterance
+  var audio = null;
+  var activeEl = null;
+  var lastEl = null;
+
+  function norm(lang) { return (lang || '').replace('_', '-').toLowerCase(); }
+  function loadPref() { try { return localStorage.getItem(STORE_KEY); } catch (e) { return null; } }
+  function savePref(uri) { try { localStorage.setItem(STORE_KEY, uri); } catch (e) { /* private mode etc. */ } }
+
+  function langLabel(code) {
+    try {
+      if (global.Intl && Intl.DisplayNames) {
+        return new Intl.DisplayNames(['en'], { type: 'language' }).of(code.replace('_', '-'));
+      }
+    } catch (e) { /* malformed tag — fall through */ }
+    return code;
+  }
+
+  function autoPick(list) {
+    var target = norm(LANG);
+    var exact = list.filter(function (v) { return norm(v.lang) === target; });
+    var passes = [exact.filter(function (v) { return v.localService; }), exact];
+    for (var p = 0; p < passes.length; p++) {
+      for (var i = 0; i < PREFERRED.length; i++) {
+        for (var j = 0; j < passes[p].length; j++) {
+          if (passes[p][j].name.indexOf(PREFERRED[i]) === 0) return passes[p][j];
+        }
+      }
+    }
+    return exact.filter(function (v) { return v.default; })[0] || exact[0] || list[0] || null;
+  }
+
+  function pickVoice() {
+    if (!synth) return;
+    var list = synth.getVoices().filter(function (v) {
+      return norm(v.lang).indexOf('en') === 0 && !NOVELTY.test(v.name);
+    });
+    var byUri = function (uri) { return list.filter(function (v) { return v.voiceURI === uri; })[0]; };
+
+    // Chrome fires voiceschanged more than once; keep whatever is already in use.
+    voice = (voice && byUri(voice.voiceURI)) || byUri(loadPref()) || autoPick(list);
+    voices = list;
+    renderPicker();
+  }
+
+  function renderPicker() {
+    var el = document.getElementById('speakVoice');
+    if (!el) return;
+
+    if (el.tagName !== 'SELECT') {
+      el.textContent = !synth ? 'This browser can’t read words aloud. Try Chrome, Edge or Safari.'
+        : voice ? 'Voice: ' + voice.name + ' (' + voice.lang + ')' : 'Voice: device default';
+      return;
+    }
+
+    if (!synth) {
+      (el.closest('label') || el).textContent = 'This browser can’t read words aloud. Try Chrome, Edge or Safari.';
+      return;
+    }
+
+    el.innerHTML = '';
+    if (!voices.length) {
+      el.appendChild(new Option('Device default', ''));
+      el.disabled = true;
+      return;
+    }
+    el.disabled = false;
+
+    // Group by accent; the page's own accent first, the rest alphabetically.
+    var groups = {};
+    voices.forEach(function (v, i) {
+      var key = norm(v.lang);
+      (groups[key] = groups[key] || []).push(i);
+    });
+    var keys = Object.keys(groups).sort(function (a, b) {
+      if (a === norm(LANG)) return -1;
+      if (b === norm(LANG)) return 1;
+      return langLabel(a).localeCompare(langLabel(b));
+    });
+
+    keys.forEach(function (key) {
+      var og = document.createElement('optgroup');
+      og.label = langLabel(key);
+      groups[key]
+        .sort(function (a, b) { return voices[a].name.localeCompare(voices[b].name); })
+        .forEach(function (i) {
+          var v = voices[i];
+          var opt = new Option(v.name + (v.localService ? '' : ' · online'), String(i));
+          if (v === voice) opt.selected = true;
+          og.appendChild(opt);
+        });
+      el.appendChild(og);
+    });
+    el.title = voice ? voice.name + ' (' + voice.lang + ')' : '';
+  }
+
+  function onPickerChange(e) {
+    var v = voices[Number(e.target.value)];
+    if (!v) return;
+    voice = v;
+    savePref(v.voiceURI);
+    e.target.title = v.name + ' (' + v.lang + ')';
+    // Replay the last word (or the first on the page) so the new voice can be judged straight away.
+    var sample = lastEl || document.querySelector('[data-say]');
+    if (sample) speak(sample.getAttribute('data-say'), lastEl);
+  }
+
+  function setActive(el) {
+    if (activeEl) activeEl.classList.remove('is-speaking');
+    activeEl = el || null;
+    if (activeEl) {
+      void activeEl.offsetWidth; // restart the CSS animation on a repeat tap
+      activeEl.classList.add('is-speaking');
+    }
+  }
+
+  function stopAll() {
+    if (audio) { audio.pause(); audio = null; }
+    if (synth && (synth.speaking || synth.pending)) {
+      current = null; // so the cancelled utterance's late error event can't clear the next chip
+      synth.cancel();
+    }
+  }
+
+  function speak(text, el) {
+    if (!synth) return false;
+    if (!voice) pickVoice();
+    stopAll();
+    synth.resume(); // Chrome can leave the queue paused after tab switches
+
+    var u = new SpeechSynthesisUtterance(text);
+    // lang must follow the voice: some engines (notably on Android) honour lang over voice.
+    u.lang = voice ? voice.lang.replace('_', '-') : LANG;
+    u.rate = RATE;
+    if (voice) u.voice = voice;
+
+    var done = function () {
+      if (current !== u) return;
+      current = null;
+      if (!audio) setActive(null);
+    };
+    u.onend = done;
+    u.onerror = done;
+
+    current = u;
+    setActive(el);
+    synth.speak(u); // must stay synchronous inside the user's gesture for iOS
+    setTimeout(done, SAFETY_MS);
+    return true;
+  }
+
+  function play(el) {
+    lastEl = el;
+    var text = el.getAttribute('data-say');
+    var src = el.getAttribute('data-audio');
+    if (!src) { speak(text, el); return; }
+
+    stopAll();
+    var a = audio = new Audio(src);
+    setActive(el);
+    a.onended = function () { if (audio === a) { audio = null; setActive(null); } };
+    var fallback = function () { if (audio === a) { audio = null; speak(text, el); } };
+    var p = a.play();
+    if (p && p.catch) p.catch(fallback);
+    a.onerror = fallback;
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-say]') : null;
+    if (el) play(el);
+  });
+
+  function init() {
+    var picker = document.getElementById('speakVoice');
+    if (picker && picker.tagName === 'SELECT') picker.addEventListener('change', onPickerChange);
+    if (synth) {
+      pickVoice();
+      if (synth.addEventListener) synth.addEventListener('voiceschanged', pickVoice);
+      else synth.onvoiceschanged = pickVoice;
+    } else {
+      document.documentElement.classList.add('no-speech');
+      renderPicker();
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+
+  global.HouseSpeak = { speak: speak, play: play, stop: stopAll, pickVoice: pickVoice };
+})(window);
+</script>
+</body>
+</html>
