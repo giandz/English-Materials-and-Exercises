@@ -69,6 +69,7 @@
   .turn-icon{ display:inline-flex; align-items:center; gap:2px; font-size:1.3rem; }
   .turn-street{ font-size:.68rem; font-weight:700; white-space:nowrap; background:#1f6f43; color:#fff; border-radius:3px; padding:2px 4px; }
   .turn-chip.place{ background:#fff; }
+  .turn-chip.mark{ background:#2b4a66; }
   .turn-chip.dest{ box-shadow:0 0 0 2px #4da3ff; }
   .turn-chip small{ font-size:.85rem; }
   .turn-sep{ color:#7d8696; font-weight:700; }
@@ -115,6 +116,12 @@
   #brakeBtn.rev .pe-brake{ display:none; } #brakeBtn.rev .pe-rev{ display:inline; }
   .speed.back i.on{ background:#f8f9fa; }
   .uturn-btn[aria-expanded="true"]{ background:#7048e8; border-color:#b197fc; }
+  .park-btn{ background:#1c5d99 !important; border-color:#4dabf7 !important; }
+  .park-row{ flex-basis:100%; display:flex; gap:6px; justify-content:center; }
+  .park-row:not(:has(button:not([hidden]))){ display:none; }
+  .park-next{ background:#1c5d99 !important; border-color:#4dabf7 !important; padding:4px 9px; }
+  .park-btn.parked{ background:#2b8a3e !important; border-color:#8ce99a !important; }
+  .park-btn:disabled{ opacity:.6; }
   .mode-pill{ font-size:.75rem; font-weight:700; color:#c8cfdb; padding:2px 10px; border-radius:999px; border:1px solid #555c6a; }
 
   /* ── ⚙️ the options drawer ── */
@@ -247,7 +254,7 @@
         <li>The car starts at home 🏡. There are 6 stops.</li>
         <li><b>Passenger:</b> look at the map. Tell the driver the way: <i>“Go straight. Turn left at the bank. Turn right onto Oak Street.”</i></li>
         <li><b>Driver:</b> listen and drive. Ask questions: <i>“Left or right?”</i></li>
-        <li>Stop next to the place. The passenger presses <b>✅ We’re here!</b></li>
+        <li><b>Driver:</b> park at the place. Press <b>🅿️ Park at…</b> and the car parks itself (or, in free driving, park it yourself). The passenger presses <b>✅ We’re here!</b> Then press <b>↩️ Back out</b>.</li>
         <li><b>Driver:</b> want more? Open <b>⚙️ Options</b> and choose <b>🎮 Free driving</b>: you steer the car yourself. You can choose your car and its colour there too.</li>
         <li>Then go to the next stop. The last stop is home!</li>
       </ol>
@@ -277,7 +284,7 @@
     </div>
 
     <p id="driverStop" class="for-driver"></p>
-    <p class="keys-note for-driver" id="keysNote">Keyboard: ↑ gas · ↓ / S brake, hold to reverse · ← → turn · U U-turn · F free driving · M my way · O options</p>
+    <p class="keys-note for-driver" id="keysNote">Keyboard: ↑ gas · ↓ / S brake, hold to reverse · ← → turn · U U-turn · P park / back out · N another place · F free driving · M my way · O options</p>
 
     <div class="gps for-passenger" data-dict="off">
       <div class="gps-head" id="gpsDest"></div>
@@ -321,6 +328,10 @@
         <button type="button" class="sig-btn" id="sigR" aria-pressed="false" aria-label="Turn right at the next corner" title="Turn right (→)">➡️</button>
       </div>
       <div class="steer-extra">
+          <span class="park-row">
+            <button type="button" class="uturn-btn park-btn" id="parkBtn" title="Park at the nearest place, or back out of the space (P)" hidden>🅿️ Park</button>
+            <button type="button" class="uturn-btn park-next" id="parkNextBtn" title="Another place to park at (N)" aria-label="Another place to park at" hidden>⇄</button>
+          </span>
           <button type="button" class="uturn-btn" id="sigU" aria-pressed="false" title="U-turn (U)">↩️ U-turn</button>
           <button type="button" class="uturn-btn" id="wayBtn" aria-pressed="true" title="Show where the car is going: guide lines over the next squares, as a back-up camera shows them (M)">👣 My way</button>
           <button type="button" class="uturn-btn" id="optsBtn" aria-expanded="false" aria-controls="carDrawer" title="Driving mode, car and controls (O)">⚙️ Options</button>
@@ -390,6 +401,9 @@
             <li>Make a U-turn.</li>
             <li>Back up! / Reverse a little.</li>
             <li>Slow down! / Stop here!</li>
+            <li>Park here. / Park on the left / right.</li>
+            <li>Park in the parking lot next to the hospital.</li>
+            <li>Back out. / Back up.</li>
             <li>It’s on your left / right.</li>
             <li>It’s on Main Street.</li>
             <li>It’s on the corner of Oak Street and Second Avenue.</li>
@@ -440,9 +454,10 @@
 <script src="house.js"></script>
 <script>
   // the city map only: no editing tools, no traffic, street names on, and the page keeps its own title
-  window.HouseCityConfig = { editor: false, retitle: false, traffic: false, streetNames: true };
+  window.HouseCityConfig = { editor: false, retitle: false, traffic: false, streetNames: true, labelsUnderTraffic: true };
 </script>
 <script src="house-city.js"></script>
+<script src="house-citygen.js"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    BACKSEAT DRIVER — the game, on top of house-city.js (the City Playground
@@ -459,220 +474,19 @@
    stops in the same order. The ◀ ▶ beside "Stop 2 of 6" puts a screen back in
    step if one of them gets ahead.
 
-   Levels: this file is the EASY city (8×8, plain roads, no traffic, places with
-   easy names). Medium (12×12) and hard (16×16) only need a new LEVEL object —
-   size, places and how many roads to take away — and later the extra tiles.
+   Levels (LEVELS below; each page builds one of them):
+     · EASY   — 8×8, plain roads, no traffic, places with easy names.
+     · MEDIUM — 12×12, a river with bridges, a railroad with level crossings
+       and a train station, traffic (cars, buses, trains, people, traffic
+       lights) that sees this car and that it bumps into, more places.
+     · HARD   — 16×16, the full range of places and tiles (to do).
    ══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
 
-  const LEVEL = {
-    key: 'easy', size: 8, salt: 0x0E45E,
-    nPlaces: 9,            // places on the map with a name
-    nStops: 5,             // stops before going back home
-    minLeg: 4,             // a leg is at least this many road squares long
-    dropStub: 0.55,        // chance a road running off the map is taken away
-    dropInner: 0.22,       // chance a stretch between two crossings is taken away
-    maxEmpty: 0.16,        // at most this much of the map far from any road
-    minJunctions: 4,
-    fillerChance: 0.6,     // houses and offices on the other roadside squares
-    home: ['🏡', 'home'],
-    fillers: ['🏠', '🏢'],
-    places: [
-      ['🏫', 'school'], ['🍞', 'bakery'], ['🌳', 'park'], ['🏦', 'bank'],
-      ['☕', 'café'], ['💊', 'pharmacy'], ['🏥', 'hospital'], ['🧸', 'toy store'],
-      ['👟', 'shoe store'], ['🍦', 'ice cream shop'], ['🐶', 'pet shop'], ['⛪', 'church']
-    ]
-  };
-
-  /* ═══════════════ CITY GENERATOR (seed → the same city on every device) ═══════════════
-     Everything here is worked out from the city number alone, with its own
-     random-number generator (never Math.random), so the driver's screen and the
-     passenger's screen build exactly the same streets, places and stops. */
-  const DIRS4 = ['N', 'E', 'S', 'W'];
-  const DV = { N: [-1, 0], S: [1, 0], E: [0, 1], W: [0, -1] };
-  const BACK = { N: 'S', S: 'N', E: 'W', W: 'E' };
-  const TO_LEFT = { N: 'W', W: 'S', S: 'E', E: 'N' };
-  const TO_RIGHT = { N: 'E', E: 'S', S: 'W', W: 'N' };
-
-  function makeRng(seed) {           // mulberry32
-    let a = seed >>> 0;
-    return function () {
-      a = (a + 0x6D2B79F5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  function shuffled(arr, rand) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
-    return a;
-  }
-
-  // Road lines across the map: 1–2 squares in from the edge, then every 3rd or
-  // 4th square, so each block is one or two places deep and every place in a
-  // block touches a road.
-  function roadLines(rand, n) {
-    const out = [];
-    let p = 1 + Math.floor(rand() * 2);
-    while (p <= n - 2) { out.push(p); p += 2 + Math.floor(rand() * 2); }
-    return out;
-  }
-
-  function makeGeo(n) {
-    const K = (r, c) => r * n + c;
-    const RC = k => [Math.floor(k / n), k % n];
-    const inside = (r, c) => r >= 0 && r < n && c >= 0 && c < n;
-    const nbrs = (road, k) => { const [r, c] = RC(k); return DIRS4.filter(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return inside(rr, cc) && road.has(K(rr, cc)); }); };
-    return { n, K, RC, inside, nbrs };
-  }
-
-  // Shortest drive from one place to another: from any road square beside
-  // `from` to any road square beside `to`. A turn costs a little extra, so of
-  // two equally short ways the one with fewer turns wins. No U-turns.
-  function routeBetween(geo, road, from, to) {
-    const { K, RC, inside } = geo;
-    const side = p => DIRS4.map(d => [p.r + DV[d][0], p.c + DV[d][1]]).filter(([r, c]) => inside(r, c) && road.has(K(r, c))).map(([r, c]) => K(r, c));
-    const starts = side(from), goals = new Set(side(to));
-    if (!starts.length || !goals.size) return null;
-    const dist = new Map(), prev = new Map(), done = new Set(), open = [];
-    const sk = (k, d) => k + ':' + d;
-    starts.forEach(k => { dist.set(sk(k, '-'), 0); open.push([k, '-']); });
-    let best = null;
-    while (open.length) {
-      let bi = 0;
-      for (let i = 1; i < open.length; i++) if (dist.get(sk(...open[i])) < dist.get(sk(...open[bi]))) bi = i;
-      const [k, d] = open.splice(bi, 1)[0];
-      const key = sk(k, d);
-      if (done.has(key)) continue;
-      done.add(key);
-      if (goals.has(k)) { best = key; break; }
-      const [r, c] = RC(k);
-      DIRS4.forEach(nd => {
-        if (d !== '-' && nd === BACK[d]) return;
-        const rr = r + DV[nd][0], cc = c + DV[nd][1];
-        if (!inside(rr, cc) || !road.has(K(rr, cc))) return;
-        const nk = sk(K(rr, cc), nd), cost = dist.get(key) + 1 + (d !== '-' && nd !== d ? 0.6 : 0);
-        if (!dist.has(nk) || cost < dist.get(nk) - 1e-9) { dist.set(nk, cost); prev.set(nk, key); open.push([K(rr, cc), nd]); }
-      });
-    }
-    if (!best) return null;
-    const path = [];
-    for (let s = best; s; s = prev.get(s)) path.unshift(Number(s.split(':')[0]));
-    return path.map(k => { const [r, c] = RC(k); return { r, c }; });
-  }
-
-  function connected(geo, road) {
-    if (!road.size) return false;
-    const first = road.values().next().value, seen = new Set([first]), q = [first];
-    while (q.length) {
-      const k = q.pop(), [r, c] = geo.RC(k);
-      geo.nbrs(road, k).forEach(d => { const nk = geo.K(r + DV[d][0], c + DV[d][1]); if (!seen.has(nk)) { seen.add(nk); q.push(nk); } });
-    }
-    return seen.size === road.size;
-  }
-
-  function generateCity(seedNum, L) {
-    const rand = makeRng((seedNum * 2654435761) ^ L.salt);
-    const n = L.size, geo = makeGeo(n), { K, RC } = geo;
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const rows = roadLines(rand, n), cols = roadLines(rand, n);
-      let road = new Set();
-      rows.forEach(r => { for (let c = 0; c < n; c++) road.add(K(r, c)); });
-      cols.forEach(c => { for (let r = 0; r < n; r++) road.add(K(r, c)); });
-
-      // the stretches of road between crossings (and from the last crossing to the edge)
-      const segs = [];
-      const cut = (line, across, horiz) => {
-        const br = [-1].concat(across, [n]);
-        for (let i = 0; i < br.length - 1; i++) {
-          const a = br[i] + 1, b = br[i + 1] - 1;
-          if (a > b) continue;
-          const cells = [];
-          for (let j = a; j <= b; j++) cells.push(horiz ? K(line, j) : K(j, line));
-          segs.push({ cells, stub: br[i] === -1 || br[i + 1] === n });
-        }
-      };
-      rows.forEach(r => cut(r, cols, true));
-      cols.forEach(c => cut(c, rows, false));
-
-      // take some stretches away for corners, T-junctions and dead ends,
-      // as long as every road still joins up
-      shuffled(segs, rand).forEach(s => {
-        if (rand() >= (s.stub ? L.dropStub : L.dropInner)) return;
-        const trial = new Set(road);
-        s.cells.forEach(k => trial.delete(k));
-        let changed = true;
-        while (changed) { changed = false; trial.forEach(k => { if (!geo.nbrs(trial, k).length) { trial.delete(k); changed = true; } }); }
-        if (trial.size >= n * 2 && connected(geo, trial)) road = trial;
-      });
-
-      // places go on squares beside a road
-      const cand = [];
-      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-        if (road.has(K(r, c))) continue;
-        if (DIRS4.some(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return geo.inside(rr, cc) && road.has(K(rr, cc)); })) cand.push({ r, c });
-      }
-      if (cand.length < L.nPlaces + 6) continue;
-      // not too much empty land: most squares should be a road or beside one
-      if (n * n - road.size - cand.length > n * n * L.maxEmpty) continue;
-      // and some real junctions to give directions at
-      if ([...road].filter(k => geo.nbrs(road, k).length >= 3).length < L.minJunctions) continue;
-      const spots = shuffled(cand, rand);
-      const home = Object.assign({ sym: L.home[0], name: L.home[1], home: true }, spots[0]);
-      const places = shuffled(L.places, rand).slice(0, L.nPlaces).map((p, i) => Object.assign({ sym: p[0], name: p[1] }, spots[i + 1]));
-      const fillers = [];
-      spots.slice(L.nPlaces + 1).forEach(s => { const x = rand(); if (x < L.fillerChance) fillers.push(Object.assign({ sym: x < L.fillerChance * 0.75 ? L.fillers[0] : L.fillers[1] }, s)); });
-
-      // the stops: a different place each time, never just next door
-      const stops = [];
-      let cur = home, ok = true, pool = places.slice();
-      for (let i = 0; i < L.nStops; i++) {
-        const order = shuffled(pool, rand);
-        let pickP = null;
-        for (const p of order) { const rt = routeBetween(geo, road, cur, p); if (rt && rt.length >= L.minLeg) { pickP = p; break; } }
-        if (!pickP) pickP = order.find(p => routeBetween(geo, road, cur, p));
-        if (!pickP) { ok = false; break; }
-        stops.push(pickP); pool = pool.filter(p => p !== pickP); cur = pickP;
-      }
-      if (!ok) continue;
-      stops.push(home);                                   // …and back home at the end
-      const legs = stops.map((s, i) => routeBetween(geo, road, i ? stops[i - 1] : home, s));
-      if (legs.some(l => !l || l.length < 1)) continue;
-      const r0 = legs[0], a = r0[0], b = r0[1] || r0[0];
-      const startDir = b.r < a.r ? 'N' : b.r > a.r ? 'S' : b.c > a.c ? 'E' : b.c < a.c ? 'W' : DIRS4.find(d => road.has(K(a.r + DV[d][0], a.c + DV[d][1]))) || 'E';
-      return {
-        n, road: [...road].map(k => { const [r, c] = RC(k); return { r, c }; }),
-        home, places, fillers, stops, legs, start: { r: a.r, c: a.c, dir: startDir }
-      };
-    }
-    return null;
-  }
-
-  // What the GPS shows for a leg: where it starts, the turns in order, and
-  // which side the place is on. Each step says which square it is on and which
-  // way the car is going there, so the page can look up the street name.
-  function legManeuvers(leg, dest) {
-    const dirs = [];
-    for (let i = 1; i < leg.length; i++) {
-      const a = leg[i - 1], b = leg[i];
-      dirs.push(b.r < a.r ? 'N' : b.r > a.r ? 'S' : b.c > a.c ? 'E' : 'W');
-    }
-    const axis = d => (d === 'E' || d === 'W') ? 'EW' : 'NS';
-    const turns = [];
-    for (let i = 1; i < dirs.length; i++) {
-      const t = dirs[i] === TO_LEFT[dirs[i - 1]] ? 'L' : dirs[i] === TO_RIGHT[dirs[i - 1]] ? 'R' : null;
-      if (t) turns.push({ t, at: leg[i + 1], axis: axis(dirs[i]) });     // the road turned onto
-    }
-    let side = null;
-    const last = leg[leg.length - 1], d = dirs[dirs.length - 1];
-    if (d) {
-      const toDest = dest.r < last.r ? 'N' : dest.r > last.r ? 'S' : dest.c > last.c ? 'E' : 'W';
-      side = toDest === TO_LEFT[d] ? 'L' : toDest === TO_RIGHT[d] ? 'R' : 'A';
-    }
-    return { turns, side, first: dirs[0] ? { at: leg[0], axis: axis(dirs[0]) } : null, lastRoad: d ? { at: last, axis: axis(d) } : null };
-  }
+  // the city generators (easy · medium · hard), shared with the playground: house-citygen.js
+  const { LEVELS, generate, toCityData, streetNamer, legManeuvers, makeRng, shuffled, LOT_PLACES, DIRS4, DV, BACK, TO_LEFT, TO_RIGHT } = window.HouseCityGen;
+  const LEVEL = LEVELS['easy'];
 
 
   // (the engine is set up by HouseCityConfig on the page: a map only, no traffic, street names on)
@@ -792,20 +606,15 @@
   window.addEventListener('orientationchange', () => setTimeout(onWinResize, 250));
 
   function startGame(seed, role, leg) {
-    const city = generateCity(seed, LEVEL);
+    const city = generate(seed, LEVEL);
     if (!city) { $('setupHint').textContent = 'Sorry, try another number.'; return; }
     S.seed = seed; S.role = role; S.city = city; S.leg = leg || 0; S.screen = 'game';
     try { history.replaceState(null, '', '#city=' + String(seed).padStart(6, '0') + '&role=' + role); } catch (e) { /* file:// or sandbox */ }
 
-    // the engine's own city format
-    const cells = [];
-    city.road.forEach(p => cells.push({ r: p.r, c: p.c, kind: 'road' }));
-    city.places.concat(city.fillers, [city.home]).forEach(p => cells.push({ r: p.r, c: p.c, kind: 'building', symbol: p.sym }));
-    // street names from the city number too: streets get names in a shuffled
-    // order, avenues are numbered from the left (1st Ave., 2nd Ave.…)
-    const words = shuffled(STREET_NAMES, makeRng(seed ^ 0x5717EE7));
-    HouseCity.setStreetNamer((kind, n) => kind === 'street' ? words[n % words.length] : AVENUE_NAMES[n % AVENUE_NAMES.length]);
-    loadCity({ cols: city.n, rows: city.n, cells, labels: [], paths: [], terrain: [] });
+    // the engine's own city format, with street names from the city number too
+    HouseCity.setStreetNamer(streetNamer(seed));
+    loadCity(toCityData(city));
+    tunnelInfo = null;
     HouseCity.redrawStreetNames();
 
     $('setup').hidden = true; $('game').hidden = false;
@@ -896,6 +705,7 @@
     leg.forEach(p => pts.push(cellCenter(p.r, p.c)));
     pts.push(midpoint(cellCenter(leg[leg.length - 1].r, leg[leg.length - 1].c), cellCenter(to.r, to.c)));
     const flags = pts.map(() => false);
+    leg.forEach((p, j) => { const q = leg[j + 1]; if (q && Math.abs(q.r - p.r) + Math.abs(q.c - p.c) > 1) flags[j + 1] = true; });   // through a tunnel: dashed
     const curved = pts.map((p, k) => k > 0 && k < pts.length - 1);
     drawPathVisual(pts, flags, flags.slice(), pts.map(() => null), flags.slice(), PATH_COLORS.find(p => p.name === ROUTE_COLOR), true,
       { r: from.r, c: from.c }, { r: to.r, c: to.c }, ROUTE_COLOR, curved);
@@ -917,7 +727,36 @@
       '<span class="turn-icon">' + icon + '</span>' + (street ? '<span class="turn-street">' + esc(street) + '</span>' : '') + '</span>';
     const sep = '<span class="turn-sep" aria-hidden="true">›</span>';
     let html = chip(from.sym, 'place', 'start', road(m.first));
-    m.turns.forEach(t => { html += sep + chip(t.t === 'L' ? '⬅️' : '➡️', '', t.t === 'L' ? 'left' : 'right', road(t)); });
+    // the turns, and the bridges and level crossings on the way, in order
+    const marks = [];
+    leg.forEach((p, i) => {
+      const cell = grid[p.r][p.c];
+      if (cell.kind === 'highway' && i > 0 && grid[leg[i - 1].r][leg[i - 1].c].kind !== 'highway' && !isOverpassCell(grid[leg[i - 1].r][leg[i - 1].c]))
+        marks.push({ i: i + 0.5, html: chip('🛣️', 'mark', 'onto the highway', '') });
+      if (cell.kind !== 'special') return;
+      if (/^bridge-/.test(cell.special)) marks.push({ i, html: chip('🌉', 'mark', 'over the bridge', '') });
+      else if (TUN_DIR[cell.special] && leg[i + 1] && Math.abs(leg[i + 1].r - p.r) + Math.abs(leg[i + 1].c - p.c) > 1) marks.push({ i, html: chip('⛰️', 'mark', 'through the tunnel', '') });
+      else if (/^railcross-/.test(cell.special)) marks.push({ i, html: chip('🛤️', 'mark', 'over the railroad tracks', '') });
+    });
+    // at a roundabout: which exit (counted anticlockwise from where the car comes in), not left or right
+    const NEXT_EXIT = { S: 'E', E: 'N', N: 'W', W: 'S' };
+    const ordinal = n => ['1st', '2nd', '3rd', '4th'][n - 1] || n + 'th';
+    const rbAt = new Set();
+    leg.forEach((p, i) => {
+      const cell = grid[p.r][p.c];
+      if (!(cell.kind === 'special' && cell.special === 'roundabout') || i === 0 || i === leg.length - 1) return;
+      const prev = leg[i - 1], next = leg[i + 1];
+      const from = prev.r < p.r ? 'N' : prev.r > p.r ? 'S' : prev.c > p.c ? 'E' : 'W';
+      const to = next.r < p.r ? 'N' : next.r > p.r ? 'S' : next.c > p.c ? 'E' : 'W';
+      const arms = roadExits(p.r, p.c);
+      let n = 0, d = from;
+      for (let k = 0; k < 4; k++) { d = NEXT_EXIT[d]; if (arms.includes(d)) n++; if (d === to) break; }
+      const street = HouseCity.streetName(next.r, next.c, to === 'E' || to === 'W' ? 'EW' : 'NS') || '';
+      rbAt.add(i);
+      marks.push({ i, html: chip('🔄<small>' + n + '</small>', 'mark', 'at the roundabout, take the ' + ordinal(n) + ' exit', street) });
+    });
+    const steps = marks.concat(m.turns.filter(t => !rbAt.has(t.i)).map(t => ({ i: t.i, html: chip(t.t === 'L' ? '⬅️' : '➡️', '', t.t === 'L' ? 'left' : 'right', road(t)) })));
+    steps.sort((a, b) => a.i - b.i).forEach(st => { html += sep + st.html; });
     html += sep + chip(to.sym + '<small>' + (m.side === 'L' ? '⬅️' : m.side === 'R' ? '➡️' : '⬆️') + '</small>', 'place dest',
       m.side === 'L' ? 'on the left' : m.side === 'R' ? 'on the right' : 'in front', road(m.lastRoad));
     $('gpsTurns').innerHTML = html;
@@ -940,8 +779,33 @@
   const vtx = (r, c) => ({ x: c * CELL + CELL / 2, y: r * CELL + CELL / 2, r, c, cell: true });
   const lastV = () => car.verts[car.verts.length - 1];
   function headingOf(a, b) { const dx = b.x - a.x, dy = b.y - a.y; return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'E' : 'W') : (dy > 0 ? 'S' : 'N'); }
+  // a square the assisted car drives along: a road, a bridge or a crossing —
+  // not a parking lot (it only goes into one to park)
+  const isLot = cell => cell.kind === 'special' && cell.special === 'parking';
+  const isLane = cell => isRoadCarrier(cell) && !isLot(cell);
   function roadExits(r, c) {
-    return DIRS4.filter(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return inGrid(rr, cc) && isRoadCarrier(grid[rr][cc]); });
+    const here = grid[r][c];
+    return DIRS4.filter(d => {
+      const rr = r + DV[d][0], cc = c + DV[d][1];
+      return inGrid(rr, cc) && isLane(grid[rr][cc]) && roadConnectsToward(here, d) && roadConnectsToward(grid[rr][cc], BACK[d]);
+    });
+  }
+  /* ── tunnels and overpasses (hard city) ──
+     A tunnel mouth (special 'tunnel-n/s/e/w', open on that side) is paired with
+     the first tunnel further along the line that opens back the other way: the
+     car goes in at one and comes out of the other. At an overpass the road and
+     the highway go straight across, one over the other. */
+  const TUN_DIR = { 'tunnel-n': 'N', 'tunnel-s': 'S', 'tunnel-e': 'E', 'tunnel-w': 'W' };
+  const tunnelDir = cell => cell && cell.kind === 'special' ? TUN_DIR[cell.special] || null : null;
+  const isOverpassCell = cell => cell && cell.kind === 'special' && /^overpass-/.test(cell.special);
+  // a real overpass (the road crosses under the highway) — not one where the road only meets the highway: that is an interchange
+  const isOverpassAt = (r, c) => inGrid(r, c) && isOverpassCell(grid[r][c]) && !(HouseCity.overpassJoin && HouseCity.overpassJoin(r, c));
+  function tunnelPartner(r, c) {
+    const e = tunnelDir(grid[r][c]);
+    if (!e) return null;
+    const far = BACK[e], [dr, dc] = DV[far];
+    for (let rr = r + dr, cc = c + dc; inGrid(rr, cc); rr += dr, cc += dc) if (tunnelDir(grid[rr][cc]) === far) return { r: rr, c: cc };
+    return null;
   }
 
   // the line the car follows through a list of squares, with a little straight
@@ -979,8 +843,20 @@
   // → { verts, signal } after that square, or null to wait.
   function planNext(verts, signal) {
     const J = verts[verts.length - 1], din = headingOf(verts[verts.length - 2], J);
-    const ex = roadExits(J.r, J.c).filter(d => d !== BACK[din]);
-    if (signal === 'U' || !ex.length) {
+    const jc = inGrid(J.r, J.c) ? grid[J.r][J.c] : null, te = J.cell && tunnelDir(jc);
+    if (te && din === BACK[te]) {                                   // into a tunnel mouth: through to the other end
+      const p = tunnelPartner(J.r, J.c);
+      if (p) return { verts: verts.concat([vtx(p.r, p.c)]), signal };
+    }
+    let ex = J.cell ? roadExits(J.r, J.c).filter(d => d !== BACK[din]) : [];
+    if (J.cell && isOverpassAt(J.r, J.c)) ex = ex.filter(d => d === din);      // straight across, under or over the highway
+    // a roundabout (any turning round) or a cul-de-sac (its end): round the island and back
+    const ringy = J.cell && jc && jc.kind === 'special' && (jc.special === 'roundabout' || jc.special === 'culdesac');
+    if (ringy && (signal === 'U' || !ex.length)) {
+      const [dr, dc] = DV[din];
+      return { verts: verts.concat([vtx(J.r - dr, J.c - dc)]), signal: signal === 'U' ? null : signal };
+    }
+    if ((signal === 'U' && !te) || !ex.length) {
       const [dr, dc] = DV[din];
       const deadEnd = !ex.length, atEdge = deadEnd && !inGrid(J.r + dr, J.c + dc);   // the road runs off the map: turn at the edge
       const off = atEdge ? CELL / 2 - UTURN_REACH - 2 : deadEnd ? -UTURN_REACH : -4;
@@ -1123,7 +999,7 @@
   }
   function drawWay() {
     if (!car.wayEl) return;
-    if (!showWay || S.leg >= S.city.stops.length || align) { hideWay(); return; }
+    if (!showWay || S.leg >= S.city.stops.length || align || parkMode) { hideWay(); return; }
     if (free.on) { drawFreeWay(); return; }
     const len = guideLength();
     if (car.v < -0.5 || (pedal.reversing && car.v <= 0.5)) {              // backing up: the way back, along the road it came
@@ -1199,6 +1075,8 @@
     drawWay();
   }
   $('wayBtn').addEventListener('click', () => setShowWay(!showWay));
+  $('parkBtn').addEventListener('click', () => parkNow());
+  $('parkNextBtn').addEventListener('click', () => nextParkTarget());
 
   /* ── 🚛 the semi's trailer ──
      The trailer hangs on the tractor's fifth wheel (the hitch, a little in front
@@ -1260,6 +1138,8 @@
   }
 
   function placeCarAtStart() {
+    unpark();
+    free.under = free.atMouth = false;
     const st = S.city.start, [dr, dc] = DV[st.dir];
     const a = vtx(st.r, st.c);
     car.verts = [{ x: a.x - dc * CELL, y: a.y - dr * CELL, r: st.r - dr, c: st.c - dc, cell: true }, a, vtx(st.r + dr, st.c + dc)];
@@ -1291,19 +1171,20 @@
               p: { accel: 22, vmax: 46, brake: 80, turnR: 26, handling: 0.85, grip: 0.8 } },
     moto:   { label: '🏍️ Motorbike',  L: MOTO_LEN,   W: MOTO_WID,   make: c => makeMotoTwoUp(c), smallLamps: true,
               p: { accel: 44, vmax: 60, brake: 85, turnR: 15, handling: 1.35, grip: 1.15 } },
-    bus:    { label: '🚌 Bus',        L: BUS_LEN,    W: BUS_WID,    make: c => makeBusEl([c, shade(c, -0.45)]),
+    bus:    { label: '🚌 Bus',        L: BUS_LEN,    W: BUS_WID,    make: c => makeBusEl([c, shade(c, -0.45)]), big: true,
               p: { accel: 13, vmax: 38, brake: 60, turnR: 36, handling: 0.65, grip: 0.65 } },
-    semi:   { label: '🚛 Semi',       L: TRACTOR_LEN, W: SEMI_WID,  make: c => makeTractorEl(c), trailer: true,
+    semi:   { label: '🚛 Semi',       L: TRACTOR_LEN, W: SEMI_WID,  make: c => makeTractorEl(c), trailer: true, big: true,
               p: { accel: 11, vmax: 40, brake: 55, turnR: 28, handling: 0.6,  grip: 0.7 } }
   };
   const P = () => (VEHICLES[opts.vehicle] || VEHICLES.car).p;
   // 🏍️ in this game the motorbike carries two: the rider and a passenger behind
   function makeMotoTwoUp(color) {
-    const g = makeMotoEl(color), front = g.querySelector('[data-rider]');
-    const shoulders = svgEl('ellipse', { cx: -2.3, cy: 0, rx: 1.0, ry: 1.5, fill: '#5d4037', 'data-rider': '1' });
-    const helmet = svgEl('circle', { cx: -1.8, cy: 0, r: 0.88, fill: '#fafafa', stroke: 'rgba(0,0,0,0.4)', 'stroke-width': 0.25, 'data-rider': '1' });
+    const g = makeMotoEl(color), riders = g.querySelectorAll('[data-rider]'), front = riders[0], frontHelmet = riders[riders.length - 1];
+    // the passenger's shoulders tuck under the rider's back; their helmet, higher up, is seen whole on top
+    const shoulders = svgEl('ellipse', { cx: -2.55, cy: 0, rx: 1.0, ry: 1.5, fill: '#5d4037', 'data-rider': '1' });
+    const helmet = svgEl('circle', { cx: -2.2, cy: 0, r: 0.85, fill: '#fafafa', stroke: 'rgba(0,0,0,0.45)', 'stroke-width': 0.25, 'data-rider': '1' });
     g.insertBefore(shoulders, front);
-    g.insertBefore(helmet, front);
+    g.insertBefore(helmet, frontHelmet.nextSibling);
     return g;
   }
   // the big ones are for when you choose them: a new visit always starts in something smaller
@@ -1373,7 +1254,180 @@
     if (car.sm) { drawCar(); drawWay(); }
   }
 
+  /* ── 🚦 traffic (medium and up): the engine's cars, buses, trains and people
+     see this car (they queue behind it and wait for it), and it bumps into them ── */
+  /* ── 🚇 in a tunnel ──
+     The bores between tunnel mouths, worked out once per city. While the car is
+     in one (or passing under an overpass) it is drawn as a ghost, the bore's
+     walls show around it, and so do the other vehicles in there. */
+  let tunnelInfo = null;
+  const PORTAL_OFF = HouseCity.PORTAL_OFF || CELL / 2 - 7;     // the portal face, past the tunnel square's middle (as the engine draws it)
+  function tunnels() {
+    if (tunnelInfo && tunnelInfo.city === S.city) return tunnelInfo.list;
+    const list = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const e = tunnelDir(grid[r][c]);
+      if (!e) continue;
+      const p = tunnelPartner(r, c);
+      if (!p || (p.r * COLS + p.c) < (r * COLS + c)) continue;     // each pair once
+      const far = BACK[e], [dr, dc] = DV[far], a = { x: c * CELL + CELL / 2 + dc * PORTAL_OFF, y: r * CELL + CELL / 2 + dr * PORTAL_OFF };
+      const b = { x: p.c * CELL + CELL / 2 - dc * PORTAL_OFF, y: p.r * CELL + CELL / 2 - dr * PORTAL_OFF };
+      const ew = !!dc;
+      list.push({ ew, lo: ew ? Math.min(a.x, b.x) : Math.min(a.y, b.y), hi: ew ? Math.max(a.x, b.x) : Math.max(a.y, b.y), mid: ew ? a.y : a.x, key: r + ',' + c,
+        ends: [{ r, c }, { r: p.r, c: p.c }] });
+    }
+    tunnelInfo = { city: S.city, list };
+    return list;
+  }
+  // the tunnel bore a point is in (within `band` of its middle line), if any
+  function tunnelAt(x, y, band) {
+    for (const t of tunnels()) {
+      const along = t.ew ? x : y, across = t.ew ? y : x;
+      if (along >= t.lo && along <= t.hi && Math.abs(across - t.mid) <= band) return t;
+    }
+    return null;
+  }
+  // free driving: in through a mouth, and out of the other one
+  function updateUnder() {
+    const wasMouth = free.atMouth;
+    const c = Math.floor(free.x / CELL), r = Math.floor(free.y / CELL);
+    free.atMouth = inGrid(r, c) && !!tunnelDir(grid[r][c]);
+    const bore = tunnelAt(free.x, free.y, ARM_W / 2 + 1);
+    if (bore && (free.under || wasMouth || free.atMouth)) free.under = true;
+    else if (!bore) free.under = false;
+  }
+  function inTunnelNow() {
+    if (!car.sm) return null;
+    const p = carPose();
+    const t = tunnelAt(p.x, p.y, CELL * 0.42);
+    if (!t) return null;
+    if (free.on && !align && !parkMode) return free.under ? t : null;
+    return (t.ew ? Math.abs(p.hx) : Math.abs(p.hy)) > 0.7 ? t : null;     // along the bore — not on a street that crosses above it
+  }
+  // the way under an overpass, as a short tube: across the highway deck, along the road beneath
+  function underTube() {
+    if (!underOverpassNow()) return null;
+    const here = carCell(), cell = grid[here.r][here.c], h = HW_W / 2 + 1.6;
+    const cx = here.c * CELL + CELL / 2, cy = here.r * CELL + CELL / 2, ew = cell.special === 'overpass-v';   // (-v: the highway runs N–S, the road beneath E–W)
+    return { ew, lo: (ew ? cx : cy) - h, hi: (ew ? cx : cy) + h, mid: ew ? cy : cx, key: 'u' + here.r + ',' + here.c, under: true };
+  }
+  function underOverpassNow() {
+    if (!car.sm) return false;
+    const here = carCell();
+    if (!isOverpassAt(here.r, here.c)) return false;
+    return !onHighway();
+  }
+  let viewEl = null, wallsEl = null, ghostsEl = null, viewKey = '';
+  function renderTunnelView() {
+    const t = inTunnelNow() || underTube();
+    car.layer.style.opacity = (t || ghost) ? '0.5' : '';
+    if (!viewEl || !viewEl.isConnected) {
+      viewEl = svgEl('g', { id: 'tunnelView', 'pointer-events': 'none' });
+      wallsEl = svgEl('g', {}); ghostsEl = svgEl('g', {});
+      viewEl.appendChild(wallsEl); viewEl.appendChild(ghostsEl);
+      viewKey = '';
+    }
+    if (viewEl.nextSibling !== car.layer) car.layer.parentNode.insertBefore(viewEl, car.layer);
+    // the walls of the tunnel (or of the way under the overpass)
+    const key = t ? t.key : '';
+    if (key !== viewKey) {
+      viewKey = key;
+      wallsEl.innerHTML = '';
+      if (t) {
+        const w = ARM_W / 2 + 3, L = t.hi - t.lo;
+        const rect = t.ew ? { x: t.lo, y: t.mid - w, width: L, height: 2 * w } : { x: t.mid - w, y: t.lo, width: 2 * w, height: L };
+        wallsEl.appendChild(svgEl('rect', Object.assign({ fill: 'rgba(28,28,34,0.62)' }, rect)));
+        [-1, 1].forEach(sd => wallsEl.appendChild(svgEl('line', t.ew
+          ? { x1: t.lo, x2: t.hi, y1: t.mid + sd * w, y2: t.mid + sd * w, stroke: '#cfc6b4', 'stroke-width': 1.6 }
+          : { y1: t.lo, y2: t.hi, x1: t.mid + sd * w, x2: t.mid + sd * w, stroke: '#cfc6b4', 'stroke-width': 1.6 })));
+        wallsEl.appendChild(svgEl('line', t.ew
+          ? { x1: t.lo, x2: t.hi, y1: t.mid, y2: t.mid, stroke: 'rgba(255,255,255,0.45)', 'stroke-width': 1, 'stroke-dasharray': '5 5' }
+          : { y1: t.lo, y2: t.hi, x1: t.mid, x2: t.mid, stroke: 'rgba(255,255,255,0.45)', 'stroke-width': 1, 'stroke-dasharray': '5 5' }));
+        for (let q = t.lo + 8; q < t.hi - 4; q += 16) [-1, 1].forEach(sd =>                       // the lamps along the walls
+          wallsEl.appendChild(svgEl('circle', t.ew ? { cx: q, cy: t.mid + sd * (w - 1.2), r: 0.9, fill: '#ffd54f' } : { cx: t.mid + sd * (w - 1.2), cy: q, r: 0.9, fill: '#ffd54f' })));
+      }
+    }
+    // the other vehicles (and people) down there with it, as ghosts
+    ghostsEl.innerHTML = '';
+    if (t && LEVEL.traffic) {
+      const want = t.under ? 'under' : 'tunnel';
+      HouseCity.trafficBodies().forEach(o => {
+        const along = t.ew ? o.x : o.y, across = t.ew ? o.y : o.x;
+        if (along < t.lo - o.half || along > t.hi + o.half || Math.abs(across - t.mid) > CELL * 0.42) return;
+        if (levelOf(o.x, o.y, o.hx, o.hy) !== want) return;
+        const ang = Math.atan2(o.hy, o.hx) * 180 / Math.PI;
+        const gEl = svgEl('g', { transform: `translate(${o.x.toFixed(1)} ${o.y.toFixed(1)}) rotate(${ang.toFixed(1)})` });
+        if (o.kind === 'person') gEl.appendChild(svgEl('circle', { r: 1.6, fill: 'rgba(255,255,255,0.55)', stroke: 'rgba(255,255,255,0.9)', 'stroke-width': 0.5 }));
+        else {
+          gEl.appendChild(svgEl('rect', { x: -o.half, y: -o.wid / 2, width: 2 * o.half, height: o.wid, rx: 1.6, fill: 'rgba(255,255,255,0.32)', stroke: 'rgba(255,255,255,0.85)', 'stroke-width': 0.7 }));
+          gEl.appendChild(svgEl('rect', { x: o.half - 4, y: -o.wid / 2 + 1, width: 2, height: o.wid - 2, rx: 0.6, fill: 'rgba(255,255,255,0.6)' }));   // windscreen: which way it faces
+        }
+        ghostsEl.appendChild(gEl);
+      });
+    }
+  }
+
+  let blockedFor = 0, ghost = false;
+  // it is seen only by the vehicles on its own level: in a tunnel by the ones in the
+  // tunnel (not the cars on the highway above), under an overpass by the ones under it
+  const PLAYER_OBS = { type: 'player', domain: 'land', pos: { x: 0, y: 0, hx: 1, hy: 0 }, vel: 0, waitingFor: null, atSignal: false, bodies: () => playerBodies(),
+    sees: v => !v || !v.pos || meets(playerLevel, levelOf(v.pos.x, v.pos.y, v.pos.hx, v.pos.hy)) };
+  let playerLevel = 'ground';
+  function playerBodies() {
+    if (!car.sm) return [];
+    const p = carPose(), out = [{ x: p.x, y: p.y, hx: p.hx, hy: p.hy, half: car.L / 2, wid: car.W }];
+    const t = car.trailer;
+    if (t && t.pose) out.push({ x: t.pose.x, y: t.pose.y, hx: Math.cos(t.pose.th), hy: Math.sin(t.pose.th), half: SEMI.L / 2, wid: SEMI.W });
+    return out;
+  }
+  // how many points of other road users are inside this car (and what kind the last one was)
+  // which level a body is on: in a tunnel, on an overpass's highway deck, on the road under it, or on the ground
+  function levelOf(x, y, hx, hy) {
+    const t = tunnelAt(x, y, CELL * 0.42);
+    if (t && (t.ew ? Math.abs(hx) : Math.abs(hy)) > 0.7) return 'tunnel';
+    const c = Math.floor(x / CELL), r = Math.floor(y / CELL), cell = inGrid(r, c) && grid[r][c];
+    if (cell && isOverpassAt(r, c)) return (cell.special === 'overpass-h' ? Math.abs(hx) : Math.abs(hy)) > 0.7 ? 'deck' : 'under';
+    return 'ground';
+  }
+  const meets = (a, b) => a === b || (a !== 'tunnel' && b !== 'tunnel' && (a === 'ground' || b === 'ground'));
+  function myLevel() {
+    if (inTunnelNow()) return 'tunnel';
+    const p = carPose();
+    const lv = levelOf(p.x, p.y, p.hx, p.hy);
+    return lv === 'tunnel' ? 'ground' : lv;                       // (over a tunnel, on the street above it)
+  }
+  function trafficHit() {
+    const mine = playerBodies(), res = { n: 0, kind: null };
+    if (!mine.length) return res;
+    const lv = myLevel();
+    HouseCity.trafficBodies().forEach(o => {
+      if (!meets(lv, levelOf(o.x, o.y, o.hx, o.hy))) return;        // a car on the highway over the tunnel, say
+      const step = Math.max(1, o.half / 3), rr = Math.max(0.5, o.wid / 2 - 0.4);
+      for (let t = -o.half; t <= o.half + 1e-6; t += step) {
+        const px = o.x + o.hx * t, py = o.y + o.hy * t;
+        for (const b of mine) {
+          const dx = px - b.x, dy = py - b.y;
+          if (Math.abs(dx * b.hx + dy * b.hy) < b.half + rr && Math.abs(-dx * b.hy + dy * b.hx) < b.wid / 2 + rr) { res.n++; res.kind = o.kind; res.dot = o.hx * b.hx + o.hy * b.hy; }
+        }
+      }
+    });
+    return res;
+  }
+  function trafficBump(kind) {
+    if (performance.now() - bumpAt < 1500) return;
+    bumpAt = performance.now();
+    toast(kind === 'person' ? '⚠️ Stop! Watch out for people crossing.' : kind === 'train' ? '🚂 Stop! Wait for the train.' : '💥 Bump! Watch out for the traffic.');
+  }
+  function syncObstacle() {
+    if (!LEVEL.traffic || !car.sm) return;
+    playerLevel = myLevel();
+    const p = carPose();
+    PLAYER_OBS.pos = { x: p.x, y: p.y, hx: p.hx, hy: p.hy };
+    PLAYER_OBS.vel = Math.max(0, car.v);
+  }
+
   function startDriving() {
+    if (LEVEL.traffic) HouseCity.setObstacles([PLAYER_OBS]);
     align = null; free.on = false;
     $('wayBtn').setAttribute('aria-pressed', String(showWay));
     makeCar();
@@ -1383,14 +1437,28 @@
     if (!driveRaf) { lastT = 0; driveRaf = requestAnimationFrame(step); }
   }
   function stopDriving() {
+    if (window.HouseCity && HouseCity.setObstacles) HouseCity.setObstacles([]);
     if (driveRaf) cancelAnimationFrame(driveRaf);
     driveRaf = 0;
     releaseAll();
   }
 
+  // 🛣️ faster on the highway; ❄️ less grip in a snowy city
+  const HW_FAST = 1.35;
+  function onHighway() {
+    if (free.under || (car.sm && tunnelAt(carPose().x, carPose().y, CELL * 0.42) && inTunnelNow())) return false;   // (in a tunnel under it)
+    const here = carCell();
+    if (!inGrid(here.r, here.c)) return false;
+    const cell = grid[here.r][here.c], p = carPose();
+    if (cell.kind === 'highway' || (isOverpassCell(cell) && !isOverpassAt(here.r, here.c))) return true;   // (an interchange square is highway)
+    if (!isOverpassCell(cell)) return false;
+    const ew = cell.special === 'overpass-h';
+    return ew ? Math.abs(p.hx) > 0.7 : Math.abs(p.hy) > 0.7;          // on the deck, not the road beneath
+  }
+  const snowGrip = () => (S.city && S.city.theme === 'winter' ? 0.75 : 1);
   function curveCap(s) {
     const sm = car.sm;
-    const k = Math.sqrt(P().grip);                       // more grip, faster round corners
+    const k = Math.sqrt(P().grip * snowGrip());          // more grip, faster round corners
     for (const u of sm.uturns) if (s > u.s0 - 22 && s < u.s1) return UTURN_V * k;
     const a = sampleAt(sm, s), b = sampleAt(sm, s + 16);
     return a.hx * b.hx + a.hy * b.hy < 0.92 ? CURVE_V * k : Infinity;
@@ -1434,15 +1502,43 @@
     if (!car.sm || S.screen !== 'game') return;
     const done = S.leg >= S.city.stops.length;
 
+    // 🚦 traffic: remember where the car was, in case this frame's move runs into someone
+    const before = LEVEL.traffic && !align ? trafficHit() : null;
+    const was = before && { s: car.s, x: free.x, y: free.y, th: free.th, t: car.trailer && { phi: car.trailer.phi, pose: car.trailer.pose } };
     if (align) alignStep(dt);
+    else if (parkMode === 'parked') parkedStep();
     else if (free.on) freeStep(dt, done);
     else assistStep(dt, done);
+    if (before) {
+      if (!free.on) updateTrailer(dt);
+      const after = trafficHit();
+      // stuck nose to nose with someone who is waiting for this car (a car
+      // pulling out across it, say) for a few seconds: squeeze past, see-through,
+      // until clear — rather than both waiting for ever
+      if (ghost && !after.n) ghost = false;
+      if (after.n > before.n && !ghost) {                     // ran into a car, a train or a person: stay put
+        car.s = was.s; Object.assign(free, { x: was.x, y: was.y, th: was.th });
+        if (was.t) Object.assign(car.trailer, was.t);
+        if (Math.abs(car.v) > 10) trafficBump(after.kind);
+        car.v = 0;
+        if (input.gas || input.brake) blockedFor += dt;
+        // (never through a train or a person, nor through the back of a car queuing in front)
+        if (blockedFor > 3 && after.kind !== 'train' && after.kind !== 'person' && Math.abs(after.dot) < 0.8) ghost = true;
+      } else if (!after.n) blockedFor = 0;
+    }
 
     updateTrailer(dt);
+    syncObstacle();
+    updateParkTarget(dt);
     car.blink = (car.blink + dt) % 0.8;
     car.still = Math.abs(car.v) < 0.8 ? car.still + dt : 0;
     checkArrival();
-    if (svg.lastChild !== car.layer) svg.appendChild(car.layer);     // the car above everything, street names included
+    // the car above the street names and the city's own traffic, but under the traffic lights
+    // (with no traffic, above everything)
+    const lights = svg.querySelector('#signalLayer');
+    if (lights) { if (car.layer.nextSibling !== lights) svg.insertBefore(car.layer, lights); }
+    else if (svg.lastChild !== car.layer) svg.appendChild(car.layer);
+    renderTunnelView();
     $('brakeBtn').classList.toggle('rev', pedal.reversing && input.brake);
     drawCar();
     drawWay();
@@ -1457,7 +1553,7 @@
     if (car.v >= 0 && car.s >= edgeS - car.L / 2 - 4) car.waiting = !decide();
     else car.waiting = false;
 
-    pedals(dt, done, P().vmax);
+    pedals(dt, done, P().vmax * (onHighway() ? HW_FAST : 1));
     const cap = curveCap(car.s);
     if (Math.abs(car.v) > cap) car.v = Math.sign(car.v) * Math.max(cap, Math.abs(car.v) - AUTO * dt);
     if (car.waiting && car.v > 0) {
@@ -1474,19 +1570,68 @@
   /* ── 🎮 free driving: no assist. ⬅️ ➡️ steer while held; the car goes where
      it is pointed, slowly on the grass, and stops against buildings, water and
      the edge of the map ── */
-  const free = { on: false, x: 0, y: 0, th: 0, steer: 0 };
+  const free = { on: false, x: 0, y: 0, th: 0, steer: 0, under: false, atMouth: false };
   const VGRASS = 14;
   // what is under a point: 'road', 'grass' or 'wall'
+  /* What is under a point: 'road', 'grass', 'danger' or 'wall'.
+     'danger': somewhere a car can go but shouldn't — the railroad tracks, a
+     river bank (and the bank beside a bridge). Slow, and a warning. The water
+     itself, the buildings and the edge of the map are walls. */
+  const waterish = cell => cell && (cell.kind === 'river' || (cell.kind === 'special' && /^(rail)?bridge-/.test(cell.special)));
+  // the water of a river square: a band RIVER_ARM_W wide from the middle to each side the river goes on
+  function inWater(r, c, x, y) {
+    const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2, h = RIVER_ARM_W / 2;
+    if (Math.hypot(x - cx, y - cy) < h) return true;
+    return DIRS4.some(d => {
+      const rr = r + DV[d][0], cc = c + DV[d][1];
+      if (inGrid(rr, cc) && !waterish(grid[rr][cc])) return false;
+      if (!inGrid(rr, cc) && !waterish(grid[r - DV[d][0]] && grid[r - DV[d][0]][c - DV[d][1]])) return false;   // off the map: only where it flows on
+      const [dr, dc] = DV[d];
+      return dc ? (Math.abs(y - cy) < h && (x - cx) * dc >= 0) : (Math.abs(x - cx) < h && (y - cy) * dr >= 0);
+    });
+  }
   function groundAt(x, y) {
     if (x < 0 || y < 0 || x >= COLS * CELL || y >= ROWS * CELL) return 'wall';
+    // in (or going into) a tunnel: the bore is road, and underground nothing else counts
+    if (free.under || free.atMouth) {
+      const st = tunnelAt(x, y, ARM_W / 2 + 1);
+      if (st) return 'road';
+      if (free.under && !tunnelDir(grid[Math.floor(y / CELL)][Math.floor(x / CELL)])) return 'wall';
+    }
     const c = Math.floor(x / CELL), r = Math.floor(y / CELL), cell = grid[r][c];
+    if (cell.kind === 'special') {
+      if (isLot(cell)) return 'road';                         // a parking lot: paved all over
+      const sp = cell.special;
+      if (sp === 'runway') return 'danger';                                            // an airport runway
+      if (sp === 'roundabout' || sp === 'culdesac') {                                  // the ring (not the island), or the turning space
+        const d = Math.hypot(x - (c * CELL + CELL / 2), y - (r * CELL + CELL / 2));
+        if (sp === 'roundabout' && d < 12.5) return 'grass';
+        if (d <= (sp === 'roundabout' ? CELL / 2 - 2 : 21)) return 'road';
+      }
+      // a road bridge, a level crossing, an overpass or a tunnel mouth: road on the roadway itself
+      if (isRoadCarrier(cell)) {
+        const oy = y - (r * CELL + CELL / 2), ox = x - (c * CELL + CELL / 2), band = (isOverpassCell(cell) ? HW_W / 2 : ARM_W / 2) + 1;
+        if ((roadConnectsToward(cell, 'E') || roadConnectsToward(cell, 'W')) && Math.abs(oy) <= band) return 'road';
+        if ((roadConnectsToward(cell, 'N') || roadConnectsToward(cell, 'S')) && Math.abs(ox) <= band) return 'road';
+        if (tunnelDir(cell)) return 'wall';                                             // the bank over the tunnel
+        if (/^bridge-/.test(sp)) return inWater(r, c, x, y) ? 'wall' : 'danger';     // off the bridge: the water, or the bank
+        return /^railcross-/.test(sp) ? 'danger' : 'wall';                            // beside the road: the tracks
+      }
+      if (/^railbridge-/.test(sp)) {                                                  // a railroad bridge: the deck (tracks) or the water
+        const ew = /-h$/.test(sp), off = ew ? y - (r * CELL + CELL / 2) : x - (c * CELL + CELL / 2);
+        return Math.abs(off) <= 9 || !inWater(r, c, x, y) ? 'danger' : 'wall';
+      }
+      return 'wall';
+    }
     if (isRoadCarrier(cell)) return 'road';
     if (cell.kind === 'building') {
       // the building itself, not its pavement — nor its parking spaces, so a car can park in them
       const ix = x - c * CELL, iy = y - r * CELL, m = 9, park = parkingFor(r, c);
       return ix > (park.W || m) && ix < CELL - (park.E || m) && iy > (park.N || m) && iy < CELL - (park.S || m) ? 'wall' : 'grass';
     }
-    if (cell.kind === 'river' || cell.kind === 'rail' || (cell.terrain === 'water')) return 'wall';
+    if (cell.kind === 'river') return inWater(r, c, x, y) ? 'wall' : 'danger';
+    if (cell.kind === 'rail') return 'danger';
+    if (cell.terrain === 'water') return 'wall';
     return 'grass';
   }
   // parking spaces only change with the map, so they are worked out once per city
@@ -1523,7 +1668,7 @@
   // what the wheels really do at speed v: past the grip, the car can't turn as
   // tight as the wheel says and runs wide
   function steerAt(st, v) {
-    const p = P(), lim = p.turnR * GRIP_A * p.grip / Math.max(1, v * v);
+    const p = P(), lim = p.turnR * GRIP_A * p.grip * snowGrip() / Math.max(1, v * v);
     return Math.sign(st) * Math.min(Math.abs(st), lim);
   }
   function freeMove(st, x, y, th, ds) {
@@ -1531,9 +1676,10 @@
     return { x: x + Math.cos(nth) * ds, y: y + Math.sin(nth) * ds, th: nth };
   }
   function freeStep(dt, done) {
-    const onGrass = groundAt(free.x, free.y) !== 'road';
-    const vg = Math.min(VGRASS, P().vmax);
-    pedals(dt, done, onGrass ? vg : P().vmax);
+    const ground = groundAt(free.x, free.y), onGrass = ground !== 'road';
+    if (ground === 'danger' && performance.now() - dangerAt > 3500) { dangerAt = performance.now(); toast('⚠️ Danger! You shouldn’t drive here!'); }
+    const vg = Math.min(offRoadSpeed(free.x, free.y), P().vmax);
+    pedals(dt, done, onGrass ? vg : P().vmax * (onHighway() ? HW_FAST : 1));
     if (onGrass && Math.abs(car.v) > vg) car.v = Math.sign(car.v) * Math.max(vg, Math.abs(car.v) - P().brake * dt);
     updateSteer(dt);
     const n = freeMove(steerAt(steerAngle(), car.v), free.x, free.y, free.th, car.v * dt);
@@ -1544,8 +1690,16 @@
       car.v = 0; jackknife();                                         // folding up any further: stop
     } else if (freeBlocked(n.x, n.y, n.th) || (t && trailerBlocked(H1, phi))) { if (Math.abs(car.v) > 12) bump();   /* (a gentle touch while parking is no bump) */ car.v = 0; }
     else { Object.assign(free, n); if (t) { t.phi = phi; t.pose = trailerPose(H1, phi); } }
+    updateUnder();
   }
-  let jackAt = 0;
+  // off the road, how fast: slower on sand and snow
+  const OFF_SPEED = { dirt: 13, sand: 9, snow: 9 };
+  function offRoadSpeed(x, y) {
+    const c = Math.floor(x / CELL), r = Math.floor(y / CELL);
+    const t = inGrid(r, c) && grid[r][c].terrain;
+    return (t && OFF_SPEED[t]) || VGRASS;
+  }
+  let jackAt = 0, dangerAt = 0;
   function jackknife() {
     if (performance.now() - jackAt < 2500) return;
     jackAt = performance.now();
@@ -1562,7 +1716,13 @@
   // assist puts it back in the lane of the nearest road square, facing the
   // way of the road closest to where the car points.
   function setFreeMode(on) {
-    if (align) return;                                         // already on its way back to the lane
+    if (align) return;                                         // already on its way back to the lane (or into a space)
+    if (!on && free.on && free.under) { if (!alignInTunnel()) toast('🚇 Drive out of the tunnel first.'); return; }
+    if (parkMode === 'parked') {
+      if (on) { leaveSpace(); parkMode = null; renderMode(); renderPark(); }   // drive off from the space yourself
+      else backOut();
+      return;
+    }
     if (on === free.on && car.sm) { renderMode(); return; }
     input.left = input.right = false;
     free.steer = 0;
@@ -1593,11 +1753,11 @@
     const r0 = Math.floor(free.y / CELL), c0 = Math.floor(free.x / CELL);
     for (let rad = 1; rad <= Math.max(ROWS, COLS) && !out.length; rad += 2) {
       for (let r = r0 - rad; r <= r0 + rad; r++) for (let c = c0 - rad; c <= c0 + rad; c++) {
-        if (!inGrid(r, c) || !isRoadCarrier(grid[r][c])) continue;
+        if (!inGrid(r, c) || !isLane(grid[r][c])) continue;
         const ways = roadExits(r, c);
         (ways.length ? ways : DIRS4).forEach(dir => {
           const [dr, dc] = DV[dir], cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2;
-          const ahead = inGrid(r + dr, c + dc) && isRoadCarrier(grid[r + dr][c + dc]);
+          const ahead = inGrid(r + dr, c + dc) && isLane(grid[r + dr][c + dc]);
           const proj = (free.x - cx) * dc + (free.y - cy) * dr;                       // how far along the road the car is
           const lx = cx - dr * CAR_LANE, ly = cy + dc * CAR_LANE;                       // the right-hand lane through the square
           const side = Math.abs((free.x - lx) * -dr + (free.y - ly) * dc);              // how far the car is from it
@@ -1619,7 +1779,7 @@
   function laneFor(o) {
     const [dr, dc] = DV[o.dir], a = vtx(o.r, o.c);
     const verts = [{ x: a.x - dc * CELL, y: a.y - dr * CELL, r: o.r - dr, c: o.c - dc, cell: true }, a];
-    if (inGrid(o.r + dr, o.c + dc) && isRoadCarrier(grid[o.r + dr][o.c + dc])) verts.push(vtx(o.r + dr, o.c + dc));
+    if (inGrid(o.r + dr, o.c + dc) && isLane(grid[o.r + dr][o.c + dc])) verts.push(vtx(o.r + dr, o.c + dc));
     else verts.push({ x: a.x + dc * 4, y: a.y + dr * 4, r: o.r, c: o.c, cell: false }, vtx(o.r - dr, o.c - dc));   // a dead end: turn round here
     const sm = samplesFor(verts);
     let best = 0, bd = Infinity;
@@ -1667,6 +1827,34 @@
       const ds = ps[i].s - ps[i - 1].s;
       if (ds > 0.01 && Math.abs(d) / ds > 1 / MIN_R) return false;
     }
+    return true;
+  }
+  // Back to driver assist inside a tunnel: the nearest lane is the tunnel's own
+  // (the ordinary search looks for road squares on the surface, and would steer
+  // the car up through the hill to the street above). The car lines up with the
+  // right-hand lane of the bore, the way it is facing, and drives on.
+  function alignInTunnel() {
+    const t = tunnelAt(free.x, free.y, ARM_W / 2 + 1);
+    if (!t) return false;
+    const fwd = (t.ew ? Math.cos(free.th) : Math.sin(free.th)) >= 0;          // towards the far (higher) end?
+    const [lo, hi] = t.ends.slice().sort((p, q) => (t.ew ? p.c - q.c : p.r - q.r));
+    const entry = fwd ? lo : hi, exit = fwd ? hi : lo, e = tunnelDir(grid[entry.r][entry.c]);
+    const out = { r: entry.r + DV[e][0], c: entry.c + DV[e][1] };
+    if (!inGrid(out.r, out.c)) return false;
+    const verts = [vtx(out.r, out.c), vtx(entry.r, entry.c), vtx(exit.r, exit.c)];
+    const sm = samplesFor(verts);
+    // join the lane a little ahead, further if the car is well off it
+    let best = 0, bd = Infinity;
+    sm.forEach((q, i) => { const d = (q.x - free.x) ** 2 + (q.y - free.y) ** 2; if (d < bd) { bd = d; best = i; } });
+    const lead = Math.max(14, Math.min(36, Math.sqrt(bd) * 1.6));
+    const s = Math.min(sm[sm.length - 1].s - 1, sm[best].s + lead), q = sampleAt(sm, s);
+    const seg = curveTo({ x: free.x, y: free.y, th: free.th }, { x: q.x, y: q.y, th: Math.atan2(q.hy, q.hx) }, 0.4);
+    const facing = Math.cos(free.th) * q.hx + Math.sin(free.th) * q.hy > 0.3;
+    if (!facing || !clear(seg, 0)) { finishAlign({ verts, s: sm[best].s, back: false }); return true; }   // already in line (or turned round): straight in
+    align = { segs: [seg], seg: 0, at: 0, then: { verts, s } };
+    if (car.trailer) car.trailer.H = hitchAt(free.x, free.y, free.th);
+    input.left = input.right = false;
+    renderMode(); renderSignals();
     return true;
   }
   function startAlign() {
@@ -1724,7 +1912,8 @@
     Object.assign(free, { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, th: a.th + dth * f });
     if (align.at < seg.len) return;
     if (!last) { align.seg++; align.at = 0; car.v = 0; return; }
-    const t = align.then; t.back = seg.back; align = null; finishAlign(t);
+    const t = align.then; t.back = seg.back; align = null;
+    if (t.park) finishPark(t.park); else finishAlign(t);
   }
   function finishAlign(t) {
     car.verts = t.verts; car.sm = null; rebuild();
@@ -1732,26 +1921,30 @@
     car.v = t.back ? 0 : Math.max(0, car.v);
     car.signal = null; car.waiting = false;
     free.on = false;
+    free.under = free.atMouth = false;
+    parkMode = null;
     if (car.trailer) car.trailer.ease = 0.8;
     wayKey = '';
     renderMode(); renderSignals();
   }
   function renderMode() {
-    document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-checked', String((b.dataset.mode === 'free') === free.on)));
-    $('modeNote').textContent = align ? '🛟 Back to the lane…' : free.on
+    const freeUi = free.on && !parkMode;                      // (parking with driver assist is still driver assist)
+    document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-checked', String((b.dataset.mode === 'free') === freeUi)));
+    $('modeNote').textContent = parkMode === 'in' ? '🅿️ Parking…' : parkMode === 'parked' ? '🅿️ Parked. Press ↩️ Back out or ⏪ Reverse to drive on.' : align ? '🛟 Back to the lane…' : free.on
       ? 'You steer. ⬅️ ➡️: hold longer to turn more.'
       : 'The car keeps to its lane. ⬅️ ➡️ turn at the next corner.';
-    $('modePill').innerHTML = free.on ? '🎮<span class="pill-word"> Free driving</span>' : '🛟<span class="pill-word"> Driver assist</span>';
-    $('modePill').title = free.on ? 'Free driving' : 'Driver assist';
-    $('dash').classList.toggle('free', free.on);
-    document.querySelectorAll('.free-only').forEach(el => el.classList.toggle('off', !free.on));
-    $('sigL').setAttribute('aria-label', free.on ? 'Steer left (hold)' : 'Turn left at the next corner');
-    $('sigR').setAttribute('aria-label', free.on ? 'Steer right (hold)' : 'Turn right at the next corner');
-    $('sigL').title = free.on ? 'Steer left — hold longer to turn more (←)' : 'Turn left (←)';
-    $('sigR').title = free.on ? 'Steer right — hold longer to turn more (→)' : 'Turn right (→)';
-    $('keysNote').textContent = free.on
+    $('modePill').innerHTML = freeUi ? '🎮<span class="pill-word"> Free driving</span>' : '🛟<span class="pill-word"> Driver assist</span>';
+    $('modePill').title = freeUi ? 'Free driving' : 'Driver assist';
+    $('dash').classList.toggle('free', freeUi);
+    document.querySelectorAll('.free-only').forEach(el => el.classList.toggle('off', !freeUi));
+    renderPark();
+    $('sigL').setAttribute('aria-label', freeUi ? 'Steer left (hold)' : 'Turn left at the next corner');
+    $('sigR').setAttribute('aria-label', freeUi ? 'Steer right (hold)' : 'Turn right at the next corner');
+    $('sigL').title = freeUi ? 'Steer left — hold longer to turn more (←)' : 'Turn left (←)';
+    $('sigR').title = freeUi ? 'Steer right — hold longer to turn more (→)' : 'Turn right (→)';
+    $('keysNote').textContent = freeUi
       ? 'Keyboard: ↑ gas · ↓ / S brake, hold to reverse · ← → steer (hold longer to turn more) · F assist · M my way · O options'
-      : 'Keyboard: ↑ gas · ↓ / S brake, hold to reverse · ← → turn · U U-turn · F free driving · M my way · O options';
+      : 'Keyboard: ↑ gas · ↓ / S brake, hold to reverse · ← → turn · U U-turn · P park / back out · N another place · F free driving · M my way · O options';
   }
   document.querySelectorAll('#modeSeg button').forEach(b => b.addEventListener('click', () => setFreeMode(b.dataset.mode === 'free')));
 
@@ -1766,16 +1959,262 @@
     return { r: Math.floor(y / CELL), c: Math.floor(x / CELL) };
   }
 
+  /* Arriving: the car has to PARK at the place —
+     · with driver assist, with 🅿️ Park at (it parks itself: finishPark), or
+     · in free driving, parked by hand in one of its spaces (its square), or —
+       a bus or a semi, which don't fit in a space — pulled in at the curb beside it. */
   function checkArrival() {
-    if (S.leg >= S.city.stops.length || car.still < 0.4 || car.arrivedLeg === S.leg) return;
-    const here = carCell(), to = S.city.stops[S.leg], J = lastV();
-    const beside = p => Math.abs(p.r - to.r) + Math.abs(p.c - to.c) === 1;
-    const parked = free.on && here.r === to.r && here.c === to.c;          // in one of its parking spaces
-    // beside the place — or waiting at a T-junction with the place right in front
-    if (!beside(here) && !parked && !(!free.on && car.waiting && beside(J))) return;
+    if (S.leg >= S.city.stops.length || car.arrivedLeg === S.leg) return;
+    const to = S.city.stops[S.leg];
+    if (parkMode === 'parked') { if (car.parkedAt && car.parkedAt.place === to) arrive(to); return; }
+    if (!free.on || parkMode || align || car.still < 0.4) return;
+    const here = carCell();
+    const inLot = inGrid(here.r, here.c) && isLot(grid[here.r][here.c]) && Math.abs(here.r - to.r) + Math.abs(here.c - to.c) === 1;   // in its parking lot
+    if ((here.r === to.r && here.c === to.c) || inLot || atCurbBeside(to)) arrive(to);
+  }
+  function arrive(to) {
     car.arrivedLeg = S.leg;
-    toast('📍 ' + (to.home ? 'You are home!' : 'You stopped at ' + the(to) + '!'));
+    toast('📍 ' + (to.home ? 'You are home!' : 'You parked at ' + the(to) + '!'));
     setLeg(S.leg + 1);
+  }
+  // a big vehicle stopped at the curb of the road square beside place `to`, facing along it
+  function atCurbBeside(to) {
+    const p = carPose(), here = carCell();
+    if (Math.abs(here.r - to.r) + Math.abs(here.c - to.c) !== 1) return false;
+    const nx = to.c - here.c, ny = to.r - here.r;                       // from the road towards the place
+    const toRoad = nx > 0 ? 'W' : nx < 0 ? 'E' : ny > 0 ? 'N' : 'S';      // the place's side facing this road
+    const hasLot = DIRS4.some(d2 => inGrid(to.r + DV[d2][0], to.c + DV[d2][1]) && isLot(grid[to.r + DV[d2][0]][to.c + DV[d2][1]]));
+    if (!VEHICLES[opts.vehicle].big && (HouseCity.parkingSides(to.r, to.c)[toRoad] || hasLot)) return false;   // it has spaces (or a lot): park there
+    if (Math.abs(p.hx * nx + p.hy * ny) > 0.35) return false;            // not along the road
+    const edge = (nx ? (here.c + (nx > 0 ? 1 : 0)) * CELL : (here.r + (ny > 0 ? 1 : 0)) * CELL);
+    const d = Math.abs((nx ? p.x : p.y) - edge);
+    return d < CELL / 2 - ARM_W / 2 + car.W / 2 + 4;
+  }
+
+  /* ═══════ 🅿️ PARKING (driver assist) ═══════
+     The 🅿️ button names the nearest place by the road, and which side it is
+     on: "Park at: 🏥 Hospital on the left". Pressed, the car picks a free
+     parking space in front of it (one the city's own cars then leave alone),
+     and drives itself in, nose first. A bus or a semi pulls in at the curb
+     instead (only on the right: it doesn't cross the road). Once parked the
+     button says ↩️ Back out: the car backs out and joins the lane again. */
+  let parkMode = null;                 // null · 'in' (driving into the space) · 'parked'
+  let parkTarget = null, parkTick = 0, parkLabel = '';
+  const capital1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+  function namedPlaceAt(r, c) {
+    const all = S.city.places.concat([S.city.home]);
+    return all.find(p => p.r === r && p.c === c) || null;
+  }
+  // the named places beside the road the car is on (or the next squares of it), nearest first
+  function findParkTargets() {
+    if (!car.sm || free.on || align) return [];
+    const p = sampleAt(car.sm, car.s), big = !!VEHICLES[opts.vehicle].big;
+    let i = 0;
+    car.sm.vertexS.forEach((vs, k) => { if (vs <= car.s + CELL / 2) i = k; });
+    const here = carCell(), cells = [here];
+    for (let k = i + 1; k < car.verts.length && cells.length < 3; k++) {
+      const v = car.verts[k];
+      if (v.cell && !cells.some(q => q.r === v.r && q.c === v.c)) cells.push({ r: v.r, c: v.c });
+    }
+    const found = [];
+    cells.forEach(R => {
+      if (!inGrid(R.r, R.c) || !isLane(grid[R.r][R.c])) return;
+      const rc = grid[R.r][R.c];
+      if (rc.kind === 'highway' || isOverpassCell(rc) || tunnelDir(rc) || rc.special === 'roundabout') return;      // no parking off the highway, a roundabout or a tunnel mouth
+      DIRS4.forEach(d => {
+        const nr = R.r + DV[d][0], nc = R.c + DV[d][1];
+        if (!inGrid(nr, nc)) return;
+        // the place itself beside the road — or a parking lot beside the road, for the big places next to it
+        const cands = [];
+        const pl = namedPlaceAt(nr, nc);
+        if (pl) cands.push({ pl, lot: null });
+        if (isLot(grid[nr][nc])) DIRS4.forEach(d2 => {
+          const p2 = namedPlaceAt(nr + DV[d2][0], nc + DV[d2][1]);
+          if (p2) cands.push({ pl: p2, lot: [nr, nc] });                  // (any place next to a lot parks there)
+        });
+        cands.forEach(({ pl, lot }) => {
+          const at = { x: nc * CELL + CELL / 2, y: nr * CELL + CELL / 2 };     // the square to drive into
+          const dx = at.x - p.x, dy = at.y - p.y, along = dx * p.hx + dy * p.hy, across = p.hx * dy - p.hy * dx;
+          const side = Math.abs(across) < CELL * 0.4 && along > 0 ? 'ahead' : across > 0 ? 'right' : 'left';
+          let spots = [];
+          if (lot) { if (!big) spots = HouseCity.freeStalls(pl.r, pl.c).filter(st => st.host.lot && st.host.r === lot[0] && st.host.c === lot[1]); }
+          else {
+            // a space in front of it — or, for a bus or a semi, or a place with no
+            // spaces (a park), the curb on the right. (A big place's car park is its lot.)
+            const hasLot = DIRS4.some(d2 => inGrid(pl.r + DV[d2][0], pl.c + DV[d2][1]) && isLot(grid[pl.r + DV[d2][0]][pl.c + DV[d2][1]]));
+            if (!big && hasLot) return;
+            spots = big ? [] : HouseCity.freeStalls(pl.r, pl.c).filter(st => !st.host.lot && st.road[0] === R.r && st.road[1] === R.c);
+            // (all its spaces taken: the curb will do)
+            if (!spots.length && side === 'right') spots = [curbSpot(R, d)].filter(Boolean);
+          }
+          if (!spots.length) return;
+          const score = Math.hypot(dx, dy) + Math.max(0, -along) * 2;     // (places already behind the car count as further away)
+          const prev = found.find(f => f.place === pl);
+          if (!prev) found.push({ place: pl, side, spots, score, big });
+          else if (score < prev.score) Object.assign(prev, { side, spots, score });
+        });
+      });
+    });
+    return found.sort((a, b) => a.score - b.score);
+  }
+  // the place the button parks at: the nearest, or the one chosen with ⇄
+  let parkList = [], parkPick = null;
+  function findParkTarget() {
+    parkList = findParkTargets();
+    if (!parkList.length) return null;
+    return parkList.find(t => t.place === parkPick) || parkList[0];
+  }
+  function nextParkTarget() {
+    if (parkList.length < 2) return;
+    const i = parkList.indexOf(parkTarget);
+    parkTarget = parkList[(i + 1) % parkList.length];
+    parkPick = parkTarget.place;
+    renderPark();
+  }
+  // a bus or a semi: at the curb of road square R, beside the place (direction d from R), facing the way the car goes
+  function curbSpot(R, d) {
+    const p = sampleAt(car.sm, car.s);
+    const nx = DV[d][1], ny = DV[d][0];                                  // towards the place
+    const hx = ny, hy = -nx;                                             // the road's way with the place on the right
+    if (hx * p.hx + hy * p.hy < 0.5) return null;
+    const off = ARM_W / 2 - car.W / 2 - 0.8, ahead = CELL / 2 - car.L / 2 - 2;
+    const cx = R.c * CELL + CELL / 2, cy = R.r * CELL + CELL / 2;
+    return { curb: true, T: { x: cx + nx * off + hx * ahead, y: cy + ny * off + hy * ahead, th: Math.atan2(hy, hx) } };
+  }
+  // where the car ends up in a space: nose in, its front just short of the place's wall
+  function spaceTarget(st) {
+    if (st.curb) return st.T;
+    const STALL_IN = 8.5, depth = Math.min(STALL_IN, 15 - car.L / 2);
+    return { x: st.S.x + st.nose.x * (depth - STALL_IN), y: st.S.y + st.nose.y * (depth - STALL_IN), th: Math.atan2(st.nose.y, st.nose.x) };
+  }
+  // the lane as poses, from s0 to s1 (backwards if s1 < s0: the car backs up, still facing forwards)
+  function lanePoses(s0, s1) {
+    const poses = [], dir = Math.sign(s1 - s0), n = Math.max(2, Math.ceil(Math.abs(s1 - s0) / 2));
+    for (let k = 0; k <= n; k++) {
+      const q = sampleAt(car.sm, s0 + (s1 - s0) * k / n);
+      poses.push({ x: q.x, y: q.y, th: Math.atan2(q.hy, q.hx), s: Math.abs(s1 - s0) * k / n });
+    }
+    return { poses, len: Math.abs(s1 - s0), back: dir < 0 };
+  }
+  // a smooth curve between two poses, forwards
+  function curveTo(A, T, kf) {
+    const d = Math.hypot(T.x - A.x, T.y - A.y), k = Math.max(6, d * kf);
+    const P0 = A, P1 = { x: A.x + Math.cos(A.th) * k, y: A.y + Math.sin(A.th) * k };
+    const P2 = { x: T.x - Math.cos(T.th) * k, y: T.y - Math.sin(T.th) * k }, P3 = T;
+    const poses = [];
+    let len = 0, prev = null;
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, u = 1 - t;
+      const x = u * u * u * P0.x + 3 * u * u * t * P1.x + 3 * u * t * t * P2.x + t * t * t * P3.x;
+      const y = u * u * u * P0.y + 3 * u * u * t * P1.y + 3 * u * t * t * P2.y + t * t * t * P3.y;
+      const dx = 3 * u * u * (P1.x - P0.x) + 6 * u * t * (P2.x - P1.x) + 3 * t * t * (P3.x - P2.x);
+      const dy = 3 * u * u * (P1.y - P0.y) + 6 * u * t * (P2.y - P1.y) + 3 * t * t * (P3.y - P2.y);
+      const th = (!dx && !dy) ? (i ? poses[i - 1].th : A.th) : Math.atan2(dy, dx);
+      if (prev) len += Math.hypot(x - prev.x, y - prev.y);
+      poses.push({ x, y, th, s: len });
+      prev = { x, y };
+    }
+    return { poses, len, back: false };
+  }
+  // the best way in: along the lane a little (or back a little) first, then a curve into the space
+  function planPark(target) {
+    const total = car.sm[car.sm.length - 1].s, minS = (car.trailer ? SEMI.rear : car.L / 2) + 2;
+    const pre = [];
+    for (let lead = 0; lead <= 72; lead += 6) if (car.s + lead < total - 1) pre.push(lead);
+    for (let back = 8; back <= 32; back += 8) if (car.s - back > minS) pre.push(-back);
+    let plan = null;
+    target.spots.forEach(st => {
+      const T = spaceTarget(st);
+      pre.forEach(lead => {
+        const first = lead ? lanePoses(car.s, car.s + lead) : null;
+        const A = first ? first.poses[first.poses.length - 1] : (q => ({ x: q.x, y: q.y, th: Math.atan2(q.hy, q.hx) }))(sampleAt(car.sm, car.s));
+        [0.3, 0.42, 0.55].forEach(kf => {
+          const seg = curveTo(A, T, kf);
+          if (!clear(seg, 0)) return;
+          const segs = first ? [first, seg] : [seg];
+          const cost = segs.reduce((t, g) => t + g.len * (g.back ? 1.8 : 1), 0) + (segs.length - 1) * 12;
+          if (!plan || cost < plan.cost) plan = { segs, cost, st, T };
+        });
+      });
+    });
+    return plan;
+  }
+  function parkNow() {
+    if (parkMode === 'parked') { backOut(); return; }
+    if (parkMode || align || free.on || !car.sm) return;
+    const target = parkTarget || findParkTarget();
+    if (!target) { toast('🅿️ There is no place to park here.'); return; }
+    parkPick = null;
+    const plan = planPark(target);
+    if (!plan || (!plan.st.curb && !HouseCity.holdStall(plan.st, PLAYER_OBS))) { toast('🅿️ Sorry, you can’t park there from here. Try again a little before it.'); return; }
+    const q = sampleAt(car.sm, car.s);
+    Object.assign(free, { x: q.x, y: q.y, th: Math.atan2(q.hy, q.hx), steer: 0 });
+    free.on = true; parkMode = 'in';
+    car.signal = null; car.waiting = false;
+    car.v = Math.max(0, car.v);
+    align = { segs: plan.segs, seg: 0, at: 0, then: { park: { place: target.place, st: plan.st, T: plan.T } } };
+    if (car.trailer) { car.trailer.H = hitchAt(free.x, free.y, free.th); car.trailer.phi = car.trailer.pose ? car.trailer.pose.th : free.th; }
+    renderMode(); renderSignals();
+  }
+  function finishPark(pk) {
+    Object.assign(free, { x: pk.T.x, y: pk.T.y, th: pk.T.th });
+    car.v = 0; car.still = 0;
+    parkMode = 'parked'; car.parkedAt = pk;
+    renderMode();
+    const to = S.city.stops[S.leg];
+    if (!to || pk.place !== to) toast('🅿️ You parked at ' + the(pk.place) + '. Is this the right place?');
+    // (the right place: checkArrival() sees it on the next frame)
+  }
+  function parkedStep() {
+    car.v = 0;
+    if (input.brake) { backOut(); return; }                    // ⏪ Reverse backs out of the space too
+    if (input.gas && performance.now() - parkHintAt > 3000) { parkHintAt = performance.now(); toast('↩️ Press Back out or ⏪ Reverse to drive on.'); }
+  }
+  let parkHintAt = 0;
+  function leaveSpace() {
+    if (car.parkedAt && car.parkedAt.st && !car.parkedAt.st.curb) HouseCity.releaseStall(car.parkedAt.st, PLAYER_OBS);
+    car.parkedAt = null;
+  }
+  function backOut() {
+    if (parkMode !== 'parked') return;
+    leaveSpace();
+    parkMode = 'out';
+    startAlign();                                             // back out and into the lane, as when leaving free driving
+    if (!align) parkMode = null;
+    renderMode();
+  }
+  function unpark() {
+    if (window.HouseCity && HouseCity.releaseStall) leaveSpace();
+    parkMode = null; car.parkedAt = null;
+  }
+  function renderPark(force) {
+    const btn = $('parkBtn');
+    if (!btn) return;
+    let label, dis = false, show = true;
+    if (parkMode === 'parked') label = '↩️ Back out';
+    else if (parkMode === 'in') { label = '🅿️ Parking…'; dis = true; }
+    else if (parkMode === 'out' || align) { label = '↩️ Backing out…'; dis = true; show = parkMode === 'out'; }
+    else if (free.on) show = false;
+    else {
+      const t = parkTarget;
+      if (t) label = '🅿️ Park at: ' + t.place.sym + ' ' + capital1(t.place.name) + (t.side === 'ahead' ? ' ahead' : ' on the ' + t.side);
+      else { label = '🅿️ No place to park here'; dis = true; }
+    }
+    btn.hidden = !show;
+    $('parkNextBtn').hidden = !show || parkMode || free.on || align || parkList.length < 2;
+    if (!show) return;
+    if (label !== parkLabel || force) { btn.textContent = label; parkLabel = label; }
+    btn.disabled = dis;
+    btn.classList.toggle('parked', parkMode === 'parked');
+  }
+  // every few frames: which place would the button park at now?
+  function updateParkTarget(dt) {
+    parkTick -= dt;
+    if (parkTick > 0) return;
+    parkTick = 0.15;
+    parkTarget = (!parkMode && !free.on && !align) ? findParkTarget() : null;
+    if (!parkTarget) { parkPick = null; parkList = []; }
+    renderPark();
   }
 
   function drawCar() {
@@ -1819,9 +2258,12 @@
   }
   function setSignal(sg) {
     if (free.on || align) return;
-    // (an indicator that was just used up at this junction and is pressed
-    // again changes nothing: the car is already turning that way)
-    car.signal = car.signal === sg ? null : sg;
+    // Pressing the way the indicator already shows keeps it on (no toggling);
+    // pressing the other way once puts the wheel back to straight. (⬅️ ➡️
+    // also cancel a ↩️ U-turn.)
+    const opposite = { L: 'R', R: 'L' };
+    if (car.signal === sg) return;
+    car.signal = car.signal && (opposite[car.signal] === sg || (car.signal === 'U' && sg !== 'U')) ? null : sg;
     redecide();
     renderSignals();
   }
@@ -1887,6 +2329,8 @@
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); setFreeMode(!free.on); }
     else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); setShowWay(!showWay); }
     else if (e.key === 'o' || e.key === 'O') { e.preventDefault(); openDrawer(!drawerOpen()); }
+    else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); parkNow(); }
+    else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nextParkTarget(); }
   });
   window.addEventListener('keyup', e => {
     if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
@@ -1996,7 +2440,7 @@
   else { setSeedField(randomSeed()); showSetup(); }
 
   // for the tests
-  window.BackseatDriver = { generateCity: s => generateCity(s, LEVEL), state: S, car, input, free, LEVEL, legManeuvers };
+  window.BackseatDriver = { generateCity: s => generate(s, LEVEL), state: S, car, input, free, LEVEL, legManeuvers, park: () => ({ mode: parkMode, target: parkTarget && parkTarget.place, list: parkList.map(t => t.place) }), parkNow, nextParkTarget, _park: { levelOf: (...a) => levelOf(...a), trafficHit: () => trafficHit(), ghost: () => ({ ghost, blockedFor }), findParkTarget, planPark, spaceTarget, curveTo, clear, freeBlocked, groundAt } };
 })();
 
 </script>

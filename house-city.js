@@ -121,6 +121,8 @@
     if (r2 >= ROWS || c2 >= COLS) return false;
     const a = grid[r][c], b = grid[r2][c2];
     if (!a || !b || a.kind === 'highway' || b.kind === 'highway') return false;
+    const lot = x => x.kind === 'special' && x.special === 'parking';      // a parking lot isn't part of a street
+    if (lot(a) || lot(b)) return false;
     return roadConnectsToward(a, d) && roadConnectsToward(b, OPPOSITE[d]);
   }
   // stretches of road along one row or column: [{kind, line, from, to}]
@@ -597,6 +599,7 @@
     if (sp === 'tunnel-e') return dir === 'E';
     if (sp === 'tunnel-w') return dir === 'W';
     if (sp === 'parking') return true; // a parking lot is open on every side
+    if (sp === 'roundabout' || sp === 'culdesac') return true; // (only the sides with a road joined on are used)
     if (sp === 'railcross-h') return dir === 'N' || dir === 'S'; // road crosses the E-W track
     if (sp === 'railcross-v') return dir === 'E' || dir === 'W'; // road crosses the N-S track
     if (sp === 'footroad-h') return dir === 'N' || dir === 'S';  // a footbridge over a N-S road
@@ -1222,6 +1225,7 @@
       extendStraightToGridEdge(r, c, on);
       drawBuildingSidewalks(art, r, c, on);
       drawArmSet(art, cx, cy, r, c, on, ARM_W, ROAD_COLOR, { sidewalk: true, laneLines: true, crossings: true, cornerFillKind: 'road', curved: true });
+      drawRampFlare(art, r, c, on);
       return;
     }
 
@@ -1255,13 +1259,13 @@
   // use the same rounded bands as ordinary roads; a junction (an
   // interchange) is left as plain blacktop.
   // four lanes about as wide as an ordinary road's (ARM_W / 2 each), plus the barrier
-  const HW_W = 4 * (ARM_W / 2) + 3, HW_COLOR = '#45484e', HW_BARRIER = '#d9d4c7', HW_MARK = '#ededed';
+  const HW_W = 4 * (ARM_W / 2) + 3, HW_COLOR = '#45484e', HW_BARRIER = '#d9d4c7', HW_MARK = '#ededed', HW_DASH = '#f2c230';
   function drawHighwayTile(art, r, c, on) {
     const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2, h = HW_W / 2;
     const arms = ['N', 'S', 'E', 'W'].filter(d => on[d]), n = arms.length;
     const marks = [[0, 'barrier'], [-HW_W / 4, 'dash'], [HW_W / 4, 'dash'], [-(h - 1.6), 'edge'], [h - 1.6, 'edge']];
     const style = k => k === 'barrier' ? [{ stroke: '#7d7a70', 'stroke-width': 3.2 }, { stroke: HW_BARRIER, 'stroke-width': 2.2 }]
-      : k === 'dash' ? [{ stroke: HW_MARK, 'stroke-width': 1, 'stroke-dasharray': '6 6' }] : [{ stroke: HW_MARK, 'stroke-width': 1 }];
+      : k === 'dash' ? [{ stroke: HW_DASH, 'stroke-width': 2, 'stroke-dasharray': '15 15' }] : [{ stroke: HW_MARK, 'stroke-width': 1 }];
     const line = (x1, y1, x2, y2, k) => style(k).forEach(a => art.appendChild(svgEl('line', Object.assign({ x1, y1, x2, y2, fill: 'none' }, a))));
     if (n === 0) { art.appendChild(svgEl('rect', { x: cx - h, y: cy - h, width: HW_W, height: HW_W, rx: 4, fill: HW_COLOR })); return; }
     if (n === 1) {                                  // a dead end: half a strip with a round end
@@ -1273,7 +1277,7 @@
       return;
     }
     drawCurvedBands(art, r, c, on, HW_W, HW_COLOR);
-    if (n >= 3) return;
+    if (n >= 3) { drawHighwayJunctionMarks(art, r, c, on); return; }
     if (on.N && on.S) { marks.forEach(([o, k]) => line(cx + o, y0, cx + o, y0 + CELL, k)); return; }
     if (on.E && on.W) { marks.forEach(([o, k]) => line(x0, cy + o, x0 + CELL, cy + o, k)); return; }
     // a bend: the same marks as arcs round the tile corner
@@ -1286,6 +1290,97 @@
       style(k).forEach(a => art.appendChild(svgEl('path', Object.assign({
         d: `M${p.x + u1.x * rad} ${p.y + u1.y * rad}A${rad} ${rad} 0 0 ${sweep} ${p.x + u2.x * rad} ${p.y + u2.y * rad}`, fill: 'none' }, a))));
     });
+  }
+
+  // A road meeting a highway: the last square of the road opens out like the
+  // mouth of a ramp — the lane going onto the highway curving one way, the lane
+  // coming off it the other — with a hatched island between them, so the road
+  // runs smoothly into the interchange. Drawn as if the highway were to the
+  // south, then turned.
+  const RAMP_W = 24;                                                      // half the mouth's width, at the highway
+  function meetsHighway(r, c, d) {
+    const nr = r + DIRVEC[d][0], nc = c + DIRVEC[d][1];
+    if (!inGrid(nr, nc)) return false;
+    const n = grid[nr][nc];
+    return n.kind === 'highway' || (isOverpass(n) && overpassJoin(nr, nc));
+  }
+  function drawRampFlare(art, r, c, on) {
+    const arms = ['N', 'S', 'E', 'W'].filter(d => on[d]);
+    if (arms.length !== 2 || on[arms[0] === 'N' ? 'S' : arms[0] === 'S' ? 'N' : arms[0] === 'E' ? 'W' : 'E'] !== true) return;
+    const d = arms.find(k => meetsHighway(r, c, k));
+    if (!d || meetsHighway(r, c, OPPOSITE[d])) return;
+    const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2, a = ARM_W / 2, sw = SIDEWALK_EXTRA;
+    const turn = { S: 0, W: 90, N: 180, E: 270 }[d];
+    const g = svgEl('g', turn ? { transform: `rotate(${turn} ${cx} ${cy})` } : {});
+    const bell = (e, w) => `M${cx - a - e} ${y0 + 18} C${cx - a - e} ${y0 + 38} ${cx - w + 2} ${y0 + 46} ${cx - w} ${y0 + CELL} L${cx + w} ${y0 + CELL} C${cx + w - 2} ${y0 + 46} ${cx + a + e} ${y0 + 38} ${cx + a + e} ${y0 + 18} Z`;
+    g.appendChild(svgEl('path', { d: bell(sw, RAMP_W + sw), fill: SIDEWALK_COLOR }));
+    g.appendChild(svgEl('path', { d: bell(0, RAMP_W), fill: ROAD_COLOR }));
+    // the hatched island between the lane on and the lane off
+    const ax = cx, ay = y0 + 34, bw = 6.5;
+    g.appendChild(svgEl('path', { d: `M${ax} ${ay} L${cx - bw} ${y0 + CELL} L${cx + bw} ${y0 + CELL} Z`, fill: ROAD_COLOR, stroke: '#f7f6f2', 'stroke-width': 1.2 }));
+    [0.45, 0.7, 0.92].forEach(f => {                                     // chevrons
+      const y = ay + (CELL - 34) * f, w = bw * f;
+      g.appendChild(svgEl('path', { d: `M${cx - w} ${y} L${cx} ${y - 3} L${cx + w} ${y}`, fill: 'none', stroke: '#f7f6f2', 'stroke-width': 1 }));
+    });
+    // arrows: on to the highway (the lane on the right going down), and off it
+    const arrow = (x, y, down) => g.appendChild(svgEl('path', { d: down
+      ? `M${x} ${y - 5} L${x} ${y + 2} M${x - 2.2} ${y - 0.4} L${x} ${y + 2.6} L${x + 2.2} ${y - 0.4}`
+      : `M${x} ${y + 5} L${x} ${y - 2} M${x - 2.2} ${y + 0.4} L${x} ${y - 2.6} L${x + 2.2} ${y + 0.4}`, fill: 'none', stroke: '#f7f6f2', 'stroke-width': 1.3, 'stroke-linecap': 'round' }));
+    arrow(cx - a / 2 - 1, y0 + 28, true);
+    arrow(cx + a / 2 + 1, y0 + 28, false);
+    art.appendChild(g);
+  }
+
+  // A junction on the highway (an interchange with a road, or highways meeting):
+  // where the highway runs straight through, its marks carry on across — the
+  // lane dashes, the edge lines (open where a road comes in) and the barrier
+  // (open for traffic turning across) — and every road coming in gets a stop
+  // line across its lane at the highway's edge. Drawn E–W, turned for N–S.
+  function drawHighwayJunctionMarks(art, r, c, on) {
+    const isHw = (nr, nc, d) => {
+      if (!inGrid(nr, nc)) return false;
+      const n = grid[nr][nc];
+      return n.kind === 'highway' || (isOverpass(n) && (overpassJoin(nr, nc) || overpassHighwayDir(n, OPPOSITE[d])));
+    };
+    const hwy = d => {
+      if (!on[d]) return false;
+      const nr = r + DIRVEC[d][0], nc = c + DIRVEC[d][1];
+      if (inGrid(nr, nc)) return isHw(nr, nc, d);
+      const o = OPPOSITE[d];                                        // off the map: it runs on as it comes in
+      return isHw(r + DIRVEC[o][0], c + DIRVEC[o][1], o);
+    };
+    const ew = hwy('E') && hwy('W'), ns = !ew && hwy('N') && hwy('S');
+    const x0 = c * CELL, cx = x0 + CELL / 2, cy = r * CELL + CELL / 2, h = HW_W / 2, a = ARM_W / 2;
+    const g = svgEl('g', ns ? { transform: `rotate(90 ${cx} ${cy})` } : {});
+    const STY = { barrier: [{ stroke: '#7d7a70', 'stroke-width': 3.2 }, { stroke: HW_BARRIER, 'stroke-width': 2.2 }],
+      dash: [{ stroke: HW_DASH, 'stroke-width': 2, 'stroke-dasharray': '15 15' }], edge: [{ stroke: HW_MARK, 'stroke-width': 1 }] };
+    const L = (x1, y1, x2, y2, k) => STY[k].forEach(s => g.appendChild(svgEl('line', Object.assign({ x1, y1, x2, y2, fill: 'none' }, s))));
+    const bar = (x1, y1, x2, y2) => g.appendChild(svgEl('line', { x1, y1, x2, y2, stroke: '#f7f6f2', 'stroke-width': 2.4 }));
+    if (ew || ns) {
+      // drawn E–W; turned 90° for N–S, where the drawing's north side is the real east
+      const real = ns ? { N: 'E', S: 'W' } : { N: 'N', S: 'S' };
+      const gapN = on[real.N], gapS = on[real.S], gap = gapN || gapS;
+      const roadAt = d => { const nr = r + DIRVEC[d][0], nc = c + DIRVEC[d][1]; return inGrid(nr, nc) && grid[nr][nc].kind !== 'highway' && !isOverpass(grid[nr][nc]); };
+      const wN = roadAt(real.N) ? RAMP_W : a, wS = roadAt(real.S) ? RAMP_W : a, wB = Math.max(gapN ? wN : 0, gapS ? wS : 0);
+      const parts = (y, open, k, w) => open ? [[x0, cx - w], [cx + w, x0 + CELL]].forEach(([p, q]) => L(p, y, q, y, k)) : L(x0, y, x0 + CELL, y, k);
+      [-h / 2, h / 2].forEach(o => L(x0, cy + o, x0 + CELL, cy + o, 'dash'));
+      parts(cy - (h - 1.6), gapN, 'edge', wN);
+      parts(cy + (h - 1.6), gapS, 'edge', wS);
+      parts(cy, gap, 'barrier', a);
+      // stop lines across the lane coming in (on its right), at the highway's edge
+      if (gapN) bar(cx - wN + 2, cy - h - 1.4, cx - (wN > a ? 8 : 1), cy - h - 1.4);
+      if (gapS) bar(cx + (wS > a ? 8 : 1), cy + h + 1.4, cx + wS - 2, cy + h + 1.4);
+    } else {
+      // highways meeting at a bend or a T, with no straight run: a stop line on every arm
+      ['N', 'S', 'E', 'W'].forEach(d => {
+        if (!on[d]) return;
+        const [dr, dc] = DIRVEC[d], e = h + 1.4;
+        const ux = dr, uy = -dc;                                    // to the right of traffic coming in from that side
+        const px = cx + dc * e, py = cy + dr * e, w = (hwy(d) ? h : a) - 1.5;
+        bar(px + ux, py + uy, px + ux * w, py + uy * w);
+      });
+    }
+    art.appendChild(g);
   }
 
   // the highway deck of an overpass, drawn E-W (callers turn it for '-v')
@@ -1534,7 +1629,11 @@
     "overpass-h": { label: "Highway over a road", hidden: true },
     "overpass-v": { label: "Highway over a road", hidden: true },
     // airport runway: lines up with the runway squares next to it, in a straight line only
-    "runway": { label: "Runway" }
+    "runway": { label: "Runway" },
+    // a roundabout: traffic goes round the island anticlockwise and leaves by any arm
+    "roundabout": { label: "Roundabout" },
+    // the end of a dead-end street, with a round turning space
+    "culdesac": { label: "Cul-de-sac" }
   };
   // A footbridge takes its kind from what it's dropped on (or, on empty
   // ground, from what's next to it): over a road, water or track, its deck
@@ -1669,6 +1768,45 @@
     if (why) { flashProblem(r, c, why); return false; }
     return true;
   }
+  // Roundabout: a ring of road round a grassy island, the arms joining it, and
+  // "shark's teeth" (a yield line) across each lane coming in. Cul-de-sac: the
+  // street ends in a round turning space.
+  var RB_OUT = CELL / 2 - 2, RB_ISLAND = 11, CDS_R = 21;               // (var: the drawer's chips are drawn before this line runs)
+  function drawCircleTile(art, r, c, special, preview) {
+    const DIRVEC = { N: [-1, 0], S: [1, 0], E: [0, 1], W: [0, -1] }, RB_OUT = CELL / 2 - 2, RB_ISLAND = 11, CDS_R = 21;
+    const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2;
+    const on = preview ? (special === 'roundabout' ? { N: true, S: true, E: true, W: true } : { N: false, S: true, E: false, W: false }) : roadNeighbors(r, c);
+    if (!preview && special === 'culdesac' && !['N', 'S', 'E', 'W'].some(d => on[d])) on.S = true;
+    drawArmSet(art, cx, cy, r, c, on, ARM_W, ROAD_COLOR, { sidewalk: true, laneLines: true, crossings: false });
+    const R = special === 'roundabout' ? RB_OUT : CDS_R;
+    art.appendChild(svgEl('circle', { cx, cy, r: R + SIDEWALK_EXTRA * 0.6, fill: SIDEWALK_COLOR }));
+    art.appendChild(svgEl('circle', { cx, cy, r: R, fill: ROAD_COLOR }));
+    ['N', 'S', 'E', 'W'].forEach(d => {                                  // the arms run on into the ring
+      if (!on[d]) return;
+      const [dr, dc] = DIRVEC[d];
+      art.appendChild(svgEl('rect', dc ? { x: dc > 0 ? cx : x0, y: cy - ARM_W / 2, width: CELL / 2, height: ARM_W, fill: ROAD_COLOR }
+        : { x: cx - ARM_W / 2, y: dr > 0 ? cy : y0, width: ARM_W, height: CELL / 2, fill: ROAD_COLOR }));
+    });
+    art.appendChild(svgEl('circle', { cx, cy, r: R, fill: ROAD_COLOR }));
+    if (special === 'roundabout') {
+      art.appendChild(svgEl('circle', { cx, cy, r: RB_ISLAND + 1.6, fill: '#d8d3c5' }));                 // the island's curb
+      art.appendChild(svgEl('circle', { cx, cy, r: RB_ISLAND, fill: '#7fbf63' }));
+      art.appendChild(svgEl('circle', { cx: cx - 3, cy: cy - 2, r: 3.2, fill: '#5e9e47' }));             // a bush or two
+      art.appendChild(svgEl('circle', { cx: cx + 3.5, cy: cy + 2.5, r: 2.6, fill: '#5e9e47' }));
+      ['N', 'S', 'E', 'W'].forEach(d => {                                // yield teeth across the lane coming in (on its right)
+        if (!on[d]) return;
+        const [dr, dc] = DIRVEC[d], e = RB_OUT + 1.5, ux = dr, uy = -dc;   // across the arm, to the right of traffic coming in
+        for (let k = 0; k < 4; k++) {
+          const o = 1.5 + k * 3, bx = cx + dc * e + ux * o, by = cy + dr * e + uy * o;
+          art.appendChild(svgEl('path', { d: `M${bx} ${by} L${bx + ux * 2.4} ${by + uy * 2.4} L${bx + ux * 1.2 - dc * 2.4} ${by + uy * 1.2 - dr * 2.4} Z`, fill: '#f7f6f2' }));
+        }
+      });
+    } else {
+      art.appendChild(svgEl('circle', { cx, cy, r: 4, fill: '#d8d3c5' }));                               // a little island with a tree
+      art.appendChild(svgEl('circle', { cx, cy, r: 2.8, fill: '#5e9e47' }));
+    }
+  }
+
   function drawRunwayTile(art, r, c, preview) {
     const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2, h = RUNWAY_W / 2;
     let dirs = preview ? ['E', 'W'] : runwayDirs(r, c);
@@ -1710,6 +1848,7 @@
     const roadColor = ROAD_COLOR, riverColor = RIVER_COLOR;
 
     if (special === 'runway') { drawRunwayTile(art, r, c, preview); return; }
+    if (special === 'roundabout' || special === 'culdesac') { drawCircleTile(art, r, c, special, preview); return; }
     // Parking lot: a fully paved square in the sidewalk colour that
     // roads can enter from any side. Two rows of parking bays line the
     // top and bottom edges with a clear aisle through the middle, so
@@ -1731,6 +1870,12 @@
     // Overpass: the road runs N-S underneath and the highway crosses E-W on
     // its deck ('-v': turned 90°). The deck is drawn again above the traffic
     // beneath; cars on the highway are drawn above that.
+    if ((special === 'overpass-h' || special === 'overpass-v') && !preview && overpassJoin(r, c)) {
+      const on = roadNeighbors(r, c);                                    // an interchange: drawn as a highway junction
+      extendStraightToGridEdge(r, c, on);
+      drawHighwayTile(art, r, c, on);
+      return;
+    }
     if (special === 'overpass-h' || special === 'overpass-v') {
       const g = svgEl('g', special === 'overpass-v' ? { transform: `rotate(90 ${cx} ${cy})` } : {});
       const sw = ARM_W + SIDEWALK_EXTRA * 2;
@@ -1853,15 +1998,15 @@
     // parapet lines and cast shadow as the road–highway underpass).
     const entranceDir = { "tunnel-n": "N", "tunnel-s": "S", "tunnel-e": "E", "tunnel-w": "W" }[special];
     const on = { N: false, S: false, E: false, W: false };
-    on[entranceDir] = true;
+    on[entranceDir] = true; on[OPPOSITE[entranceDir]] = true;            // the road runs the whole square, up to the portal
     drawArmSet(art, cx, cy, r, c, on, ARM_W, roadColor, { sidewalk: true, laneLines: true, crossings: false });
     // drawn for an east entrance, then turned to face the real one
     const turn = { E: 0, S: 90, W: 180, N: 270 }[entranceDir];
     const g = svgEl('g', turn ? { transform: `rotate(${turn} ${cx} ${cy})` } : {});
-    const bank = CELL * 0.36, xe = x0 + bank, band = 7, mouthW = ARM_W + 2;
+    const band = 7, xe = x0 + band, mouthW = ARM_W + 2;                 // the portal right at the far end of the square
     // the bank is the same colour as the ground the tunnel is dug into
     const ground = preview ? null : grid[r] && grid[r][c] && grid[r][c].terrain;
-    g.appendChild(svgEl('rect', { x: x0, y: y0, width: bank, height: CELL, fill: (TERRAINS[ground] && TERRAINS[ground].color) || '#8bc76b' }));     // the bank over the tunnel
+    void ground;                                                       // (no bank left in the square: the hill begins past the portal)
     // the portal apron: concrete wing walls either side of the road, out half a square from the portal
     const sw = ARM_W / 2 + SIDEWALK_EXTRA, ax = xe + CELL / 2;
     [-1, 1].forEach(sd => {
@@ -2706,7 +2851,9 @@
     if (!layer) {
       layer = document.createElementNS(SVG_NS, "g");
       layer.setAttribute("id", "labelLayer");
-      svg.appendChild(layer); // appended last, so labels always render on top
+      const under = CITY_CFG.labelsUnderTraffic && (svg.querySelector('#taxiwayLayer') || svg.querySelector('#trailLayer'));
+      if (under) svg.insertBefore(layer, under);
+      else svg.appendChild(layer); // appended last, so labels always render on top
     }
     return layer;
   }
@@ -3142,7 +3289,21 @@
   const overpassHighwayDir = (cell, dir) => cell.special === 'overpass-h' ? (dir === 'E' || dir === 'W') : (dir === 'N' || dir === 'S');
   function roadNodeFor(r, c, dir) {
     const cell = grid[r][c];
-    return isOverpass(cell) && overpassHighwayDir(cell, dir) ? 'H:' + r + ',' + c : cellKey(r, c);
+    return isOverpass(cell) && !overpassJoin(r, c) && overpassHighwayDir(cell, dir) ? 'H:' + r + ',' + c : cellKey(r, c);
+  }
+  // An overpass whose road comes in from one side only (it meets the highway but
+  // doesn't cross it) is an interchange instead: the road joins the highway, the
+  // square is drawn as a highway junction and it is one node in the graph.
+  function overpassJoin(r, c) {
+    const cell = grid[r] && grid[r][c];
+    if (!isOverpass(cell)) return false;
+    const sides = cell.special === 'overpass-h' ? ['N', 'S'] : ['E', 'W'];
+    return sides.filter(d => {
+      const nr = r + DIRVEC[d][0], nc = c + DIRVEC[d][1];
+      if (!inGrid(nr, nc)) return true;                                 // the road runs on off the map
+      const n = grid[nr][nc];
+      return n.kind !== 'highway' && (n.kind === 'road' || n.kind === 'special') && roadConnectsToward(n, OPPOSITE[d]);
+    }).length < 2;
   }
 
   function buildRoadGraph() {
@@ -3943,6 +4104,9 @@
   const TAIL = { off: '#7a2a26', brake: '#ff2d1a', rev: '#ffffff' }; // rear lamps: driving, stopped, backing up
 
   let trafficOn = true, vehicles = [], vehLayer = null, sigLayer = null, signals = [], tunnelVehLayer = null;
+  let extraObs = [];                                   // a game's own vehicles (HouseCity.setObstacles)
+  // (a game's car can say which of the city's vehicles see it — not the ones on the highway over its tunnel, say)
+  const withExtra = v => !extraObs.length ? vehicles : vehicles.concat(v ? extraObs.filter(o => !o.sees || o.sees(v)) : extraObs);
   let rafId = 0, lastT = 0, clock = 0, roadSpawnIn = 0.6, trainSpawnIn = 1.5;
   let netSig = '', carGraph = null, trainGraph = null, junctions = new Set();
   let footLayer = null, pedLayer = null, deckVehLayer = null;
@@ -4082,11 +4246,53 @@
     });
     const push = (x, y, hid, ut) => raw.push({ x, y, hid, ut });
     const vRaw = [0];                              // raw index where the route passes each vertex
+    // round a roundabout's island (or a cul-de-sac's turning space), anticlockwise
+    const ringAt = (p, k) => {
+      if (k === 0 || k === pts.length - 1 || hidden[k] || hidden[k + 1]) return null;
+      const c = Math.floor(p.x / CELL), r = Math.floor(p.y / CELL);
+      if (!inGrid(r, c) || grid[r][c].kind !== 'special') return null;
+      const sp = grid[r][c].special;
+      if (sp !== 'roundabout' && sp !== 'culdesac') return null;
+      return Math.hypot(p.x - (c * CELL + CELL / 2), p.y - (r * CELL + CELL / 2)) < 1 ? sp : null;
+    };
+    const ring = pts.map((p, k) => ringAt(p, k));
+    ring.forEach((g, k) => { if (g) { curved[k] = false; uturn[k] = false; } });
+    const ringPath = (C, ua, ub, kind) => {                     // lane positions (already offset), from the square's edge in to its edge out
+      const L = lane, Rl = kind === 'roundabout' ? (RB_OUT + RB_ISLAND) / 2 + 1 : Math.max(9, CDS_R - 8), out = [];
+      const dl = Math.asin(Math.min(0.9, Math.abs(L) / Rl));
+      const ta = Math.atan2(ua.y, ua.x), tb = Math.atan2(ub.y, ub.x);
+      let t1 = ta - dl - 0.35, t2 = tb + dl + 0.35, D = t1 - t2;
+      while (D < 0.2) D += 2 * Math.PI;
+      while (D > 2 * Math.PI + 0.2) D -= 2 * Math.PI;
+      const E0 = { x: C.x + ua.x * R - ua.y * L * -1 * -1 + 0, y: 0 };
+      const hin = { x: -ua.x, y: -ua.y }, rin = { x: -hin.y, y: hin.x };
+      const A0 = { x: C.x + ua.x * R + rin.x * L, y: C.y + ua.y * R + rin.y * L };
+      const A1 = { x: C.x + Rl * Math.cos(t1), y: C.y + Rl * Math.sin(t1) }, tA = { x: Math.sin(t1), y: -Math.cos(t1) };
+      const rout = { x: -ub.y, y: ub.x };
+      const B1 = { x: C.x + ub.x * R + rout.x * L, y: C.y + ub.y * R + rout.y * L };
+      const t2b = t1 - D, B0 = { x: C.x + Rl * Math.cos(t2b), y: C.y + Rl * Math.sin(t2b) }, tB = { x: Math.sin(t2b), y: -Math.cos(t2b) };
+      const bz = (P0, P1, P2, P3) => {
+        const n = Math.max(4, Math.ceil(Math.hypot(P3.x - P0.x, P3.y - P0.y) / 2));
+        for (let j = 1; j <= n; j++) { const t = j / n, u = 1 - t; out.push({ x: u * u * u * P0.x + 3 * u * u * t * P1.x + 3 * u * t * t * P2.x + t * t * t * P3.x, y: u * u * u * P0.y + 3 * u * u * t * P1.y + 3 * u * t * t * P2.y + t * t * t * P3.y }); }
+      };
+      const k = 7;
+      bz(A0, { x: A0.x + hin.x * k, y: A0.y + hin.y * k }, { x: A1.x - tA.x * k, y: A1.y - tA.y * k }, A1);
+      const n = Math.max(2, Math.ceil(D * Rl / 2));
+      for (let j = 1; j <= n; j++) { const th = t1 - D * j / n; out.push({ x: C.x + Rl * Math.cos(th), y: C.y + Rl * Math.sin(th), mid: j === Math.round(n / 2) }); }
+      bz(B0, { x: B0.x + tB.x * k, y: B0.y + tB.y * k }, { x: B1.x - ub.x * k, y: B1.y - ub.y * k }, B1);
+      void E0;
+      return out;
+    };
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1], u = unit(a, b);
-      const s0 = curved[i] ? R : 0, s1 = u.l - (curved[i + 1] ? R : 0);
-      if (i > 0 && !curved[i]) vRaw[i] = raw.length;
+      const s0 = (curved[i] || ring[i]) ? R : 0, s1 = u.l - ((curved[i + 1] || ring[i + 1]) ? R : 0);
+      if (i > 0 && !curved[i] && !ring[i]) vRaw[i] = raw.length;
       for (let t = s0; t <= s1; t += 2) push(a.x + u.x * t, a.y + u.y * t, !!hidden[i + 1], t === s0 && uturn[i]);
+      if (ring[i + 1]) {
+        const ub = unit(b, pts[i + 2]);
+        ringPath(b, { x: -u.x, y: -u.y }, ub, ring[i + 1]).forEach(q => { if (q.mid) vRaw[i + 1] = raw.length; raw.push({ x: q.x, y: q.y, hid: false, abs: true }); });
+        if (vRaw[i + 1] == null) vRaw[i + 1] = raw.length - 1;
+      }
       if (curved[i + 1]) {
         const nb = unit(b, pts[i + 2]);
         const from = { x: b.x - u.x * R, y: b.y - u.y * R };
@@ -4126,7 +4332,14 @@
       }
       const p = raw[Math.max(0, i - 1)], n = raw[Math.min(raw.length - 1, i + 1)];
       const l = Math.hypot(n.x - p.x, n.y - p.y) || 1, hx = (n.x - p.x) / l, hy = (n.y - p.y) / l;
-      out.push({ x: raw[i].x - hy * ln, y: raw[i].y + hx * ln, hx, hy, hid: raw[i].hid,
+      const lo = raw[i].abs ? 0 : ln;                       // (round a roundabout: already in lane)
+      if (!raw[i].abs && ((i > 0 && raw[i - 1].abs) || (i < raw.length - 1 && raw[i + 1].abs))) {   // next to the ring: heading from the straight side only
+        const pp = i > 0 && !raw[i - 1].abs ? raw[i - 1] : raw[i], nn = i < raw.length - 1 && !raw[i + 1].abs ? raw[i + 1] : raw[i];
+        const l2 = Math.hypot(nn.x - pp.x, nn.y - pp.y);
+        if (l2 > 0.01) { const gx = (nn.x - pp.x) / l2, gy = (nn.y - pp.y) / l2;
+          out.push({ x: raw[i].x - gy * ln, y: raw[i].y + gx * ln, hx: gx, hy: gy, hid: raw[i].hid, r: Math.floor(raw[i].y / CELL), c: Math.floor(raw[i].x / CELL) }); continue; }
+      }
+      out.push({ x: raw[i].x - hy * lo, y: raw[i].y + hx * lo, hx, hy, hid: raw[i].hid,
                  r: Math.floor(raw[i].y / CELL), c: Math.floor(raw[i].x / CELL) });
     }
     let acc = 0;
@@ -4311,7 +4524,8 @@
     pedLayer = svgEl('g', { id: 'pedLayer', 'clip-path': 'url(#carClip)' });
     airLayer = svgEl('g', { id: 'airLayer', 'clip-path': 'url(#carClip)' }); planes = [];
     // above the roads, water and places, below labels and routes
-    const before = svg.querySelector('#labelLayer') || svg.querySelector('#pathLayer');
+    const labels = svg.querySelector('#labelLayer');
+    const before = CITY_CFG.labelsUnderTraffic ? ((labels && labels.nextSibling) || svg.querySelector('#pathLayer')) : (labels || svg.querySelector('#pathLayer'));
     [trailLayer, shipLayer, bridgeLayer, vehLayer, tunnelClip, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { l.style.pointerEvents = 'none'; if (before) svg.insertBefore(l, before); else svg.appendChild(l); });
     buildTunnelMask();
     drawPortalShades();
@@ -4339,7 +4553,7 @@
 
   // The mask over the tunnel layer: everything shows except the strip
   // underground between each pair of tunnel portals.
-  const PORTAL_OFF = CELL * (0.5 - 0.36);        // the portal face, past the tunnel square's centre (matches the bank drawn on the tile)
+  const PORTAL_OFF = CELL / 2 - 7;               // the portal face, past the tunnel square's centre (the portal is at the far end of the square)
   function buildTunnelMask() {
     const defs = svg.querySelector('#carDefs');
     if (!defs) return;
@@ -4563,7 +4777,7 @@
     }
     return pts;
   }
-  const tooClose = (x, y, d, domain = 'land') => vehicles.some(v => v.domain === domain && v.bodies().some(b => bodyPoints(b).some(([px, py]) => Math.hypot(px - x, py - y) < d)));
+  const tooClose = (x, y, d, domain = 'land') => withExtra().some(v => v.domain === domain && v.bodies().some(b => bodyPoints(b).some(([px, py]) => Math.hypot(px - x, py - y) < d)));
 
   function vehicleParts(kind) {
     let parts, speed;
@@ -4620,7 +4834,7 @@
   }
   function spawnRoadVehicle() {
     const ends = roadEndpoints();
-    const maxRoad = Math.min(18, Math.round(ends.length * 1.3));
+    const maxRoad = Math.round(Math.min(18, Math.round(ends.length * 1.3)) * (CITY_CFG.trafficScale == null ? 1 : CITY_CFG.trafficScale));
     if (vehicles.filter(v => v.type === 'road').length >= maxRoad) return;
     const edges = ends.filter(e => e.kind === 'edge'), busEnds = ends.filter(busEnd);
     // semis only come in from one map edge and leave by another; buses run
@@ -4703,6 +4917,7 @@
   // …but homes have a driveway by the corner: one bay (two for 🏘️), where the
   // family car is kept and visitors pull in
   var HOMES = new Set(['🏠', '🏡', '🏘️']);
+  if (CITY_CFG.parkEverywhere) ['🏥', '🏬', '🏫', '🏣', '🏨'].forEach(s => NO_FRONT_PARKING.delete(s));
   function drivewaySlots(sym) { return sym === '🏘️' ? [3, 4] : [4]; }
   const LOT_BAYS = 4, LOT_BAY_W = CELL / 4, LOT_BAY_D = CELL * 0.27;   // a lot's own bays: four along the top edge, four along the bottom
   const STALL_IN = 8.5, TAXI_HAIL_CHANCE = 0.15, STOP_SYMBOL = '🚏';
@@ -4745,7 +4960,7 @@
     for (const host of parkingHosts(to)) {
       const spots = parkSpots[host.key] || (parkSpots[host.key] = new Array(host.size).fill(null));
       const free = [];
-      spots.forEach((o, i) => { if (!o || (o.type && !vehicles.includes(o))) free.push(i); });
+      spots.forEach((o, i) => { if (!o || (o.type && o.type !== 'player' && !vehicles.includes(o))) free.push(i); });   // (a player's car is never "gone")
       if (!free.length) continue;
       const i = pick(free);
       spots[i] = owner;
@@ -5558,7 +5773,7 @@
       // a car right in front (pulling out of a driveway, say): wait for it
       if (limit > p.s) {
         const q = sampleAt(p.sm, p.s + 2.2), ax = q.x - q.hy * p.lat, ay = q.y + q.hx * p.lat;
-        const blocked = vehicles.some(v => v.type === 'road' && !v.parked && v !== p.boardVeh && v.bodies().some(bd => {   // (not the one they're getting into)
+        const blocked = withExtra().some(v => (v.type === 'road' || v.type === 'player') && !v.parked && v !== p.boardVeh && v.bodies().some(bd => {   // (not the one they're getting into)
           const dx = ax - bd.x, dy = ay - bd.y, al = dx * bd.hx + dy * bd.hy, ac = -dx * bd.hy + dy * bd.hx;
           return Math.abs(al) < bd.half + 1.8 && Math.abs(ac) < bd.wid / 2 + 1.8;
         }));
@@ -6007,7 +6222,7 @@
     if (footLayer) footLayer.innerHTML = '';
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const cell = grid[r][c];
-      if (isOverpass(cell)) {
+      if (isOverpass(cell) && !overpassJoin(r, c)) {
         if (!footLayer) continue;
         const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2;
         const g = svgEl('g', cell.special === 'overpass-v' ? { transform: `rotate(90 ${cx} ${cy})` } : {});
@@ -6476,7 +6691,7 @@
   // train across a crossing) is seen, not just its centre.
   function blockedAhead(v) {
     const me = v.pos;
-    for (const o of vehicles) {
+    for (const o of withExtra(v)) {
       if (o === v || o.domain !== v.domain) continue;
       for (const b of o.bodies()) {
         for (const [px, py] of bodyPoints(b)) {
@@ -6494,7 +6709,7 @@
   // its lane around the curve and ignores traffic in the other lane.
   function gapAhead(v) {
     const pts = [];
-    vehicles.forEach(o => {
+    withExtra(v).forEach(o => {
       if (o === v || o.domain !== v.domain) return;
       o.bodies().forEach(b => bodyPoints(b).forEach(q => pts.push([q[0], q[1], b.wid, o])));
     });
@@ -6535,7 +6750,7 @@
   function blockedBehind(v) {
     const u = v.units[v.units.length - 1];
     const rx = u.x - u.hx * u.len / 2, ry = u.y - u.hy * u.len / 2;
-    for (const o of vehicles) {
+    for (const o of withExtra(v)) {
       if (o === v || o.domain !== v.domain) continue;
       for (const b of o.bodies()) {
         for (const [px, py] of bodyPoints(b)) {
@@ -6554,7 +6769,7 @@
   // gridlocking the junction (or stopping on the tracks).
   function boxClear(v, st) {
     const pts = [];
-    vehicles.forEach(o => { if (o !== v && o.domain === v.domain) o.bodies().forEach(b => bodyPoints(b).forEach(q => pts.push(q))); });
+    withExtra(v).forEach(o => { if (o !== v && o.domain === v.domain) o.bodies().forEach(b => bodyPoints(b).forEach(q => pts.push(q))); });
     if (!pts.length) return true;
     for (let d = st.s + v.half + 2; d <= st.s + CELL + v.length + v.half + 6; d += 4) {
       const q = sampleAt(v.sm, d);
@@ -7449,6 +7664,59 @@
     setStreetNamer(fn) { streetNamer = fn || defaultStreetNamer; drawStreetNames(); },
     parkingSides, streetName, setStreetNames, redrawStreetNames: drawStreetNames, inFull: streetNameInFull,
     STREET_NAMES, AVENUE_NAMES,
+    setObstacles(list) { extraObs = (list || []).slice(); },
+    // the free parking spaces in front of place (r, c), on every road it faces:
+    // [{ host, i, S (the space's middle), nose (the way a car parked there faces), road: [r, c] }]
+    freeStalls(r, c) {
+      const out = [];
+      if (!grid[r] || !grid[r][c] || grid[r][c].kind !== 'building') return out;
+      ['N', 'S', 'E', 'W'].forEach(d => {
+        if (NO_CAR_PLACES.has(grid[r][c].symbol)) return;                // (a park has no spaces of its own — but maybe a lot, below)
+        if (!parkingSides(r, c)[d]) return;                              // only the spaces drawn (none if it has a lot next door)
+        const nr = r + DIRVEC[d][0], nc = c + DIRVEC[d][1];
+        if (!inGrid(nr, nc)) return;
+        const n = grid[nr][nc];
+        if (!(n.kind === 'road' || (n.kind === 'special' && roadConnectsToward(n, OPPOSITE[d])))) return;
+        const to = { kind: 'outlet', r, c, dir: d, nrc: [nr, nc], node: cellKey(nr, nc) };
+        parkingHosts(to).forEach(host => {
+          if (host.lot) return;                        // (lots: below — they need no traffic running)
+          const spots = parkSpots[host.key] || (parkSpots[host.key] = new Array(host.size).fill(null));
+          spots.forEach((o, i) => {
+            const busy = o && !(o.type && o.type !== 'player' && !vehicles.includes(o));
+            if (!busy) out.push(Object.assign({ host, i, road: [nr, nc] }, stallGeom(host, i)));
+          });
+        });
+      });
+      // its parking lots next door: four bays along the top edge, four along the bottom
+      ['N', 'S', 'E', 'W'].forEach(d => {
+        const lr = r + DIRVEC[d][0], lc = c + DIRVEC[d][1];
+        if (!lotAt(lr, lc)) return;
+        const host = { key: `L:${lr},${lc}`, lot: true, r: lr, c: lc, side: OPPOSITE[d], br: r, bc: c, size: 2 * LOT_BAYS };
+        const spots = parkSpots[host.key] || (parkSpots[host.key] = new Array(host.size).fill(null));
+        spots.forEach((o, i) => {
+          const busy = o && !(o.type && o.type !== 'player' && !vehicles.includes(o));
+          if (!busy) out.push(Object.assign({ host, i, road: [lr, lc] }, stallGeom(host, i)));
+        });
+      });
+      return out;
+    },
+    holdStall(st, owner) {
+      const sp = parkSpots[st.host.key] || (parkSpots[st.host.key] = new Array(st.host.size).fill(null));
+      const o = sp[st.i];
+      if (o && o !== owner && !(o.type && o.type !== 'player' && !vehicles.includes(o))) return false;
+      sp[st.i] = owner; return true;
+    },
+    releaseStall(st, owner) { releaseStallOf(st, owner); },
+    trafficBodies() {
+      const out = [];
+      vehicles.forEach(v => { if (v.domain === 'land') v.bodies().forEach(b => out.push(Object.assign({ kind: v.type }, b))); });
+      peds.forEach(p => p.bodies().forEach(b => out.push(Object.assign({ kind: 'person', half: b.half || 1.2, hx: b.hx == null ? 1 : b.hx, hy: b.hy || 0 }, b))));
+      return out;
+    },
+    signalAt(r, c, side) { return trafficOn && grid[r] && grid[r][c] ? signalFor(r, c, side) : null; },
+    isJunction(r, c) { return junctions.has(cellKey(r, c)); },
+    ARM_W, PORTAL_OFF,
+    overpassJoin: (r, c) => overpassJoin(r, c),
     get grid() { return grid; }, get rows() { return ROWS; }, get cols() { return COLS; }, CELL
   };
 
