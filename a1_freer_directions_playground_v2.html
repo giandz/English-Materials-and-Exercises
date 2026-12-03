@@ -356,6 +356,141 @@
   }
 
   footer{ text-align:center; font-size:0.8571rem; color:var(--text-muted); margin-top:2rem; }
+
+  /* 🚗 Drive: the Backseat Driver car on this map */
+  #drivePanel /* ── driver: windscreen + dashboard ── */
+  .windscreen{ border-radius:22px 22px 10px 10px; padding:8px; background:#2b2f37; margin-bottom:0; }
+  #drivePanel .windscreen .map-wrap{ margin:0; border:0; border-radius:16px 16px 6px 6px; overflow:hidden; }
+  #drivePanel .dash{ display:grid; grid-template-columns:auto auto; grid-template-areas:"steer pedals" "extra extra" "ask ask"; justify-content:space-around; gap:8px 12px; align-items:center; background:#2b2f37; color:#fff; border-radius:10px 10px 22px 22px; padding:8px 12px 10px; margin-bottom:14px;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  #drivePanel .steer{ grid-area:steer; display:flex; align-items:center; gap:8px; }
+  #drivePanel .sig-btn{ width:52px; height:52px; border-radius:50%; font-size:1.45rem; padding:0; background:#3a3f4a; border:2px solid #555c6a; color:#fff; touch-action:manipulation; }
+  #drivePanel .sig-btn:hover{ background:#444a57; }
+  #drivePanel .sig-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; animation:blink .8s steps(1) infinite; }
+  @keyframes blink{ 50%{ background:#8a5a00; } }
+  #drivePanel .wheel-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; }
+  #drivePanel #wheel{ width:68px; height:68px; transition:transform .25s ease; }
+  #drivePanel #wheel.live{ transition:none; }     #drivePanel /* free driving: the wheel follows the steering frame by frame */
+  .steer-extra{ grid-area:extra; justify-self:center; display:flex; gap:6px; flex-wrap:wrap; justify-content:center; align-items:center; }
+  #drivePanel .uturn-btn{ font-size:.8rem; font-weight:700; padding:4px 10px; background:#3a3f4a; border-color:#555c6a; color:#fff; }
+  #drivePanel .uturn-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; }
+  #drivePanel .speed{ display:flex; gap:3px; align-items:flex-end; height:16px; }
+  #drivePanel .speed i{ display:block; width:8px; border-radius:2px; background:#48505e; }
+  #drivePanel .speed i:nth-child(1){ height:5px; } #drivePanel .speed i:nth-child(2){ height:7px; } #drivePanel .speed i:nth-child(3){ height:9px; }
+  #drivePanel .speed i:nth-child(4){ height:11px; } #drivePanel .speed i:nth-child(5){ height:13px; } #drivePanel .speed i:nth-child(6){ height:16px; }
+  #drivePanel .speed i.on{ background:#51cf66; }
+  #drivePanel .speed i.on:nth-child(n+5){ background:#fcc419; }
+  #drivePanel .pedals{ grid-area:pedals; display:flex; gap:8px; align-items:flex-end; }
+  #drivePanel .pedal{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border-radius:16px; font-weight:700; color:#fff; padding:0; touch-action:none; }
+  #drivePanel .pedal .pe{ font-size:1.5rem; line-height:1; }
+  #drivePanel .pedal span:last-child{ font-size:.8rem; }
+  #drivePanel #brakeBtn{ width:64px; height:64px; background:#c92a2a; border:2px solid #ff8787; }
+  #drivePanel #brakeBtn span:last-child{ font-size:.72rem; line-height:1.1; text-align:center; }
+  #drivePanel #brakeBtn .pe-rev{ display:none; }
+  #drivePanel #brakeBtn.rev{ background:#495057; border-color:#f8f9fa; }
+  #drivePanel #brakeBtn.rev .pe-brake{ display:none; } #drivePanel #brakeBtn.rev .pe-rev{ display:inline; }
+  #drivePanel .speed.back i.on{ background:#f8f9fa; }
+  #drivePanel .uturn-btn[aria-expanded="true"]{ background:#7048e8; border-color:#b197fc; }
+  #drivePanel .park-btn{ background:#1c5d99 !important; border-color:#4dabf7 !important; }
+  #drivePanel .park-row{ flex-basis:100%; display:flex; gap:6px; justify-content:center; }
+  #drivePanel .park-row:not(:has(button:not([hidden]))){ display:none; }
+  #drivePanel .park-next{ background:#1c5d99 !important; border-color:#4dabf7 !important; padding:4px 9px; }
+  #drivePanel .park-btn.parked{ background:#2b8a3e !important; border-color:#8ce99a !important; }
+  #drivePanel .park-btn:disabled{ opacity:.6; }
+  #drivePanel .mode-pill{ font-size:.75rem; font-weight:700; color:#c8cfdb; padding:2px 10px; border-radius:999px; border:1px solid #555c6a; }
+
+  #drivePanel /* ── ⚙️ the options drawer ── */
+  .car-drawer{ background:#23262d; color:#e9ecef; border-radius:16px; padding:12px 14px 10px; margin:-6px 0 14px; box-shadow:0 6px 18px rgba(0,0,0,.2); }
+  #drivePanel .car-drawer[hidden]{ display:none; }
+  #drivePanel .drawer-head{ display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  #drivePanel .drawer-head .spacer{ flex:1; }
+  #drivePanel .drawer-head button{ background:#3a3f4a; border-color:#555c6a; color:#fff; padding:4px 12px; }
+  #drivePanel .opt-grid{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+  #drivePanel .opt-box{ background:#2f343d; border-radius:12px; padding:9px 11px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+  #drivePanel .opt-box.wide{ grid-column:1 / -1; }
+  #drivePanel .opt-box.free-only.off{ opacity:.5; }
+  #drivePanel .opt-label{ font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#aab3c2; }
+  #drivePanel .opt-small{ text-transform:none; letter-spacing:0; font-weight:500; }
+  #drivePanel .opt-note{ font-size:.78rem; color:#aab3c2; margin:6px 0 0; }
+  #drivePanel .car-drawer select{ font-family:inherit; font-size:.9rem; padding:5px 8px; border-radius:8px; border:1px solid #555c6a; background:#1e2127; color:#fff; min-width:0; flex:1; }
+  #drivePanel .car-drawer .row{ display:flex; align-items:center; gap:8px; }
+  #drivePanel .veh-stats{ display:grid; grid-template-columns:auto 1fr; gap:1px 8px; font-size:.75rem; color:#c8cfdb; align-items:center; }
+  #drivePanel .veh-stats .dots{ letter-spacing:1px; color:#b197fc; font-size:.7rem; white-space:nowrap; }
+  #drivePanel .veh-stats .dots i{ font-style:normal; color:#4a505c; }
+  #drivePanel .swatch{ width:22px; height:22px; border-radius:50%; border:2px solid #fff; flex:0 0 auto; }
+  #drivePanel .slider-row{ display:flex; align-items:center; gap:8px; font-size:.85rem; }
+  #drivePanel .slider-row input{ flex:1; min-width:0; accent-color:#7048e8; }
+  #drivePanel .slider-row b{ min-width:1.4em; text-align:right; }
+  #drivePanel .curve-icon svg{ width:44px; height:28px; display:block; }
+  #drivePanel .curve-icon .ax{ fill:none; stroke:#555c6a; stroke-width:1; }
+  #drivePanel .curve-icon .cv{ fill:none; stroke:#b197fc; stroke-width:2; stroke-linecap:round; }
+  #drivePanel .seg{ display:flex; gap:0; border:1px solid #555c6a; border-radius:999px; overflow:hidden; width:max-content; max-width:100%; }
+  #drivePanel .seg button{ border:0; border-radius:0; background:transparent; color:#e9ecef; padding:6px 14px; font-weight:700; }
+  #drivePanel .seg button[aria-checked="true"]{ background:#7048e8; }
+  #drivePanel .seg button[data-mode="assist"][aria-checked="true"]{ background:#1971c2; }
+  @media (max-width:520px){ #drivePanel .opt-grid{ grid-template-columns:1fr; } }
+  #drivePanel .dash.free #sigU{ display:none; }
+  #drivePanel .dash.free .sig-btn[aria-pressed="true"]{ animation:none; background:#7048e8; border-color:#b197fc; }
+  #drivePanel #gasBtn{ width:60px; height:88px; background:#2b8a3e; border:2px solid #8ce99a; }
+  #drivePanel .pedal.down{ transform:scale(.94); filter:brightness(1.25); }
+  #drivePanel .dash.ask .sig-btn:not([aria-pressed="true"]){ animation:askme 1s ease-in-out infinite; }
+  @keyframes askme{ 50%{ box-shadow:0 0 0 6px rgba(255,212,59,.55); } }
+  #drivePanel .ask-note{ display:none; grid-area:ask; text-align:center; font-weight:700; color:#ffd43b; font-size:.95rem; margin-top:-4px; }
+  #drivePanel .dash.ask .ask-note{ display:block; }
+  /* 👣 my way: back-up camera guide lines */
+  .way-guides .guide{ fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .way-guides{ filter:drop-shadow(0 0 0.8px rgba(0,0,0,.75)); }
+  .way-ask circle{ fill:#ffd43b; stroke:#5c4400; stroke-width:1; }
+  .way-ask text{ font-size:9px; font-weight:800; fill:#3b2c00; font-family:var(--font-sans); }
+  .blinker{ fill:#7a5a14; }
+  .blinker.on{ fill:#ffb300; }
+  #drivePanel #driverStop{ font-size:.9333rem; margin:0 0 10px; }
+  #drivePanel .keys-note{ font-size:.75rem; color:var(--text-muted); margin:-6px 0 12px; }
+  @media (pointer:coarse){ #drivePanel .keys-note{ display:none; } }
+  @media (max-width:420px){
+    #drivePanel .dash{ gap:6px 8px; padding:8px 8px 10px; }
+    #drivePanel .steer{ gap:5px; }
+    #drivePanel .sig-btn{ width:44px; height:44px; font-size:1.2rem; }
+    #drivePanel #wheel{ width:56px; height:56px; }
+    #drivePanel #brakeBtn{ width:54px; height:54px; } #drivePanel #gasBtn{ width:52px; height:76px; }
+    #drivePanel .pedal .pe{ font-size:1.3rem; }
+    #drivePanel .pedals{ gap:6px; }
+    #drivePanel .uturn-btn{ padding:4px 8px; }
+    #drivePanel .pill-word{ display:none; }
+  }
+
+  #drivePanel /* wide, #drivePanel short screens: steering wheel | windscreen | pedals, #drivePanel side by side */
+  .drive-frame.side{ display:grid; grid-template-areas:"steer screen pedals" "extra screen pedals"; grid-template-rows:1fr auto; align-items:center; gap:8px 12px; width:max-content; max-width:100%; background:#2b2f37; color:#fff; border-radius:22px; padding:8px 12px; margin-bottom:14px; position:relative; }
+  #drivePanel .drive-frame.side .dash{ display:contents; }
+  #drivePanel .drive-frame.side .steer{ align-self:end; }
+  #drivePanel .drive-frame.side .steer-extra{ align-self:start; max-width:200px; }
+  #drivePanel .drive-frame.side .windscreen{ grid-area:screen; padding:0; border-radius:16px; }
+  #drivePanel .drive-frame.side .windscreen .map-wrap{ border-radius:16px; }
+  #drivePanel .drive-frame.side .ask-note{ position:absolute; left:0; right:0; bottom:14px; margin:0; pointer-events:none; text-shadow:0 1px 3px #000; }
+
+  #drivePanel .gps.side{ display:grid; grid-template-columns:auto minmax(200px, 1fr); grid-template-rows:auto 1fr; column-gap:12px; width:max-content; max-width:100%; }
+  #drivePanel .gps.side #gpsMapSlot{ grid-column:1; grid-row:1 / span 2; align-self:center; }
+  #drivePanel .gps.side .gps-head{ grid-column:2; grid-row:1; }
+  #drivePanel .gps.side .gps-foot{ grid-column:2; grid-row:2; align-content:flex-start; flex-direction:column; align-items:stretch; max-width:260px; }
+  #drivePanel .gps.side .gps-turns{ flex:0 0 auto; }
+
+  #toast{ position:fixed; left:50%; top:18px; transform:translate(-50%, -140%); z-index:1200; background:var(--surface-2); color:var(--text-primary);
+    border:1px solid var(--border); border-radius:999px; box-shadow:0 8px 22px rgba(0,0,0,.2); padding:9px 18px; font-weight:700; font-size:1rem;
+    transition:transform .3s ease, opacity .3s ease; opacity:0; pointer-events:none; max-width:calc(100vw - 24px); text-align:center; }
+  #toast.show{ transform:translate(-50%, 0); opacity:1; }
+
+  .drive-panel{ position:fixed; z-index:950; left:50%; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%);
+    width:min(560px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow-y:auto; }
+  .drive-panel[hidden]{ display:none; }
+  .drive-top{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:#23262d; color:#e9ecef; border-radius:14px 14px 0 0; padding:6px 10px; font-size:.85rem; }
+  .drive-top .drive-hint{ flex:1; color:#aab3c2; font-size:.75rem; }
+  .drive-top .action-btn{ padding:4px 12px; }
+  #drivePanel .dash{ border-radius:0 0 22px 22px; margin-bottom:6px; }
+  @media (pointer:coarse){ .drive-top .drive-hint{ display:none; } }
+  body.is-driving .dock{ display:none; }
+  body.is-driving #mapSvg, body.is-dropping .map-tools{ pointer-events:none; }
+  body.is-dropping #mapSvg{ cursor:crosshair; }
+  body.is-dropping .map-wrap{ box-shadow:0 0 0 3px #f59f00; border-radius:6px; }
 </style>
 </head>
 <body>
@@ -535,6 +670,32 @@
     <p class="opt-note" style="margin-top:6px;">Cars, vans, pickups and motorcycles drive on the right between places and roads at the edge of the map; buses run between the edges and big places like the 🏫 school or 🏥 hospital, and semis only cross from one edge to another. Cars visiting a place park in one of its five spaces (or in a 🅿️ lot next door) while the driver goes in for a while; 🚕 taxis pick up people who hail them, and buses stop at 🚏 bus stops to let people off at the front and on at the back. If you change the streets, they look for another way, or turn round and go back. They stop at red lights and at flashing railroad crossings. Trains run between stations and track at the edge of the map; the track is split into blocks with rail signals, and chain signals (white frame) guard the junctions, so trains never crash or block each other. Planes fly in from off the map, line up with the runway, land and taxi into the ✈️ airport, or taxi out, take off and fly away — small planes need 3 runway squares in a row, big jets 5, and only one plane uses a runway at a time. Ships sail along the water, under bridges, and call at ⚓ ferry terminals; when two meet head-on they both steer to starboard, and they go round ships that are stopped or in the way. It's only decoration.</p>
   </section>
 
+  <section class="opt-section" aria-labelledby="optDriveTitle">
+    <h3 class="opt-title" id="optDriveTitle">Drive</h3>
+    <div class="opt-row"><button type="button" class="action-btn primary" id="driveBtn">🚗 Drop a car and drive</button></div>
+    <p class="opt-note" style="margin-top:6px;">Then tap a road on the map: the car goes there and the map follows it. It drives like the 🚗 Backseat Driver car: with driver assist it keeps to its lane and turns at the next corner, or drive it freely; park it at a place with 🅿️; ⚙️ Options inside the dashboard change the car. The traffic sees it if 🚗 Traffic is on. Press ✕ Stop driving (or Esc) to go back to building.</p>
+  </section>
+
+  <section class="opt-section" aria-labelledby="optGenTitle">
+    <h3 class="opt-title" id="optGenTitle">Random city</h3>
+    <div class="opt-row gen-row">
+      <label class="opt-select">Level
+        <select id="genLevel">
+          <option value="easy">Easy — 8×8, plain roads</option>
+          <option value="medium">Medium — 12×12, river, railroad</option>
+          <option value="hard">Hard — 16×16, highway, tunnel, airport</option>
+        </select>
+      </label>
+      <label class="opt-select">City number
+        <input type="text" id="genSeed" inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="off" style="width:7em;font-family:var(--font-mono);font-weight:700;letter-spacing:.08em;">
+      </label>
+      <button type="button" class="action-btn" id="genDice" title="A new city number">🎲</button>
+      <button type="button" class="action-btn" id="genBtn">Build this city</button>
+    </div>
+    <p class="opt-status" id="genStatus" role="status" aria-live="polite"></p>
+    <p class="opt-note" style="margin-top:6px;">The same cities as the 🚗 Backseat Driver games: the same level and city number always build the same city, with the same places, streets, street names and ground. It replaces what is on the map, so save first if you want to keep it. Afterwards you can change it like any other city.</p>
+  </section>
+
   <section class="opt-section" aria-labelledby="optStreetTitle">
     <h3 class="opt-title" id="optStreetTitle">Street names</h3>
     <label class="opt-check"><input type="checkbox" id="streetNamesToggle"> 🪧 Street and avenue names</label>
@@ -548,7 +709,137 @@
   </section>
 </dialog>
 
+
+<div class="drive-panel" id="drivePanel" hidden data-dict="off">
+  <div class="drive-top">
+    <b>🚗 Driving</b>
+    <span class="drive-hint">↑ gas · ↓ brake, hold to reverse · ← → turn · P park · F free driving · Esc stop</span>
+    <button type="button" class="action-btn" id="driveStopBtn">✕ Stop driving</button>
+  </div>
+  <div class="dash" id="dash" data-dict="off">
+      <div class="steer">
+        <button type="button" class="sig-btn" id="sigL" aria-pressed="false" aria-label="Turn left at the next corner" title="Turn left (←)">⬅️</button>
+        <div class="wheel-wrap">
+          <svg id="wheel" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="42" fill="none" stroke="#e9ecef" stroke-width="9"/>
+            <circle cx="50" cy="50" r="11" fill="#e9ecef"/>
+            <path d="M50 50 L12 44 M50 50 L88 44 M50 50 L50 91" stroke="#e9ecef" stroke-width="8" stroke-linecap="round"/>
+            <circle cx="50" cy="9" r="4" fill="#f59f00"/>
+          </svg>
+          <div class="speed" id="speedBars" aria-hidden="true"></div>
+        </div>
+        <button type="button" class="sig-btn" id="sigR" aria-pressed="false" aria-label="Turn right at the next corner" title="Turn right (→)">➡️</button>
+      </div>
+      <div class="steer-extra">
+          <span class="park-row">
+            <button type="button" class="uturn-btn park-btn" id="parkBtn" title="Park at the nearest place, or back out of the space (P)" hidden>🅿️ Park</button>
+            <button type="button" class="uturn-btn park-next" id="parkNextBtn" title="Another place to park at (N)" aria-label="Another place to park at" hidden>⇄</button>
+          </span>
+          <button type="button" class="uturn-btn" id="sigU" aria-pressed="false" title="U-turn (U)">↩️ U-turn</button>
+          <button type="button" class="uturn-btn" id="wayBtn" aria-pressed="true" title="Show where the car is going: guide lines over the next squares, as a back-up camera shows them (M)">👣 My way</button>
+          <button type="button" class="uturn-btn" id="optsBtn" aria-expanded="false" aria-controls="carDrawer" title="Driving mode, car and controls (O)">⚙️ Options</button>
+        <span class="mode-pill" id="modePill">🛟 Driver assist</span>
+      </div>
+      <div class="pedals">
+        <button type="button" class="pedal" id="brakeBtn" aria-label="Brake. Keep holding when stopped to reverse" title="Brake — keep holding when stopped to back up (↓ or S)"><span class="pe"><span class="pe-brake">🛑</span><span class="pe-rev">⏪</span></span><span>Brake /<br>Reverse</span></button>
+        <button type="button" class="pedal" id="gasBtn" aria-label="Gas"><span class="pe">⛽</span><span>Gas</span></button>
+      </div>
+      <div class="ask-note">⬅️ Left or right? ➡️</div>
+    </div>
+  <div class="car-drawer for-driver" id="carDrawer" hidden data-dict="off" role="region" aria-label="Options">
+      <div class="drawer-head">
+        <b>⚙️ Options</b>
+        <span class="spacer"></span>
+        <button type="button" id="optReset">Reset</button>
+        <button type="button" id="optClose" aria-label="Close options">✕</button>
+      </div>
+      <div class="opt-grid">
+        <div class="opt-box wide">
+          <div class="opt-label">Driving</div>
+          <div class="seg" id="modeSeg" role="radiogroup" aria-label="Driving mode">
+            <button type="button" role="radio" data-mode="assist" aria-checked="true">🛟 Driver assist</button>
+            <button type="button" role="radio" data-mode="free" aria-checked="false">🎮 Free driving</button>
+          </div>
+          <div class="opt-note" id="modeNote"></div>
+        </div>
+        <div class="opt-box">
+          <label class="opt-label" for="optVehicle">Car</label>
+          <select id="optVehicle"></select>
+          <div class="veh-stats" id="vehStats"></div>
+        </div>
+        <div class="opt-box">
+          <label class="opt-label" for="optColor">Colour</label>
+          <div class="row"><span class="swatch" id="colorSwatch"></span><select id="optColor"></select></div>
+        </div>
+        <div class="opt-box free-only">
+          <div class="opt-label">Steering <span class="opt-small">(free driving)</span></div>
+          <label class="slider-row"><span>Sensitivity</span><input type="range" id="optSteerSens" min="1" max="10" step="1"><b id="steerSensVal">5</b></label>
+          <div class="row"><select id="optSteerCurve" aria-label="Steering response curve"></select><span class="curve-icon" id="steerCurveIcon"></span></div>
+        </div>
+        <div class="opt-box">
+          <div class="opt-label">Gas</div>
+          <label class="slider-row"><span>Sensitivity</span><input type="range" id="optGasSens" min="1" max="10" step="1"><b id="gasSensVal">5</b></label>
+          <div class="row"><select id="optGasCurve" aria-label="Gas response curve"></select><span class="curve-icon" id="gasCurveIcon"></span></div>
+        </div>
+      </div>
+      <p class="opt-note">Sensitivity: how fast the steering or the gas builds up while you hold it. Curve: how it builds up — slowly at first, quickly at first, or evenly.</p>
+    </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
 <script src="house.js"></script>
 <script src="house-city.js"></script>
+<script src="house-citygen.js"></script>
+<script>
+(function () {
+  // 🎲 Random city: a city from the Backseat Driver generators
+  const $ = id => document.getElementById(id), G = window.HouseCityGen;
+  if (!G || !$('genBtn')) return;
+  const fmt = n => { const s = String(n).padStart(6, '0'); return s.slice(0, 3) + ' ' + s.slice(3); };
+  const seedOf = () => { const d = $('genSeed').value.replace(/\D/g, ''); return d.length ? Number(d.slice(0, 6)) : null; };
+  $('genSeed').addEventListener('input', () => { const d = $('genSeed').value.replace(/\D/g, '').slice(0, 6); $('genSeed').value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d; });
+  $('genDice').addEventListener('click', () => { $('genSeed').value = fmt(Math.floor(Math.random() * 1000000)); });
+  $('genBtn').addEventListener('click', () => {
+    let seed = seedOf();
+    if (seed == null) { seed = Math.floor(Math.random() * 1000000); $('genSeed').value = fmt(seed); }
+    const level = $('genLevel').value, city = G.generate(seed, G.LEVELS[level]);
+    if (!city) { $('genStatus').textContent = 'Sorry, that number makes no city. Try another one.'; return; }
+    HouseCity.setStreetNamer(G.streetNamer(seed));
+    HouseCity.loadCity(G.toCityData(city));
+    HouseCity.redrawStreetNames();
+    $('genStatus').textContent = '🏙️ ' + level.charAt(0).toUpperCase() + level.slice(1) + ' city ' + fmt(seed) + ' (' + city.theme + ').';
+  });
+})();
+</script>
+<script src="house-drive.js"></script>
+<script>
+(function () {
+  // 🚗 Drive: drop the Backseat Driver car on a road, and drive it round this city
+  const $ = id => document.getElementById(id), D = window.BackseatDrive;
+  if (!D || !$('driveBtn')) return;
+  const svgEl = $('mapSvg');
+  let dropping = false;
+  const say = t => { const el = $('toast'); el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); clearTimeout(say.t); say.t = setTimeout(() => el.classList.remove('show'), 2600); };
+  $('driveBtn').addEventListener('click', () => {
+    const dlg = $('optionsDialog'); if (dlg && dlg.open) dlg.close();
+    dropping = true; document.body.classList.add('is-dropping');
+    say('🚗 Tap a road to drop the car there');
+  });
+  svgEl.addEventListener('pointerdown', e => {
+    if (!dropping) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const m = svgEl.getScreenCTM(); if (!m) return;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const r = Math.floor(pt.y / CELL), c = Math.floor(pt.x / CELL);
+    if (!D.start(r, c)) { say('🛣️ That isn’t a road. Tap a road square.'); return; }
+    dropping = false; document.body.classList.remove('is-dropping'); document.body.classList.add('is-driving');
+    $('drivePanel').hidden = false;
+    $('mapSvg').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, true);
+  window.addEventListener('keydown', e => { if (dropping && e.key === 'Escape') { dropping = false; document.body.classList.remove('is-dropping'); } }, true);
+  $('driveStopBtn').addEventListener('click', () => D.stop());
+  D.onStop = () => { document.body.classList.remove('is-driving'); $('drivePanel').hidden = true; };
+})();
+</script>
 </body>
 </html>
