@@ -77,6 +77,7 @@
   .arrived-btn{ font-size:1.05rem; font-weight:700; padding:10px 18px; background:#2f9e44; border-color:#2f9e44; color:#fff; }
   .arrived-btn:hover{ background:#2b8a3e; }
   .names-check{ display:inline-flex; align-items:center; gap:5px; font-size:.8rem; color:#c8cfdb; }
+  .gps-btns .render-sel{ font:inherit; font-size:.8rem; padding:2px 4px; border-radius:6px; border:1px solid #555c6a; background:#1e2127; color:#fff; }
   .place-name{ font-size:10px; font-weight:700; fill:#1a1a1a; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round; font-family:var(--font-sans); }
   body.names-off #nameLayer{ display:none; }
   .dest-ring{ fill:none; stroke:#ff3b30; stroke-width:3; animation:ring 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
@@ -293,6 +294,7 @@
         <div class="gps-turns" id="gpsTurns" aria-label="The way"></div>
         <div class="gps-btns">
           <label class="names-check"><input type="checkbox" id="namesToggle" checked> 🏷️ Names</label>
+          <label class="names-check" title="How the map is drawn: Fast, or Classic (the old way)">🖥️ <select id="gpsRender" class="render-sel" aria-label="Drawing: fast or classic"><option value="fast">Fast</option><option value="classic">Classic</option></select></label>
           <button type="button" class="arrived-btn" id="arrivedBtn">✅ We’re here!</button>
         </div>
       </div>
@@ -379,6 +381,11 @@
           <div class="opt-label">Gas</div>
           <label class="slider-row"><span>Sensitivity</span><input type="range" id="optGasSens" min="1" max="10" step="1"><b id="gasSensVal">5</b></label>
           <div class="row"><select id="optGasCurve" aria-label="Gas response curve"></select><span class="curve-icon" id="gasCurveIcon"></span></div>
+        </div>
+        <div class="opt-box wide">
+          <label class="opt-label" for="optRender">🖥️ Drawing</label>
+          <div class="row"><select id="optRender" class="render-sel"><option value="fast">Fast</option><option value="classic">Classic</option></select></div>
+          <div class="opt-note">Fast: smooth, best for most devices. Classic: the old way of drawing the map — try it if something looks wrong. Changing it starts the traffic again.</div>
         </div>
       </div>
       <p class="opt-note">Sensitivity: how fast the steering or the gas builds up while you hold it. Curve: how it builds up — slowly at first, quickly at first, or evenly.</p>
@@ -2439,6 +2446,14 @@
   $('optsBtn').addEventListener('click', () => openDrawer(!drawerOpen()));
   $('optClose').addEventListener('click', () => openDrawer(false));
   fillOptions();
+
+  // 🖥️ how the map is drawn (house-city.js): Fast or Classic, kept on this device
+  // (the same setting as the playground's); the driver's and the passenger's menus stay in step
+  const renderSels = ['optRender', 'gpsRender'].map(id => $(id)).filter(Boolean);
+  function syncRender() { const v = HouseCity.getRenderStyle ? HouseCity.getRenderStyle() : 'fast'; renderSels.forEach(s => { s.value = v; }); }
+  renderSels.forEach(sel => sel.addEventListener('change', () => { if (HouseCity.setRenderStyle) HouseCity.setRenderStyle(sel.value); syncRender(); }));
+  if (!HouseCity.setRenderStyle) renderSels.forEach(sel => { sel.closest('.opt-box, .names-check').hidden = true; });
+  syncRender();
 
   /* ═══════════════ shared bits ═══════════════ */
   function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }

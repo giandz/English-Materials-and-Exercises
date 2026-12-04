@@ -2047,6 +2047,49 @@
   $('optClose').addEventListener('click', () => openDrawer(false));
   fillOptions();
 
+  /* ── 🖥️ how the map is drawn (house-city.js's render style): Fast (the traffic on its
+     own layer, the map sliding as the camera follows the car) or Classic (the old way).
+     Added by this script to the driver's ⚙️ Options and, in a game, beside the
+     passenger's 🏷️ Names, so every page that uses it has it. The choice is kept on
+     this device, and the same for the playground and the three Backseat Driver games.
+     (The playground's own ⚙️ Options has it already: then nothing is added.) */
+  const renderSels = [];
+  function syncRender() { const v = HouseCity.getRenderStyle(); renderSels.forEach(s => { s.value = v; }); }
+  function renderSelect(id, cls) {
+    const sel = document.createElement('select');
+    sel.id = id; if (cls) sel.className = cls;
+    sel.innerHTML = '<option value="fast">Fast</option><option value="classic">Classic</option>';
+    sel.addEventListener('change', () => { HouseCity.setRenderStyle(sel.value); syncRender(); });
+    renderSels.push(sel);
+    return sel;
+  }
+  function addRenderOption() {
+    if (!window.HouseCity || !HouseCity.setRenderStyle || document.getElementById('renderStyle')) return;
+    const grid = document.querySelector('#carDrawer .opt-grid');
+    if (grid && !document.getElementById('optRender')) {
+      const box = document.createElement('div');
+      box.className = 'opt-box wide';
+      box.innerHTML = '<label class="opt-label" for="optRender">🖥️ Drawing</label><div class="row"></div>' +
+        '<div class="opt-note">Fast: smooth, best for most devices. Classic: the old way of drawing the map — try it if something looks wrong. Changing it starts the traffic again.</div>';
+      box.querySelector('.row').appendChild(renderSelect('optRender'));
+      grid.appendChild(box);
+    }
+    const btns = MODE === 'game' && document.querySelector('.gps-btns');
+    if (btns && !document.getElementById('gpsRender')) {
+      const lab = document.createElement('label');
+      lab.className = 'names-check';
+      lab.title = 'How the map is drawn: Fast, or Classic (the old way)';
+      lab.append('🖥️ ');
+      const sel = renderSelect('gpsRender');
+      sel.setAttribute('aria-label', 'Drawing: fast or classic');
+      sel.style.cssText = 'font:inherit;font-size:.8rem;padding:2px 4px;border-radius:6px;border:1px solid #555c6a;background:#1e2127;color:#fff;';
+      lab.appendChild(sel);
+      btns.insertBefore(lab, btns.firstChild.nextSibling);
+    }
+    syncRender();
+  }
+  addRenderOption();
+
   /* ═══════════════ shared bits ═══════════════ */
   function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   let toastTimer = 0;
