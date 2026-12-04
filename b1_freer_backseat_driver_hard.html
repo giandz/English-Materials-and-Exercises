@@ -1581,6 +1581,37 @@
     if (free.on) renderWheel();
   }
 
+  /* ── backing up undoes the plan: a decision the car made for a square ahead
+     (a turn, a U-turn, a roundabout exit) is taken back once the car has backed
+     out of that square, so driving forward again it decides afresh — with the
+     indicator as it is now. ── */
+  function undoAhead() {
+    let changed = false;
+    for (let guard = 0; guard < 8; guard++) {
+      const n = car.verts.length;
+      if (n < 3) break;
+      // the way ahead only differs from the edge of the square it was planned at: with
+      // the car's front back out of that square, the plan can be made again (as soon as
+      // it drives forward, with the indicator as it is then)
+      const edge = car.sm.vertexS[n - 2] - CELL / 2;
+      if (car.s + car.L / 2 > edge - 1) break;
+      let v = car.verts.slice(0, -1);
+      const J = v[v.length - 1];
+      if (!J.cell) {                                    // a U-turn point: back to the square it stands for
+        v = v.slice(0, -1);
+        v.push({ x: J.r !== undefined ? J.c * CELL + CELL / 2 : J.x, y: J.r * CELL + CELL / 2, r: J.r, c: J.c, cell: true });
+      } else if (J.ring || J.loops) {                   // a roundabout: plan it again from scratch
+        v[v.length - 1] = { x: J.x, y: J.y, r: J.r, c: J.c, cell: true };
+      }
+      if (v.length < 2) break;
+      car.verts = v;
+      car.sm = samplesFor(car.verts);
+      changed = true;
+    }
+    if (!changed) return;
+    car.lastPlan = null; car.waiting = false; wayKey = '';
+  }
+
   /* ── 🛟 driver assist (the default): the car keeps to its lane ── */
   function assistStep(dt, done) {
     // the next square: decide as late as possible, just before the car reaches it
@@ -1600,6 +1631,7 @@
     const total = car.sm[car.sm.length - 1].s, minS = (car.trailer ? SEMI.rear : car.L / 2) + 2;
     car.s = Math.max(minS, Math.min(total - 0.01, car.s + car.v * dt));
     if (car.s <= minS && car.v < 0) car.v = 0;
+    if (car.v < 0) undoAhead();
   }
 
   /* ── 🎮 free driving: no assist. ⬅️ ➡️ steer while held; the car goes where
