@@ -81,6 +81,8 @@
   const CELL = 60;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const svg = document.getElementById('mapSvg');
+  // the map's own elements (never the traffic overlay's)
+  const qsMain = sel => Element.prototype.querySelector.call(svg, sel);
 
   /* ═══════════════ STREET NAMES ═══════════════
      Rows with a road along them are streets, columns are avenues. Worked out
@@ -446,7 +448,9 @@
   let grid = makeEmptyGrid(ROWS, COLS);
 
   function buildGridDOM() {
+    gridEpoch++;
     svg.innerHTML = "";
+    removeOverlay();          // the traffic goes with the old map
     svg.setAttribute("viewBox", `0 0 ${COLS * CELL} ${ROWS * CELL}`);
     resetMapView();   // a new or resized grid starts fully in view
 
@@ -568,10 +572,10 @@
   }
 
   function cellHit(r, c) {
-    return svg.querySelector(`.cell-hit[data-row="${r}"][data-col="${c}"]`);
+    return qsMain(`.cell-hit[data-row="${r}"][data-col="${c}"]`);
   }
   function cellGroup(r, c) {
-    return svg.querySelector(`g[data-row="${r}"][data-col="${c}"]`);
+    return qsMain(`g[data-row="${r}"][data-col="${c}"]`);
   }
   function cellRoadArt(r, c) {
     return cellGroup(r, c).querySelector('.road-art');
@@ -2048,6 +2052,7 @@
     cell.kind = kind;
     cell.symbol = opts && opts.symbol;
     cell.special = opts && opts.special;
+    gridEpoch++;
     const rect = cellHit(r, c);
     const text = cellText(r, c);
 
@@ -2847,13 +2852,11 @@
   });
 
   function getLabelLayer() {
-    let layer = svg.querySelector('#labelLayer');
+    let layer = qsMain('#labelLayer');
     if (!layer) {
       layer = document.createElementNS(SVG_NS, "g");
       layer.setAttribute("id", "labelLayer");
-      const under = CITY_CFG.labelsUnderTraffic && (svg.querySelector('#taxiwayLayer') || svg.querySelector('#trailLayer'));
-      if (under) svg.insertBefore(layer, under);
-      else svg.appendChild(layer); // appended last, so labels always render on top
+      svg.appendChild(layer); // appended last, so labels render over the map (and, unless labelsUnderTraffic, over the traffic: syncOverlay)
     }
     return layer;
   }
@@ -2900,6 +2903,7 @@
     v.cy = h >= H ? H / 2 : Math.max(h / 2, Math.min(H - h / 2, v.cy));
     svg.setAttribute('viewBox', `${(v.cx - w / 2).toFixed(2)} ${(v.cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
     svg.classList.toggle('zoomed', v.z > 1.001 || full);
+    if (typeof syncOverlay === 'function') syncOverlay();
     const pct = UI('zoomPct'); if (pct) pct.textContent = Math.round(v.z * 100) + '%';
     const zi = UI('zoomInBtn'), zo = UI('zoomOutBtn');
     if (zi) zi.disabled = v.z >= ZOOM_MAX - 1e-3;
@@ -3657,7 +3661,7 @@
   }
 
   function getPathLayer() {
-    let layer = svg.querySelector('#pathLayer');
+    let layer = qsMain('#pathLayer');
     if (!layer) {
       layer = document.createElementNS(SVG_NS, "g");
       layer.setAttribute("id", "pathLayer");
@@ -4120,13 +4124,18 @@
   const inGrid = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
   const rcOf = k => keyToRC(k);
   const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  // gridEpoch goes up whenever a square changes (setKind) or the grid is rebuilt,
+  // so the traffic loop only rebuilds the signature after a real change
+  var gridEpoch = 0, sigEpoch = -1, sigCache = '';
   function gridSignature() {
+    if (sigEpoch === gridEpoch && sigCache) return sigCache;
+    sigEpoch = gridEpoch;
     let sig = COLS + 'x' + ROWS + ':';
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const g = grid[r][c];
       sig += (g.kind || '.') + (g.special || '') + (g.kind === 'building' ? g.symbol : '') + ';';
     }
-    return sig;
+    return (sigCache = sig);
   }
 
   // The Path tool's graph, split into its road part and its track part.
@@ -4499,12 +4508,92 @@
     return g;
   }
 
+  /* ── The traffic overlay ──
+     Everything that moves (vehicles, people, trains, ships, planes, signals,
+     the decks drawn over them) is drawn in a second SVG laid exactly over the
+     map (#trafficSvg), on its own compositing layer. A moving car then only
+     repaints that layer, which is nearly empty, instead of the map's
+     thousands of road, building and terrain shapes under it.
+     The two SVGs share size, position and viewBox (syncOverlay, every frame
+     and on every zoom or pan). Unless labelsUnderTraffic, the labels and the
+     route are mirrored above the traffic in a third SVG (#mapTopSvg) with
+     <use>: the originals stay in the map, invisible but still tappable.
+     Older page code that looks in the map SVG for the traffic layers
+     (svg.querySelector('#signalLayer'), svg.insertBefore(x, thatLayer)) still
+     works: those two calls on the map SVG also reach into the overlay. */
+  var trafficSvg = null, topSvg = null, overlayKey = '', mirrorKey = '';   // (var: the map is first built before this line runs)
+  const MIRRORED = ['labelLayer', 'pathLayer'];
+  function ensureOverlay() {
+    if (trafficSvg && trafficSvg.isConnected && trafficSvg.parentNode === svg.parentNode) return;
+    removeOverlay();
+    const mk = id => {
+      const o = svgEl('svg', { id, 'aria-hidden': 'true', focusable: 'false', class: 'city-overlay' });
+      o.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;overflow:hidden;will-change:transform;';
+      return o;
+    };
+    trafficSvg = mk('trafficSvg');
+    svg.parentNode.insertBefore(trafficSvg, svg.nextSibling);
+    if (!CITY_CFG.labelsUnderTraffic) { topSvg = mk('mapTopSvg'); svg.parentNode.insertBefore(topSvg, trafficSvg.nextSibling); }
+    overlayKey = mirrorKey = '';
+    if (!svg._overlayShim) {
+      svg._overlayShim = true;
+      const nativeQS = Element.prototype.querySelector, nativeIB = Node.prototype.insertBefore;
+      svg.querySelector = function (sel) { return nativeQS.call(this, sel) || (trafficSvg && trafficSvg.isConnected ? nativeQS.call(trafficSvg, sel) : null); };
+      svg.insertBefore = function (node, ref) { return ref && ref.parentNode && ref.parentNode !== this ? ref.parentNode.insertBefore(node, ref) : nativeIB.call(this, node, ref); };
+    }
+    syncOverlay();
+  }
+  function removeOverlay() {
+    Array.prototype.slice.call(svg.children).forEach(w => { if (!w.classList.contains('city-above')) return; while (w.firstChild) svg.insertBefore(w.firstChild, w); w.remove(); });
+    if (trafficSvg) trafficSvg.remove();
+    if (topSvg) topSvg.remove();
+    trafficSvg = topSvg = null;
+  }
+  // keep the overlays exactly over the map: same box, same viewBox; and the mirrored layers mirrored
+  function syncOverlay() {
+    if (!trafficSvg || !trafficSvg.isConnected) return;
+    const par = svg.parentNode, r = svg.getBoundingClientRect(), pr = par.getBoundingClientRect();
+    const box = [r.left - pr.left - par.clientLeft, r.top - pr.top - par.clientTop, r.width, r.height].map(n => n.toFixed(2)).join(' ');
+    const vb = svg.getAttribute('viewBox') || '', key = box + '|' + vb;
+    if (key !== overlayKey) {
+      overlayKey = key;
+      const [x, y, w, h] = box.split(' ');
+      [trafficSvg, topSvg].forEach(o => {
+        if (!o) return;
+        o.style.left = x + 'px'; o.style.top = y + 'px'; o.style.width = w + 'px'; o.style.height = h + 'px';
+        o.setAttribute('viewBox', vb);
+        const pa = svg.getAttribute('preserveAspectRatio'); if (pa) o.setAttribute('preserveAspectRatio', pa);
+      });
+    }
+    if (!topSvg) return;
+    // the labels and the route, over the traffic: each original in an invisible wrapper (still tappable), a <use> of it on top
+    const live = MIRRORED.map(id => document.getElementById(id)).filter(el => el && svg.contains(el));
+    let k = '', moved = false;
+    live.forEach(el => {
+      if (!(el.parentNode && el.parentNode !== svg && el.parentNode.classList && el.parentNode.classList.contains('city-above'))) {
+        const w = svgEl('g', { class: 'city-above', opacity: 0 });
+        el.parentNode.insertBefore(w, el);
+        w.appendChild(el);
+        moved = true;
+      }
+      k += el.id + ';';
+    });
+    if (moved) Array.prototype.forEach.call(svg.children, w => { if (w.classList.contains('city-above') && !w.firstChild) w.remove(); });
+    if (k !== mirrorKey) {
+      mirrorKey = k;
+      topSvg.innerHTML = '';
+      live.forEach(el => { const u = svgEl('use', { href: '#' + el.id }); u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + el.id); topSvg.appendChild(u); });
+    }
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(syncOverlay));
+
   function ensureLayers() {
+    ensureOverlay();
     if (airLayer && airLayer.isConnected && vehLayer && vehLayer.isConnected && sigLayer && sigLayer.isConnected && shipLayer && shipLayer.isConnected && footLayer && footLayer.isConnected && deckVehLayer && deckVehLayer.isConnected && pedLayer && pedLayer.isConnected) return;
     // the map was rebuilt (resize, open file…): everything moving goes with it
     vehicles = []; signals = []; netSig = ''; peds = []; pedSigs = [];
-    let defs = svg.querySelector('#carDefs');
-    if (!defs) { defs = svgEl('defs', { id: 'carDefs' }); svg.insertBefore(defs, svg.firstChild); }
+    let defs = trafficSvg.querySelector('#carDefs');
+    if (!defs) { defs = svgEl('defs', { id: 'carDefs' }); trafficSvg.insertBefore(defs, trafficSvg.firstChild); }
     defs.innerHTML = '';
     const clip = svgEl('clipPath', { id: 'carClip' });
     clip.appendChild(svgEl('rect', { x: 0, y: 0, width: COLS * CELL, height: ROWS * CELL }));
@@ -4523,10 +4612,8 @@
     tunnelClip.appendChild(tunnelVehLayer);
     pedLayer = svgEl('g', { id: 'pedLayer', 'clip-path': 'url(#carClip)' });
     airLayer = svgEl('g', { id: 'airLayer', 'clip-path': 'url(#carClip)' }); planes = [];
-    // above the roads, water and places, below labels and routes
-    const labels = svg.querySelector('#labelLayer');
-    const before = CITY_CFG.labelsUnderTraffic ? ((labels && labels.nextSibling) || svg.querySelector('#pathLayer')) : (labels || svg.querySelector('#pathLayer'));
-    [trailLayer, shipLayer, bridgeLayer, vehLayer, tunnelClip, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { l.style.pointerEvents = 'none'; if (before) svg.insertBefore(l, before); else svg.appendChild(l); });
+    // in the traffic overlay, over the whole map (the labels and the route are mirrored above it)
+    [trailLayer, shipLayer, bridgeLayer, vehLayer, tunnelClip, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { l.style.pointerEvents = 'none'; trafficSvg.appendChild(l); });
     buildTunnelMask();
     drawPortalShades();
   }
@@ -4535,9 +4622,9 @@
   let shadeLayer = null;
   function drawPortalShades() {
     if (!shadeLayer) shadeLayer = svgEl('g', { id: 'portalShadeLayer', 'pointer-events': 'none' });
-    const after = svg.querySelector('#tunnelCarClip');
-    if (after) { if (after.nextSibling !== shadeLayer) svg.insertBefore(shadeLayer, after.nextSibling); }
-    else if (!shadeLayer.isConnected) { const b = svg.querySelector('#labelLayer') || svg.querySelector('#pathLayer'); if (b) svg.insertBefore(shadeLayer, b); else svg.appendChild(shadeLayer); }
+    const after = trafficSvg && trafficSvg.querySelector('#tunnelCarClip');
+    if (after) { if (after.nextSibling !== shadeLayer) after.parentNode.insertBefore(shadeLayer, after.nextSibling); }
+    else if (!shadeLayer.isConnected) { const b = qsMain('#labelLayer') || qsMain('#pathLayer'); if (b) b.parentNode.insertBefore(shadeLayer, b); else svg.appendChild(shadeLayer); }
     shadeLayer.innerHTML = '';
     const ENT = { "tunnel-n": "N", "tunnel-s": "S", "tunnel-e": "E", "tunnel-w": "W" };
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -4555,7 +4642,7 @@
   // underground between each pair of tunnel portals.
   const PORTAL_OFF = CELL / 2 - 7;               // the portal face, past the tunnel square's centre (the portal is at the far end of the square)
   function buildTunnelMask() {
-    const defs = svg.querySelector('#carDefs');
+    const defs = trafficSvg && trafficSvg.querySelector('#carDefs');
     if (!defs) return;
     let m = defs.querySelector('#tunnelMask');
     if (!m) { m = svgEl('mask', { id: 'tunnelMask', maskUnits: 'userSpaceOnUse', x: -CELL, y: -CELL, width: (COLS + 2) * CELL, height: (ROWS + 2) * CELL }); defs.appendChild(m); }
@@ -5701,6 +5788,7 @@
       if (p.vel < 0.8 || p.chat) return;
       for (const q of peds) {
         if (q === p || q.passedBy || q.overtaking === p || q.chat) continue;
+        if (Math.abs(q.pos.x - p.pos.x) > 7.2 || Math.abs(q.pos.y - p.pos.y) > 7.2) continue;   // (too far to overtake: skip the sums)
         const k = rel(p, q);
         if (k.along > 0 && k.along < 6.5 && k.across < 2.8 && k.same > 0.6 && p.vel > q.vel + 0.35) {
           p.overtaking = q; q.passedBy = p;
@@ -5726,6 +5814,7 @@
       if (p.vel < 0.5 || p.chat) return;
       for (const q of peds) {
         if (q === p || q.meeting || q.vel < 0.5 || q.chat) continue;
+        if (Math.abs(q.pos.x - p.pos.x) > 7.6 || Math.abs(q.pos.y - p.pos.y) > 7.6) continue;   // (too far to meet yet)
         const k = rel(p, q);
         if (k.along > 0 && k.along < 7 && k.across < 2.8 && k.same < -0.6) {
           p.meeting = q; q.meeting = p;
@@ -6217,7 +6306,7 @@
   function buildBridgeOverlay() {
     if (!bridgeLayer) return;
     bridgeLayer.innerHTML = '';
-    const defs = svg.querySelector('#carDefs');
+    const defs = trafficSvg.querySelector('#carDefs');
     defs.querySelectorAll('[data-bclip]').forEach(n => n.remove());
     if (footLayer) footLayer.innerHTML = '';
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -6690,10 +6779,11 @@
   // front of every other unit, so something pulling out across the lane (or a
   // train across a crossing) is seen, not just its centre.
   function blockedAhead(v) {
-    const me = v.pos;
+    const me = v.pos, reachA = v.half + 4 + v.wid / 2;
     for (const o of withExtra(v)) {
       if (o === v || o.domain !== v.domain) continue;
       for (const b of o.bodies()) {
+        if (Math.abs(b.x - me.x) > reachA + b.half + b.wid || Math.abs(b.y - me.y) > reachA + b.half + b.wid) continue;
         for (const [px, py] of bodyPoints(b)) {
           const dx = px - me.x, dy = py - me.y;
           const ahead = dx * me.hx + dy * me.hy, side = Math.abs(dx * me.hy - dy * me.hx);
@@ -6708,14 +6798,16 @@
   // (not a straight line off the nose), so on a bend it reacts to what is in
   // its lane around the curve and ignores traffic in the other lane.
   function gapAhead(v) {
-    const pts = [];
+    const pts = [], reach = BRAKE_GAP + 3;
+    // only what could be within reach of the front bumper: the probe never gets further from it than `reach`
+    const f = sampleAt(v.sm, v.s + v.half), R = reach + v.wid / 2 + 1;
+    const near = (b, extra) => Math.abs(b.x - f.x) <= R + extra && Math.abs(b.y - f.y) <= R + extra;
     withExtra(v).forEach(o => {
       if (o === v || o.domain !== v.domain) return;
-      o.bodies().forEach(b => bodyPoints(b).forEach(q => pts.push([q[0], q[1], b.wid, o])));
+      o.bodies().forEach(b => { if (near(b, (b.half || 0) + b.wid)) bodyPoints(b).forEach(q => pts.push([q[0], q[1], b.wid, o])); });
     });
-    if (v.type === 'road') peds.forEach(o => o.bodies().forEach(b => pts.push([b.x, b.y, b.wid, o])));   // stop for people on the crossing
+    if (v.type === 'road') peds.forEach(o => o.bodies().forEach(b => { if (near(b, b.wid)) pts.push([b.x, b.y, b.wid, o]); }));   // stop for people on the crossing
     if (!pts.length) return null;
-    const reach = BRAKE_GAP + 3;
     for (let d = 0; d <= reach; d += 1) {
       const q = sampleAt(v.sm, v.s + v.half + d);
       for (const [px, py, bw, o] of pts) {
@@ -6749,10 +6841,11 @@
   // Is anything right behind this vehicle's rear bumper?
   function blockedBehind(v) {
     const u = v.units[v.units.length - 1];
-    const rx = u.x - u.hx * u.len / 2, ry = u.y - u.hy * u.len / 2;
+    const rx = u.x - u.hx * u.len / 2, ry = u.y - u.hy * u.len / 2, reachB = 6 + u.wid / 2;
     for (const o of withExtra(v)) {
       if (o === v || o.domain !== v.domain) continue;
       for (const b of o.bodies()) {
+        if (Math.abs(b.x - rx) > reachB + b.half + b.wid || Math.abs(b.y - ry) > reachB + b.half + b.wid) continue;
         for (const [px, py] of bodyPoints(b)) {
           const dx = px - rx, dy = py - ry;
           const behind = -(dx * u.hx + dy * u.hy), side = Math.abs(dx * u.hy - dy * u.hx);
@@ -6769,7 +6862,12 @@
   // gridlocking the junction (or stopping on the tracks).
   function boxClear(v, st) {
     const pts = [];
-    withExtra(v).forEach(o => { if (o !== v && o.domain === v.domain) o.bodies().forEach(b => bodyPoints(b).forEach(q => pts.push(q))); });
+    // the stretch it probes: from the stop line to a square and its own length beyond
+    const a = sampleAt(v.sm, st.s + v.half + 2), span = CELL + v.length + 10;
+    withExtra(v).forEach(o => { if (o !== v && o.domain === v.domain) o.bodies().forEach(b => {
+      if (Math.abs(b.x - a.x) > span + b.half + 6 || Math.abs(b.y - a.y) > span + b.half + 6) return;
+      bodyPoints(b).forEach(q => pts.push(q));
+    }); });
     if (!pts.length) return true;
     for (let d = st.s + v.half + 2; d <= st.s + CELL + v.length + v.half + 6; d += 4) {
       const q = sampleAt(v.sm, d);
@@ -6943,8 +7041,9 @@
   function drawTaxiways() {
     if (!taxiLayer || !taxiLayer.isConnected) {
       taxiLayer = svgEl('g', { id: 'taxiwayLayer', 'pointer-events': 'none' });
-      const before = (typeof trailLayer !== 'undefined' && trailLayer && trailLayer.isConnected && trailLayer) || svg.querySelector('#labelLayer') || svg.querySelector('#pathLayer');
-      if (before) svg.insertBefore(taxiLayer, before); else svg.appendChild(taxiLayer);
+      // part of the map, under the labels and the route (and so under the traffic overlay)
+      const lab = qsMain('#labelLayer') || qsMain('#pathLayer'), before = lab && (lab.parentNode === svg ? lab : lab.parentNode);
+      if (before && before.parentNode === svg) svg.insertBefore(taxiLayer, before); else svg.appendChild(taxiLayer);
     }
     taxiLayer.innerHTML = '';
     drawPortalShades();
@@ -7097,6 +7196,7 @@
     if (!trafficOn) return;
     const dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 0); lastT = t; clock += dt;
     ensureLayers();
+    syncOverlay();
 
     // map edited? vehicles whose route changed leave; signals and graphs are rebuilt
     const sig = gridSignature();
@@ -7285,8 +7385,12 @@
         u.on = op > 0.05;
         u.solid = op > 0.99;
         if (i === 0) v.pos = p;
-        u.el.setAttribute('opacity', op.toFixed(2));
-        u.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${(Math.atan2(p.hy, p.hx) * 180 / Math.PI).toFixed(1)})`);
+        const ops = op.toFixed(2);
+        if (u._op !== ops) { u._op = ops; u.el.setAttribute('opacity', ops); }
+        if (op > 0) {                                     // (an invisible unit is not moved: nothing to repaint)
+          const tf = `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${(Math.atan2(p.hy, p.hx) * 180 / Math.PI).toFixed(1)})`;
+          if (u._tf !== tf) { u._tf = tf; u.el.setAttribute('transform', tf); }
+        }
       });
       // rear lamps: white while backing up, bright red while standing still, dim while driving
       const lamp = v.reversing > 0 || v.backingOut ? 'rev' : v.stopped ? 'brake' : 'off';
@@ -7330,6 +7434,7 @@
       if (sigLayer) sigLayer.innerHTML = ''; signals = []; railSigs = {}; resv = {}; occ = {};
       if (bridgeLayer) bridgeLayer.innerHTML = '';
       if (trailLayer) trailLayer.innerHTML = ''; trails = [];
+      removeOverlay();
     }
   }
   const lightStyleSel = UI('lightStyle');
