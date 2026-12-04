@@ -359,17 +359,18 @@
   // road past the last one, so that square is a proper corner of the line (its
   // arc length is exact) and never the end of it
   function samplesFor(verts) {
-    const pts = verts.map(v => ({ x: v.x, y: v.y }));
+    const pts = verts.map(v => v.loops ? { x: v.x, y: v.y, loops: v.loops } : { x: v.x, y: v.y });
     const a = pts[pts.length - 2], b = pts[pts.length - 1], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     pts.push({ x: b.x + (b.x - a.x) / l * CELL / 2, y: b.y + (b.y - a.y) / l * CELL / 2 });
     return tripSamples(pts, pts.map(() => false), CAR_LANE, null);
   }
-  function rebuild() {
+  function rebuild(cut) {
     const old = car.sm ? sampleAt(car.sm, car.s) : null;
+    const want = car.sm ? car.s - (cut ? car.sm.vertexS[cut] : 0) : 0;       // about where it is on the new line
     car.sm = samplesFor(car.verts);
     if (old) {
       let best = 0, bd = Infinity;
-      car.sm.forEach((q, i) => { const d = (q.x - old.x) ** 2 + (q.y - old.y) ** 2; if (d < bd && q.hx * old.hx + q.hy * old.hy > 0) { bd = d; best = i; } });
+      car.sm.forEach((q, i) => { const d = (q.x - old.x) ** 2 + (q.y - old.y) ** 2 + 0.002 * (q.s - want) ** 2; if (d < bd && q.hx * old.hx + q.hy * old.hy > 0) { bd = d; best = i; } });
       car.s = car.sm[best].s;
     }
     wayKey = '';
@@ -381,6 +382,70 @@
     car.sm.vertexS.forEach((vs, k) => { if (vs <= car.s) i = k; });
     if (i > 6) { car.verts.splice(0, i - 6); return i - 6; }          // (a few squares kept, to back up along)
     return 0;
+  }
+
+  /* ── 🔄 roundabouts (and cul-de-sacs): the car goes round until it leaves ──
+     Coming in it takes the exit straight across (at a cul-de-sac, the way back
+     out). ⬅️ keeps it going round, ➡️ takes the next exit (so "the 3rd exit" is
+     ➡️ just after passing the 2nd), ↩️ goes all the way round and back the way it
+     came. With no exit straight across it goes round until ➡️. */
+  const ARM_ANG = { E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2 };
+  const ringOf = J => J && J.cell && typeof ringKindAt === 'function' && inGrid(J.r, J.c) ? ringKindAt(J.r, J.c) : null;
+  const ringNorm = D => { while (D < 0.2) D += 2 * Math.PI; while (D > 2 * Math.PI + 0.2) D -= 2 * Math.PI; return D; };
+  // how far round (radians, from joining the ring) the car leaves it for arm d, `loops` extra times round
+  function ringReach(kind, din, d, loops) {
+    const j = ringJoinA(kind);
+    return ringNorm(ARM_ANG[BACK[din]] - j - (ARM_ANG[d] + j)) + 2 * Math.PI * (loops || 0);
+  }
+  // the exit to leave by, { d, loops }, for a car `phi` round the ring already (and `margin` to spare)
+  function ringChoice(kind, din, exits, signal, phi, margin) {
+    const ok = [];
+    exits.forEach(d => { for (let L = 0; L < 4; L++) { const A = ringReach(kind, din, d, L); if (A > phi + margin) ok.push({ d, loops: L, A }); } });
+    ok.sort((a, b) => a.A - b.A);
+    if (!ok.length) return { d: exits[0], loops: 0, A: 0 };
+    const first = d => ok.find(c => c.d === d);
+    const stay = () => ok.find(c => c.A > phi + Math.PI) || ok[ok.length - 1];
+    if (signal === 'U') return first(BACK[din]) || ok[0];
+    if (signal === 'R') return ok[0];
+    if (signal === 'L') return stay();
+    if (exits.includes(din)) return first(din);
+    if (exits.length === 1) return ok[0];
+    return stay();
+  }
+  // on the ring: if the indicator now asks for another exit (or to stay on), the line ahead is
+  // re-planned — right up to the moment the car starts to peel off for the exit it was taking
+  // (the line behind, and so the car, stays exactly where it is). Anything already planned
+  // past the exit is dropped and decided again.
+  function ringSteer() {
+    const n = car.verts.length;
+    if (n < 3 || car.v < 0) return;
+    let k = -1;
+    for (let i = n - 2; i >= 1; i--) if (car.verts[i].ring) { k = i; break; }
+    if (k < 0) return;
+    const J = car.verts[k];
+    if (J.done) return;
+    const sm = car.sm, Rl = ringLaneR(J.ring);
+    let s0 = null;                                                   // where the car joins the ring
+    for (let i = 0; i < sm.length; i++) {
+      const q = sm[i];
+      if (q.s < sm.vertexS[k - 1]) continue;
+      if (Math.abs(Math.hypot(q.x - J.x, q.y - J.y) - Rl) < 0.05) { s0 = q.s; break; }
+    }
+    if (s0 == null) return;
+    const phi = (car.s - s0) / Rl;
+    const cur = headingOf(J, car.verts[k + 1]);
+    if (ringReach(J.ring, J.entry, cur, J.loops) <= phi) {          // peeling off: the ➡️ or ↩️ was for this ring
+      J.done = true;
+      if (car.signal === 'R' || car.signal === 'U') { car.signal = null; renderSignals(); }
+      return;
+    }
+    const margin = 0.3 / Rl;                                         // (a hair: the car is placed after this, where it is now)
+    if (ringReach(J.ring, J.entry, cur, J.loops) <= phi + margin) return;   // about to peel off: too late to change
+    const ch = ringChoice(J.ring, J.entry, roadExits(J.r, J.c), car.signal, phi, margin);
+    if (ch.d === cur && ch.loops === (J.loops || 0)) return;
+    car.verts = car.verts.slice(0, k).concat([Object.assign({}, J, { loops: ch.loops }), vtx(J.r + DV[ch.d][0], J.c + DV[ch.d][1])]);
+    car.sm = samplesFor(car.verts);
+    car.lastPlan = null; car.waiting = false; wayKey = '';
   }
 
   // The square ahead: where does the car go next? Indicator first, then
@@ -397,19 +462,27 @@
     }
     let ex = J.cell ? roadExits(J.r, J.c).filter(d => d !== BACK[din]) : [];
     if (J.cell && isOverpassAt(J.r, J.c)) ex = ex.filter(d => d === din);      // straight across, under or over the highway
-    // a roundabout (any turning round) or a cul-de-sac (its end): round the island and back
-    const ringy = J.cell && jc && jc.kind === 'special' && (jc.special === 'roundabout' || jc.special === 'culdesac');
-    if (ringy && (signal === 'U' || !ex.length)) {
-      const [dr, dc] = DV[din];
-      return { verts: verts.concat([vtx(J.r - dr, J.c - dc)]), signal: signal === 'U' ? null : signal };
+    // a roundabout or a cul-de-sac: in and round the island, out by the exit ringChoice picks
+    // (the indicator stays on while the car is on the ring: it can still be changed there)
+    const rk = ringOf(J), back = J.cell ? roadExits(J.r, J.c) : [];
+    if (rk && back.length) {
+      const ch = ringChoice(rk, din, back, signal, 0, 0);
+      const J2 = Object.assign({}, J, { loops: ch.loops, entry: din, ring: rk });
+      return { verts: verts.slice(0, -1).concat([J2, vtx(J.r + DV[ch.d][0], J.c + DV[ch.d][1])]), signal };
     }
+    // just off a ring, still before the car leaves it: a ➡️ or ↩️ is for the ring (it can still
+    // change the exit there), so it doesn't count here; ringSteer switches it off as the car leaves
+    const ringJ = verts.length > 2 && verts[verts.length - 2].ring ? verts[verts.length - 2] : null;
+    const keep = signal;
+    const masked = !!(ringJ && !ringJ.done && (signal === 'R' || signal === 'U'));
+    if (masked) signal = null;
     if ((signal === 'U' && !te) || !ex.length) {
       const [dr, dc] = DV[din];
       const deadEnd = !ex.length, atEdge = deadEnd && !inGrid(J.r + dr, J.c + dc);   // the road runs off the map: turn at the edge
       const off = atEdge ? CELL / 2 - UTURN_REACH - 2 : deadEnd ? -UTURN_REACH : -4;
       const v = verts.slice(0, -1);
       v.push({ x: J.x + dc * off, y: J.y + dr * off, r: J.r, c: J.c, cell: false }, vtx(J.r - dr, J.c - dc));
-      return { verts: v, signal: signal === 'U' ? null : signal };
+      return { verts: v, signal: masked ? keep : signal === 'U' ? null : signal };
     }
     let out = null;
     if (signal === 'L' && ex.includes(TO_LEFT[din])) out = TO_LEFT[din];
@@ -418,7 +491,7 @@
     else if (ex.length === 1) out = ex[0];
     else return null;
     const used = (out === TO_LEFT[din] && signal === 'L') || (out === TO_RIGHT[din] && signal === 'R');
-    return { verts: verts.concat([vtx(J.r + DV[out][0], J.c + DV[out][1])]), signal: used ? null : signal };
+    return { verts: verts.concat([vtx(J.r + DV[out][0], J.c + DV[out][1])]), signal: masked ? keep : used ? null : signal };
   }
   function decide() {
     const before = car.verts, signal = car.signal;
@@ -426,7 +499,7 @@
     if (!p) return false;
     car.verts = p.verts;
     if (p.signal !== car.signal) { car.signal = p.signal; renderSignals(); }
-    const cut = trim(); rebuild();
+    const cut = trim(); rebuild(cut);
     car.lastPlan = { before, signal, cut, after: car.verts };       // kept, so a late indicator can still change it (redecide)
     return true;
   }
@@ -1112,6 +1185,7 @@
     const total = car.sm[car.sm.length - 1].s, minS = (car.trailer ? SEMI.rear : car.L / 2) + 2;
     car.s = Math.max(minS, Math.min(total - 0.01, car.s + car.v * dt));
     if (car.s <= minS && car.v < 0) car.v = 0;
+    ringSteer();                                  // (after the move: an exit can be changed until the car is right at it)
   }
 
   /* ── 🎮 free driving: no assist. ⬅️ ➡️ steer while held; the car goes where

@@ -29,6 +29,10 @@
                         false = no traffic; true = traffic on.
      streetNames 'auto' 'auto' = as the person last chose in the playground
                         (default on); true / false = always on / off.
+     render      'auto' 'auto' = as the person last chose (default 'fast');
+                        'fast' = traffic drawn over the map on its own layer, and
+                        the map slides while it pans or follows a car; 'classic' =
+                        the old way: traffic drawn in the map, viewBox set every frame.
 
    The engine's functions and state are page globals (one classic script), so a
    game script loaded after it calls them directly: loadCity(city), grid,
@@ -81,6 +85,20 @@
   const CELL = 60;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const svg = document.getElementById('mapSvg');
+  // the camera: a box round the map SVG and its overlays. A camera shift moves it with a CSS transform
+  const camBox = (() => {
+    if (!svg) return null;
+    if (svg.parentNode && svg.parentNode.id === 'mapCamera') return svg.parentNode;
+    const d = document.createElement('div');
+    d.id = 'mapCamera';
+    d.style.cssText = 'position:relative;transform-origin:0 0;';
+    svg.parentNode.insertBefore(d, svg);
+    d.appendChild(svg);
+    const st = document.createElement('style');
+    st.textContent = 'body.map-full #mapCamera{ width:100%; height:100%; }';
+    document.head.appendChild(st);
+    return d;
+  })();
   // the map's own elements (never the traffic overlay's)
   const qsMain = sel => Element.prototype.querySelector.call(svg, sel);
 
@@ -1308,11 +1326,34 @@
     const n = grid[nr][nc];
     return n.kind === 'highway' || (isOverpass(n) && overpassJoin(nr, nc));
   }
-  function drawRampFlare(art, r, c, on) {
+  // the side of road square (r, c) its ramp mouth opens on to the highway, or null
+  function rampFlareDir(r, c, on) {
+    if (!inGrid(r, c) || grid[r][c].kind !== 'road') return null;
+    on = on || roadNeighbors(r, c);
     const arms = ['N', 'S', 'E', 'W'].filter(d => on[d]);
-    if (arms.length !== 2 || on[arms[0] === 'N' ? 'S' : arms[0] === 'S' ? 'N' : arms[0] === 'E' ? 'W' : 'E'] !== true) return;
+    if (arms.length !== 2 || on[OPPOSITE[arms[0]]] !== true) return null;
     const d = arms.find(k => meetsHighway(r, c, k));
-    if (!d || meetsHighway(r, c, OPPOSITE[d])) return;
+    return !d || meetsHighway(r, c, OPPOSITE[d]) ? null : d;
+  }
+  // how far the middle of a lane in the mouth lies from the road's centre line, `e` short of the
+  // highway's edge: halfway between the hatched island and the mouth's edge (as drawRampFlare draws them)
+  const RAMP_BELL = (() => {
+    const a = ARM_W / 2, P = [[a, 18], [a, 38], [RAMP_W - 2, 46], [RAMP_W, 60]], out = [];
+    for (let k = 0; k <= 40; k++) { const t = k / 40, u = 1 - t, w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+      out.push([w.reduce((s, b, i) => s + b * P[i][1], 0), w.reduce((s, b, i) => s + b * P[i][0], 0)]); }
+    return out;                                                          // [y from the far edge, half-width]
+  })();
+  function rampLaneAt(e) {
+    const y = CELL - e;
+    if (y <= 18) return ARM_W / 4;
+    let half = RAMP_W;
+    for (let k = 1; k < RAMP_BELL.length; k++) if (RAMP_BELL[k][0] >= y) { const [y0, x0] = RAMP_BELL[k - 1], [y1, x1] = RAMP_BELL[k]; half = x0 + (x1 - x0) * (y - y0) / ((y1 - y0) || 1); break; }
+    const island = y <= 34 ? 0 : 6.5 * (y - 34) / (CELL - 34);
+    return (island + half) / 2;
+  }
+  function drawRampFlare(art, r, c, on) {
+    const d = rampFlareDir(r, c, on);
+    if (!d) return;
     const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2, a = ARM_W / 2, sw = SIDEWALK_EXTRA;
     const turn = { S: 0, W: 90, N: 180, E: 270 }[d];
     const g = svgEl('g', turn ? { transform: `rotate(${turn} ${cx} ${cy})` } : {});
@@ -1776,6 +1817,7 @@
   // "shark's teeth" (a yield line) across each lane coming in. Cul-de-sac: the
   // street ends in a round turning space.
   var RB_OUT = CELL / 2 - 2, RB_ISLAND = 11, CDS_R = 21;               // (var: the drawer's chips are drawn before this line runs)
+  var circClipN = 0;
   function drawCircleTile(art, r, c, special, preview) {
     const DIRVEC = { N: [-1, 0], S: [1, 0], E: [0, 1], W: [0, -1] }, RB_OUT = CELL / 2 - 2, RB_ISLAND = 11, CDS_R = 21;
     const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2;
@@ -1783,7 +1825,12 @@
     if (!preview && special === 'culdesac' && !['N', 'S', 'E', 'W'].some(d => on[d])) on.S = true;
     drawArmSet(art, cx, cy, r, c, on, ARM_W, ROAD_COLOR, { sidewalk: true, laneLines: true, crossings: false });
     const R = special === 'roundabout' ? RB_OUT : CDS_R;
-    art.appendChild(svgEl('circle', { cx, cy, r: R + SIDEWALK_EXTRA * 0.6, fill: SIDEWALK_COLOR }));
+    // the pavement round the ring stays inside the square (it used to show on the squares beside it)
+    const clipId = 'circClip' + (++circClipN);
+    const clip = svgEl('clipPath', { id: clipId });
+    clip.appendChild(svgEl('rect', { x: x0, y: y0, width: CELL, height: CELL }));
+    art.appendChild(clip);
+    art.appendChild(svgEl('circle', { cx, cy, r: R + SIDEWALK_EXTRA * 0.6, fill: SIDEWALK_COLOR, 'clip-path': `url(#${clipId})` }));
     art.appendChild(svgEl('circle', { cx, cy, r: R, fill: ROAD_COLOR }));
     ['N', 'S', 'E', 'W'].forEach(d => {                                  // the arms run on into the ring
       if (!on[d]) return;
@@ -2865,6 +2912,10 @@
   // coordinate space, so a dragged label can follow the pointer
   // exactly regardless of how the SVG is scaled on the page.
   function screenToSvgPoint(clientX, clientY) {
+    if (cam && cam.shift && cam.want) {          // mid camera shift: worked out from the view itself (getScreenCTM may not see CSS transforms)
+      const r = viewRect(), g = cam.want;
+      return { x: g.x0 + (clientX - r.left - g.ox) / g.s, y: g.y0 + (clientY - r.top - g.oy) / g.s };
+    }
     const pt = svg.createSVGPoint();
     pt.x = clientX; pt.y = clientY;
     const ctm = svg.getScreenCTM();
@@ -2884,10 +2935,68 @@
          a moment so a second one can join without painting a road; with
          Path or Pin a one-finger drag pans while zoomed in. */
   var mapView = null;
+  /* ── The camera shift ──
+     Moving the view without zooming (the camera following the car, a pan)
+     used to set a new viewBox every frame, and a new viewBox repaints the
+     whole map. Now the map is drawn once over a bigger area (twice the view
+     each way), and the view is moved with a CSS transform on the SVGs, which
+     the browser does without repainting anything. When the view gets near
+     the edge of that area, the area is drawn again around it (every couple
+     of seconds while driving). A moment after the view stops moving, it goes
+     back to an exact viewBox with no transform, so a still map is exactly as
+     before. A zoom, a resize or full screen always sets the view exactly. */
+  var cam = { shift: false, k: 2, tx: 0, ty: 0, want: null, last: null, timer: 0, wrapOverflow: null };
+  // the map's box on the screen as laid out, without the shift's transform
+  function viewRect() {
+    const r = svg.getBoundingClientRect();
+    if (!cam || !cam.shift) return r;
+    const left = r.left - cam.tx, top = r.top - cam.ty, width = r.width / cam.k, height = r.height / cam.k;
+    return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top };
+  }
+  function endShift() {
+    if (!cam.shift) return;
+    cam.shift = false; cam.tx = cam.ty = 0;
+    camBox.style.transform = ''; camBox.style.willChange = '';
+    const par = camBox.parentNode;
+    if (par && cam.wrapOverflow !== null) { par.style.overflow = cam.wrapOverflow; cam.wrapOverflow = null; }
+  }
+  // the view's window x0 y0 w h (map units), in a box bw × bh (px): set it exactly, or by a shift
+  function setView(x0, y0, w, h, bw, bh, shiftOk) {
+    const s = Math.min(bw / w, bh / h), ox = (bw - w * s) / 2, oy = (bh - h * s) / 2;
+    const want = { x0, y0, w, h, s, ox, oy };
+    clearTimeout(cam.timer);
+    if (!shiftOk) {
+      endShift();
+      cam.want = want;
+      svg.setAttribute('viewBox', `${x0.toFixed(2)} ${y0.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
+      return;
+    }
+    const k = cam.k, ew = w * k, eh = h * k, edge = 0.04;
+    let e = cam.shift && cam.area;
+    const fx = e ? (x0 - e.x0) / (ew - w) : 0.5, fy = e ? (y0 - e.y0) / (eh - h) : 0.5;
+    if (!e || fx < edge || fx > 1 - edge || fy < edge || fy > 1 - edge) {
+      // (re)draw the bigger area, centred on the view
+      e = cam.area = { x0: x0 + w / 2 - ew / 2, y0: y0 + h / 2 - eh / 2 };
+      svg.setAttribute('viewBox', `${e.x0.toFixed(2)} ${e.y0.toFixed(2)} ${ew.toFixed(2)} ${eh.toFixed(2)}`);
+      if (!cam.shift) {
+        cam.shift = true;
+        camBox.style.willChange = 'transform';
+        const par = camBox.parentNode;
+        if (par) { cam.wrapOverflow = par.style.overflow; par.style.overflow = 'hidden'; }   // the bigger drawing stays inside the map's frame
+      }
+    }
+    // after scale(k) about the top left corner, the view's corner must land on the box's
+    cam.tx = ox - k * ox - (x0 - e.x0) * s;
+    cam.ty = oy - k * oy - (y0 - e.y0) * s;
+    camBox.style.transform = `translate(${cam.tx.toFixed(2)}px, ${cam.ty.toFixed(2)}px) scale(${k})`;
+    cam.want = want;
+    // a moment after it stops moving: back to an exact view
+    cam.timer = setTimeout(() => { if (!cam.shift || !cam.want) return; const g = cam.want, r = viewRect(); setView(g.x0, g.y0, g.w, g.h, r.width, r.height, false); syncOverlay(); }, 350);
+  }
   const ZOOM_MAX = 6, TOUCH_HOLD = 120;
   function viewSize(z) {
     const W = COLS * CELL, H = ROWS * CELL, full = document.body.classList.contains('map-full');
-    const r = svg.getBoundingClientRect();
+    const r = viewRect();
     const ew = r.width || W, eh = full ? (r.height || H) : ew * H / W;
     const ppu = Math.min(ew / W, eh / H) * z;     // screen pixels per map unit
     return { w: ew / ppu, h: eh / ppu, ppu, W, H };
@@ -2901,7 +3010,12 @@
     if (v.cx == null) { v.cx = W / 2; v.cy = H / 2; }
     v.cx = w >= W ? W / 2 : Math.max(w / 2, Math.min(W - w / 2, v.cx));
     v.cy = h >= H ? H / 2 : Math.max(h / 2, Math.min(H - h / 2, v.cy));
-    svg.setAttribute('viewBox', `${(v.cx - w / 2).toFixed(2)} ${(v.cy - h / 2).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)}`);
+    // only moved (same zoom, same box, still zoomed in): a camera shift; anything else: exactly
+    const r = viewRect(), L = cam.last;
+    const moveOnly = !classicRender && !!L && v.z > 1.001 && L.full === full && Math.abs(L.w - w) < 1e-6 && Math.abs(L.h - h) < 1e-6 &&
+      Math.abs(L.bw - r.width) < 0.5 && Math.abs(L.bh - r.height) < 0.5;
+    cam.last = { w, h, bw: r.width, bh: r.height, full };
+    setView(v.cx - w / 2, v.cy - h / 2, w, h, r.width, r.height, moveOnly);
     svg.classList.toggle('zoomed', v.z > 1.001 || full);
     if (typeof syncOverlay === 'function') syncOverlay();
     const pct = UI('zoomPct'); if (pct) pct.textContent = Math.round(v.z * 100) + '%';
@@ -2913,13 +3027,13 @@
   // zoom to z keeping map point pt under the screen point (clientX, clientY)
   function zoomAt(pt, clientX, clientY, z) {
     z = Math.max(1, Math.min(ZOOM_MAX, z));
-    const r = svg.getBoundingClientRect(), { w, h } = viewSize(z);
+    const r = viewRect(), { w, h } = viewSize(z);
     const fx = r.width ? (clientX - r.left) / r.width : 0.5, fy = r.height ? (clientY - r.top) / r.height : 0.5;
     mapView.z = z; mapView.cx = pt.x - fx * w + w / 2; mapView.cy = pt.y - fy * h + h / 2;
     applyMapView();
   }
   function zoomCentre(f) {
-    const r = svg.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const r = viewRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     zoomAt(screenToSvgPoint(x, y), x, y, mapView.z * f);
   }
   function panBy(dxPx, dyPx) {
@@ -4238,6 +4352,33 @@
   // Fine samples along the trip, 90° turns rounded into arcs of radius CELL/2
   // (the same curve the roads and tracks are drawn with), shifted sideways by
   // `lane`. Each sample remembers which square its centre line passes through.
+  // round a roundabout or cul-de-sac: the kind of ring at a square (or null), the radius cars drive
+  // round it at, and where a car peels off it into a parking space at S (facing `nose`)
+  function ringKindAt(r, c) {
+    if (!inGrid(r, c) || grid[r][c].kind !== 'special') return null;
+    const sp = grid[r][c].special;
+    return sp === 'roundabout' || sp === 'culdesac' ? sp : null;
+  }
+  const ringLaneR = kind => kind === 'roundabout' ? (RB_OUT + RB_ISLAND) / 2 + 1 : Math.max(9, CDS_R - 8);
+  // how far before (and after) an arm a car joins (and leaves) the ring, as an angle (see ringPath)
+  const ringJoinA = (kind, lane) => kind === 'culdesac' ? Math.PI / 2 - 0.25 : Math.asin(Math.min(0.9, Math.abs(lane == null ? CAR_LANE : lane) / ringLaneR(kind))) + 0.35;
+  function ringPeelT(C, kind, S, nose) {
+    // the point (going anticlockwise) from which the gentlest curve leads into the space
+    const Rl = ringLaneR(kind), tS = Math.atan2(S.y - C.y, S.x - C.x);
+    const ang = (ax, ay, bx, by) => Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by));
+    let best = tS + 0.9, bestScore = Infinity;
+    for (let d = 0.1; d <= 2.6; d += 0.05) {
+      const t = tS + d, B = { x: C.x + Rl * Math.cos(t), y: C.y + Rl * Math.sin(t) }, tx = Math.sin(t), ty = -Math.cos(t);
+      const vx = S.x - B.x, vy = S.y - B.y;
+      const sc = ang(tx, ty, vx, vy) + ang(vx, vy, nose.x, nose.y) + d * 0.15;
+      if (sc < bestScore) { bestScore = sc; best = t; }
+    }
+    return best;
+  }
+  // a point on the ring round square C (its island's middle) at angle t, to start a route from
+  const ringStartPt = (C, kind, t) => ({ x: C.x + ringLaneR(kind) * Math.cos(t), y: C.y + ringLaneR(kind) * Math.sin(t), ringT: t });
+  const ringAtPt = P => ringKindAt(Math.floor(P.y / CELL), Math.floor(P.x / CELL));
+
   function tripSamples(pts, hidden, lane, taper) {
     const R = CELL / 2, raw = [];
     const unit = (a, b) => { const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / l, y: (b.y - a.y) / l, l }; };
@@ -4266,40 +4407,59 @@
     };
     const ring = pts.map((p, k) => ringAt(p, k));
     ring.forEach((g, k) => { if (g) { curved[k] = false; uturn[k] = false; } });
-    const ringPath = (C, ua, ub, kind) => {                     // lane positions (already offset), from the square's edge in to its edge out
-      const L = lane, Rl = kind === 'roundabout' ? (RB_OUT + RB_ISLAND) / 2 + 1 : Math.max(9, CDS_R - 8), out = [];
+    // lane positions (already offset) round the ring: in from the square's edge (or from a point
+    // already on the ring, opt.startT), out to an edge (or off the ring into a parking space, opt.stall)
+    const ringPath = (C, ua, ub, kind, opt) => {
+      opt = opt || {};
+      const L = lane, Rl = ringLaneR(kind), out = [];
       const dl = Math.asin(Math.min(0.9, Math.abs(L) / Rl));
       const ta = Math.atan2(ua.y, ua.x), tb = Math.atan2(ub.y, ub.x);
-      let t1 = ta - dl - 0.35, t2 = tb + dl + 0.35, D = t1 - t2;
-      while (D < 0.2) D += 2 * Math.PI;
-      while (D > 2 * Math.PI + 0.2) D -= 2 * Math.PI;
-      const E0 = { x: C.x + ua.x * R - ua.y * L * -1 * -1 + 0, y: 0 };
-      const hin = { x: -ua.x, y: -ua.y }, rin = { x: -hin.y, y: hin.x };
-      const A0 = { x: C.x + ua.x * R + rin.x * L, y: C.y + ua.y * R + rin.y * L };
-      const A1 = { x: C.x + Rl * Math.cos(t1), y: C.y + Rl * Math.sin(t1) }, tA = { x: Math.sin(t1), y: -Math.cos(t1) };
-      const rout = { x: -ub.y, y: ub.x };
-      const B1 = { x: C.x + ub.x * R + rout.x * L, y: C.y + ub.y * R + rout.y * L };
-      const t2b = t1 - D, B0 = { x: C.x + Rl * Math.cos(t2b), y: C.y + Rl * Math.sin(t2b) }, tB = { x: Math.sin(t2b), y: -Math.cos(t2b) };
+      // a roundabout's island turns cars aside as they come in; a cul-de-sac's turning space is
+      // joined almost head on, so the car drifts out to the circle and on round without a wobble
+      const cds = kind === 'culdesac', jIn = ringJoinA(kind, L);
+      const t1 = opt.startT != null ? opt.startT : ta - jIn;
+      const norm = D => { while (D < 0.2) D += 2 * Math.PI; while (D > 2 * Math.PI + 0.2) D -= 2 * Math.PI; return D; };
+      const D = norm(t1 - (opt.stall ? ringPeelT(C, kind, opt.stall.S, opt.stall.nose) : tb + jIn)) + 2 * Math.PI * (opt.loops || 0);
       const bz = (P0, P1, P2, P3) => {
         const n = Math.max(4, Math.ceil(Math.hypot(P3.x - P0.x, P3.y - P0.y) / 2));
         for (let j = 1; j <= n; j++) { const t = j / n, u = 1 - t; out.push({ x: u * u * u * P0.x + 3 * u * u * t * P1.x + 3 * u * t * t * P2.x + t * t * t * P3.x, y: u * u * u * P0.y + 3 * u * u * t * P1.y + 3 * u * t * t * P2.y + t * t * t * P3.y }); }
       };
       const k = 7;
-      bz(A0, { x: A0.x + hin.x * k, y: A0.y + hin.y * k }, { x: A1.x - tA.x * k, y: A1.y - tA.y * k }, A1);
-      const n = Math.max(2, Math.ceil(D * Rl / 2));
-      for (let j = 1; j <= n; j++) { const th = t1 - D * j / n; out.push({ x: C.x + Rl * Math.cos(th), y: C.y + Rl * Math.sin(th), mid: j === Math.round(n / 2) }); }
-      bz(B0, { x: B0.x + tB.x * k, y: B0.y + tB.y * k }, { x: B1.x - ub.x * k, y: B1.y - ub.y * k }, B1);
-      void E0;
+      if (opt.startT == null) {
+        const hin = { x: -ua.x, y: -ua.y }, rin = { x: -hin.y, y: hin.x };
+        const A0 = { x: C.x + ua.x * R + rin.x * L, y: C.y + ua.y * R + rin.y * L };
+        const A1 = { x: C.x + Rl * Math.cos(t1), y: C.y + Rl * Math.sin(t1) }, tA = { x: Math.sin(t1), y: -Math.cos(t1) };
+        const kA = cds ? Math.hypot(A1.x - A0.x, A1.y - A0.y) * 0.4 : k;
+        bz(A0, { x: A0.x + hin.x * kA, y: A0.y + hin.y * kA }, { x: A1.x - tA.x * kA, y: A1.y - tA.y * kA }, A1);
+      }
+      const n = Math.max(2, Math.ceil(D * Rl / 2)), lap = 2 * Math.PI * (opt.loops || 0);
+      const midJ = Math.round(n * (lap + (D - lap) / 2) / D);         // (the middle of the last time round)
+      for (let j = opt.startT == null ? 1 : 0; j <= n; j++) {
+        const th = t1 - D * j / n;
+        out.push({ x: C.x + Rl * Math.cos(th), y: C.y + Rl * Math.sin(th), mid: opt.stall ? j === n : j === midJ });
+      }
+      const t2b = t1 - D, B0 = { x: C.x + Rl * Math.cos(t2b), y: C.y + Rl * Math.sin(t2b) }, tB = { x: Math.sin(t2b), y: -Math.cos(t2b) };
+      if (opt.stall) {                                          // off the ring, nose first into the space
+        const S = opt.stall.S, nz = opt.stall.nose, d = Math.hypot(S.x - B0.x, S.y - B0.y) * 0.42;
+        bz(B0, { x: B0.x + tB.x * d, y: B0.y + tB.y * d }, { x: S.x - nz.x * d, y: S.y - nz.y * d }, S);
+      } else {
+        const rout = { x: -ub.y, y: ub.x };
+        const B1 = { x: C.x + ub.x * R + rout.x * L, y: C.y + ub.y * R + rout.y * L };
+        const kB = cds ? Math.hypot(B1.x - B0.x, B1.y - B0.y) * 0.4 : k;
+        bz(B0, { x: B0.x + tB.x * kB, y: B0.y + tB.y * kB }, { x: B1.x - ub.x * kB, y: B1.y - ub.y * kB }, B1);
+      }
       return out;
     };
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1], u = unit(a, b);
       const s0 = (curved[i] || ring[i]) ? R : 0, s1 = u.l - ((curved[i + 1] || ring[i + 1]) ? R : 0);
       if (i > 0 && !curved[i] && !ring[i]) vRaw[i] = raw.length;
-      for (let t = s0; t <= s1; t += 2) push(a.x + u.x * t, a.y + u.y * t, !!hidden[i + 1], t === s0 && uturn[i]);
+      const onRing = (a.ringT != null && ring[i + 1]) || (ring[i] && b.stallNose);   // (that stretch is drawn by the ring)
+      if (!onRing) for (let t = s0; t <= s1; t += 2) push(a.x + u.x * t, a.y + u.y * t, !!hidden[i + 1], t === s0 && uturn[i]);
       if (ring[i + 1]) {
-        const ub = unit(b, pts[i + 2]);
-        ringPath(b, { x: -u.x, y: -u.y }, ub, ring[i + 1]).forEach(q => { if (q.mid) vRaw[i + 1] = raw.length; raw.push({ x: q.x, y: q.y, hid: false, abs: true }); });
+        const nx = pts[i + 2], ub = unit(b, nx);
+        const opt = { startT: a.ringT != null ? a.ringT : null, stall: nx.stallNose ? { S: nx, nose: nx.stallNose } : null, loops: b.loops || 0 };
+        ringPath(b, { x: -u.x, y: -u.y }, ub, ring[i + 1], opt).forEach(q => { if (q.mid) vRaw[i + 1] = raw.length; raw.push({ x: q.x, y: q.y, hid: false, abs: true }); });
         if (vRaw[i + 1] == null) vRaw[i + 1] = raw.length - 1;
       }
       if (curved[i + 1]) {
@@ -4320,8 +4480,41 @@
     const rs = [0];
     for (let i = 1; i < raw.length; i++) rs.push(rs[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
     const rTot = rs[rs.length - 1];
-    const laneAt = i => lane * Math.min(1, taper && taper.start ? rs[i] / 24 : 1, taper && taper.end ? (rTot - rs[i]) / 24 : 1);
+    // road ramps: in a ramp mouth the lanes spread out to either side of the hatched island, and
+    // ease back in over the interchange (straight across one, they stay spread)
+    const flare = new Float64Array(raw.length);
+    if (lane === CAR_LANE) {
+      const cross = [];                                                  // where the route passes between a mouth and the highway
+      for (let i = 1; i < raw.length; i++) {
+        if (raw[i].abs || raw[i - 1].abs || raw[i].hid) continue;
+        const r0 = Math.floor(raw[i - 1].y / CELL), c0 = Math.floor(raw[i - 1].x / CELL), r1 = Math.floor(raw[i].y / CELL), c1 = Math.floor(raw[i].x / CELL);
+        if (r0 === r1 && c0 === c1) continue;
+        const d0 = rampFlareDir(r0, c0), d1 = rampFlareDir(r1, c1);
+        if (d0 && r0 + DIRVEC[d0][0] === r1 && c0 + DIRVEC[d0][1] === c1) cross.push({ s: rs[i], mouth: [r0, c0], hw: [r1, c1], into: true });
+        else if (d1 && r1 + DIRVEC[d1][0] === r0 && c1 + DIRVEC[d1][1] === c0) cross.push({ s: rs[i], mouth: [r1, c1], hw: [r0, c0], into: false });
+      }
+      if (cross.length) {
+        const ss = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x), W = rampLaneAt(0) - ARM_W / 4;
+        for (let i = 0; i < raw.length; i++) {
+          if (raw[i].abs) continue;
+          const r = Math.floor(raw[i].y / CELL), c = Math.floor(raw[i].x / CELL);
+          let ex = 0;
+          cross.forEach((x, k) => {
+            const e = Math.abs(rs[i] - x.s);
+            if (r === x.mouth[0] && c === x.mouth[1]) ex = Math.max(ex, rampLaneAt(e) - ARM_W / 4);
+            else if (r === x.hw[0] && c === x.hw[1]) {
+              const y = cross[x.into ? k + 1 : k - 1];                   // straight across: on into the mouth on the far side
+              if (y && y.into !== x.into && y.hw[0] === r && y.hw[1] === c && Math.abs(y.s - x.s) < CELL + 6) ex = Math.max(ex, W);
+              else ex = Math.max(ex, W * (1 - ss(e / 36)));
+            }
+          });
+          flare[i] = ex;
+        }
+      }
+    }
+    const laneAt = i => (lane + flare[i]) * Math.min(1, taper && taper.start ? rs[i] / 24 : 1, taper && taper.end ? (rTot - rs[i]) / 24 : 1);
     const out = [], rawOut = [], utIdx = [];
+    const nearRing = i => { for (let d = -2; d <= 2; d++) { const q = raw[i + d]; if (q && q.abs) return true; } return false; };
     for (let i = 0; i < raw.length; i++) {
       rawOut[i] = out.length;
       const ln = laneAt(i);
@@ -4339,19 +4532,35 @@
         utIdx.push([first, out.length - 1]);
         continue;
       }
-      const p = raw[Math.max(0, i - 1)], n = raw[Math.min(raw.length - 1, i + 1)];
+      let pi = i - 1, ni = i + 1;
+      while (pi > 0 && Math.hypot(raw[pi].x - raw[i].x, raw[pi].y - raw[i].y) < 0.3) pi--;
+      while (ni < raw.length - 1 && Math.hypot(raw[ni].x - raw[i].x, raw[ni].y - raw[i].y) < 0.3) ni++;
+      let p = raw[Math.max(0, pi)], n = raw[Math.min(raw.length - 1, ni)];
+      // where the route doubles back (a U-turn), the points either side lie the same way: keep to the side it came from
+      const bx = raw[i].x - p.x, by = raw[i].y - p.y, fx = n.x - raw[i].x, fy = n.y - raw[i].y;
+      if (bx * fx + by * fy < 0 && Math.hypot(bx, by) > 0.01) n = raw[i];
       const l = Math.hypot(n.x - p.x, n.y - p.y) || 1, hx = (n.x - p.x) / l, hy = (n.y - p.y) / l;
       const lo = raw[i].abs ? 0 : ln;                       // (round a roundabout: already in lane)
       if (!raw[i].abs && ((i > 0 && raw[i - 1].abs) || (i < raw.length - 1 && raw[i + 1].abs))) {   // next to the ring: heading from the straight side only
         const pp = i > 0 && !raw[i - 1].abs ? raw[i - 1] : raw[i], nn = i < raw.length - 1 && !raw[i + 1].abs ? raw[i + 1] : raw[i];
         const l2 = Math.hypot(nn.x - pp.x, nn.y - pp.y);
         if (l2 > 0.01) { const gx = (nn.x - pp.x) / l2, gy = (nn.y - pp.y) / l2;
-          out.push({ x: raw[i].x - gy * ln, y: raw[i].y + gx * ln, hx: gx, hy: gy, hid: raw[i].hid, r: Math.floor(raw[i].y / CELL), c: Math.floor(raw[i].x / CELL) }); continue; }
+          out.push({ x: raw[i].x - gy * ln, y: raw[i].y + gx * ln, hx: gx, hy: gy, hid: raw[i].hid, r: Math.floor(raw[i].y / CELL), c: Math.floor(raw[i].x / CELL), ring: true }); continue; }
       }
       out.push({ x: raw[i].x - hy * lo, y: raw[i].y + hx * lo, hx, hy, hid: raw[i].hid,
-                 r: Math.floor(raw[i].y / CELL), c: Math.floor(raw[i].x / CELL) });
+                 r: Math.floor(raw[i].y / CELL), c: Math.floor(raw[i].x / CELL), ring: !!raw[i].abs || nearRing(i) || flare[i] > 0 || flare[Math.max(0, i - 2)] > 0 || flare[Math.min(raw.length - 1, i + 2)] > 0 });
     }
     let acc = 0;
+    // where the ring's own lane points meet the straight's centre-line ones, take the heading from
+    // the points as placed (from the raw points it snapped by ~60° at every roundabout/cul-de-sac edge)
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].ut || !out[i].ring) continue;
+      let j = i - 1, k = i + 1;
+      while (j >= 0 && Math.hypot(out[j].x - out[i].x, out[j].y - out[i].y) < 0.3) j--;
+      while (k < out.length && Math.hypot(out[k].x - out[i].x, out[k].y - out[i].y) < 0.3) k++;
+      const P = j >= 0 ? out[j] : out[i], N = k < out.length ? out[k] : out[i], l = Math.hypot(N.x - P.x, N.y - P.y);
+      if (l > 0.05) { out[i].hx = (N.x - P.x) / l; out[i].hy = (N.y - P.y) / l; }
+    }
     out.forEach((q, i) => { if (i) acc += Math.hypot(q.x - out[i - 1].x, q.y - out[i - 1].y); q.s = acc; });
     out.vertexS = vRaw.map(ri => out[Math.min(out.length - 1, rawOut[Math.min(raw.length - 1, ri)])].s);
     out.uturns = utIdx.map(([a, b]) => ({ s0: out[a].s, s1: out[b].s }));
@@ -4522,8 +4731,35 @@
      (svg.querySelector('#signalLayer'), svg.insertBefore(x, thatLayer)) still
      works: those two calls on the map SVG also reach into the overlay. */
   var trafficSvg = null, topSvg = null, overlayKey = '', mirrorKey = '';   // (var: the map is first built before this line runs)
+  /* Rendering style. 'fast' (the default): the traffic overlay above, and the camera shift
+     (panning and following a car slide the drawn map instead of redrawing it every frame).
+     'classic': the old way: everything that moves is drawn in the map SVG itself, under the
+     labels, and every pan sets the map's viewBox again. Set with HouseCity.setRenderStyle(), or
+     window.HouseCityConfig.render ('fast' | 'classic' | 'auto' = as the person last chose). */
+  var classicRender = (() => {
+    if (CITY_CFG.render === 'classic' || CITY_CFG.render === 'fast') return CITY_CFG.render === 'classic';
+    try { return localStorage.getItem('city-playground-render') === 'classic'; } catch (e) { return false; }
+  })();
+  const layerHost = () => classicRender ? svg : trafficSvg;
+  function setRenderStyle(style) {
+    const classic = style === 'classic';
+    if (CITY_CFG.render == null || CITY_CFG.render === 'auto') { try { localStorage.setItem('city-playground-render', classic ? 'classic' : 'fast'); } catch (e) { /* ignore */ } }
+    if (classic === classicRender) return;
+    classicRender = classic;
+    // take the moving layers down; they are built again in the new place (the traffic starts afresh)
+    const was = trafficOn;
+    if (was) setTraffic(false);
+    [trailLayer, shipLayer, bridgeLayer, vehLayer, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer, shadeLayer].forEach(l => { if (l) l.remove(); });
+    ['#tunnelCarClip', '#carDefs'].forEach(sel => { const el = Element.prototype.querySelector.call(svg, sel); if (el) el.remove(); });
+    removeOverlay();
+    if (cam) { clearTimeout(cam.timer); cam.last = null; }
+    applyMapView();
+    if (was) setTraffic(true);
+  }
+  const getRenderStyle = () => classicRender ? 'classic' : 'fast';
   const MIRRORED = ['labelLayer', 'pathLayer'];
   function ensureOverlay() {
+    if (classicRender) { if (trafficSvg) removeOverlay(); return; }
     if (trafficSvg && trafficSvg.isConnected && trafficSvg.parentNode === svg.parentNode) return;
     removeOverlay();
     const mk = id => {
@@ -4552,8 +4788,9 @@
   // keep the overlays exactly over the map: same box, same viewBox; and the mirrored layers mirrored
   function syncOverlay() {
     if (!trafficSvg || !trafficSvg.isConnected) return;
-    const par = svg.parentNode, r = svg.getBoundingClientRect(), pr = par.getBoundingClientRect();
-    const box = [r.left - pr.left - par.clientLeft, r.top - pr.top - par.clientTop, r.width, r.height].map(n => n.toFixed(2)).join(' ');
+    // the overlays sit in the camera box with the map, at its top left corner, the map's size (as laid out)
+    const r = viewRect();
+    const box = [0, 0, r.width, r.height].map(n => n.toFixed(2)).join(' ');
     const vb = svg.getAttribute('viewBox') || '', key = box + '|' + vb;
     if (key !== overlayKey) {
       overlayKey = key;
@@ -4592,8 +4829,9 @@
     if (airLayer && airLayer.isConnected && vehLayer && vehLayer.isConnected && sigLayer && sigLayer.isConnected && shipLayer && shipLayer.isConnected && footLayer && footLayer.isConnected && deckVehLayer && deckVehLayer.isConnected && pedLayer && pedLayer.isConnected) return;
     // the map was rebuilt (resize, open file…): everything moving goes with it
     vehicles = []; signals = []; netSig = ''; peds = []; pedSigs = [];
-    let defs = trafficSvg.querySelector('#carDefs');
-    if (!defs) { defs = svgEl('defs', { id: 'carDefs' }); trafficSvg.insertBefore(defs, trafficSvg.firstChild); }
+    const host = layerHost();
+    let defs = Element.prototype.querySelector.call(host, '#carDefs');
+    if (!defs) { defs = svgEl('defs', { id: 'carDefs' }); host.insertBefore(defs, host.firstChild); }
     defs.innerHTML = '';
     const clip = svgEl('clipPath', { id: 'carClip' });
     clip.appendChild(svgEl('rect', { x: 0, y: 0, width: COLS * CELL, height: ROWS * CELL }));
@@ -4612,8 +4850,13 @@
     tunnelClip.appendChild(tunnelVehLayer);
     pedLayer = svgEl('g', { id: 'pedLayer', 'clip-path': 'url(#carClip)' });
     airLayer = svgEl('g', { id: 'airLayer', 'clip-path': 'url(#carClip)' }); planes = [];
-    // in the traffic overlay, over the whole map (the labels and the route are mirrored above it)
-    [trailLayer, shipLayer, bridgeLayer, vehLayer, tunnelClip, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => { l.style.pointerEvents = 'none'; trafficSvg.appendChild(l); });
+    // in the traffic overlay, over the whole map (the labels and the route are mirrored above it);
+    // classic rendering: in the map itself, under the labels and the route
+    const under = classicRender ? (qsMain('#labelLayer') || qsMain('#pathLayer')) : null;
+    [trailLayer, shipLayer, bridgeLayer, vehLayer, tunnelClip, footLayer, deckVehLayer, pedLayer, sigLayer, airLayer].forEach(l => {
+      l.style.pointerEvents = 'none';
+      if (under) under.parentNode.insertBefore(l, under); else host.appendChild(l);
+    });
     buildTunnelMask();
     drawPortalShades();
   }
@@ -4622,7 +4865,7 @@
   let shadeLayer = null;
   function drawPortalShades() {
     if (!shadeLayer) shadeLayer = svgEl('g', { id: 'portalShadeLayer', 'pointer-events': 'none' });
-    const after = trafficSvg && trafficSvg.querySelector('#tunnelCarClip');
+    const after = layerHost() && Element.prototype.querySelector.call(layerHost(), '#tunnelCarClip');
     if (after) { if (after.nextSibling !== shadeLayer) after.parentNode.insertBefore(shadeLayer, after.nextSibling); }
     else if (!shadeLayer.isConnected) { const b = qsMain('#labelLayer') || qsMain('#pathLayer'); if (b) b.parentNode.insertBefore(shadeLayer, b); else svg.appendChild(shadeLayer); }
     shadeLayer.innerHTML = '';
@@ -4642,7 +4885,7 @@
   // underground between each pair of tunnel portals.
   const PORTAL_OFF = CELL / 2 - 7;               // the portal face, past the tunnel square's centre (the portal is at the far end of the square)
   function buildTunnelMask() {
-    const defs = trafficSvg && trafficSvg.querySelector('#carDefs');
+    const defs = layerHost() && Element.prototype.querySelector.call(layerHost(), '#carDefs');
     if (!defs) return;
     let m = defs.querySelector('#tunnelMask');
     if (!m) { m = svgEl('mask', { id: 'tunnelMask', maskUnits: 'userSpaceOnUse', x: -CELL, y: -CELL, width: (COLS + 2) * CELL, height: (ROWS + 2) * CELL }); defs.appendChild(m); }
@@ -4903,9 +5146,11 @@
     if (!stall) return false;
     const n = stall.nose, din = { x: n.y, y: -n.x };            // heading with the driveway on the right
     const C = cellCenter(to.nrc[0], to.nrc[1]);
-    const pts = [{ x: C.x - din.x * CELL / 2, y: C.y - din.y * CELL / 2 }, C], hidden = [false, false];
+    const rk = ringAtPt(C);
+    const pts = [rk ? ringStartPt(C, rk, ringPeelT(C, rk, stall.S, stall.nose) + 0.8) : { x: C.x - din.x * CELL / 2, y: C.y - din.y * CELL / 2 }, C], hidden = [false, false];
     stall.din = din; stall.C = C; stall.cIdx = 1;
-    approachPts(C, din, stall).forEach(q => { pts.push(q); hidden.push(false); });
+    if (rk) { pts.push({ x: stall.S.x, y: stall.S.y, stallNose: stall.nose }); hidden.push(false); }
+    else approachPts(C, din, stall).forEach(q => { pts.push(q); hidden.push(false); });
     const sm = tripSamples(pts, hidden, CAR_LANE, { end: true }), total = sm[sm.length - 1].s;
     if (tooClose(stall.S.x, stall.S.y, CAR_LEN * 0.9)) { releaseStallOf(stall, token); return false; }
     const { parts, speed, patience } = vehicleParts(kind);
@@ -5076,7 +5321,8 @@
     if (stall) {
       const C = pts[pts.length - 1], P = pts[pts.length - 2] || C, l = Math.hypot(C.x - P.x, C.y - P.y) || 1;
       stall.din = { x: (C.x - P.x) / l, y: (C.y - P.y) / l }; stall.C = C; stall.cIdx = pts.length - 1;
-      approachPts(C, stall.din, stall).forEach(q => { pts.push(q); hidden.push(false); });
+      if (ringAtPt(C)) { pts.push({ x: stall.S.x, y: stall.S.y, stallNose: stall.nose }); hidden.push(false); }   // round the ring and off it into the space
+      else approachPts(C, stall.din, stall).forEach(q => { pts.push(q); hidden.push(false); });
     } else { pts.push(endpointOuter(to)); hidden.push(false); }
     return { pts, hidden };
   }
@@ -5095,10 +5341,12 @@
     const keys = [target], tun = [];
     while (keys[0] !== node) { tun.unshift(!!prevTunnel[keys[0]]); keys.unshift(prev[keys[0]]); }
     tun.unshift(false);
-    const P0 = { x: C.x - din.x * CELL / 2, y: C.y - din.y * CELL / 2 };
+    const rk = ringAtPt(C), here = rk && v.sm ? sampleAt(v.sm, v.s) : null;
+    const P0 = here ? ringStartPt(C, rk, Math.atan2(here.y - C.y, here.x - C.x))      // on a ring: on round it from where the car is
+                    : { x: C.x - din.x * CELL / 2, y: C.y - din.y * CELL / 2 };
     const { pts, hidden } = drivePts([P0], [false], keys, tun, to, stall);
     const sm = tripSamples(pts, hidden, CAR_LANE, stall ? { end: true } : undefined);
-    v.sm = sm; v.s = sm.vertexS[1];
+    v.sm = sm; v.s = here ? 0 : sm.vertexS[1];
     v.trip = { from: { kind: 'point' }, to, keys, tun, pts, hidden, pIdx: keys.map((_, i) => i + 1) };
     v.stops = roadStops(sm, v.half); v.stopIdx = 0;
     v.fadeIn = false; v.fadeOut = !stall && to.kind === 'outlet';
@@ -6306,7 +6554,7 @@
   function buildBridgeOverlay() {
     if (!bridgeLayer) return;
     bridgeLayer.innerHTML = '';
-    const defs = trafficSvg.querySelector('#carDefs');
+    const defs = Element.prototype.querySelector.call(layerHost(), '#carDefs');
     defs.querySelectorAll('[data-bclip]').forEach(n => n.remove());
     if (footLayer) footLayer.innerHTML = '';
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -7765,7 +8013,7 @@
 
   window.HouseCity = {
     config: CITY_CFG, loadCity, validateCity, serializeCity: typeof serializeCity === 'function' ? serializeCity : null,
-    setTraffic, applyMapView, resetMapView, clearAllPaths, drawPathVisual,
+    setTraffic, applyMapView, resetMapView, clearAllPaths, drawPathVisual, setRenderStyle, getRenderStyle,
     setStreetNamer(fn) { streetNamer = fn || defaultStreetNamer; drawStreetNames(); },
     parkingSides, streetName, setStreetNames, redrawStreetNames: drawStreetNames, inFull: streetNameInFull,
     STREET_NAMES, AVENUE_NAMES,
