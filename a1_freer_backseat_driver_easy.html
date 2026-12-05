@@ -2445,6 +2445,156 @@
     renderPark();
   }
 
+
+  /* ═══════ 🧭 the view while driving ═══════
+     North up (the map stays still, the car turns) or car up (the car stays pointing up the
+     screen and the map turns round it), and, if chosen, a little zoom out the faster the car
+     goes. The map turns in a box round the engine's camera (#mapRotor): it is drawn bigger
+     (zoomed out by ROT_K) and scaled back up, so the turned square still fills the frame.
+     The places' pictures turn back the other way, so they stay upright. */
+  const ROT_K = Math.SQRT2 + 0.01, SPEED_ZOOM = 0.45;     // at top speed: 1 / (1 + 0.45) of the zoom
+  const camState = { layer: null, base: null, set: null, K: 1, f: 1, ang: null, t: 0, symAng: null };
+  const wrapDeg = a => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
+  function viewTurns() {
+    const lk = typeof locked !== 'undefined' && locked;     // (a page's pilot drives: not the learner's view)
+    return opts.view === 'car' && !lk && S.role === 'driver';
+  }
+  function camera(p) {
+    const now = performance.now(), dt = camState.t ? Math.min(0.1, (now - camState.t) / 1000) : 0;
+    camState.t = now;
+    if (camState.layer !== car.layer) Object.assign(camState, { layer: car.layer, base: null, set: null, K: 1, f: 1, ang: null });
+    const rot = viewTurns(), K = rot ? ROT_K : 1;
+    // the zoom the person asked for (with + / −, or a page), as seen on the screen
+    if (camState.base == null) camState.base = mapView.z;
+    else if (camState.set != null && Math.abs(mapView.z - camState.set) > 1e-4) camState.base = mapView.z * camState.K / camState.f;
+    const want = opts.speedZoom ? 1 / (1 + SPEED_ZOOM * Math.min(1, Math.abs(car.v) / (P().vmax * 1.2))) : 1;
+    camState.f += (want - camState.f) * (dt ? Math.min(1, dt * 2.2) : 1);
+    if (Math.abs(camState.f - want) < 1e-3) camState.f = want;
+    mapView.z = camState.base * camState.f / K;
+    camState.set = mapView.z; camState.K = K;
+    // 🎢 camera inertia: the camera follows the car on a soft spring, pushed by how the car's
+    // speed and direction change (not by the speed itself). Speeding up, the car runs ahead of
+    // the middle of the view; braking, it slides back behind it; round a corner it swings out.
+    // At a steady speed it settles back in the middle.
+    const c = cameraLag(p, dt);
+    mapView.cx = c.x; mapView.cy = c.y; applyMapView();
+    turnMap(rot, p, dt, c);
+  }
+  const INERTIA = { gain: 0.3, maxShare: 0.11, w: 6, zeta: 0.75, tauV: 0.06, tauA: 0.12 };
+  function inertiaOn() {
+    const lk = typeof locked !== 'undefined' && locked;
+    return !!opts.camInertia && !lk && S.role === 'driver';
+  }
+  function cameraLag(p, dt) {
+    const L = camState.lag || (camState.lag = { pp: null, vel: { x: 0, y: 0 }, acc: { x: 0, y: 0 }, o: { x: 0, y: 0 }, ov: { x: 0, y: 0 } });
+    const on = inertiaOn();
+    const jump = !L.pp || Math.hypot(p.x - L.pp.x, p.y - L.pp.y) > CELL;
+    if (!on || jump) {                                   // off, or a jump (a new trip, a teleport): centred again
+      Object.assign(L, { pp: { x: p.x, y: p.y }, vel: { x: 0, y: 0 }, acc: { x: 0, y: 0 }, o: { x: 0, y: 0 }, ov: { x: 0, y: 0 }, primed: false });
+      return { x: p.x, y: p.y };
+    }
+    if (!dt) return { x: p.x - L.o.x, y: p.y - L.o.y };
+    // velocity and acceleration from the car's own movement, smoothed a little (frame jitter)
+    const kv = 1 - Math.exp(-dt / INERTIA.tauV), ka = 1 - Math.exp(-dt / INERTIA.tauA);
+    const vx = (p.x - L.pp.x) / dt, vy = (p.y - L.pp.y) / dt;
+    L.pp = { x: p.x, y: p.y };
+    const nvx = L.vel.x + (vx - L.vel.x) * kv, nvy = L.vel.y + (vy - L.vel.y) * kv;
+    if (L.primed) {
+      const ax = (nvx - L.vel.x) / dt, ay = (nvy - L.vel.y) / dt;
+      L.acc.x += (ax - L.acc.x) * ka; L.acc.y += (ay - L.acc.y) * ka;
+    }
+    L.vel = { x: nvx, y: nvy }; L.primed = true;
+    // where the car would sit off the middle: along its acceleration, no further than a share of the view
+    const viewW = COLS * CELL / Math.max(0.2, mapView.z), lim = viewW * INERTIA.maxShare;
+    let tx = L.acc.x * INERTIA.gain, ty = L.acc.y * INERTIA.gain;
+    const tl = Math.hypot(tx, ty);
+    if (tl > lim) { tx *= lim / tl; ty *= lim / tl; }
+    // a damped spring towards it (a touch of overshoot, as a body settling in a seat)
+    const w = INERTIA.w, z = INERTIA.zeta, h = Math.min(dt, 1 / 30);
+    for (let t = 0; t < dt - 1e-6; t += h) {
+      const s = Math.min(h, dt - t);
+      L.ov.x += (w * w * (tx - L.o.x) - 2 * z * w * L.ov.x) * s;
+      L.ov.y += (w * w * (ty - L.o.y) - 2 * z * w * L.ov.y) * s;
+      L.o.x += L.ov.x * s; L.o.y += L.ov.y * s;
+    }
+    return { x: p.x - L.o.x, y: p.y - L.o.y };
+  }
+  function turnMap(on, p, dt, c) {
+    c = c || p;
+    const camBoxEl = document.getElementById('mapCamera');
+    if (!camBoxEl) return;
+    let R = document.getElementById('mapRotor');
+    const wrapEl = camBoxEl.closest('.map-wrap') || camBoxEl.parentNode;
+    if (!on) {
+      if (R && R.style.transform) { R.style.transform = ''; wrapEl.classList.remove('map-rotating'); uprightSymbols(null); camState.ang = null; applyMapView(); }
+      return;
+    }
+    if (!R) {
+      R = document.createElement('div');
+      R.id = 'mapRotor';
+      R.style.cssText = 'position:relative;transform-origin:50% 50%;';
+      camBoxEl.parentNode.insertBefore(R, camBoxEl);
+      R.appendChild(camBoxEl);
+      if (!document.getElementById('mapRotorStyle')) {
+        const st = document.createElement('style'); st.id = 'mapRotorStyle';
+        st.textContent = '.map-wrap.map-rotating{ overflow:hidden !important; }';
+        document.head.appendChild(st);
+      }
+    }
+    wrapEl.classList.add('map-rotating');
+    const target = wrapDeg(-90 - Math.atan2(p.hy, p.hx) * 180 / Math.PI);
+    if (camState.ang == null) camState.ang = target;
+    else camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7));
+    // the car, from the middle of the view (the view stops at the edge of the map; the car doesn't)
+    const svgEl = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
+    const ew = svgEl.clientWidth || R.clientWidth, eh = document.body.classList.contains('map-full') ? (svgEl.clientHeight || ew) : ew * H / W;
+    const ppu = Math.min(ew / W, eh / H) * mapView.z;
+    const dx = (c.x - mapView.cx) * ppu, dy = (c.y - mapView.cy) * ppu;      // (the camera's point: the car, or a little off it with 🎢 inertia)
+    R.style.transform = `rotate(${camState.ang.toFixed(2)}deg) scale(${ROT_K}) translate(${(-dx).toFixed(1)}px, ${(-dy).toFixed(1)}px)`;
+    if (camState.symAng == null || Math.abs(wrapDeg(camState.ang - camState.symAng)) > 1.5) uprightSymbols(camState.ang);
+  }
+  // the places' pictures (and pins) stay upright on the screen while the map turns
+  function uprightSymbols(ang) {
+    camState.symAng = ang;
+    document.querySelectorAll('#mapSvg .building-symbol, #mapSvg .pin-symbol').forEach(t => {
+      if (ang == null) { if (t.hasAttribute('data-upright')) { t.removeAttribute('transform'); t.removeAttribute('data-upright'); } return; }
+      if (t.hasAttribute('transform') && !t.hasAttribute('data-upright')) return;      // (one that is turned for its own reasons)
+      t.setAttribute('data-upright', '1');
+      t.setAttribute('transform', `rotate(${(-ang).toFixed(1)} ${t.getAttribute('x')} ${t.getAttribute('y')})`);
+    });
+    // street names turn with their road, but never read upside down: past a quarter turn they flip round
+    document.querySelectorAll('#mapSvg .street-label text').forEach(t => {
+      if (!t.hasAttribute('data-tf')) t.setAttribute('data-tf', t.getAttribute('transform') || '');
+      const base = t.getAttribute('data-tf'), m = /rotate\((-?[\d.]+)/.exec(base), a0 = m ? +m[1] : 0;
+      const flip = ang != null && Math.abs(wrapDeg(a0 + ang)) > 95;
+      const tf = flip ? `rotate(${a0 + 180} ${t.getAttribute('x')} ${t.getAttribute('y')})` : base;
+      if ((t.getAttribute('transform') || '') !== tf) { if (tf) t.setAttribute('transform', tf); else t.removeAttribute('transform'); }
+    });
+  }
+  /* the two choices, in the ⚙️ Options drawer (kept with the other options on this device) */
+  function addViewOptions() {
+    const grid = document.querySelector('#carDrawer .opt-grid');
+    if (!grid || document.getElementById('optViewBox')) return;
+    const box = document.createElement('div');
+    box.className = 'opt-box wide'; box.id = 'optViewBox';
+    box.innerHTML = '<div class="opt-label">🧭 View</div>' +
+      '<div class="seg" id="viewSeg" role="radiogroup" aria-label="View"><button type="button" role="radio" data-view="north">🗺️ North up</button>' +
+      '<button type="button" role="radio" data-view="car">🚗 Car up (the map turns)</button></div>' +
+      '<label class="slider-row" style="cursor:pointer;"><input type="checkbox" id="optSpeedZoom" style="flex:0 0 auto;width:18px;height:18px;"> <span>🔍 Zoom out a little when going fast</span></label>' +
+      '<label class="slider-row" style="cursor:pointer;"><input type="checkbox" id="optCamInertia" style="flex:0 0 auto;width:18px;height:18px;"> <span>🎢 Camera inertia: feel the car speed up, brake and turn</span></label>' +
+      '<div class="opt-note">Car up: the car always points up the screen and the map turns round it (V).</div>';
+    grid.appendChild(box);
+    box.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => setOpt('view', b.dataset.view)));
+    box.querySelector('#optSpeedZoom').addEventListener('change', e => setOpt('speedZoom', e.target.checked));
+    box.querySelector('#optCamInertia').addEventListener('change', e => setOpt('camInertia', e.target.checked));
+    syncView();
+  }
+  function syncView() {
+    document.querySelectorAll('#viewSeg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.view === (opts.view === 'car' ? 'car' : 'north'))));
+    const cb = document.getElementById('optSpeedZoom'); if (cb) cb.checked = !!opts.speedZoom;
+    const ci = document.getElementById('optCamInertia'); if (ci) ci.checked = !!opts.camInertia;
+  }
+
   function drawCar() {
     const p = carPose();
     const ang = Math.atan2(p.hy, p.hx) * 180 / Math.PI;
@@ -2456,8 +2606,8 @@
     const on = car.blink < 0.4, st = free.on ? steerInput() || (Math.abs(steerAngle()) > 0.25 ? Math.sign(free.steer) : 0) : 0;
     car.layer.querySelectorAll('.blinker-L').forEach(e => e.classList.toggle('on', on && (car.signal === 'L' || car.signal === 'U' || st < 0)));
     car.layer.querySelectorAll('.blinker-R').forEach(e => e.classList.toggle('on', on && (car.signal === 'R' || st > 0)));
-    // the camera follows the car
-    mapView.cx = p.x; mapView.cy = p.y; applyMapView();
+    // the camera follows the car (north up or car up, and the speed zoom)
+    camera(p);
   }
 
   function showDriverLeg() {
@@ -2568,6 +2718,7 @@
     else if (e.key === 'o' || e.key === 'O') { e.preventDefault(); openDrawer(!drawerOpen()); }
     else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); parkNow(); }
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nextParkTarget(); }
+    else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
   });
   window.addEventListener('keyup', e => {
     if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
@@ -2587,7 +2738,7 @@
     square: { label: 'Squared',           f: u => u * u },
     sqrt:   { label: 'Square root',       f: u => Math.sqrt(u) }
   };
-  const OPT_DEFAULTS = { vehicle: 'car', color: 'red', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
+  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, vehicle: 'car', color: 'red', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
   const OPT_KEY = 'backseat-options';
   const opts = (() => {
     let o = {};
@@ -2627,6 +2778,7 @@
     }).join('');
   }
   function syncOptions() {
+    syncView();
     $('vehStats').innerHTML = vehicleStats(opts.vehicle);
     $('optVehicle').value = opts.vehicle;
     $('optColor').value = opts.color;
@@ -2656,6 +2808,7 @@
   $('optsBtn').addEventListener('click', () => openDrawer(!drawerOpen()));
   $('optClose').addEventListener('click', () => openDrawer(false));
   fillOptions();
+  addViewOptions();
 
   // 🖥️ how the map is drawn (house-city.js): Fast or Classic, kept on this device
   // (the same setting as the playground's); the driver's and the passenger's menus stay in step

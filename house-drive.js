@@ -493,7 +493,21 @@
     const used = (out === TO_LEFT[din] && signal === 'L') || (out === TO_RIGHT[din] && signal === 'R');
     return { verts: verts.concat([vtx(J.r + DV[out][0], J.c + DV[out][1])]), signal: masked ? keep : used ? null : signal };
   }
+  /* 🧑‍✈️ a pilot (a page script, BackseatDrive.api.pilot) can drive the assisted car: at every
+     square with a choice of ways, pilot.hold({ r, c, din, ex }) answers true (wait before it),
+     'L' / 'R' / null (the indicator to use), or undefined (leave it as it is); pilot.onDecide
+     hears every square the car commits to. */
+  const pilot = { hold: null, onDecide: null };
   function decide() {
+    const Jh = lastV(), Ph = car.verts[car.verts.length - 2];
+    let pdin = null;
+    if (Jh && Ph) pdin = headingOf(Ph, Jh);
+    if (pilot.hold && Jh && Jh.cell && Ph && car.signal !== 'U' && inGrid(Jh.r, Jh.c)) {
+      const ex = roadExits(Jh.r, Jh.c).filter(d => d !== BACK[pdin]);
+      const ans = pilot.hold({ r: Jh.r, c: Jh.c, din: pdin, ex });
+      if (ans === true) return false;
+      if (ans === 'L' || ans === 'R' || ans === 'U' || ans === null) car.signal = ans;
+    }
     const before = car.verts, signal = car.signal;
     const p = planNext(car.verts, car.signal);
     if (!p) return false;
@@ -501,6 +515,7 @@
     if (p.signal !== car.signal) { car.signal = p.signal; renderSignals(); }
     const cut = trim(); rebuild(cut);
     car.lastPlan = { before, signal, cut, after: car.verts };       // kept, so a late indicator can still change it (redecide)
+    if (pilot.onDecide && Jh) { const L = lastV(); try { pilot.onDecide({ r: Jh.r, c: Jh.c, din: pdin, out: headingOf(Jh, L), uturn: !p.verts[p.verts.length - 2].cell, to: { r: L.r, c: L.c } }); } catch (e) { console.error(e); } }
     return true;
   }
   // The car decides what to do at a square a little before it gets there (it
@@ -619,7 +634,7 @@
   }
   function drawWay() {
     if (!car.wayEl) return;
-    if (!showWay || tripDone() || align || parkMode) { hideWay(); return; }
+    if (!showWay || tripDone() || align || parkMode || walking()) { hideWay(); return; }
     if (free.on) { drawFreeWay(); return; }
     const len = guideLength();
     if (car.v < -0.5 || (pedal.reversing && car.v <= 0.5)) {              // backing up: the way back, along the road it came
@@ -794,8 +809,13 @@
     bus:    { label: '🚌 Bus',        L: BUS_LEN,    W: BUS_WID,    make: c => makeBusEl([c, shade(c, -0.45)]), big: true,
               p: { accel: 13, vmax: 38, brake: 60, turnR: 36, handling: 0.65, grip: 0.65 } },
     semi:   { label: '🚛 Semi',       L: TRACTOR_LEN, W: SEMI_WID,  make: c => makeTractorEl(c), trailer: true, big: true,
-              p: { accel: 11, vmax: 40, brake: 55, turnR: 28, handling: 0.6,  grip: 0.7 } }
+              p: { accel: 11, vmax: 40, brake: 55, turnR: 28, handling: 0.6,  grip: 0.7 } },
+    // 🚶 on foot (the playground only): no wheel, pedals or indicators — a walking pad, and hair and clothes colours
+    walker: { label: '🚶 Pedestrian', L: 3.4, W: 3.4, make: () => makeWalkerEl(), walker: true, playgroundOnly: true,
+              p: { accel: 80, vmax: 14, brake: 160, turnR: 1, handling: 1, grip: 1 } }
   };
+  if (MODE !== 'playground') delete VEHICLES.walker;
+  const walking = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].walker);
   const P = () => (VEHICLES[opts.vehicle] || VEHICLES.car).p;
   // 🏍️ in this game the motorbike carries two: the rider and a passenger behind
   function makeMotoTwoUp(color) {
@@ -812,12 +832,32 @@
   // the colours, with their names: a little colour vocabulary on the side
   const COLORS = [['red', '#e53935'], ['blue', '#1e88e5'], ['yellow', '#fdd835'], ['white', '#f5f5f5'], ['black', '#263238'],
     ['green', '#43a047'], ['orange', '#fb8c00'], ['grey', '#9e9e9e'], ['purple', '#8e24aa'], ['pink', '#ec407a'], ['brown', '#795548']];
+  // 🚶 the walker's hair colours (the clothes use COLORS)
+  const HAIR_COLORS = [['black', '#212121'], ['brown', '#6d4c41'], ['blond', '#f2c94c'], ['red', '#c0392b'], ['grey', '#9e9e9e'], ['white', '#f0f0f0'],
+    ['pink', '#ec407a'], ['blue', '#1e88e5'], ['green', '#43a047'], ['purple', '#8e24aa']];
+  const hairHex = () => (HAIR_COLORS.find(c => c[0] === opts.hair) || HAIR_COLORS[1])[1];
+  const clothesHex = () => (COLORS.find(c => c[0] === opts.clothes) || COLORS[1])[1];
+  const WALKER_SCALE = 0.95 / 0.85;  // the same size as the people in the traffic (house-city.js PED_SCALE)
+  // seen from above, as the engine draws the city's people: shoulders (the clothes), head (the hair), two feet
+  function makeWalkerEl() {
+    const g = svgEl('g', {}), body = svgEl('g', { transform: 'scale(' + WALKER_SCALE + ')' });
+    body.appendChild(svgEl('ellipse', { cx: 0.5, cy: 0.6, rx: 1.4, ry: 1.9, fill: 'rgba(0,0,0,0.2)' }));
+    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0, cy: sd * 0.75, rx: 0.75, ry: 0.42, fill: '#263238', 'data-foot': sd })));
+    const shirt = clothesHex();
+    body.appendChild(svgEl('ellipse', { cx: 0, cy: 0, rx: 0.95, ry: 1.65, fill: shirt, stroke: shirt === '#263238' ? '#000' : 'rgba(0,0,0,0.35)', 'stroke-width': 0.25 }));
+    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0.15, cy: sd * 1.45, rx: 0.42, ry: 0.32, fill: '#f1c27d', stroke: 'rgba(0,0,0,0.25)', 'stroke-width': 0.15, 'data-hand': sd })));   // hands
+    body.appendChild(svgEl('circle', { cx: 0.1, cy: 0, r: 0.85, fill: hairHex(), stroke: 'rgba(0,0,0,0.3)', 'stroke-width': 0.15 }));
+    body.appendChild(svgEl('ellipse', { cx: 0.62, cy: 0, rx: 0.22, ry: 0.42, fill: '#f1c27d' }));                            // the face, looking ahead
+    g.appendChild(body);
+    return g;
+  }
   function shade(hex, f) {
     const n = parseInt(hex.slice(1), 16), ch = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f));
     return '#' + ch.map(v => v.toString(16).padStart(2, '0')).join('');
   }
   function carBody() {
     const V = VEHICLES[opts.vehicle] || VEHICLES.car;
+    if (V.walker) { car.L = V.L; car.W = V.W; return V.make(); }
     const color = V.fixed || (COLORS.find(c => c[0] === opts.color) || COLORS[0])[1];
     car.L = V.L; car.W = V.W;
     const body = V.make(color);
@@ -1020,7 +1060,9 @@
     const mine = playerBodies(), res = { n: 0, kind: null };
     if (!mine.length) return res;
     const lv = myLevel();
+    const onFoot = walking() && free.on;
     HouseCity.trafficBodies().forEach(o => {
+      if (onFoot && o.kind === 'person') return;                      // on foot: people step round each other
       if (!meets(lv, levelOf(o.x, o.y, o.hx, o.hy))) return;        // a car on the highway over the tunnel, say
       const step = Math.max(1, o.half / 3), rr = Math.max(0.5, o.wid / 2 - 0.4);
       for (let t = -o.half; t <= o.half + 1e-6; t += step) {
@@ -1053,6 +1095,7 @@
     makeCar();
     placeCarAtStart();
     setFreeMode(false);
+    if (walking()) startWalking();
     drawCar();
     if (!driveRaf) { lastT = 0; driveRaf = requestAnimationFrame(step); }
   }
@@ -1125,7 +1168,8 @@
     // 🚦 traffic: remember where the car was, in case this frame's move runs into someone
     const before = LEVEL.traffic && !align ? trafficHit() : null;
     const was = before && { s: car.s, x: free.x, y: free.y, th: free.th, t: car.trailer && { phi: car.trailer.phi, pose: car.trailer.pose } };
-    if (align) alignStep(dt);
+    if (walking() && free.on) walkStep(dt);
+    else if (align) alignStep(dt);
     else if (parkMode === 'parked') parkedStep();
     else if (free.on) freeStep(dt, done);
     else assistStep(dt, done);
@@ -1163,7 +1207,7 @@
     drawCar();
     drawWay();
     renderDash();
-    updateProx(dt);
+    if (!walking()) updateProx(dt);
     if (free.on) renderWheel();
   }
 
@@ -1358,6 +1402,147 @@
     ringSteer();                                  // (after the move: an exit can be changed until the car is right at it)
   }
 
+  /* ── 🚶 on foot: a walking pad (➡️⬅️⬇️⬆️↗️↘️↙️↖️, or drag from it to walk any
+     way), or the arrow keys / WASD (two at once for the diagonals). The walker
+     goes where it is told, on the sidewalks, the grass and across the streets;
+     buildings, water and the edge of the map are in the way. ── */
+  const walk = { pad: null, keys: { up: false, down: false, left: false, right: false }, phase: 0, v: 0, run: false };
+  const RUN = 2.1;                     // 🏃 running: this many times walking speed
+  function walkVector() {
+    if (walk.pad) return walk.pad;
+    const k = walk.keys, x = (k.right ? 1 : 0) - (k.left ? 1 : 0), y = (k.down ? 1 : 0) - (k.up ? 1 : 0), l = Math.hypot(x, y);
+    return l ? { x: x / l, y: y / l, m: 1 } : null;
+  }
+  function walkerBlocked(x, y) {
+    const r = 1.5;
+    return [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => groundAt(x + a, y + b) === 'wall');
+  }
+  function walkStep(dt) {
+    const v = walkVector(), p = P();
+    const target = v ? p.vmax * v.m * (walk.run ? RUN : 1) : 0;
+    walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
+    if (v) {                                                    // turn to face the way (quickly), but walk that way at once
+      const want = Math.atan2(v.y, v.x), d = wrapA(want - free.th);
+      free.th = wrapA(free.th + Math.sign(d) * Math.min(Math.abs(d), dt * 14));
+      walk.dir = { x: v.x, y: v.y };
+    }
+    const dir = walk.dir || { x: Math.cos(free.th), y: Math.sin(free.th) };
+    const ds = walk.v * dt, nx = free.x + dir.x * ds, ny = free.y + dir.y * ds;
+    if (!walkerBlocked(nx, ny)) { free.x = nx; free.y = ny; }
+    else if (!walkerBlocked(nx, free.y)) free.x = nx;           // slide along a wall
+    else if (!walkerBlocked(free.x, ny)) free.y = ny;
+    else walk.v = 0;
+    car.v = walk.v;
+    const g = groundAt(free.x, free.y);
+    if (g === 'danger' && walk.v > 1 && performance.now() - dangerAt > 3500) { dangerAt = performance.now(); toast('⚠️ Careful! Don’t walk here.'); }
+    // the feet (and hands) swing while walking
+    walk.phase += ds * (walk.run ? 0.75 : 0.9);
+    const sw = walk.v > 0.5 ? Math.sin(walk.phase) * (walk.run ? 1.15 : 0.9) : 0;
+    if (car.el) {
+      car.el.querySelectorAll('[data-foot]').forEach(e => e.setAttribute('cx', (sw * +e.getAttribute('data-foot')).toFixed(2)));
+      car.el.querySelectorAll('[data-hand]').forEach(e => e.setAttribute('cx', (0.15 - sw * 0.5 * +e.getAttribute('data-hand')).toFixed(2)));
+    }
+  }
+  // from the car to the walker: out of any parking space, free on the map, a little zoomed in
+  function startWalking() {
+    if (parkMode === 'parked') leaveSpace();
+    parkMode = null; align = null;
+    const p = carPose();
+    Object.assign(free, { x: p.x, y: p.y, th: Math.atan2(p.hy, p.hx), steer: 0, under: false, atMouth: false });
+    // off the roadway, onto the sidewalk on the right, if there is one
+    const sx = p.x - p.hy * 10, sy = p.y + p.hx * 10;
+    if (!walkerBlocked(sx, sy)) { free.x = sx; free.y = sy; }
+    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; car.signal = null; car.waiting = false;
+    input.gas = input.brake = input.left = input.right = false;
+    if (mapView.z < 3.4) { mapView.z = 3.4; }
+    wayKey = ''; hideWay();
+    renderMode(); renderSignals(); renderPark(true);
+  }
+  // back in a vehicle: it drives itself back into the nearest lane (driver assist)
+  function stopWalking() {
+    walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; walk.v = 0;
+    renderPad();
+    if (mapView.z > 2.4) mapView.z = 2.4;
+    if (free.on) setFreeMode(false);
+    renderMode();
+  }
+  // the pad: a tap on an arrow walks that way while held; dragging from the pad walks any way
+  let padEl = null;
+  const PAD = [['↖️', -1, -1], ['⬆️', 0, -1], ['↗️', 1, -1], ['⬅️', -1, 0], null, ['➡️', 1, 0], ['↙️', -1, 1], ['⬇️', 0, 1], ['↘️', 1, 1]];
+  const PAD_NAMES = { '0,-1': 'up', '0,1': 'down', '-1,0': 'left', '1,0': 'right', '-1,-1': 'up and left', '1,-1': 'up and right', '-1,1': 'down and left', '1,1': 'down and right' };
+  function ensurePad() {
+    if (padEl && padEl.isConnected) return padEl;
+    const dash = document.getElementById('dash');
+    if (!dash || !VEHICLES.walker) return null;
+    ensureLookBox();
+    padEl = document.createElement('div');
+    padEl.className = 'dpad'; padEl.id = 'dpad';
+    padEl.setAttribute('role', 'group'); padEl.setAttribute('aria-label', 'Walk: hold an arrow, or drag from the pad');
+    padEl.innerHTML = PAD.map(b => b ? '<button type="button" class="' + (b[1] && b[2] ? 'diag' : '') + '" data-dx="' + b[1] + '" data-dy="' + b[2] + '" aria-label="Walk ' + PAD_NAMES[b[1] + ',' + b[2]] + '" title="Walk ' + PAD_NAMES[b[1] + ',' + b[2]] + '">' + b[0] + '</button>'
+      : '<span class="dpad-mid"><span class="dpad-knob" id="dpadKnob"></span></span>').join('');
+    dash.insertBefore(padEl, dash.firstChild);
+    // 🏃 run: a toggle beside ⚙️ Options, only on foot
+    const extra = dash.querySelector('.steer-extra');
+    if (extra && !document.getElementById('runBtn')) {
+      const rb = document.createElement('button');
+      rb.type = 'button'; rb.className = 'uturn-btn run-btn'; rb.id = 'runBtn';
+      rb.setAttribute('aria-pressed', 'false'); rb.title = 'Run instead of walking (R)';
+      rb.textContent = '🏃 Run';
+      rb.addEventListener('click', () => setRun(!walk.run));
+      extra.insertBefore(rb, extra.firstChild);
+    }
+    let drag = null;
+    const knob = padEl.querySelector('#dpadKnob');
+    function fromPoint(e) {
+      const r = padEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const dx = e.clientX - cx, dy = e.clientY - cy, R = r.width * 0.36, l = Math.hypot(dx, dy);
+      return { dx, dy, l, R };
+    }
+    function setVec(x, y, m) { walk.pad = m > 0 ? { x, y, m } : null; renderPad(); }
+    padEl.addEventListener('pointerdown', e => {
+      if (!walking()) return;
+      e.preventDefault();
+      try { padEl.setPointerCapture(e.pointerId); } catch (_) { }
+      const b = e.target.closest('button');
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, btn: b, free: !b };
+      padEl.classList.add('dragging');
+      if (b) { const x = +b.dataset.dx, y = +b.dataset.dy, l = Math.hypot(x, y); setVec(x / l, y / l, 1); }
+      else move(e);
+    });
+    function move(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.free && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 8) drag.free = true;   // dragged off the arrow: any way
+      if (!drag.free) return;
+      const q = fromPoint(e);
+      if (q.l < q.R * 0.18) { setVec(0, 0, 0); return; }
+      setVec(q.dx / q.l, q.dy / q.l, Math.min(1, q.l / q.R));
+    }
+    padEl.addEventListener('pointermove', move);
+    const up = e => { if (!drag || (e && e.pointerId !== drag.id)) return; drag = null; padEl.classList.remove('dragging'); setVec(0, 0, 0); };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => padEl.addEventListener(ev, up));
+    padEl.addEventListener('contextmenu', e => e.preventDefault());
+    return padEl;
+  }
+  function setRun(on) {
+    walk.run = !!on;
+    const rb = document.getElementById('runBtn');
+    if (rb) rb.setAttribute('aria-pressed', String(walk.run));
+    $('modePill').innerHTML = walk.run ? '🏃<span class="pill-word"> Running</span>' : '🚶<span class="pill-word"> Walking</span>';
+  }
+  // the knob leans the way the walker is going, and the arrow nearest that way lights up
+  function renderPad() {
+    if (!padEl) return;
+    const v = walkVector(), knob = padEl.querySelector('#dpadKnob');
+    let on = null;
+    if (v) {
+      const a = Math.round(Math.atan2(v.y, v.x) / (Math.PI / 4));
+      const dx = Math.round(Math.cos(a * Math.PI / 4)), dy = Math.round(Math.sin(a * Math.PI / 4));
+      on = dx + ',' + dy;
+      if (knob) knob.style.transform = 'translate(' + (v.x * 14 * v.m).toFixed(1) + 'px,' + (v.y * 14 * v.m).toFixed(1) + 'px)';
+    } else if (knob) knob.style.transform = '';
+    padEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', on === b.dataset.dx + ',' + b.dataset.dy));
+  }
+
   /* ── 🎮 free driving: no assist. ⬅️ ➡️ steer while held; the car goes where
      it is pointed, slowly on the grass, and stops against buildings, water and
      the edge of the map ── */
@@ -1507,6 +1692,7 @@
   // assist puts it back in the lane of the nearest road square, facing the
   // way of the road closest to where the car points.
   function setFreeMode(on) {
+    if (walking() && free.on) { renderMode(); return; }        // on foot: no driving modes
     if (align) return;                                         // already on its way back to the lane (or into a space)
     if (!on && free.on && free.under) { if (!alignInTunnel()) toast('🚇 Drive out of the tunnel first.'); return; }
     if (parkMode === 'parked') {
@@ -1719,6 +1905,22 @@
     renderMode(); renderSignals();
   }
   function renderMode() {
+    const wk = walking() && free.on;
+    ensurePad();
+    if ($('dash').classList.contains('walking') !== wk) $('dash').classList.toggle('walking', wk);
+    const top = document.querySelector('#drivePanel .drive-top b'), hint = document.querySelector('#drivePanel .drive-hint');
+    if (top) { if (!top.dataset.car) top.dataset.car = top.textContent; top.textContent = wk ? '🚶 Walking' : top.dataset.car; }
+    const stopB = document.getElementById('driveStopBtn');
+    if (stopB) { if (!stopB.dataset.car) stopB.dataset.car = stopB.textContent; stopB.textContent = wk ? '✕ Stop walking' : stopB.dataset.car; }
+    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · R run · O options · Esc stop' : hint.dataset.car; }
+    if (wk) {
+      setRun(walk.run);
+      $('modePill').title = 'On foot';
+      $('modeNote').textContent = '';
+      $('keysNote').textContent = 'Keyboard: ↑ ↓ ← → or W A S D walk (hold two for a diagonal) · R run / walk · O options · Esc stop';
+      renderPad();
+      return;
+    }
     const freeUi = free.on && !parkMode;                      // (parking with driver assist is still driver assist)
     document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-checked', String((b.dataset.mode === 'free') === freeUi)));
     $('modeNote').textContent = parkMode === 'in' ? '🅿️ Parking…' : parkMode === 'parked' ? '🅿️ Parked. Press ↩️ Back out or ⏪ Reverse to drive on.' : align ? '🛟 Back to the lane…' : free.on
@@ -2059,8 +2261,163 @@
     renderPark();
   }
 
+
+  /* ═══════ 🧭 the view while driving ═══════
+     North up (the map stays still, the car turns) or car up (the car stays pointing up the
+     screen and the map turns round it), and, if chosen, a little zoom out the faster the car
+     goes. The map turns in a box round the engine's camera (#mapRotor): it is drawn bigger
+     (zoomed out by ROT_K) and scaled back up, so the turned square still fills the frame.
+     The places' pictures turn back the other way, so they stay upright. */
+  const ROT_K = Math.SQRT2 + 0.01, SPEED_ZOOM = 0.45;     // at top speed: 1 / (1 + 0.45) of the zoom
+  const camState = { layer: null, base: null, set: null, K: 1, f: 1, ang: null, t: 0, symAng: null };
+  const wrapDeg = a => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
+  function viewTurns() {
+    const lk = typeof locked !== 'undefined' && locked;     // (a page's pilot drives: not the learner's view)
+    return opts.view === 'car' && !lk && S.role === 'driver';
+  }
+  function camera(p) {
+    const now = performance.now(), dt = camState.t ? Math.min(0.1, (now - camState.t) / 1000) : 0;
+    camState.t = now;
+    if (camState.layer !== car.layer) Object.assign(camState, { layer: car.layer, base: null, set: null, K: 1, f: 1, ang: null });
+    const rot = viewTurns(), K = rot ? ROT_K : 1;
+    // the zoom the person asked for (with + / −, or a page), as seen on the screen
+    if (camState.base == null) camState.base = mapView.z;
+    else if (camState.set != null && Math.abs(mapView.z - camState.set) > 1e-4) camState.base = mapView.z * camState.K / camState.f;
+    const want = opts.speedZoom ? 1 / (1 + SPEED_ZOOM * Math.min(1, Math.abs(car.v) / (P().vmax * 1.2))) : 1;
+    camState.f += (want - camState.f) * (dt ? Math.min(1, dt * 2.2) : 1);
+    if (Math.abs(camState.f - want) < 1e-3) camState.f = want;
+    mapView.z = camState.base * camState.f / K;
+    camState.set = mapView.z; camState.K = K;
+    // 🎢 camera inertia: the camera follows the car on a soft spring, pushed by how the car's
+    // speed and direction change (not by the speed itself). Speeding up, the car runs ahead of
+    // the middle of the view; braking, it slides back behind it; round a corner it swings out.
+    // At a steady speed it settles back in the middle.
+    const c = cameraLag(p, dt);
+    mapView.cx = c.x; mapView.cy = c.y; applyMapView();
+    turnMap(rot, p, dt, c);
+  }
+  const INERTIA = { gain: 0.3, maxShare: 0.11, w: 6, zeta: 0.75, tauV: 0.06, tauA: 0.12 };
+  function inertiaOn() {
+    const lk = typeof locked !== 'undefined' && locked;
+    return !!opts.camInertia && !lk && S.role === 'driver';
+  }
+  function cameraLag(p, dt) {
+    const L = camState.lag || (camState.lag = { pp: null, vel: { x: 0, y: 0 }, acc: { x: 0, y: 0 }, o: { x: 0, y: 0 }, ov: { x: 0, y: 0 } });
+    const on = inertiaOn();
+    const jump = !L.pp || Math.hypot(p.x - L.pp.x, p.y - L.pp.y) > CELL;
+    if (!on || jump) {                                   // off, or a jump (a new trip, a teleport): centred again
+      Object.assign(L, { pp: { x: p.x, y: p.y }, vel: { x: 0, y: 0 }, acc: { x: 0, y: 0 }, o: { x: 0, y: 0 }, ov: { x: 0, y: 0 }, primed: false });
+      return { x: p.x, y: p.y };
+    }
+    if (!dt) return { x: p.x - L.o.x, y: p.y - L.o.y };
+    // velocity and acceleration from the car's own movement, smoothed a little (frame jitter)
+    const kv = 1 - Math.exp(-dt / INERTIA.tauV), ka = 1 - Math.exp(-dt / INERTIA.tauA);
+    const vx = (p.x - L.pp.x) / dt, vy = (p.y - L.pp.y) / dt;
+    L.pp = { x: p.x, y: p.y };
+    const nvx = L.vel.x + (vx - L.vel.x) * kv, nvy = L.vel.y + (vy - L.vel.y) * kv;
+    if (L.primed) {
+      const ax = (nvx - L.vel.x) / dt, ay = (nvy - L.vel.y) / dt;
+      L.acc.x += (ax - L.acc.x) * ka; L.acc.y += (ay - L.acc.y) * ka;
+    }
+    L.vel = { x: nvx, y: nvy }; L.primed = true;
+    // where the car would sit off the middle: along its acceleration, no further than a share of the view
+    const viewW = COLS * CELL / Math.max(0.2, mapView.z), lim = viewW * INERTIA.maxShare;
+    let tx = L.acc.x * INERTIA.gain, ty = L.acc.y * INERTIA.gain;
+    const tl = Math.hypot(tx, ty);
+    if (tl > lim) { tx *= lim / tl; ty *= lim / tl; }
+    // a damped spring towards it (a touch of overshoot, as a body settling in a seat)
+    const w = INERTIA.w, z = INERTIA.zeta, h = Math.min(dt, 1 / 30);
+    for (let t = 0; t < dt - 1e-6; t += h) {
+      const s = Math.min(h, dt - t);
+      L.ov.x += (w * w * (tx - L.o.x) - 2 * z * w * L.ov.x) * s;
+      L.ov.y += (w * w * (ty - L.o.y) - 2 * z * w * L.ov.y) * s;
+      L.o.x += L.ov.x * s; L.o.y += L.ov.y * s;
+    }
+    return { x: p.x - L.o.x, y: p.y - L.o.y };
+  }
+  function turnMap(on, p, dt, c) {
+    c = c || p;
+    const camBoxEl = document.getElementById('mapCamera');
+    if (!camBoxEl) return;
+    let R = document.getElementById('mapRotor');
+    const wrapEl = camBoxEl.closest('.map-wrap') || camBoxEl.parentNode;
+    if (!on) {
+      if (R && R.style.transform) { R.style.transform = ''; wrapEl.classList.remove('map-rotating'); uprightSymbols(null); camState.ang = null; applyMapView(); }
+      return;
+    }
+    if (!R) {
+      R = document.createElement('div');
+      R.id = 'mapRotor';
+      R.style.cssText = 'position:relative;transform-origin:50% 50%;';
+      camBoxEl.parentNode.insertBefore(R, camBoxEl);
+      R.appendChild(camBoxEl);
+      if (!document.getElementById('mapRotorStyle')) {
+        const st = document.createElement('style'); st.id = 'mapRotorStyle';
+        st.textContent = '.map-wrap.map-rotating{ overflow:hidden !important; }';
+        document.head.appendChild(st);
+      }
+    }
+    wrapEl.classList.add('map-rotating');
+    const target = wrapDeg(-90 - Math.atan2(p.hy, p.hx) * 180 / Math.PI);
+    if (camState.ang == null) camState.ang = target;
+    else camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7));
+    // the car, from the middle of the view (the view stops at the edge of the map; the car doesn't)
+    const svgEl = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
+    const ew = svgEl.clientWidth || R.clientWidth, eh = document.body.classList.contains('map-full') ? (svgEl.clientHeight || ew) : ew * H / W;
+    const ppu = Math.min(ew / W, eh / H) * mapView.z;
+    const dx = (c.x - mapView.cx) * ppu, dy = (c.y - mapView.cy) * ppu;      // (the camera's point: the car, or a little off it with 🎢 inertia)
+    R.style.transform = `rotate(${camState.ang.toFixed(2)}deg) scale(${ROT_K}) translate(${(-dx).toFixed(1)}px, ${(-dy).toFixed(1)}px)`;
+    if (camState.symAng == null || Math.abs(wrapDeg(camState.ang - camState.symAng)) > 1.5) uprightSymbols(camState.ang);
+  }
+  // the places' pictures (and pins) stay upright on the screen while the map turns
+  function uprightSymbols(ang) {
+    camState.symAng = ang;
+    document.querySelectorAll('#mapSvg .building-symbol, #mapSvg .pin-symbol').forEach(t => {
+      if (ang == null) { if (t.hasAttribute('data-upright')) { t.removeAttribute('transform'); t.removeAttribute('data-upright'); } return; }
+      if (t.hasAttribute('transform') && !t.hasAttribute('data-upright')) return;      // (one that is turned for its own reasons)
+      t.setAttribute('data-upright', '1');
+      t.setAttribute('transform', `rotate(${(-ang).toFixed(1)} ${t.getAttribute('x')} ${t.getAttribute('y')})`);
+    });
+    // street names turn with their road, but never read upside down: past a quarter turn they flip round
+    document.querySelectorAll('#mapSvg .street-label text').forEach(t => {
+      if (!t.hasAttribute('data-tf')) t.setAttribute('data-tf', t.getAttribute('transform') || '');
+      const base = t.getAttribute('data-tf'), m = /rotate\((-?[\d.]+)/.exec(base), a0 = m ? +m[1] : 0;
+      const flip = ang != null && Math.abs(wrapDeg(a0 + ang)) > 95;
+      const tf = flip ? `rotate(${a0 + 180} ${t.getAttribute('x')} ${t.getAttribute('y')})` : base;
+      if ((t.getAttribute('transform') || '') !== tf) { if (tf) t.setAttribute('transform', tf); else t.removeAttribute('transform'); }
+    });
+  }
+  /* the two choices, in the ⚙️ Options drawer (kept with the other options on this device) */
+  function addViewOptions() {
+    const grid = document.querySelector('#carDrawer .opt-grid');
+    if (!grid || document.getElementById('optViewBox')) return;
+    const box = document.createElement('div');
+    box.className = 'opt-box wide'; box.id = 'optViewBox';
+    box.innerHTML = '<div class="opt-label">🧭 View</div>' +
+      '<div class="seg" id="viewSeg" role="radiogroup" aria-label="View"><button type="button" role="radio" data-view="north">🗺️ North up</button>' +
+      '<button type="button" role="radio" data-view="car">🚗 Car up (the map turns)</button></div>' +
+      '<label class="slider-row" style="cursor:pointer;"><input type="checkbox" id="optSpeedZoom" style="flex:0 0 auto;width:18px;height:18px;"> <span>🔍 Zoom out a little when going fast</span></label>' +
+      '<label class="slider-row" style="cursor:pointer;"><input type="checkbox" id="optCamInertia" style="flex:0 0 auto;width:18px;height:18px;"> <span>🎢 Camera inertia: feel the car speed up, brake and turn</span></label>' +
+      '<div class="opt-note">Car up: the car always points up the screen and the map turns round it (V).</div>';
+    grid.appendChild(box);
+    box.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => setOpt('view', b.dataset.view)));
+    box.querySelector('#optSpeedZoom').addEventListener('change', e => setOpt('speedZoom', e.target.checked));
+    box.querySelector('#optCamInertia').addEventListener('change', e => setOpt('camInertia', e.target.checked));
+    syncView();
+  }
+  function syncView() {
+    document.querySelectorAll('#viewSeg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.view === (opts.view === 'car' ? 'car' : 'north'))));
+    const cb = document.getElementById('optSpeedZoom'); if (cb) cb.checked = !!opts.speedZoom;
+    const ci = document.getElementById('optCamInertia'); if (ci) ci.checked = !!opts.camInertia;
+  }
+
   function drawCar() {
     const p = carPose();
+    if (walking()) {
+      car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${(free.th * 180 / Math.PI).toFixed(1)})`);
+      camera(p);
+      return;
+    }
     const ang = Math.atan2(p.hy, p.hx) * 180 / Math.PI;
     car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)})`);
     // rear lamps: white while backing up, red when braking or stopped
@@ -2070,8 +2427,8 @@
     const on = car.blink < 0.4, st = free.on ? steerInput() || (Math.abs(steerAngle()) > 0.25 ? Math.sign(free.steer) : 0) : 0;
     car.layer.querySelectorAll('.blinker-L').forEach(e => e.classList.toggle('on', on && (car.signal === 'L' || car.signal === 'U' || st < 0)));
     car.layer.querySelectorAll('.blinker-R').forEach(e => e.classList.toggle('on', on && (car.signal === 'R' || st > 0)));
-    // the camera follows the car
-    mapView.cx = p.x; mapView.cy = p.y; applyMapView();
+    // the camera follows the car (north up or car up, and the speed zoom)
+    camera(p);
   }
 
   function showDriverLeg() {
@@ -2158,6 +2515,7 @@
   holdPedal($('brakeBtn'), 'brake');
   function releaseAll() {
     input.gas = input.brake = input.left = input.right = false;
+    walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; renderPad();
     document.querySelectorAll('.pedal.down').forEach(b => b.classList.remove('down'));
     if (car.el) renderSignals();
   }
@@ -2168,13 +2526,24 @@
   const KEYS = { ArrowUp: 'gas', w: 'gas', W: 'gas', ArrowDown: 'brake', ' ': 'brake', s: 'brake', S: 'brake' };
   const PEDAL_BTN = { gas: 'gasBtn', brake: 'brakeBtn' };
   const STEER = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
+  const WALK_KEYS = { ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down', ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
+  let locked = false;          // a pilot drives: the keys and the pedals do nothing
+  let escStops = true;         // Esc stops driving (the playground); a page can keep the car on the road
   window.addEventListener('keydown', e => {
-    if (S.screen !== 'game' || S.role !== 'driver' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (locked || S.screen !== 'game' || S.role !== 'driver' || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (MODE === 'playground') {
       e.stopImmediatePropagation();                       // (not the editor's tools, zoom or full screen)
-      if (e.key === 'Escape') { e.preventDefault(); window.BackseatDrive.stop(); return; }
+      if (e.key === 'Escape') { if (!escStops) return; e.preventDefault(); window.BackseatDrive.stop(); return; }
+    }
+    if (walking() && free.on) {                              // on foot: 8-way walking, the options, and nothing else
+      const k = WALK_KEYS[e.key];
+      if (k) { e.preventDefault(); walk.keys[k] = true; renderPad(); return; }
+      if (!e.repeat && (e.key === 'o' || e.key === 'O')) { e.preventDefault(); openDrawer(!drawerOpen()); }
+      if (!e.repeat && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); setRun(!walk.run); }
+      if (!e.repeat && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
+      return;
     }
     if (KEYS[e.key]) { e.preventDefault(); input[KEYS[e.key]] = true; $(PEDAL_BTN[KEYS[e.key]]).classList.add('down'); return; }
     if (STEER[e.key] && free.on) { e.preventDefault(); input[STEER[e.key]] = true; renderSignals(); return; }
@@ -2186,9 +2555,11 @@
     else if (e.key === 'o' || e.key === 'O') { e.preventDefault(); openDrawer(!drawerOpen()); }
     else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); parkNow(); }
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nextParkTarget(); }
+    else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
   }, MODE === 'playground');
   window.addEventListener('keyup', e => {
     if (MODE === 'playground' && S.screen === 'game') e.stopImmediatePropagation();
+    if (WALK_KEYS[e.key]) { walk.keys[WALK_KEYS[e.key]] = false; renderPad(); }
     if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
     if (STEER[e.key]) { input[STEER[e.key]] = false; renderSignals(); }
   }, MODE === 'playground');
@@ -2206,13 +2577,15 @@
     square: { label: 'Squared',           f: u => u * u },
     sqrt:   { label: 'Square root',       f: u => Math.sqrt(u) }
   };
-  const OPT_DEFAULTS = { vehicle: 'car', color: 'red', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
+  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
   const OPT_KEY = 'backseat-options';
   const opts = (() => {
     let o = {};
     try { o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}') || {}; } catch (e) { o = {}; }
     o = Object.assign({}, OPT_DEFAULTS, o);
     if (!VEHICLES[o.vehicle] || NOT_DEFAULT.includes(o.vehicle)) o.vehicle = 'car';
+    if (!HAIR_COLORS.some(c => c[0] === o.hair)) o.hair = 'brown';
+    if (!COLORS.some(c => c[0] === o.clothes)) o.clothes = 'blue';
     if (!CURVES[o.steerCurve]) o.steerCurve = 'linear';
     if (!CURVES[o.gasCurve]) o.gasCurve = 'linear';
     o.steerSens = Math.max(1, Math.min(10, +o.steerSens || 5));
@@ -2238,14 +2611,70 @@
     ['Handling', p => p.handling / p.turnR], ['Grip', p => p.grip]
   ];
   function vehicleStats(key) {
-    const all = Object.values(VEHICLES).map(v => v.p), me = VEHICLES[key].p;
+    if (VEHICLES[key].walker) return '<span class="walk-note">🚶 On foot: walk on the sidewalks, the grass and across the streets. Buildings and water are in the way. Watch out for the cars!</span>';
+    const all = Object.values(VEHICLES).filter(v => !v.walker).map(v => v.p), me = VEHICLES[key].p;
     return STAT_DEFS.map(([label, f]) => {
       const xs = all.map(f), lo = Math.min(...xs), hi = Math.max(...xs);
       const n = 1 + Math.round(4 * (f(me) - lo) / ((hi - lo) || 1));
       return '<span>' + label + '</span><span class="dots" aria-label="' + n + ' of 5">' + '●'.repeat(n) + '<i>' + '●'.repeat(5 - n) + '</i></span>';
     }).join('');
   }
+  // 🚶 hair and clothes, in the place of the car's colour when on foot
+  function ensureLookBox() {
+    if (!VEHICLES.walker || document.getElementById('optLookBox')) return;
+    const colBox = $('optColor').closest && $('optColor').closest('.opt-box');
+    if (!colBox || !colBox.parentNode) return;
+    const box = document.createElement('div');
+    box.className = 'opt-box';
+    box.id = 'optLookBox';
+    // the boxes only a vehicle needs: hidden on foot
+    [colBox, $('optGasSens').closest('.opt-box'), $('modeSeg').closest('.opt-box'), $('optSteerSens').closest('.opt-box')]
+      .forEach(b => { if (b && b.classList) b.classList.add('car-only'); });
+    box.innerHTML = '<div class="opt-label">Hair and clothes</div>' +
+      '<label class="row look-row"><span class="look-word">💇 Hair</span><span class="swatch" id="hairSwatch"></span><select id="optHair" aria-label="Hair colour"></select></label>' +
+      '<label class="row look-row"><span class="look-word">👕 Clothes</span><span class="swatch" id="clothesSwatch"></span><select id="optClothes" aria-label="Clothes colour"></select></label>';
+    colBox.parentNode.insertBefore(box, colBox.nextSibling);
+    $('optHair').innerHTML = HAIR_COLORS.map(c => '<option value="' + c[0] + '">' + c[0] + '</option>').join('');
+    $('optClothes').innerHTML = COLORS.map(c => '<option value="' + c[0] + '">' + c[0] + '</option>').join('');
+    $('optHair').addEventListener('change', e => setOpt('hair', e.target.value));
+    $('optClothes').addEventListener('change', e => setOpt('clothes', e.target.value));
+    if (!document.getElementById('walkStyle')) {
+      const st = document.createElement('style');
+      st.id = 'walkStyle';
+      st.textContent = '#optLookBox .look-row{ display:flex; align-items:center; gap:6px; margin-top:4px; }' +
+        '#optLookBox .look-word{ min-width:5.2em; font-size:.8rem; }' +
+        '.walk-note{ grid-column:1 / -1; font-size:.75rem; line-height:1.4; opacity:.85; }' +
+        /* on foot: only the walking pad, the options and the mode pill */
+        '#dash.walking{ grid-template-columns:auto !important; grid-template-areas:"steer" "extra" !important; }' +
+        '#dash.walking .steer, #dash.walking .pedals, #dash.walking .ask-note, #dash.walking #sigU, #dash.walking #wayBtn,' +
+        ' #dash.walking .park-row, #dash.walking #parkStack, #dash.walking .park-btn, #dash.walking .park-next{ display:none !important; }' +
+        '#carDrawer.walking .car-only, #carDrawer.walking > .opt-note{ display:none !important; } #optLookBox{ display:none; } #carDrawer.walking #optLookBox{ display:block; }' +
+        '.dpad{ grid-area:steer; justify-self:center; display:none; grid-template-columns:repeat(3, 50px); grid-template-rows:repeat(3, 50px); gap:4px;' +
+        ' position:relative; touch-action:none; user-select:none; -webkit-user-select:none; padding:6px; border-radius:50%; background:rgba(255,255,255,.06); }' +
+        '#dash.walking .dpad{ display:grid; }' +
+        '#dash .run-btn{ display:none; } #dash.walking .run-btn{ display:inline-block; }' +
+        '#dash .run-btn[aria-pressed="true"]{ background:#e8590c !important; border-color:#ffc078 !important; }' +
+        '.dpad button{ width:50px; height:50px; padding:0; border-radius:14px; font-size:1.35rem; line-height:1; background:#3a3f4a; border:2px solid #555c6a; color:#fff; touch-action:none; cursor:pointer; }' +
+        '.dpad button.diag{ border-radius:50%; font-size:1.1rem; }' +
+        '.dpad button.on{ background:#2b8a3e; border-color:#8ce99a; }' +
+        '.dpad .dpad-mid{ display:flex; align-items:center; justify-content:center; }' +
+        '.dpad .dpad-knob{ width:30px; height:30px; border-radius:50%; background:#e9ecef; border:3px solid #868e96; box-shadow:0 2px 6px rgba(0,0,0,.4); transition:transform .12s ease; pointer-events:none; }' +
+        '.dpad.dragging .dpad-knob{ transition:none; }' +
+        '@media (max-width:420px){ .dpad{ grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); } .dpad button{ width:44px; height:44px; } }';
+      document.head.appendChild(st);
+    }
+  }
   function syncOptions() {
+    syncView();
+    ensureLookBox();
+    const wk = !!VEHICLES[opts.vehicle].walker;
+    if ($('optLookBox')) {
+      $('optHair').value = opts.hair; $('optClothes').value = opts.clothes;
+      $('hairSwatch').style.background = hairHex(); $('clothesSwatch').style.background = clothesHex();
+    }
+    $('carDrawer').classList.toggle('walking', wk);
+    const vl = document.querySelector('label[for="optVehicle"]');
+    if (vl && MODE === 'playground') vl.textContent = 'Vehicle';
     $('vehStats').innerHTML = vehicleStats(opts.vehicle);
     $('optVehicle').value = opts.vehicle;
     $('optColor').value = opts.color;
@@ -2258,14 +2687,19 @@
     $('optSteerCurve').value = opts.steerCurve; $('steerCurveIcon').innerHTML = curveIcon(opts.steerCurve);
     $('optGasCurve').value = opts.gasCurve; $('gasCurveIcon').innerHTML = curveIcon(opts.gasCurve);
   }
-  function setOpt(k, v) { opts[k] = v; saveOpts(); syncOptions(); if (k === 'vehicle' || k === 'color') restyleCar(); }
+  function setOpt(k, v) {
+    const wasWalking = walking();
+    opts[k] = v; saveOpts(); syncOptions();
+    if (k === 'vehicle' || k === 'color' || k === 'hair' || k === 'clothes') restyleCar();
+    if (k === 'vehicle' && car.sm && S.screen === 'game') { if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking(); }
+  }
   $('optVehicle').addEventListener('change', e => setOpt('vehicle', e.target.value));
   $('optColor').addEventListener('change', e => setOpt('color', e.target.value));
   $('optSteerSens').addEventListener('input', e => setOpt('steerSens', +e.target.value));
   $('optGasSens').addEventListener('input', e => setOpt('gasSens', +e.target.value));
   $('optSteerCurve').addEventListener('change', e => setOpt('steerCurve', e.target.value));
   $('optGasCurve').addEventListener('change', e => setOpt('gasCurve', e.target.value));
-  $('optReset').addEventListener('click', () => { Object.assign(opts, OPT_DEFAULTS); saveOpts(); syncOptions(); restyleCar(); });
+  $('optReset').addEventListener('click', () => { const was = walking(); Object.assign(opts, OPT_DEFAULTS); saveOpts(); syncOptions(); restyleCar(); if (was && car.sm) stopWalking(); });
   const drawerOpen = () => !$('carDrawer').hidden;
   function openDrawer(on) {
     $('carDrawer').hidden = !on;
@@ -2318,6 +2752,7 @@
     syncRender();
   }
   addRenderOption();
+  addViewOptions();
 
   /* ═══════════════ shared bits ═══════════════ */
   function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -2374,14 +2809,60 @@
         if (car.layer) { car.layer.remove(); car.layer = null; }
         if (viewEl) viewEl.remove();
         unpark(); align = null; free.on = false; free.under = free.atMouth = false;
+        walk.pad = null; walk.v = 0; if ($('dash')) $('dash').classList.remove('walking');
         delete document.body.dataset.role;
         if (HouseCity.resetMapView) HouseCity.resetMapView();
         if (typeof window.BackseatDrive.onStop === 'function') window.BackseatDrive.onStop();
       },
-      get driving() { return S.screen === 'game'; }
+      get driving() { return S.screen === 'game'; },
+      // for a page that drives the car itself (or watches it): see "a pilot" above
+      api: {
+        pilot, input, car, free,
+        lock(on) { locked = !!on; if (locked) releaseAll(); },
+        escapeStops(on) { escStops = !!on; },
+        // a page's choice of vehicle (and colour) for this visit: not saved as the person's own choice
+        ride(kind, color) {
+          if (!VEHICLES[kind]) return;
+          const wasWalking = walking();
+          opts.vehicle = kind; if (color && COLORS.some(c => c[0] === color)) opts.color = color;
+          syncOptions(); restyleCar();
+          if (car.sm && S.screen === 'game') { if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking(); }
+        },
+        signal(sg) { car.signal = sg || null; redecide(); renderSignals(); },
+        pose: () => (car.sm ? carPose() : null),
+        cell: () => (car.sm ? carCell() : null),
+        heading() { const p = car.sm && carPose(); if (!p) return null; return Math.abs(p.hx) > Math.abs(p.hy) ? (p.hx > 0 ? 'E' : 'W') : (p.hy > 0 ? 'S' : 'N'); },
+        // the next square the assisted car has already chosen to drive into, and the way it goes in ({ r, c, d }), or null
+        ahead() {
+          if (!car.sm || free.on || align || parkMode) return null;
+          const here = carCell();
+          let i = 0; car.sm.vertexS.forEach((vs, k) => { if (vs <= car.s) i = k; });
+          for (let k = i + 1; k < car.verts.length; k++) {
+            const v = car.verts[k];
+            if (v.cell && !(v.r === here.r && v.c === here.c)) return { r: v.r, c: v.c, d: headingOf(car.verts[k - 1], v) };
+          }
+          return null;
+        },
+        exits: (r, c) => (inGrid(r, c) && isLane(grid[r][c]) ? roadExits(r, c) : []),
+        isLane: (r, c) => inGrid(r, c) && isLane(grid[r][c]),
+        parkOptions: () => (parkMode || free.on || align ? [] : findParkTargets().map(t => ({ place: t.place, side: t.side }))),
+        parkAt(place) {
+          if (parkMode || free.on || align || !car.sm) return false;
+          const t = findParkTargets().find(x => x.place === place || (x.place.r === place.r && x.place.c === place.c));
+          if (!t) return false;
+          parkTarget = t; parkPick = t.place; parkNow();
+          return parkMode === 'in';
+        },
+        backOut() { backOut(); },
+        get parkMode() { return parkMode; },
+        get parkedAt() { return car.parkedAt ? car.parkedAt.place : null; },
+        get aligning() { return !!align; },
+        get waiting() { return !!car.waiting; },
+        setFree(on) { setFreeMode(!!on); }
+      }
     };
   }
 
   // for the tests
-  window.BackseatDriver = { generateCity: s => generate(s, LEVEL), state: S, car, input, free, LEVEL, legManeuvers, park: () => ({ mode: parkMode, target: parkTarget && parkTarget.place, list: parkList.map(t => t.place) }), parkNow, nextParkTarget, _park: { levelOf: (...a) => levelOf(...a), trafficHit: () => trafficHit(), ghost: () => ({ ghost, blockedFor }), findParkTarget, planPark, spaceTarget, curveTo, clear, freeBlocked, groundAt } };
+  window.BackseatDriver = { generateCity: s => generate(s, LEVEL), state: S, car, input, free, walk, walking, opts, setOpt: (k, v) => setOpt(k, v), LEVEL, legManeuvers, park: () => ({ mode: parkMode, target: parkTarget && parkTarget.place, list: parkList.map(t => t.place) }), parkNow, nextParkTarget, _park: { levelOf: (...a) => levelOf(...a), trafficHit: () => trafficHit(), ghost: () => ({ ghost, blockedFor }), findParkTarget, planPark, spaceTarget, curveTo, clear, freeBlocked, groundAt } };
 })();

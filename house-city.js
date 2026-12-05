@@ -2963,6 +2963,12 @@
   var cam = { shift: false, k: 2, tx: 0, ty: 0, want: null, last: null, timer: 0, wrapOverflow: null };
   // the map's box on the screen as laid out, without the shift's transform
   function viewRect() {
+    // the map turned round the car (house-drive.js, "car up"): its box as laid out, not as turned
+    const rotor = camBox && camBox.parentNode && camBox.parentNode.id === 'mapRotor' && camBox.parentNode.style.transform ? camBox.parentNode : null;
+    if (rotor) {
+      const pr = rotor.parentNode.getBoundingClientRect(), width = svg.clientWidth || rotor.clientWidth, height = svg.clientHeight || rotor.clientHeight;
+      return { left: pr.left, top: pr.top, width, height, right: pr.left + width, bottom: pr.top + height, x: pr.left, y: pr.top };
+    }
     const r = svg.getBoundingClientRect();
     if (!cam || !cam.shift) return r;
     const left = r.left - cam.tx, top = r.top - cam.ty, width = r.width / cam.k, height = r.height / cam.k;

@@ -18,6 +18,16 @@
 })();
 </script>
 <link rel="stylesheet" href="house.css">
+<style>
+  .round-pick{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:.8rem; }
+  .round-pick button[aria-selected="true"]{ background:var(--color-background-info); border-color:var(--text-accent); color:var(--color-text-info); font-weight:600; }
+  .round-pick .n{ font-size:.75rem; color:var(--text-muted); margin-left:3px; }
+  .vocab-note{ font-size:.8667rem; color:var(--text-secondary); }
+  .vocab-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(9.5rem, 1fr)); gap:6px; }
+  .vocab-item{ display:flex; align-items:center; gap:8px; text-align:left; border-radius:var(--border-radius-md); padding:6px 10px; background:var(--surface-2); border:1px solid var(--color-border-secondary); }
+  .vocab-item .ve{ font-size:1.35rem; line-height:1; }
+  .vocab-item.found{ border-color:var(--good); background:var(--good-bg); color:var(--good); font-weight:600; }
+</style>
 </head>
 <body>
 <div class="page" id="page">
@@ -26,11 +36,18 @@
   <p class="subtitle">Find the pairs: a picture and its word.</p>
 
   <div class="sec-div">Memory game</div>
-  <div class="rule-box"><strong>How to play:</strong> tap two cards. Find a picture and its word. If they match, they stay open. If not, try again!</div>
+  <div class="rule-box"><strong>How to play:</strong> choose a group of places. Tap two cards. Find a picture and its word. If they match, they stay open. If not, try again! Rounds 1–4 have every place in the City Playground.</div>
+  <div class="round-pick" id="roundPick" role="tablist" aria-label="Groups of places"></div>
+  <div class="score-bar">
+    <span>Pairs: <strong id="memScore">0</strong> / <span id="memTotal">0</span> · Moves: <strong id="memMoves">0</strong></span>
+    <button type="button" id="memReset">🔀 Deal again</button>
+  </div>
   <div id="memory"></div>
+  <div class="feedback" id="memFeedback" aria-live="polite"></div>
 
   <div class="sec-div">My vocabulary</div>
-  <div id="vocab"></div>
+  <p class="vocab-note">The places in this group. A word turns green when you find its pair. Tap a word to hear it.</p>
+  <div class="vocab-grid" id="vocab"></div>
 
   <footer>Places in Town — Memory Game (A1)</footer>
 </div>
@@ -42,26 +59,79 @@
 </div>
 <script src="house.js"></script>
 <script>
-// Places from a1_freer_directions_playground.html (PLACE_CHIPS / PLACE_NAMES).
+// The places of the City Playground (house-city.js PLACE_CHIPS / PLACE_NAMES), rounds 1–4,
+// with the same words, then some more places from the giving directions lessons.
 const ROUNDS = [
-  { name: 'Around town', pairs: [
+  { name: '🏙️ Around town', pairs: [
     ['🏠', 'house'], ['🏫', 'school'], ['🏥', 'hospital'], ['🏢', 'office'],
-    ['⛪', 'church'], ['🌳', 'park'], ['🏛️', 'museum'], ['🏟️', 'stadium'] ]},
-  { name: 'Food and drink', pairs: [
+    ['⛪', 'church'], ['🌳', 'park'], ['🏦', 'bank'], ['💊', 'pharmacy'] ]},
+  { name: '🍞 Food and drink', pairs: [
     ['🍞', 'bakery'], ['☕', 'café'], ['🍕', 'pizzeria'], ['🍰', 'cake shop'],
-    ['🍦', 'ice cream shop'], ['🍫', 'candy store'], ['🐟', 'fish market'], ['🍻', 'bar'] ]},
-  { name: 'Shops', pairs: [
-    ['🛒', 'super\u00ADmarket'], ['👟', 'shoe store'], ['🧸', 'toy store'], ['🐶', 'pet shop'],
-    ['🎁', 'gift shop'], ['🎈', 'party store'], ['🎸', 'music store'], ['🧰', 'hardware store'] ]},
-  { name: 'Services', pairs: [
-    ['🏦', 'bank'], ['✉️', 'post office'], ['💊', 'pharmacy'], ['✂️', 'hair salon'],
-    ['💈', 'barber\u00ADshop'], ['🏪', 'conve\u00ADnience store'], ['🏬', 'depart\u00ADment store'], ['🔬', 'lab'] ]},
-  { name: 'Fun and travel', pairs: [
-    ['🎮', 'arcade'], ['🎪', 'circus'], ['🎯', 'sports bar'],
-    ['🚉', 'train station'], ['🚇', 'subway'], ['⚓', 'ferry'] ]}
+    ['🍦', 'ice cream shop'], ['🍫', 'candy store'], ['🐟', 'fish market'], ['🏪', 'conve­nience store'] ]},
+  { name: '🛍️ Shops', pairs: [
+    ['👟', 'shoe store'], ['🧸', 'toy store'], ['🐶', 'pet shop'], ['🎁', 'gift shop'],
+    ['🎈', 'party store'], ['🎮', 'game store'], ['🧰', 'hardware store'], ['💇', 'hair salon'] ]},
+  { name: '🚉 Getting around', pairs: [
+    ['🚉', 'train station'], ['🚇', 'subway'], ['🚏', 'bus stop'], ['⚓', 'ferry'],
+    ['✈️', 'airport'], ['🅿️', 'parking lot'] ]},
+  { name: '🏛️ More places', pairs: [
+    ['🏛️', 'museum'], ['🏨', 'hotel'], ['⛽', 'gas station'], ['🛒', 'super­market'],
+    ['✉️', 'post office'], ['🏟️', 'stadium'], ['🏬', 'depart­ment store'], ['💈', 'barber­shop'] ]}
 ];
 
-HouseMemory.build({ container: 'memory', vocab: 'vocab', rounds: ROUNDS });
+(function () {
+  const pick = document.getElementById('roundPick'), vocab = document.getElementById('vocab');
+  const plain = w => w.replace(/­/g, '');
+  let game = null;
+
+  function say(word) {
+    if (window.HouseDict && HouseDict.say) HouseDict.say(plain(word));
+    else if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(plain(word)); u.lang = 'en-US'; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+  }
+
+  function showVocab(round) {
+    vocab.innerHTML = '';
+    round.pairs.forEach(([emoji, word], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'vocab-item'; b.dataset.id = 'p' + i;
+      b.innerHTML = '<span class="ve" aria-hidden="true">' + emoji + '</span><span></span>';
+      b.lastChild.textContent = word;
+      b.addEventListener('click', () => say(word));
+      vocab.appendChild(b);
+    });
+  }
+  function markFound() {
+    const ids = new Set([...document.querySelectorAll('#memory .hm-card.found')].map(c => c.dataset.id));
+    vocab.querySelectorAll('.vocab-item').forEach(v => v.classList.toggle('found', ids.has(v.dataset.id)));
+  }
+
+  function play(n) {
+    const round = ROUNDS[n];
+    pick.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-selected', String(i === n)));
+    // a fresh grid each time: the old one's listeners go with it
+    const old = document.getElementById('memory'), grid = old.cloneNode(false);
+    old.replaceWith(grid);
+    const reset = document.getElementById('memReset'), r2 = reset.cloneNode(true);
+    reset.replaceWith(r2);
+    showVocab(round);
+    game = HouseMemory.build({
+      container: 'memory',
+      pairs: round.pairs.map(([emoji, word], i) => ({ id: 'p' + i, a: emoji, b: word })),
+      scoreEl: 'memScore', totalEl: 'memTotal', movesEl: 'memMoves',
+      feedbackEl: 'memFeedback', resetBtn: 'memReset',
+      onScore: markFound
+    });
+  }
+
+  ROUNDS.forEach((r, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'tab');
+    b.innerHTML = r.name + '<span class="n">' + r.pairs.length + '</span>';
+    b.addEventListener('click', () => play(i));
+    pick.appendChild(b);
+  });
+  play(0);
+})();
 </script>
 <script>HouseGrammar.init();</script>
 </body>
