@@ -239,6 +239,7 @@
         }
         entry.street = true;
         entry.group.classList.add('street-label');
+        getStreetLabelLayer().appendChild(entry.group);     // just above the roads, under everything that moves
       });
     });
   }
@@ -2898,6 +2899,20 @@
     labelOrientBtn.textContent = labelOrientation === 'h' ? "↔️ Horizontal" : "↕️ Vertical";
   });
 
+  // the street names: a layer of their own right above the squares (the roads), so
+  // the routes, the cars, the people and everything else that moves go over them —
+  // in either rendering style, whatever the page's labelsUnderTraffic says
+  function getStreetLabelLayer() {
+    let layer = qsMain('#streetLabelLayer');
+    if (!layer) {
+      layer = document.createElementNS(SVG_NS, "g");
+      layer.setAttribute("id", "streetLabelLayer");
+      const cells = Element.prototype.querySelectorAll.call(svg, ':scope > g[data-row]');
+      const last = cells[cells.length - 1];
+      if (last) svg.insertBefore(layer, last.nextSibling); else svg.appendChild(layer);
+    }
+    return layer;
+  }
   function getLabelLayer() {
     let layer = qsMain('#labelLayer');
     if (!layer) {
@@ -3309,6 +3324,7 @@
         const idx = activeLabels.findIndex(l => l.group === group);
         if (idx !== -1) activeLabels.splice(idx, 1);
       }
+      else if (group.parentNode && group.parentNode.id === 'streetLabelLayer') getLabelLayer().appendChild(group);   // a street name moved by hand: a person's label now, with theirs
       moved = false;
     });
 

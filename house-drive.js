@@ -1163,7 +1163,145 @@
     drawCar();
     drawWay();
     renderDash();
+    updateProx(dt);
     if (free.on) renderWheel();
+  }
+
+  /* ── backing into a side road (driver assist): with ⬅️ or ➡️ on while reversing
+     towards a junction, the back of the car swings into the road on that side — the
+     way the wheel turns it, as in a real car (⬅️: the road on the car's left). The
+     road behind the car is re-planned to come from there; the road ahead, and the
+     car itself, stay where they are. Then, driving forward, the car decides afresh
+     at the junction (see undoAhead): a three-point turn. ── */
+  function reverseTurn() {
+    const sg = car.signal;
+    if (sg !== 'L' && sg !== 'R') return;
+    const sm = car.sm, rear = (car.trailer ? SEMI.rear : car.L / 2), rearS = car.s - rear;
+    // the square the back of the car is about to back into: the last one behind it on the line
+    let k = -1;
+    for (let i = car.verts.length - 2; i >= 1; i--) if (car.verts[i].cell && sm.vertexS[i] < rearS) { k = i; break; }
+    if (k < 1) return;
+    const J = car.verts[k], K = car.verts[k + 1];
+    if (!J.cell || !K || !K.cell || !inGrid(J.r, J.c)) return;
+    // how far the back is from J's square (the last sample on the line still in it)
+    let sEnd = -1, iR = 0;
+    while (iR < sm.length - 1 && sm[iR + 1].s <= rearS) iR++;
+    if (sm[iR].r === J.r && sm[iR].c === J.c) return;        // the back is in it already: too late to turn there
+    for (let i = iR; i >= 0; i--) if (sm[i].r === J.r && sm[i].c === J.c) { sEnd = sm[i].s; break; }
+    if (sEnd < 0 || rearS - sEnd > 8) return;                 // not there yet (or already in it: too late)
+    const h = headingOf(J, K), side = sg === 'L' ? TO_LEFT[h] : TO_RIGHT[h];
+    if (!roadExits(J.r, J.c).includes(side)) return;
+    const P = car.verts[k - 1];
+    if (P && headingOf(P, J) === BACK[side]) return;         // it already came from that road
+    const S = vtx(J.r + DV[side][0], J.c + DV[side][1]);
+    const pre = [];
+    const S2r = S.r + DV[side][0], S2c = S.c + DV[side][1];
+    if (inGrid(S2r, S2c) && isLane(grid[S2r][S2c])) pre.push(vtx(S2r, S2c));
+    else pre.push({ x: S.x + DV[side][1] * CELL / 2, y: S.y + DV[side][0] * CELL / 2, r: S.r, c: S.c, cell: false });   // (a dead end: as far as its end)
+    pre.push(S, vtx(J.r, J.c));
+    const verts = pre.concat(car.verts.slice(k + 1)), nsm = samplesFor(verts);
+    car.s += nsm.vertexS[pre.length] - sm.vertexS[k + 1];   // the same place: K's arc doesn't change
+    car.verts = verts; car.sm = nsm;
+    car.signal = null; car.lastPlan = null; wayKey = '';
+    renderSignals();
+  }
+
+  /* ── 📶 parking sensors: front-left and front-right above the steering wheel,
+     rear-left and rear-right below it. Each bar lights 🟩🟨🟥 from its outer end
+     inwards the closer something is on that side of the car's way — a vehicle or a
+     person (with driver assist, along its lane), or (free driving) a wall, a building
+     or the water. Something straight ahead (or behind) lights both bars. ── */
+  const PROX_N = 6, PROX_RANGE = 30, PROX_L = ['🟩', '🟩', '🟨', '🟨', '🟥', '🟥'], PROX_R = ['🟥', '🟥', '🟨', '🟨', '🟩', '🟩'];
+  let proxEl = null, proxRearEl = null, proxKey = '', proxTick = 0;
+  function ensureProx() {
+    if (proxEl && proxEl.isConnected && proxRearEl && proxRearEl.isConnected) return proxEl;
+    const wrap = document.querySelector('#dash .wheel-wrap') || document.querySelector('.wheel-wrap');
+    if (!wrap) return null;
+    const old = document.getElementById('proxStyle');
+    if (old) old.remove();
+    const st = document.createElement('style');
+    st.id = 'proxStyle';
+    st.textContent = '.wheel-wrap{ position:relative; padding-top:16px; padding-bottom:16px; }' +
+      '.prox{ position:absolute; left:50%; transform:translateX(-50%); display:flex; gap:8px; justify-content:center; font-size:12px; line-height:1; letter-spacing:-1px; white-space:nowrap; }' +
+      '#prox{ top:0; } #proxRear{ bottom:0; }' +
+      '@media (max-width:420px){ .wheel-wrap{ padding-top:12px; padding-bottom:12px; } .prox{ font-size:8px; gap:4px; } }';
+    document.head.appendChild(st);
+    const bar = (id, label) => '<span id="' + id + '" title="' + label + '" aria-label="' + label + '"></span>';
+    proxEl = document.getElementById('prox');
+    if (!proxEl) { proxEl = document.createElement('div'); proxEl.id = 'prox'; wrap.insertBefore(proxEl, wrap.firstChild); }
+    proxEl.className = 'prox';
+    proxEl.innerHTML = bar('proxFL', 'Front left sensor') + bar('proxFR', 'Front right sensor');
+    proxRearEl = document.getElementById('proxRear');
+    if (!proxRearEl) { proxRearEl = document.createElement('div'); proxRearEl.id = 'proxRear'; wrap.appendChild(proxRearEl); }
+    proxRearEl.className = 'prox';
+    proxRearEl.innerHTML = bar('proxRL', 'Rear left sensor') + bar('proxRR', 'Rear right sensor');
+    proxKey = '';
+    return proxEl;
+  }
+  // how far ahead (dir 1) or behind (dir -1) the nearest thing is on the car's left and
+  // on its right, from the bumper: { L, R } (Infinity: nothing in range). Sides are the
+  // car's own, front or back; something across the middle counts for both.
+  function proxDist(dir) {
+    const out = { L: Infinity, R: Infinity };
+    const bodies = (window.HouseCity && HouseCity.trafficBodies) ? HouseCity.trafficBodies() : [];
+    const lv = typeof myLevel === 'function' ? myLevel() : null;
+    const near = bodies.filter(o => !lv || meets(lv, levelOf(o.x, o.y, o.hx, o.hy)));
+    const p0 = carPose(), w = car.W / 2, m = 1, mid = 0.6;
+    const tr = car.trailer && car.trailer.pose;
+    const reach = dir > 0 ? car.L / 2 : (car.trailer ? SEMI.rear : car.L / 2);
+    const onPath = !free.on && !align && parkMode !== 'parked' && car.sm;
+    const hit = (side, d) => { if (d < out[side]) out[side] = d; };
+    for (let d = 0; d <= PROX_RANGE; d += 1.5) {
+      if (out.L <= d && out.R <= d) break;
+      let x, y, hx, hy;
+      if (onPath) {
+        const q = sampleAt(car.sm, car.s + dir * (reach + d));
+        x = q.x; y = q.y; hx = q.hx; hy = q.hy;
+      } else {
+        const th = dir < 0 && tr ? tr.th : Math.atan2(p0.hy, p0.hx);
+        hx = Math.cos(th); hy = Math.sin(th);
+        const ox = dir < 0 && tr ? tr.x - hx * SEMI.L / 2 : p0.x + dir * p0.hx * reach;
+        const oy = dir < 0 && tr ? tr.y - hy * SEMI.L / 2 : p0.y + dir * p0.hy * reach;
+        x = ox + dir * hx * d; y = oy + dir * hy * d;
+        // walls: the car's left half and its right half (the middle counts for both)
+        const at = o => groundAt(x - hy * o, y + hx * o) === 'wall';
+        if (at(0)) { hit('L', d); hit('R', d); }
+        if (at(-w) || at(-w / 2)) hit('L', d);
+        if (at(w) || at(w / 2)) hit('R', d);
+      }
+      for (const o of near) {
+        const dx = o.x - x, dy = o.y - y;
+        // the other body's extent along and across this point's heading
+        const ca = Math.abs(o.hx * hx + o.hy * hy), cs = Math.abs(o.hx * -hy + o.hy * hx);
+        const extAl = o.half * ca + o.wid / 2 * cs, extAc = o.half * cs + o.wid / 2 * ca;
+        if (Math.abs(dx * hx + dy * hy) > extAl + 0.6) continue;
+        const ac = dx * -hy + dy * hx;                      // across: + on the car's right
+        const lo = ac - extAc, hi = ac + extAc;
+        if (hi < -w - m || lo > w + m) continue;            // beside the car's way, not in it
+        if (lo < mid) hit('L', d);
+        if (hi > -mid) hit('R', d);
+      }
+    }
+    return out;
+  }
+  function updateProx(dt) {
+    const el = ensureProx();
+    if (!el || !car.sm) return;
+    proxTick -= dt;
+    if (proxTick > 0) return;
+    proxTick = 0.1;
+    const lit = d => d === Infinity ? 0 : Math.max(1, Math.min(PROX_N, Math.ceil((PROX_RANGE - d) / PROX_RANGE * PROX_N + 0.001)));
+    const f = proxDist(1), b = proxDist(-1);
+    const n = [lit(f.L), lit(f.R), lit(b.L), lit(b.R)];
+    const key = n.join('|');
+    if (key === proxKey) return;
+    proxKey = key;
+    // each bar lights from its outer end (green) inwards
+    const left = k => PROX_L.map((e, i) => i < k ? e : '⬛').join(''), right = k => PROX_R.map((e, i) => i >= PROX_N - k ? e : '⬛').join('');
+    document.getElementById('proxFL').textContent = left(n[0]);
+    document.getElementById('proxFR').textContent = right(n[1]);
+    document.getElementById('proxRL').textContent = left(n[2]);
+    document.getElementById('proxRR').textContent = right(n[3]);
   }
 
   /* ── backing up undoes the plan: a decision the car made for a square ahead
@@ -1216,7 +1354,7 @@
     const total = car.sm[car.sm.length - 1].s, minS = (car.trailer ? SEMI.rear : car.L / 2) + 2;
     car.s = Math.max(minS, Math.min(total - 0.01, car.s + car.v * dt));
     if (car.s <= minS && car.v < 0) car.v = 0;
-    if (car.v < 0) undoAhead();
+    if (car.v < 0) { reverseTurn(); undoAhead(); }
     ringSteer();                                  // (after the move: an exit can be changed until the car is right at it)
   }
 
@@ -1841,25 +1979,75 @@
     if (window.HouseCity && HouseCity.releaseStall) leaveSpace();
     parkMode = null; car.parkedAt = null;
   }
+  /* 🅿️ the places to park at, as a column of buttons between the wheel and the pedals:
+     one per place by the road ahead (nearest first, ⬅️ ➡️ ⬆️ which side). The one P parks
+     at (⇄ / N picks another) is outlined. Parking, parked and backing out: one button. */
+  let parkStack = null, parkStackKey = '';
+  function ensureParkStack() {
+    if (parkStack && parkStack.isConnected) return parkStack;
+    const dash = document.getElementById('dash'), btn = document.getElementById('parkBtn');
+    if (!dash || !btn) return null;
+    if (!document.getElementById('parkStackStyle')) {
+      const st = document.createElement('style');
+      st.id = 'parkStackStyle';
+      st.textContent =
+        '#dash.dash{ grid-template-columns:auto minmax(0, auto) auto; grid-template-areas:"steer park pedals" "extra extra extra" "ask ask ask"; }' +
+        '#parkStack{ grid-area:park; display:flex; flex-direction:column; gap:4px; align-items:stretch; justify-content:center; max-width:190px; min-width:0; }' +
+        '#parkStack:empty, #parkStack:not(:has(button:not([hidden]))){ display:none; }' +
+        '#parkStack button{ font-size:.75rem; font-weight:700; padding:4px 8px; line-height:1.2; text-align:left; white-space:normal; color:#fff; border-radius:8px;' +
+        ' background:#1c5d99; border:1px solid #4dabf7; }' +
+        '#parkStack button.picked{ box-shadow:0 0 0 2px #ffd43b; }' +
+        '#parkStack button.parked{ background:#2b8a3e; border-color:#8ce99a; }' +
+        '#parkStack button:disabled{ opacity:.6; }' +
+        '.drive-frame.side{ grid-template-areas:"steer screen pedals" "extra screen pedals" "park screen pedals"; grid-template-rows:1fr auto auto; }' +
+        '.drive-frame.side #parkStack{ align-self:start; }' +
+        '@media (max-width:480px){ #dash.dash{ grid-template-columns:auto auto; grid-template-areas:"steer pedals" "park park" "extra extra" "ask ask"; }' +
+        ' #parkStack{ flex-direction:row; flex-wrap:wrap; justify-content:center; max-width:none; } }';
+      document.head.appendChild(st);
+    }
+    parkStack = document.createElement('div');
+    parkStack.id = 'parkStack';
+    parkStack.setAttribute('role', 'group');
+    parkStack.setAttribute('aria-label', 'Park at');
+    const pedals = dash.querySelector('.pedals');
+    dash.insertBefore(parkStack, pedals || null);
+    parkStack.appendChild(btn);
+    return parkStack;
+  }
   function renderPark(force) {
     const btn = $('parkBtn');
     if (!btn) return;
-    let label, dis = false, show = true;
+    const stack = ensureParkStack();
+    let label = '', dis = false, show = true, list = false;
     if (parkMode === 'parked') label = '↩️ Back out';
     else if (parkMode === 'in') { label = '🅿️ Parking…'; dis = true; }
     else if (parkMode === 'out' || align) { label = '↩️ Backing out…'; dis = true; show = parkMode === 'out'; }
     else if (free.on) show = false;
-    else {
-      const t = parkTarget;
-      if (t) label = '🅿️ Park at: ' + t.place.sym + ' ' + capital1(t.place.name) + (t.side === 'ahead' ? ' ahead' : ' on the ' + t.side);
-      else { label = '🅿️ No place to park here'; dis = true; }
-    }
+    else if (parkList.length) { list = true; show = false; }
+    else show = false;                                          // nowhere to park here: nothing to show
     btn.hidden = !show;
-    $('parkNextBtn').hidden = !show || parkMode || free.on || align || parkList.length < 2;
-    if (!show) return;
-    if (label !== parkLabel || force) { btn.textContent = label; parkLabel = label; }
-    btn.disabled = dis;
-    btn.classList.toggle('parked', parkMode === 'parked');
+    $('parkNextBtn').hidden = true;
+    if (show) {
+      if (label !== parkLabel || force) { btn.textContent = label; parkLabel = label; }
+      btn.disabled = dis;
+      btn.classList.toggle('parked', parkMode === 'parked');
+    }
+    if (!stack) return;
+    const side = t => t.side === 'ahead' ? '⬆️' : t.side === 'left' ? '⬅️' : '➡️';
+    const items = list ? parkList : [];
+    const key = items.map(t => t.place.sym + t.place.name + t.side + (t === parkTarget ? '*' : '')).join('|');
+    if (key === parkStackKey && !force) return;
+    parkStackKey = key;
+    stack.querySelectorAll('.park-pick').forEach(b => b.remove());
+    items.forEach((t, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'park-pick' + (t === parkTarget ? ' picked' : '');
+      b.textContent = '🅿️ ' + t.place.sym + ' ' + capital1(t.place.name) + ' ' + side(t);
+      b.title = 'Park at ' + the(t.place) + (t.side === 'ahead' ? ', ahead' : ', on the ' + t.side) + (i === 0 ? ' (P)' : '');
+      b.addEventListener('click', () => { parkTarget = t; parkPick = t.place; parkNow(); });
+      stack.appendChild(b);
+    });
   }
   // every few frames: which place would the button park at now?
   function updateParkTarget(dt) {
@@ -1945,7 +2133,16 @@
     const key = bars + '|' + ask + '|' + back;
     if (key === lastDash) return;
     lastDash = key;
-    $('speedBars').innerHTML = Array.from({ length: 6 }, (_, i) => '<i class="' + (i < bars ? 'on' : '') + '"></i>').join('');
+    // the speed as 🟩🟩🟨🟨🟥🟥 (⬜ backing up), like the proximity bars
+    const SPEED_ON = ['🟩', '🟩', '🟨', '🟨', '🟥', '🟥'];
+    $('speedBars').textContent = SPEED_ON.map((e, i) => i < bars ? (back ? '⬜' : e) : '⬛').join('');
+    if (!document.getElementById('speedEmojiStyle')) {
+      const st = document.createElement('style');
+      st.id = 'speedEmojiStyle';
+      st.textContent = '#dash #speedBars{ display:block; height:auto; font-size:12px; line-height:1; letter-spacing:-1px; white-space:nowrap; }' +
+        '@media (max-width:420px){ #dash #speedBars{ font-size:8px; } }';
+      document.head.appendChild(st);
+    }
     $('speedBars').classList.toggle('back', back);
     $('dash').classList.toggle('ask', ask);
   }
