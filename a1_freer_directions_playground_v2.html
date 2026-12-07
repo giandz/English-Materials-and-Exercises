@@ -1099,5 +1099,100 @@
   }
 })();
 </script>
+<style>
+  /* ⛶ full screen while driving: the map fills the screen, the controls float over it,
+     and see through while the car is under them */
+  body.drive-full .map-wrap{ padding-bottom:0 !important; width:auto !important; max-width:none !important; }
+  .drive-fade{ transition:opacity .25s ease; }
+  .drive-see-through{ opacity:.28 !important; }
+  .drive-see-through:hover, .drive-see-through:focus-within{ opacity:.85 !important; }
+  .map-tools .drive-fs .fs-exit{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-enter{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-exit{ display:block; }
+  .map-tools .drive-fs[hidden]{ display:none; }
+  body.is-driving.map-full .map-wrap{ padding-bottom:0 !important; }     /* driving in full screen: the map goes under the dashboard */
+</style>
+<script>
+/* ═══════ ⛶ full screen for the driving activities ═══════
+   DriveFull({ button, allowed(), panels() }):
+     button   — add a ⛶ button to the map's tools (false: the page has its own full screen)
+     allowed  — when the button shows (and full screen stays on)
+     panels   — the controls over the map: each turns see-through while the car is under it */
+window.DriveFull = function (cfg) {
+  const body = document.body, svgEl = document.getElementById('mapSvg');
+  const tools = svgEl && (svgEl.closest('.map-wrap') || svgEl.parentNode).querySelector('.map-tools');
+  let viaApi = false, btn = null;
+  const on = () => body.classList.contains('drive-full') || (!cfg.button && body.classList.contains('map-full'));
+  function set(want) {
+    if (want === body.classList.contains('drive-full')) return;
+    body.classList.toggle('drive-full', want);
+    body.classList.toggle('map-full', want);                       // (the engine's own full-screen map layout)
+    if (want) {
+      const el = document.documentElement;
+      if (el.requestFullscreen && !document.fullscreenElement) { viaApi = true; el.requestFullscreen().catch(() => { viaApi = false; }); }
+    } else if (viaApi && document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(() => {}); viaApi = false; }
+    if (btn) { btn.setAttribute('aria-label', want ? 'Leave full screen' : 'Full screen'); btn.title = want ? 'Leave full screen (Esc)' : 'Full screen'; }
+    window.dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => { if (typeof applyMapView === 'function') applyMapView(); });
+    if (cfg.onChange) cfg.onChange(want);
+  }
+  if (cfg.button !== false && tools) {
+    btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'drive-fs'; btn.setAttribute('aria-label', 'Full screen'); btn.title = 'Full screen';
+    btn.innerHTML = '<svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>' +
+      '<svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
+    btn.addEventListener('click', () => set(!body.classList.contains('drive-full')));
+    tools.appendChild(btn);
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && viaApi) { viaApi = false; set(false); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && body.classList.contains('drive-full')) set(false); });
+  }
+  // the car's body on the screen (not its guide lines)
+  function carRect() {
+    const layer = document.getElementById('playerCar');
+    if (!layer) return null;
+    let r = null;
+    [...layer.children].forEach(c => {
+      if (c.classList.contains('way-guides') || c.classList.contains('way-ask')) return;
+      const b = c.getBoundingClientRect();
+      if (!b.width && !b.height) return;
+      r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    });
+    return r;
+  }
+  let tick = 0;
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (btn) {
+      const ok = !cfg.allowed || cfg.allowed();
+      btn.hidden = !ok;
+      if (!ok && body.classList.contains('drive-full')) set(false);
+    }
+    const panels = (cfg.panels ? cfg.panels() : []).filter(Boolean);
+    if (!on()) { panels.forEach(p => p.classList.remove('drive-see-through')); document.documentElement.style.removeProperty('--drive-lift'); return; }
+    if ((tick++ & 1)) return;                                      // every other frame is plenty
+    const c = carRect(), pad = 10;
+    // how much of the screen the controls cover, at the bottom and at the top: the car is drawn
+    // in the middle of what is left (house-drive.js reads --drive-lift)
+    let bottom = 0, top = 0;
+    panels.forEach(p => {
+      const b = p.getBoundingClientRect();
+      if (!b.height || getComputedStyle(p).position !== 'fixed') return;
+      if (b.top + b.height / 2 > innerHeight / 2) bottom = Math.max(bottom, innerHeight - b.top); else top = Math.max(top, b.bottom);
+    });
+    document.documentElement.style.setProperty('--drive-lift', Math.round(bottom - top) + 'px');
+    panels.forEach(p => {
+      p.classList.add('drive-fade');
+      const b = p.getBoundingClientRect();
+      const under = !!c && b.width > 0 && c.right > b.left - pad && c.left < b.right + pad && c.bottom > b.top - pad && c.top < b.bottom + pad;
+      p.classList.toggle('drive-see-through', under);
+    });
+  })();
+  return { set, get on() { return body.classList.contains('drive-full'); } };
+};
+</script>
+<script>
+  // full screen (the map's own ⛶): the dashboard turns see-through while your car is under it
+  DriveFull({ button: false, panels: () => [document.getElementById('drivePanel')] });
+</script>
 </body>
 </html>

@@ -892,6 +892,8 @@
       const [dr, dc] = DV[din];
       return { verts: verts.concat([vtx(J.r - dr, J.c - dc)]), signal: signal === 'U' ? null : signal };
     }
+    // the road ends at a parking lot: wait for an indicator (into the lot), or ↩️
+    if (!ex.length && signal !== 'U' && J.cell && lotArms(J.r, J.c, din).length) return null;
     if ((signal === 'U' && !te) || !ex.length) {
       const [dr, dc] = DV[din];
       const deadEnd = !ex.length, atEdge = deadEnd && !inGrid(J.r + dr, J.c + dc);   // the road runs off the map: turn at the edge
@@ -909,7 +911,30 @@
     const used = (out === TO_LEFT[din] && signal === 'L') || (out === TO_RIGHT[din] && signal === 'R');
     return { verts: verts.concat([vtx(J.r + DV[out][0], J.c + DV[out][1])]), signal: used ? null : signal };
   }
+  /* 🅿️ a road square can open into a parking lot at the side: a turn like any other (⬅️ ➡️ towards
+     it turns into the lot and parks in it), and a road that ends at a lot waits for the indicator
+     instead of turning round */
+  function lotArms(r, c, din) {
+    if (!inGrid(r, c) || !isLane(grid[r][c])) return [];
+    return DIRS4.filter(d => d !== BACK[din] && inGrid(r + DV[d][0], c + DV[d][1]) && isLot(grid[r + DV[d][0]][c + DV[d][1]]) && roadConnectsToward(grid[r][c], d));
+  }
+  function intoLot(lr, lc) {
+    if (parkMode || free.on || align || !car.sm) return false;
+    const t = findParkTargets().find(x => x.spots.some(st => st.host && st.host.lot && st.host.r === lr && st.host.c === lc));
+    if (!t) { toast('🅿️ You can’t park in that parking lot.'); return false; }
+    parkTarget = t; parkPick = t.place; parkNow();
+    return parkMode === 'in';
+  }
   function decide() {
+    const Jh = lastV(), Ph = car.verts[car.verts.length - 2];
+    const nearFrom = L => car.fromLot && Math.abs(L.r - car.fromLot.r) + Math.abs(L.c - car.fromLot.c) <= 1;
+    if (Jh && Jh.cell && car.fromLot && !nearFrom(Jh) && !align) car.fromLot = null;     // past it now
+    if (Jh && Jh.cell && Ph && (car.signal === 'L' || car.signal === 'R')) {
+      const pdin = headingOf(Ph, Jh), side = car.signal === 'L' ? TO_LEFT[pdin] : TO_RIGHT[pdin];
+      const lr = Jh.r + DV[side][0], lc = Jh.c + DV[side][1];
+      if (lotArms(Jh.r, Jh.c, pdin).includes(side) && !roadExits(Jh.r, Jh.c).includes(side) && !(car.fromLot && car.fromLot.r === lr && car.fromLot.c === lc) &&
+          intoLot(Jh.r + DV[side][0], Jh.c + DV[side][1])) { renderSignals(); return true; }
+    }
     const before = car.verts, signal = car.signal;
     const p = planNext(car.verts, car.signal);
     if (!p) return false;
@@ -2073,19 +2098,27 @@
     const start = { x: free.x, y: free.y, th: free.th };
     const cost = segs => segs.reduce((t, g) => t + g.len * (g.back ? 1.6 : 1), 0) + (segs.length - 1) * 20;
     let plan = null;
-    const consider = (segs, lane) => { const c = cost(segs); if (!plan || c < plan.cost) plan = { segs, lane, cost: c }; };
+    // joining the road facing a dead end (or the map's edge) costs extra: out of a space the car faces the open road
+    // (and a page's pilot may say which way it wants to go: pilot.alignCost(r, c, dir))
+    const extra = o => {
+      const [dr, dc] = DV[o.dir], open = inGrid(o.r + dr, o.c + dc) && isLane(grid[o.r + dr][o.c + dc]);
+      let x = open ? 0 : 70;
+      
+      return x;
+    };
+    const consider = (segs, lane, o) => { const c = cost(segs) + (o ? extra(o) : 0); if (!plan || c < plan.cost) plan = { segs, lane, cost: c }; };
     for (const backUp of [0, 10, 18, 26, 34]) {
       const pre = backUp ? backStraight(start, backUp) : null;
       if (pre && !clear(pre, 2)) break;                        // can't even back up that far
       const from = pre ? pre.poses[pre.poses.length - 1] : start;
       for (const o of opts) {
         const lane = laneFor(o), seg = alignCurve(from, o, lane, 1);
-        if (clear(seg, pre ? 0 : 4)) consider(pre ? [pre, seg] : [seg], lane);
+        if (clear(seg, pre ? 0 : 4)) consider(pre ? [pre, seg] : [seg], lane, o);
       }
     }
     for (const o of backs) {
       const lane = laneFor(o), seg = alignCurve(start, o, lane, -1);
-      if (clear(seg, 4)) consider([seg], lane);
+      if (clear(seg, 4)) consider([seg], lane, o);
     }
     if (!plan) {                                             // nowhere it can drive to: put it in the nearest lane straight away
       const o = laneOptions()[0];
@@ -2383,6 +2416,9 @@
   }
   function backOut() {
     if (parkMode !== 'parked') return;
+    // the lot the car leaves: no turning straight back into it (until the car is past it)
+    const st = car.parkedAt && car.parkedAt.st;
+    car.fromLot = st && st.host && st.host.lot ? { r: st.host.r, c: st.host.c } : null;
     leaveSpace();
     parkMode = 'out';
     startAlign();                                             // back out and into the lane, as when leaving free driving
@@ -2480,9 +2516,23 @@
      goes. The map turns in a box round the engine's camera (#mapRotor): it is drawn bigger
      (zoomed out by ROT_K) and scaled back up, so the turned square still fills the frame.
      The places' pictures turn back the other way, so they stay upright. */
-  const ROT_K = Math.SQRT2 + 0.01, SPEED_ZOOM = 0.45;     // at top speed: 1 / (1 + 0.45) of the zoom
+  let ROT_K = Math.SQRT2 + 0.01; const SPEED_ZOOM = 0.45;
+  // full screen: the controls over the map push the car up by half their height (--drive-lift, set by the page),
+  // so it sits in the middle of the map you can see
+  function driveLift() {
+    if (!document.body.classList.contains('map-full')) return 0;
+    const v = parseFloat(document.documentElement.style.getPropertyValue('--drive-lift'));
+    return isFinite(v) ? v : 0;
+  }
+  function viewPx() {
+    const el = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
+    const w = (el && el.clientWidth) || 1, h = document.body.classList.contains('map-full') ? ((el && el.clientHeight) || w) : w * H / W;
+    return { w, h, ppu: z => Math.min(w / W, h / H) * z };
+  }
+  // how much bigger the turned map is drawn, so it still covers the whole frame (a wide or tall frame needs more)
+  function rotK() { const v = viewPx(), l = Math.abs(driveLift()); return Math.hypot(v.w, v.h + l) / Math.min(v.w, v.h) + 0.01; }     // at top speed: 1 / (1 + 0.45) of the zoom
   const camState = { layer: null, base: null, set: null, K: 1, f: 1, ang: null, t: 0, symAng: null };
-  const amt = k => { const v = +opts[k]; return isFinite(v) ? Math.max(0, Math.min(10, v)) : 5; };      // the 0–10 sliders (5: as it was first made)
+  const amt = k => { const v = +opts[k]; return isFinite(v) ? Math.max(0, Math.min(10, v)) : 2; };      // the 0–10 sliders (5: as it was first made)
   const wrapDeg = a => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
   function viewTurns() {
     const lk = typeof locked !== 'undefined' && locked;     // (a page's pilot drives: not the learner's view)
@@ -2492,6 +2542,7 @@
     const now = performance.now(), dt = (camState.t ? Math.min(0.1, (now - camState.t) / 1000) : 0) * (typeof simScale !== 'undefined' ? simScale : 1);
     camState.t = now;
     if (camState.layer !== car.layer) Object.assign(camState, { layer: car.layer, base: null, set: null, K: 1, f: 1, ang: null });
+    ROT_K = rotK();
     const rot = viewTurns(), K = rot ? ROT_K : 1;
     // the zoom the person asked for (with + / −, or a page), as seen on the screen
     if (camState.base == null) camState.base = mapView.z;
@@ -2506,7 +2557,8 @@
     // the middle of the view; braking, it slides back behind it; round a corner it swings out.
     // At a steady speed it settles back in the middle.
     const c = cameraLag(p, dt);
-    mapView.cx = c.x; mapView.cy = c.y; applyMapView();
+    const lift = rot ? 0 : driveLift();                    // (north up: the camera looks a little lower, so the car shows higher)
+    mapView.cx = c.x; mapView.cy = c.y + (lift ? lift / 2 / viewPx().ppu(mapView.z) : 0); applyMapView();
     turnMap(rot, p, dt, c);
   }
   const INERTIA = { gain: 0.3, maxShare: 0.11, w: 6, zeta: 0.75, tauV: 0.06, tauA: 0.12 };
@@ -2567,7 +2619,7 @@
       R.appendChild(camBoxEl);
       if (!document.getElementById('mapRotorStyle')) {
         const st = document.createElement('style'); st.id = 'mapRotorStyle';
-        st.textContent = '.map-wrap.map-rotating{ overflow:hidden !important; }';
+        st.textContent = '.map-wrap.map-rotating{ overflow:hidden !important; } body.map-full #mapRotor{ height:100%; }';
         document.head.appendChild(st);
       }
     }
@@ -2589,7 +2641,8 @@
     const ew = svgEl.clientWidth || R.clientWidth, eh = document.body.classList.contains('map-full') ? (svgEl.clientHeight || ew) : ew * H / W;
     const ppu = Math.min(ew / W, eh / H) * mapView.z;
     const dx = (c.x - mapView.cx) * ppu, dy = (c.y - mapView.cy) * ppu;      // (the camera's point: the car, or a little off it with 🎢 inertia)
-    R.style.transform = `rotate(${camState.ang.toFixed(2)}deg) scale(${ROT_K}) translate(${(-dx).toFixed(1)}px, ${(-dy).toFixed(1)}px)`;
+    const lift = driveLift();
+    R.style.transform = `translate(0px, ${(-lift / 2).toFixed(1)}px) rotate(${camState.ang.toFixed(2)}deg) scale(${ROT_K}) translate(${(-dx).toFixed(1)}px, ${(-dy).toFixed(1)}px)`;
     if (camState.symAng == null || Math.abs(wrapDeg(camState.ang - camState.symAng)) > 1.5) uprightSymbols(camState.ang);
   }
   // the places' pictures (and pins) stay upright on the screen while the map turns
@@ -2737,6 +2790,12 @@
     btn.addEventListener('pointerdown', down);
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => btn.addEventListener(ev, up));
     btn.addEventListener('contextmenu', e => e.preventDefault());
+    // 📳 Android buzzes when it sees a long press (it is getting ready for a context menu or a text
+    // selection). Cancelling the touch itself stops it noticing the long press at all; the pedal
+    // still works, through its pointer events.
+    btn.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    btn.addEventListener('selectstart', e => e.preventDefault());
+    btn.style.webkitUserSelect = btn.style.userSelect = 'none'; btn.style.webkitTouchCallout = 'none';
   }
   holdPedal($('gasBtn'), 'gas');
   holdPedal($('brakeBtn'), 'brake');
@@ -2786,7 +2845,7 @@
     square: { label: 'Squared',           f: u => u * u },
     sqrt:   { label: 'Square root',       f: u => Math.sqrt(u) }
   };
-  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, zoomAmt: 5, panAmt: 5, rotAmt: 5, vehicle: 'car', color: 'red', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
+  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, zoomAmt: 2, panAmt: 2, rotAmt: 2, vehicle: 'car', color: 'red', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
   const OPT_KEY = 'backseat-options';
   const opts = (() => {
     let o = {};
@@ -2889,6 +2948,110 @@
   window.BackseatDriver = { generateCity: s => generate(s, LEVEL), state: S, car, input, free, LEVEL, legManeuvers, park: () => ({ mode: parkMode, target: parkTarget && parkTarget.place, list: parkList.map(t => t.place) }), parkNow, nextParkTarget, _park: { levelOf: (...a) => levelOf(...a), trafficHit: () => trafficHit(), ghost: () => ({ ghost, blockedFor }), findParkTarget, planPark, spaceTarget, curveTo, clear, freeBlocked, groundAt } };
 })();
 
+</script>
+<style>
+  /* ⛶ full screen while driving: the map fills the screen, the controls float over it,
+     and see through while the car is under them */
+  body.drive-full .map-wrap{ padding-bottom:0 !important; width:auto !important; max-width:none !important; }
+  .drive-fade{ transition:opacity .25s ease; }
+  .drive-see-through{ opacity:.28 !important; }
+  .drive-see-through:hover, .drive-see-through:focus-within{ opacity:.85 !important; }
+  .map-tools .drive-fs .fs-exit{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-enter{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-exit{ display:block; }
+  .map-tools .drive-fs[hidden]{ display:none; }
+  body.drive-full .page > #game{ display:block !important; }
+  body.drive-full #game > :not(#driveFrame):not(#carDrawer){ display:none !important; }
+  body.drive-full #driveFrame{ display:block !important; background:none !important; padding:0 !important; }
+  body.drive-full .windscreen{ padding:0 !important; background:none !important; }
+  body.drive-full #dash{ position:fixed; left:50%; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:950; margin:0;
+    display:grid !important; border-radius:22px; width:max-content; max-width:calc(100vw - 16px); box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  body.drive-full #carDrawer{ position:fixed; left:50%; top:calc(10px + env(safe-area-inset-top, 0px)); transform:translateX(-50%); z-index:960;
+    width:min(620px, calc(100vw - 16px)); max-height:70vh; overflow:auto; margin:0; }
+  body.drive-full #theme-toggle-wrap{ display:none; }
+</style>
+<script>
+/* ═══════ ⛶ full screen for the driving activities ═══════
+   DriveFull({ button, allowed(), panels() }):
+     button   — add a ⛶ button to the map's tools (false: the page has its own full screen)
+     allowed  — when the button shows (and full screen stays on)
+     panels   — the controls over the map: each turns see-through while the car is under it */
+window.DriveFull = function (cfg) {
+  const body = document.body, svgEl = document.getElementById('mapSvg');
+  const tools = svgEl && (svgEl.closest('.map-wrap') || svgEl.parentNode).querySelector('.map-tools');
+  let viaApi = false, btn = null;
+  const on = () => body.classList.contains('drive-full') || (!cfg.button && body.classList.contains('map-full'));
+  function set(want) {
+    if (want === body.classList.contains('drive-full')) return;
+    body.classList.toggle('drive-full', want);
+    body.classList.toggle('map-full', want);                       // (the engine's own full-screen map layout)
+    if (want) {
+      const el = document.documentElement;
+      if (el.requestFullscreen && !document.fullscreenElement) { viaApi = true; el.requestFullscreen().catch(() => { viaApi = false; }); }
+    } else if (viaApi && document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(() => {}); viaApi = false; }
+    if (btn) { btn.setAttribute('aria-label', want ? 'Leave full screen' : 'Full screen'); btn.title = want ? 'Leave full screen (Esc)' : 'Full screen'; }
+    window.dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => { if (typeof applyMapView === 'function') applyMapView(); });
+    if (cfg.onChange) cfg.onChange(want);
+  }
+  if (cfg.button !== false && tools) {
+    btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'drive-fs'; btn.setAttribute('aria-label', 'Full screen'); btn.title = 'Full screen';
+    btn.innerHTML = '<svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>' +
+      '<svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
+    btn.addEventListener('click', () => set(!body.classList.contains('drive-full')));
+    tools.appendChild(btn);
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && viaApi) { viaApi = false; set(false); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && body.classList.contains('drive-full')) set(false); });
+  }
+  // the car's body on the screen (not its guide lines)
+  function carRect() {
+    const layer = document.getElementById('playerCar');
+    if (!layer) return null;
+    let r = null;
+    [...layer.children].forEach(c => {
+      if (c.classList.contains('way-guides') || c.classList.contains('way-ask')) return;
+      const b = c.getBoundingClientRect();
+      if (!b.width && !b.height) return;
+      r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    });
+    return r;
+  }
+  let tick = 0;
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (btn) {
+      const ok = !cfg.allowed || cfg.allowed();
+      btn.hidden = !ok;
+      if (!ok && body.classList.contains('drive-full')) set(false);
+    }
+    const panels = (cfg.panels ? cfg.panels() : []).filter(Boolean);
+    if (!on()) { panels.forEach(p => p.classList.remove('drive-see-through')); document.documentElement.style.removeProperty('--drive-lift'); return; }
+    if ((tick++ & 1)) return;                                      // every other frame is plenty
+    const c = carRect(), pad = 10;
+    // how much of the screen the controls cover, at the bottom and at the top: the car is drawn
+    // in the middle of what is left (house-drive.js reads --drive-lift)
+    let bottom = 0, top = 0;
+    panels.forEach(p => {
+      const b = p.getBoundingClientRect();
+      if (!b.height || getComputedStyle(p).position !== 'fixed') return;
+      if (b.top + b.height / 2 > innerHeight / 2) bottom = Math.max(bottom, innerHeight - b.top); else top = Math.max(top, b.bottom);
+    });
+    document.documentElement.style.setProperty('--drive-lift', Math.round(bottom - top) + 'px');
+    panels.forEach(p => {
+      p.classList.add('drive-fade');
+      const b = p.getBoundingClientRect();
+      const under = !!c && b.width > 0 && c.right > b.left - pad && c.left < b.right + pad && c.bottom > b.top - pad && c.top < b.bottom + pad;
+      p.classList.toggle('drive-see-through', under);
+    });
+  })();
+  return { set, get on() { return body.classList.contains('drive-full'); } };
+};
+</script>
+<script>
+  // ⛶ full screen: the driver's map fills the screen, the dashboard floats over it (the passenger's GPS stays as it is)
+  DriveFull({ allowed: () => document.body.dataset.role === 'driver' && !document.getElementById('game').hidden,
+    panels: () => [document.getElementById('dash'), document.getElementById('carDrawer')] });
 </script>
 </body>
 </html>

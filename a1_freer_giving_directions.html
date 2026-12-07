@@ -26,6 +26,12 @@
   .mode-tabs button[aria-selected="true"]{ background:var(--color-background-info); border-color:var(--text-accent); color:var(--color-text-info); }
   .city-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.8667rem; color:var(--text-secondary); margin-bottom:.6rem; }
   .city-bar b{ font-family:var(--font-mono); color:var(--text-primary); letter-spacing:.05em; }
+  .city-no{ font:inherit; font-family:var(--font-mono); font-weight:700; color:var(--text-primary); letter-spacing:.05em; width:6.2em; text-align:center;
+    padding:2px 6px; border-radius:8px; border:1px dashed var(--color-border-secondary); background:transparent; }
+  .city-no:hover{ border-style:solid; }
+  .city-no:focus{ outline:none; border:1px solid var(--text-accent); background:var(--surface-2); }
+  .city-no.bad{ border-color:#e03131; animation:cityshake .3s; }
+  @keyframes cityshake{ 25%{ transform:translateX(-3px); } 75%{ transform:translateX(3px); } }
   .city-bar .spacer{ flex:1; }
   /* 🗺️ the way: the GPS's route line and turn chips (as in Backseat Driver's passenger screen) */
   .dest-ring{ fill:none; stroke:#ff3b30; stroke-width:3; animation:ring 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
@@ -236,7 +242,7 @@
   <div class="rule-box" id="howTo"></div>
 
   <div class="city-bar">
-    🏙️ City <b id="cityNo">——</b>
+    🏙️ City <input type="text" id="cityNo" class="city-no" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="7" aria-label="City number: type 6 numbers and press Enter" title="Type a city number (6 numbers) and press Enter">
     <button type="button" id="newCityBtn">🎲 New city</button>
     <button type="button" id="restartBtn">↺ Start again</button>
     <span class="spacer"></span>
@@ -371,6 +377,110 @@
 
   <footer>Freer Practice — Giving Directions (A1)</footer>
 </div>
+<style>
+  /* ⛶ full screen while driving: the map fills the screen, the controls float over it,
+     and see through while the car is under them */
+  body.drive-full .map-wrap{ padding-bottom:0 !important; width:auto !important; max-width:none !important; }
+  .drive-fade{ transition:opacity .25s ease; }
+  .drive-see-through{ opacity:.28 !important; }
+  .drive-see-through:hover, .drive-see-through:focus-within{ opacity:.85 !important; }
+  .map-tools .drive-fs .fs-exit{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-enter{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-exit{ display:block; }
+  .map-tools .drive-fs[hidden]{ display:none; }
+  body.drive-full .page > .play{ display:block !important; }
+  body.drive-full .play > .side-col > :not(#chat){ display:none !important; }
+  /* the conversation floats over the top of the map: the driver's latest line (and your answer box, and the ideas) */
+  body.drive-full #chat > :not(#chatNow):not(#chips){ display:none !important; }
+  body.drive-full #chat{ position:fixed; top:calc(10px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); z-index:955;
+    width:min(540px, calc(100vw - 130px)); margin:0; padding:6px 10px; border:0 !important; border-radius:16px;
+    background:color-mix(in srgb, var(--surface-2) 92%, transparent) !important; box-shadow:0 4px 16px rgba(0,0,0,.25); }
+  body.drive-full #chatNow .old{ display:none; }
+  body.drive-full .view-btns{ flex-direction:column; align-items:stretch; top:calc(10px + env(safe-area-inset-top, 0px)) !important; right:calc(10px + env(safe-area-inset-right, 0px)) !important; }
+  body.drive-full #chips{ margin-top:2px; }
+  body.drive-full #drivePanel{ position:fixed !important; left:50%; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%) !important; z-index:950;
+    width:min(560px, calc(100vw - 16px)) !important; max-height:calc(100vh - 90px) !important; overflow:auto; margin:0; }
+  @media (max-width:560px){ body.drive-full #chat{ width:calc(100vw - 70px); left:calc(50% + 24px); } }
+  body.drive-full #theme-toggle-wrap{ display:none; }
+</style>
+<script>
+/* ═══════ ⛶ full screen for the driving activities ═══════
+   DriveFull({ button, allowed(), panels() }):
+     button   — add a ⛶ button to the map's tools (false: the page has its own full screen)
+     allowed  — when the button shows (and full screen stays on)
+     panels   — the controls over the map: each turns see-through while the car is under it */
+window.DriveFull = function (cfg) {
+  const body = document.body, svgEl = document.getElementById('mapSvg');
+  const tools = svgEl && (svgEl.closest('.map-wrap') || svgEl.parentNode).querySelector('.map-tools');
+  let viaApi = false, btn = null;
+  const on = () => body.classList.contains('drive-full') || (!cfg.button && body.classList.contains('map-full'));
+  function set(want) {
+    if (want === body.classList.contains('drive-full')) return;
+    body.classList.toggle('drive-full', want);
+    body.classList.toggle('map-full', want);                       // (the engine's own full-screen map layout)
+    if (want) {
+      const el = document.documentElement;
+      if (el.requestFullscreen && !document.fullscreenElement) { viaApi = true; el.requestFullscreen().catch(() => { viaApi = false; }); }
+    } else if (viaApi && document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(() => {}); viaApi = false; }
+    if (btn) { btn.setAttribute('aria-label', want ? 'Leave full screen' : 'Full screen'); btn.title = want ? 'Leave full screen (Esc)' : 'Full screen'; }
+    window.dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => { if (typeof applyMapView === 'function') applyMapView(); });
+    if (cfg.onChange) cfg.onChange(want);
+  }
+  if (cfg.button !== false && tools) {
+    btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'drive-fs'; btn.setAttribute('aria-label', 'Full screen'); btn.title = 'Full screen';
+    btn.innerHTML = '<svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>' +
+      '<svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
+    btn.addEventListener('click', () => set(!body.classList.contains('drive-full')));
+    tools.appendChild(btn);
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && viaApi) { viaApi = false; set(false); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && body.classList.contains('drive-full')) set(false); });
+  }
+  // the car's body on the screen (not its guide lines)
+  function carRect() {
+    const layer = document.getElementById('playerCar');
+    if (!layer) return null;
+    let r = null;
+    [...layer.children].forEach(c => {
+      if (c.classList.contains('way-guides') || c.classList.contains('way-ask')) return;
+      const b = c.getBoundingClientRect();
+      if (!b.width && !b.height) return;
+      r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    });
+    return r;
+  }
+  let tick = 0;
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (btn) {
+      const ok = !cfg.allowed || cfg.allowed();
+      btn.hidden = !ok;
+      if (!ok && body.classList.contains('drive-full')) set(false);
+    }
+    const panels = (cfg.panels ? cfg.panels() : []).filter(Boolean);
+    if (!on()) { panels.forEach(p => p.classList.remove('drive-see-through')); document.documentElement.style.removeProperty('--drive-lift'); return; }
+    if ((tick++ & 1)) return;                                      // every other frame is plenty
+    const c = carRect(), pad = 10;
+    // how much of the screen the controls cover, at the bottom and at the top: the car is drawn
+    // in the middle of what is left (house-drive.js reads --drive-lift)
+    let bottom = 0, top = 0;
+    panels.forEach(p => {
+      const b = p.getBoundingClientRect();
+      if (!b.height || getComputedStyle(p).position !== 'fixed') return;
+      if (b.top + b.height / 2 > innerHeight / 2) bottom = Math.max(bottom, innerHeight - b.top); else top = Math.max(top, b.bottom);
+    });
+    document.documentElement.style.setProperty('--drive-lift', Math.round(bottom - top) + 'px');
+    panels.forEach(p => {
+      p.classList.add('drive-fade');
+      const b = p.getBoundingClientRect();
+      const under = !!c && b.width > 0 && c.right > b.left - pad && c.left < b.right + pad && c.bottom > b.top - pad && c.top < b.bottom + pad;
+      p.classList.toggle('drive-see-through', under);
+    });
+  })();
+  return { set, get on() { return body.classList.contains('drive-full'); } };
+};
+</script>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <div id="theme-toggle-wrap">
@@ -451,7 +561,8 @@
     HouseCity.loadCity(G.toCityData(city));
     HouseCity.redrawStreetNames();
     const s = String(seed).padStart(6, '0');
-    $('cityNo').textContent = s.slice(0, 3) + ' ' + s.slice(3);
+    $('cityNo').value = s.slice(0, 3) + ' ' + s.slice(3);
+    try { history.replaceState(null, '', '#city=' + s); } catch (e) { /* file:// or sandbox */ }      // (a reload keeps it)
     places = city.places.map(p => ({ sym: p.sym, name: p.name, r: p.r, c: p.c }));
     if (city.home) places.push({ sym: '🏡', name: 'home', r: city.home.r, c: city.home.c, home: true });
     // the streets: every road square's street (along a row) and avenue (along a column)
@@ -544,6 +655,7 @@
     prevLeo = lastLeo; lastLeo = text;
     log(DRIVER.name, text);
     drawChat();
+    if (act === 'talk') drawChips();                               // the ideas fit what the driver just asked
     sayAloud(text);
   }
   function bubble(side, name, html, extra) {
@@ -564,10 +676,75 @@
       const old = box.querySelector('.old'); if (old) old.style.opacity = '.6';
     }
   }
-  const CHIPS = ['Go straight', 'Turn left', 'Turn right', 'Turn right on … Street', 'Take the second left', 'Turn around', 'It’s on the left', 'Park here'];
+  /* 💡 Ideas: answers that fit the question — places when the driver asks where to go, directions when
+     the driver asks the way. One of them is always right (the next errand, or the next step of the
+     shortest way); the others are wrong, and they change every time. */
+  const shuffleA = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  let lastRight = '';
+  const placeIdea = p => (p.home ? 'home' : the(p));
+  function placeIdeas() {
+    const e = talkErrand(); if (!e) return [];
+    // the right one: the next errand on the list; the others: places that aren't errands (still to do)
+    const right = e.place, open = errands.talk.filter(x => !x.done).map(x => x.place), same = (a, b) => a.r === b.r && a.c === b.c;
+    const others = shuffleA(places.filter(p => !open.some(q => same(p, q)) && !p.home));
+    lastRight = placeIdea(right);
+    return shuffleA([lastRight].concat(others.slice(0, 3).map(placeIdea)));
+  }
+  // where the shortest way goes next, from where the car is (or from the road beside it, parked)
+  function nextStep(dest) {
+    let s = carState(), rt = null, fromNext = false;
+    if (A.parkMode || A.aligning) {
+      const c = A.cell(); if (!c) return null;
+      [{ r: c.r, c: c.c }].concat(DIRS4.map(d => ({ r: c.r + DV[d][0], c: c.c + DV[d][1] }))).filter(q => A.isLane(q.r, q.c)).forEach(q =>
+        A.exits(q.r, q.c).forEach(d => { const t = route(q.r, q.c, d, dest); if (t && (!rt || t.cost < rt.cost)) { rt = t; s = { r: q.r, c: q.c, d }; } }));
+    } else if (s) {
+      if (besideOf(s.r, s.c, dest)) return { side: sideOf(s, dest) };
+      // the car has already chosen how it leaves its own square: the way starts at the square it goes into
+      const nx = A.ahead();
+      if (nx) { rt = route(nx.r, nx.c, nx.d, dest); fromNext = !!rt; }
+      if (!rt) rt = route(s.r, s.c, s.d, dest);
+    }
+    if (!rt) return null;
+    const P = rt.path, streetsOn = new Set(P.map(q => streetAlong(q.r, q.c, q.d)).filter(Boolean));
+    for (let i = 0; i < P.length - 1; i++) {
+      const a = P[i], b = P[i + 1];
+      if (b.r === a.r && b.c === a.c) return { uturn: true, streetsOn };
+      const fwd = A.exits(a.r, a.c).filter(e => e !== BACK[a.d]);
+      if (fwd.length < 2 || (i === 0 && !fromNext)) continue;       // a bend: the road decides (and the car's own square is decided already)
+      if (b.d === a.d) return { straight: true, streetsOn };
+      return { turn: b.d === TO_LEFT[a.d] ? 'left' : 'right', street: streetAlong(b.r, b.c, b.d), streetsOn };
+    }
+    return { side: sideOf(P[P.length - 1], dest), streetsOn };
+  }
+  function directionIdeas(dest) {
+    const n = nextStep(dest);
+    if (!n) return shuffleA(['Go straight', 'Turn left', 'Turn right', 'Turn around']);
+    let right, not = [];
+    if (n.side) {
+      right = n.side === 'straight ahead' ? pick(['Go straight', 'It’s straight ahead']) : pick(['It’s ' + n.side, 'Park on the ' + n.side.replace('on the ', '')]);
+      not = ['Park here', 'It’s ' + n.side, 'Park on the ' + n.side.replace('on the ', ''), 'Go straight', 'It’s straight ahead'];
+    } else if (n.uturn) { right = pick(['Turn around', 'Make a U-turn', 'Go back']); not = ['Turn around', 'Make a U-turn', 'Go back']; }
+    else if (n.straight) { right = pick(['Go straight', 'Go straight on', 'Keep going straight']); not = ['Go straight', 'Go straight on', 'Keep going straight', 'Take the second left', 'Take the second right']; }
+    else {
+      const T2 = capital(n.turn);
+      right = n.street && Math.random() < 0.6 ? 'Turn ' + n.turn + ' on ' + fullName(n.street) : 'Turn ' + n.turn;
+      not = ['Turn ' + n.turn, 'Take the next ' + n.turn, 'Take the first ' + n.turn, T2];
+    }
+    // wrong ones: the other ways, and streets the way doesn't use
+    const odd = shuffleA(streets.filter(st => !n.streetsOn || !n.streetsOn.has(st.name)));
+    const pool = ['Go straight', 'Turn left', 'Turn right', 'Turn around', 'Take the second left', 'Take the second right', 'It’s on the left', 'It’s on the right', 'Park here']
+      .concat(odd.slice(0, 2).map((st, i) => 'Turn ' + (i ? 'left' : 'right') + ' on ' + st.full))
+      .filter(t => t !== right && !not.includes(t) && !(n.turn && t.startsWith('Turn ' + n.turn + ' on ' + fullName(n.street || '~'))));
+    lastRight = right;
+    if (window.OUT_DEBUG) console.log('decideAt-ideas', JSON.stringify({ car: carState(), park: A.parkMode, al: A.aligning, n: Object.assign({}, n, { streetsOn: null }), right }));
+    return shuffleA([right].concat(shuffleA(pool).slice(0, 3)));
+  }
   function drawChips() {
     const el = $('chips');
-    el.innerHTML = act === 'talk' ? '<span class="chip-label">Ideas:</span>' + CHIPS.map(t => '<button type="button">' + esc(t) + '</button>').join('') : '';
+    let ideas = [];
+    // (while the driver still has directions to follow, no ideas: the next ones come with the next question)
+    if (act === 'talk' && $('allDone').hidden && !(T.dest && (T.queue.length || T.outAsk || A.parkMode || A.aligning))) ideas = T.dest ? directionIdeas(T.dest) : placeIdeas();
+    el.innerHTML = ideas.length ? '<span class="chip-label">Ideas:</span>' + ideas.map(t => '<button type="button">' + esc(t) + '</button>').join('') : '';
     el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       const inp = $('sayInput'); if (!inp) return;
       inp.value = b.textContent.replace('…', '').replace(/\s+/g, ' ');
@@ -667,9 +844,12 @@
         has(/ (it's|it is|its) (on )?(the |your )?(left|right) / ) || has(/^ (on )?(the |your )(left|right)( side)? $/) || has(/ on (the|your) (left|right) side /) || has(/ on your (left|right) /))
       return { kind: 'park', side: has(/ (on |the |your )+(left|right)/) ? side : null };
     if (has(/ (stop|wait|hold on) /)) return { kind: 'stop' };
-    if (side && !has(/ on (the|your) (left|right) /)) {
-      const nth = (words.find(w => ['first', 'second', 'third', 'fourth'].includes(w)) || null);
-      return { kind: 'turn', dir: side === 'left' ? 'L' : 'R', street, place: place && has(/ (at|by|after|near|past) /) ? place : null, nth: nth ? NUM[nth] : null, nthWord: nth };
+    if (side && (!has(/ on (the|your) (left|right) /) || has(/ (turn|turning|take) /))) {
+      // "the second left", "the second turn on the right", "at the third corner" — but not "Second Avenue" (a street's name)
+      const nthAt = words.findIndex((w, i) => ['first', 'second', 'third', 'fourth'].includes(ORD[w] || w) &&
+        ['left', 'right', 'turn', 'turning', 'corner', 'junction', 'intersection', 'one'].includes(words[i + 1]));
+      const nth = nthAt >= 0 ? (ORD[words[nthAt]] || words[nthAt]) : null;
+      return { kind: 'turn', dir: side === 'left' ? 'L' : 'R', street, place: place && has(/ (at|by|after|near|past) /) ? place : null, nth: nth ? NUM[nth] : null, nthWord: nth, lot: has(/ (lot|parking|car park) /) };
     }
     if (has(/ (straight|ahead|keep going|keep driving|continue|go on|carry on|follow the road|drive on|go down|go up|go along|go past|past) /) || (street && has(/ (go|drive) /))) {
       const nw = words.findIndex(w => NUM[w] && !['first', 'second', 'third', 'fourth', 'next', 'a'].includes(w));
@@ -743,11 +923,15 @@
   const streetOff = (J, d) => { const r = J.r + DV[d][0], c = J.c + DV[d][1]; return A.isLane(r, c) ? streetAlong(r, c, d) : null; };
   function cornerLine(J) {
     const here = streetAlong(J.r, J.c, J.din), cross = DIRS4.map(d => streetOff(J, d)).find(n => n && n !== here);
-    const opts = [];
-    if (J.ex.includes(TO_LEFT[J.din])) opts.push('left');
-    if (J.ex.includes(TO_RIGHT[J.din])) opts.push('right');
+    const opts = [], lots = J.lots || [];
+    if (J.ex.includes(TO_LEFT[J.din]) || lots.includes(TO_LEFT[J.din])) opts.push('left');
+    if (J.ex.includes(TO_RIGHT[J.din]) || lots.includes(TO_RIGHT[J.din])) opts.push('right');
     if (J.ex.includes(J.din)) opts.push('straight');
-    const ways = opts.length === 3 ? 'Left, right or straight?' : opts.length === 2 ? capital(opts[0]) + ' or ' + opts[1] + '?' : 'Which way?';
+    let ways = opts.length === 3 ? 'Left, right or straight?' : opts.length === 2 ? capital(opts[0]) + ' or ' + opts[1] + '?' : 'Which way?';
+    // a parking lot at the side: say where it is
+    const lotSide = lots.includes(TO_LEFT[J.din]) ? 'left' : lots.includes(TO_RIGHT[J.din]) ? 'right' : null;
+    if (lotSide && !J.ex.length) ways = 'The road ends at a parking lot, on the ' + lotSide + '. Do I turn ' + lotSide + ' into it, or turn around?';
+    else if (lotSide) ways = 'There’s a parking lot on the ' + lotSide + '. ' + ways;
     const at = here && cross ? 'We’re at the corner of ' + fullName(here) + ' and ' + fullName(cross) + '. ' : '';
     return at + ways;
   }
@@ -757,9 +941,17 @@
   function costNow(dest) { const s = carState(); const rt = s && route(s.r, s.c, s.d, dest); return rt ? rt.cost : null; }
 
   // the pilot: at every square with a choice of ways
+  // backing out of a space: join the road facing the way to where we're going (each square more on the way costs more than the longer way out)
+  A.pilot.alignCost = (r, c, d) => {
+    const goal = act === 'talk' ? T.dest : V.dest;
+    if (!goal) return 0;
+    const rt = route(r, c, d, goal);
+    return rt ? rt.cost * 60 : 900;
+  };
   A.pilot.hold = J => {
     if (act !== 'talk') return undefined;
-    if (J.ex.length < 2) return undefined;                       // a bend or a dead end: the road decides
+    J.lots = J.lots || [];                                         // the sides that open into a parking lot: turns too
+    if (J.ex.length + J.lots.length < 2 && !(!J.ex.length && J.lots.length)) return undefined;   // a bend or a dead end: the road decides
     const key = J.r + ',' + J.c + ',' + J.din;
     if (T.memo && T.memo.key === key) return T.memo.ans;          // asked again while waiting: the same answer
     const ans = decideAt(J);
@@ -769,7 +961,8 @@
   };
   function decideAt(J) {
     const head = T.queue[0];
-    const want = d => J.ex.includes(d);
+    if (window.OUT_DEBUG) console.log('decideAt', JSON.stringify({ J: [J.r, J.c, J.din, J.ex, J.lots], head, car: carState() }));
+    const lots = J.lots || [], want = d => J.ex.includes(d), wantTurn = d => want(d) || lots.includes(d);
     if (!T.go || !head || (head.kind !== 'straight' && head.kind !== 'turn')) { askHere(J); return true; }
     if (head.kind === 'straight') {
       if (!want(J.din)) { T.queue.shift(); leo('I can’t go straight here. ' + cornerLine(J)); stopHere(); return true; }
@@ -786,11 +979,20 @@
     }
     // a turn: here, or further on?
     const to = head.dir === 'L' ? TO_LEFT[J.din] : TO_RIGHT[J.din];
-    let ok = want(to);
+    const lot = !want(to) && lots.includes(to) ? { r: J.r + DV[to][0], c: J.c + DV[to][1] } : null;   // that way is a parking lot
+    // into a lot only when the student says so ("into the parking lot"), names the place it belongs to,
+    // or the road ends there; a plain "turn right" means the next street on the right
+    const lotOk = !!lot && (head.lot || !!head.place || !J.ex.length) && !head.street && !head.nth;
+    let ok = lot ? lotOk : want(to);
     if (ok && head.street) ok = streetOff(J, to) === head.street.name;
-    if (ok && head.place) ok = DIRS4.some(d => { const r = J.r + DV[d][0], c = J.c + DV[d][1]; return r === head.place.r && c === head.place.c; }) ||
-      [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => J.r + a === head.place.r && J.c + b === head.place.c);
+    const near = (a, p) => Math.abs(a.r - p.r) <= 1 && Math.abs(a.c - p.c) <= 1;
+    if (ok && head.place) ok = near(J, head.place) || (!!lot && near(lot, head.place));
     if (want(to) && head.nth) { head.seen = (head.seen || 0) + (head.street || head.place ? (ok ? 1 : 0) : 1); ok = ok && head.seen === head.nth; }
+    if (ok && lot) {                                                // into the lot: the car parks in it
+      T.queue.shift();
+      leo(pick(['Into the parking lot. OK!', 'OK, I’m turning into the parking lot.', 'The parking lot? Sure, I’ll park there.']));
+      return head.dir;
+    }
     if (ok) { head.firing = { J, before: costFrom(J.r, J.c, J.din) }; return head.dir; }
     if (want(J.din)) return null;                                   // not this corner: on to the next one
     T.queue.shift();
@@ -879,8 +1081,11 @@
       T.visiting = true;
       startVisit(p, () => {
         T.visiting = false;
-        leo('Welcome back! ' + (REASONS[p.name] ? capital(REASONS[p.name]) + ': done. ✓' : '✓') + ' Where are we going next?');
-        pump();
+        const done = 'Welcome back! ' + (REASONS[p.name] ? capital(REASONS[p.name]) + ': done. ✓' : '✓');
+        if (T.dest && !T.queue.length && A.parkMode === 'parked') {     // told where to go while out of the car: back out, then ask the way
+          A.backOut(); T.outAsk = true;
+          leo(done + ' To ' + the(T.dest) + ', then. Let me back out first.');
+        } else { leo(done + (T.dest ? '' : ' Where are we going next?')); pump(); }
       });
     } else if (T.dest) {
       leo('This is ' + the(p) + ', not ' + the(T.dest) + '. Which way?');
@@ -900,7 +1105,7 @@
     steps.forEach(s => {
       if (s.kind === 'dest') {
         const e = errands.talk.find(x => x.place === s.place);
-        T.dest = s.place; T.phase = 'dirs';
+        T.dest = s.place; T.phase = 'dirs'; T.near = false;
         speech.push(destLine(s.place, e));
       } else if (s.kind === 'straight' || s.kind === 'turn' || s.kind === 'uturn' || s.kind === 'park' || s.kind === 'stop') moves.push(s);
       else if (s.kind === 'hello') speech.push('Hi!');
@@ -910,7 +1115,9 @@
     if (!moves.length) {
       if (speech.length === 1 && speech[0] === 'Hi!') speech.push(T.dest ? whichWay() : 'Where are we going first?');
       if (speech.length) {
-        if (T.phase === 'dirs' && !T.go && !speech.some(x => WHICH_WAY.includes(x))) speech.push(whichWay());
+        // parked, and now we know where to go: out of the space first, then "which way?" (from the road)
+        if (T.dest && A.parkMode === 'parked' && !T.visiting && !T.outAsk) { A.backOut(); T.outAsk = true; speech.push(pick(['Let me back out first.', 'I’ll back out first.', 'First, let me back out.'])); }
+        if (T.phase === 'dirs' && !T.go && !T.outAsk && !speech.some(x => WHICH_WAY.includes(x))) speech.push(whichWay());
         leo(speech.join(' '));
       } else if (!T.dest) leo(pick(['Sorry? Where are we going? Tell me a place, for example “the bank”.', 'Where do you want to go? Say a place from our list.']));
       else leo(pick(['Sorry, I don’t understand. Say it another way, for example “turn left” or “go straight”.', 'Hmm? Left, right or straight?', 'Sorry? Try “turn right on … Street” or “it’s on the left”.']));
@@ -919,7 +1126,7 @@
     if (!T.dest && moves.some(m => m.kind !== 'park' && m.kind !== 'stop')) speech.push('OK… but where are we going?');
     // check a turn onto a street that isn't there, before going anywhere
     const firstTurn = moves.find(m => m.kind === 'turn' && m.street);
-    if (firstTurn && firstTurn === moves[0] && !streetAheadOn(firstTurn)) {
+    if (firstTurn && firstTurn === moves[0] && !A.parkMode && !A.aligning && !streetAheadOn(firstTurn)) {
       leo((speech.length ? speech.join(' ') + ' ' : '') + 'Hmm, I don’t see ' + firstTurn.street.full + ' on the ' + dirWord[firstTurn.dir] + '. Which way?');
       return;
     }
@@ -1132,7 +1339,7 @@
     if (turnBased() && !T.awaiting && T.go && A.car.v > 1 && !A.parkMode && !A.aligning &&
         (!T.queue.length || (T.queue[0].kind !== 'straight' && T.queue[0].kind !== 'turn'))) {
       const u = A.upcoming && A.upcoming();
-      if (u && u.ex.length >= 2 && u.dist < 18 && u.dist > -2) {
+      if (u && (u.ex.length + (u.lots || []).length >= 2 || (!u.ex.length && (u.lots || []).length)) && u.dist < 18 && u.dist > -2) {
         T.awaiting = true; T.asked = u.r + ',' + u.c + ',' + u.din; T.lastJ = u;
         leo(pick(['Which way now?', 'OK, where now?', 'And now?']) + ' ' + cornerLine(u));
       }
@@ -1158,6 +1365,10 @@
     if (act === 'talk') {
       const v = A.car.v;
       if (T.waitOut && !A.aligning && A.parkMode == null) { T.waitOut = false; pump(); }
+      if (T.outAsk && !A.aligning && A.parkMode == null) {
+        T.outAsk = false;
+        if (!T.queue.length) { T.go = false; T.awaiting = true; leo(pick(['OK, we’re out.', 'Out of the space!', 'There we go.']) + ' ' + whichWay()); }
+      }
       const moving = T.go && !T.visiting && !A.parkMode && !A.aligning && T.queue.length + 1 > 0;
       A.input.gas = moving && v < SPEED;
       A.input.brake = !moving && v > 0.5 && !A.parkMode && !A.aligning;
@@ -1168,7 +1379,8 @@
       const c = A.cell(), key = c ? c.r + ',' + c.c : '';
       if (key !== T.lastCell) {
         T.lastCell = key;
-        const beside = c && T.dest && besideOf(c.r, c.c, T.dest);
+        const beside = c && T.dest && besideOf(c.r, c.c, T.dest) && !A.parkMode && !A.aligning;
+        if (A.parkMode || A.aligning) T.near = false;               // (parking and backing out: not driving past anything)
         if (beside) T.near = true;
         else if (T.near && !A.parkMode) { T.near = false; leo(pick(['Wait! I think we just passed ' + the(T.dest) + '!', 'Hmm, was that ' + the(T.dest) + ' back there?'])); }
       }
@@ -1225,7 +1437,12 @@
     clearRoute();
     if (!s) return;
     let rt = null;
-    if (!off) rt = route(s.r, s.c, s.d, goal);
+    let lead = null;
+    if (!off) {
+      const nx = A.ahead();
+      if (nx && !(nx.r === s.r && nx.c === s.c)) { rt = route(nx.r, nx.c, nx.d, goal); if (rt) lead = { r: s.r, c: s.c }; }
+      if (!rt) rt = route(s.r, s.c, s.d, goal);
+    }
     else {
       // the car will back out onto a road square next to it, facing either way along it: the shortest of those
       [{ r: s.r, c: s.c }].concat(DIRS4.map(d => ({ r: s.r + DV[d][0], c: s.c + DV[d][1] }))).filter(q => A.isLane(q.r, q.c)).forEach(q =>
@@ -1233,7 +1450,7 @@
     }
     if (!rt) return;
     // the squares in order (a U-turn on the way stays on its square)
-    const leg = [];
+    const leg = lead ? [lead] : [];
     rt.path.forEach(q => { const l = leg[leg.length - 1]; if (!l || l.r !== q.r || l.c !== q.c) leg.push({ r: q.r, c: q.c }); });
     const uturn = rt.path.some(q => q.uturn);
     const pts = leg.map(q => cellCenter(q.r, q.c));
@@ -1262,6 +1479,8 @@
       m.side === 'L' ? 'on the left' : m.side === 'R' ? 'on the right' : 'in front', road(m.lastRoad));
     $('routeStrip').innerHTML = html; $('routeStrip').hidden = false;
   }
+  // ⛶ full screen (both activities): the map fills the screen; the conversation floats at the top, the dashboard (🚗 2) at the bottom
+  if (window.DriveFull) window.DriveFull({ panels: () => (act === 'drive' ? [$('drivePanel'), $('chat')] : [$('chat')]) });
   setInterval(() => { drawRoute(); syncViewBtns(); if (act === 'talk' && T.queue[0] && T.queue[0].kind === 'park' && T.queue[0].wait && !A.parkMode) pump(); }, 200);
   function drawErrands() {
     const list = errands[act], nowE = list.find(e => !e.done);
@@ -1291,7 +1510,7 @@
     if (D.driving) D.stop();
     Object.assign(TB, { k: 1, from: 1, to: 1, t0: 0 }); if (A.timeScale !== undefined) A.timeScale = 1;
     $('turnBox').hidden = act !== 'talk'; $('routeBox').hidden = act !== 'talk';
-    Object.assign(T, { awaiting: false, dest: null, queue: [], go: false, phase: 'dest', asked: '', memo: null, near: false, lastCell: '', waitOut: false });
+    Object.assign(T, { awaiting: false, dest: null, queue: [], go: false, phase: 'dest', asked: '', memo: null, near: false, lastCell: '', waitOut: false, outAsk: false });
     Object.assign(V, { dest: null, lastKey: '', lastCost: null, wrong: 0, lastLine: '' });
     D.start(city.start.r, city.start.c);
     routeKey = ''; clearRoute(); endVisit(); T.visiting = V.visiting = false;
@@ -1304,13 +1523,36 @@
     } else setView(false);
     drawErrands(); drawChips();
     const first = errands[act][0];
-    if (act === 'talk') leo('Hi! I’m ' + DRIVER.name + '. I have our list of errands, but I don’t know this city. Where are we going first?');
-    else leo('Hi! I’m ' + DRIVER.name + '. I know the way. Let’s go to ' + the(first.place) + ' first!');
+    if (act === 'talk') leo('Hi! It’s me, ' + DRIVER.name + '. I have our list of errands, but I don’t know this city. Where are we going first?');
+    else leo('Hi! It’s me, ' + DRIVER.name + '. I know the way. Let’s go to ' + the(first.place) + ' first!');
   }
   $('tabTalk').addEventListener('click', () => startAct('talk'));
   $('tabDrive').addEventListener('click', () => startAct('drive'));
   $('restartBtn').addEventListener('click', () => startAct(act));
   $('newCityBtn').addEventListener('click', () => { newCity(); startAct(act); });
+  // 🏙️ the city number can be typed: 6 numbers and Enter (or leave the box) build that city
+  const cityBox = $('cityNo'), showSeed = () => { const t = String(seed).padStart(6, '0'); cityBox.value = t.slice(0, 3) + ' ' + t.slice(3); };
+  cityBox.addEventListener('input', () => {
+    const d = cityBox.value.replace(/\D/g, '').slice(0, 6);
+    cityBox.value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d;
+    cityBox.classList.remove('bad');
+  });
+  function typedCity() {
+    const d = cityBox.value.replace(/\D/g, '');
+    if (d.length !== 6) { if (d.length) { cityBox.classList.add('bad'); setTimeout(() => cityBox.classList.remove('bad'), 600); } showSeed(); return; }
+    const n = Number(d);
+    if (n === seed) { showSeed(); return; }
+    const old = seed;
+    if (buildCity(n)) startAct(act);
+    else { buildCity(old); cityBox.classList.add('bad'); setTimeout(() => cityBox.classList.remove('bad'), 600); }
+  }
+  cityBox.addEventListener('keydown', e => {
+    e.stopPropagation();                                           // (typing digits is not driving)
+    if (e.key === 'Enter') { e.preventDefault(); typedCity(); cityBox.blur(); }
+    else if (e.key === 'Escape') { showSeed(); cityBox.blur(); }
+  });
+  cityBox.addEventListener('change', typedCity);
+  cityBox.addEventListener('focus', () => cityBox.select());
   function newCity() { for (let k = 0; k < 20; k++) if (buildCity(Math.floor(Math.random() * 1000000))) return; }
   // a reload keeps the city: #city=123456
   const h = /city=(\d{6})/.exec(location.hash);
@@ -1318,7 +1560,7 @@
   window.addEventListener('hashchange', () => { const m = /city=(\d{6})/.exec(location.hash); if (m && Number(m[1]) !== seed && buildCity(Number(m[1]))) startAct(act); });
   startAct('talk');
   // for the tests
-  window.OutAndAbout = { TB, startVisit: (p, cb) => startVisit(p, cb || (() => {})), get visiting() { return !!visit; }, read, you, T, V, errands, get city() { return city; }, places: () => places, streets: () => streets, route, instruction, carState, startAct };
+  window.OutAndAbout = { get rightIdea() { return lastRight; }, route: (...a) => route(...a), nextStep: d => nextStep(d), TB, startVisit: (p, cb) => startVisit(p, cb || (() => {})), get visiting() { return !!visit; }, read, you, T, V, errands, get city() { return city; }, places: () => places, streets: () => streets, route, instruction, carState, startAct };
 })();
 
 </script>
