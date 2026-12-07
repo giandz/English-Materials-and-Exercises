@@ -498,6 +498,10 @@
      'L' / 'R' / null (the indicator to use), or undefined (leave it as it is); pilot.onDecide
      hears every square the car commits to. */
   const pilot = { hold: null, onDecide: null };
+  // ⏱️ how fast the car's world runs (1 real time, 0 stopped): a page can slow it down (BackseatDrive.api.timeScale)
+  let simScale = 1;
+  // 🧭 a page may let the view turn (car up) even while its own pilot drives (BackseatDrive.api.allowView)
+  let viewWhenLocked = false;
   function decide() {
     const Jh = lastV(), Ph = car.verts[car.verts.length - 2];
     let pdin = null;
@@ -1160,7 +1164,7 @@
 
   function step(t) {
     driveRaf = requestAnimationFrame(step);
-    const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
+    const dt = (lastT ? Math.min(0.05, (t - lastT) / 1000) : 0) * simScale;
     lastT = t;
     if (!car.sm || S.screen !== 'game') return;
     const done = tripDone();
@@ -2270,20 +2274,21 @@
      The places' pictures turn back the other way, so they stay upright. */
   const ROT_K = Math.SQRT2 + 0.01, SPEED_ZOOM = 0.45;     // at top speed: 1 / (1 + 0.45) of the zoom
   const camState = { layer: null, base: null, set: null, K: 1, f: 1, ang: null, t: 0, symAng: null };
+  const amt = k => { const v = +opts[k]; return isFinite(v) ? Math.max(0, Math.min(10, v)) : 5; };      // the 0–10 sliders (5: as it was first made)
   const wrapDeg = a => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
   function viewTurns() {
-    const lk = typeof locked !== 'undefined' && locked;     // (a page's pilot drives: not the learner's view)
+    const lk = typeof locked !== 'undefined' && locked && !viewWhenLocked;     // (a page's pilot drives: not the learner's view, unless the page allows it)
     return opts.view === 'car' && !lk && S.role === 'driver';
   }
   function camera(p) {
-    const now = performance.now(), dt = camState.t ? Math.min(0.1, (now - camState.t) / 1000) : 0;
+    const now = performance.now(), dt = (camState.t ? Math.min(0.1, (now - camState.t) / 1000) : 0) * (typeof simScale !== 'undefined' ? simScale : 1);
     camState.t = now;
     if (camState.layer !== car.layer) Object.assign(camState, { layer: car.layer, base: null, set: null, K: 1, f: 1, ang: null });
     const rot = viewTurns(), K = rot ? ROT_K : 1;
     // the zoom the person asked for (with + / −, or a page), as seen on the screen
     if (camState.base == null) camState.base = mapView.z;
     else if (camState.set != null && Math.abs(mapView.z - camState.set) > 1e-4) camState.base = mapView.z * camState.K / camState.f;
-    const want = opts.speedZoom ? 1 / (1 + SPEED_ZOOM * Math.min(1, Math.abs(car.v) / (P().vmax * 1.2))) : 1;
+    const want = opts.speedZoom ? 1 / (1 + SPEED_ZOOM * (amt('zoomAmt') / 5) * Math.min(1, Math.abs(car.v) / (P().vmax * 1.2))) : 1;
     camState.f += (want - camState.f) * (dt ? Math.min(1, dt * 2.2) : 1);
     if (Math.abs(camState.f - want) < 1e-3) camState.f = want;
     mapView.z = camState.base * camState.f / K;
@@ -2321,8 +2326,9 @@
     }
     L.vel = { x: nvx, y: nvy }; L.primed = true;
     // where the car would sit off the middle: along its acceleration, no further than a share of the view
-    const viewW = COLS * CELL / Math.max(0.2, mapView.z), lim = viewW * INERTIA.maxShare;
-    let tx = L.acc.x * INERTIA.gain, ty = L.acc.y * INERTIA.gain;
+    const pk = amt('panAmt') / 5;                         // 🎢 pan slider: 0 none · 5 as first made · 10 twice as much
+    const viewW = COLS * CELL / Math.max(0.2, mapView.z), lim = viewW * INERTIA.maxShare * pk;
+    let tx = L.acc.x * INERTIA.gain * pk, ty = L.acc.y * INERTIA.gain * pk;
     const tl = Math.hypot(tx, ty);
     if (tl > lim) { tx *= lim / tl; ty *= lim / tl; }
     // a damped spring towards it (a touch of overshoot, as a body settling in a seat)
@@ -2359,8 +2365,17 @@
     }
     wrapEl.classList.add('map-rotating');
     const target = wrapDeg(-90 - Math.atan2(p.hy, p.hx) * 180 / Math.PI);
-    if (camState.ang == null) camState.ang = target;
-    else camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7));
+    if (camState.ang == null) { camState.ang = target; camState.angV = 0; }
+    else if (inertiaOn() && amt('rotAmt') > 0) {
+      // 🌀 rotational inertia: the view turns after the car on a soft spring, so a turn is felt —
+      // the car swings round on the screen first, then the map catches up (with a touch of overshoot)
+      const w = 14 / (1 + amt('rotAmt') * 0.45), z = 0.62, h = 1 / 60;
+      for (let t = 0; t < dt - 1e-6; t += h) {
+        const st = Math.min(h, dt - t);
+        camState.angV += (w * w * wrapDeg(target - camState.ang) - 2 * z * w * camState.angV) * st;
+        camState.ang = wrapDeg(camState.ang + camState.angV * st);
+      }
+    } else { camState.angV = 0; camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7)); }
     // the car, from the middle of the view (the view stops at the edge of the map; the car doesn't)
     const svgEl = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
     const ew = svgEl.clientWidth || R.clientWidth, eh = document.body.classList.contains('map-full') ? (svgEl.clientHeight || ew) : ew * H / W;
@@ -2397,18 +2412,27 @@
       '<div class="seg" id="viewSeg" role="radiogroup" aria-label="View"><button type="button" role="radio" data-view="north">🗺️ North up</button>' +
       '<button type="button" role="radio" data-view="car">🚗 Car up (the map turns)</button></div>' +
       '<label class="slider-row" style="cursor:pointer;"><input type="checkbox" id="optSpeedZoom" style="flex:0 0 auto;width:18px;height:18px;"> <span>🔍 Zoom out a little when going fast</span></label>' +
+      '<label class="slider-row view-amt" style="padding-left:26px;" title="How far the view zooms out at top speed"><span>How much</span><input type="range" id="optZoomAmt" min="1" max="10" step="1"><b id="optZoomAmtVal">5</b></label>' +
       '<label class="slider-row" style="cursor:pointer;"><input type="checkbox" id="optCamInertia" style="flex:0 0 auto;width:18px;height:18px;"> <span>🎢 Camera inertia: feel the car speed up, brake and turn</span></label>' +
+      '<label class="slider-row view-amt" style="padding-left:26px;" title="How far the car moves off the middle as it speeds up, brakes and turns (0: not at all)"><span>↔️ Pan</span><input type="range" id="optPanAmt" min="0" max="10" step="1"><b id="optPanAmtVal">5</b></label>' +
+      '<label class="slider-row view-amt" style="padding-left:26px;" title="Car up: how slowly the map turns after the car (0: straight away)"><span>🌀 Rotation</span><input type="range" id="optRotAmt" min="0" max="10" step="1"><b id="optRotAmtVal">5</b></label>' +
       '<div class="opt-note">Car up: the car always points up the screen and the map turns round it (V).</div>';
     grid.appendChild(box);
     box.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => setOpt('view', b.dataset.view)));
     box.querySelector('#optSpeedZoom').addEventListener('change', e => setOpt('speedZoom', e.target.checked));
     box.querySelector('#optCamInertia').addEventListener('change', e => setOpt('camInertia', e.target.checked));
+    [['optZoomAmt', 'zoomAmt'], ['optPanAmt', 'panAmt'], ['optRotAmt', 'rotAmt']].forEach(([id, k]) => box.querySelector('#' + id).addEventListener('input', e => setOpt(k, +e.target.value)));
     syncView();
   }
   function syncView() {
     document.querySelectorAll('#viewSeg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.view === (opts.view === 'car' ? 'car' : 'north'))));
     const cb = document.getElementById('optSpeedZoom'); if (cb) cb.checked = !!opts.speedZoom;
     const ci = document.getElementById('optCamInertia'); if (ci) ci.checked = !!opts.camInertia;
+    [['optZoomAmt', 'zoomAmt', !opts.speedZoom], ['optPanAmt', 'panAmt', !opts.camInertia], ['optRotAmt', 'rotAmt', !opts.camInertia || opts.view !== 'car']].forEach(([id, k, off]) => {
+      const el = document.getElementById(id); if (!el) return;
+      el.value = amt(k); el.disabled = off; el.closest('label').style.opacity = off ? '0.45' : '';
+      const b = document.getElementById(id + 'Val'); if (b) b.textContent = amt(k);
+    });
   }
 
   function drawCar() {
@@ -2577,7 +2601,7 @@
     square: { label: 'Squared',           f: u => u * u },
     sqrt:   { label: 'Square root',       f: u => Math.sqrt(u) }
   };
-  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
+  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, zoomAmt: 5, panAmt: 5, rotAmt: 5, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
   const OPT_KEY = 'backseat-options';
   const opts = (() => {
     let o = {};
@@ -2843,6 +2867,26 @@
           }
           return null;
         },
+        // the square the car will decide about next (a junction ahead), and how far it is from the
+        // point where it decides: { r, c, din, ex, dist } — or null (parked, free driving, …)
+        upcoming() {
+          if (!car.sm || free.on || align || parkMode || car.verts.length < 2) return null;
+          const J = lastV(), Pv = car.verts[car.verts.length - 2];
+          if (!J.cell || !inGrid(J.r, J.c)) return null;
+          const din = headingOf(Pv, J), decideS = car.sm.vertexS[car.verts.length - 1] - CELL / 2 - car.L / 2 - 4;
+          return { r: J.r, c: J.c, din, ex: roadExits(J.r, J.c).filter(d => d !== BACK[din]), dist: decideS - car.s };
+        },
+        allowView(on) { viewWhenLocked = !!on; },
+        get view() { return opts.view === 'car' ? 'car' : 'north'; },
+        set view(v) { setOpt('view', v === 'car' ? 'car' : 'north'); },
+        // the zoom as seen on the screen (car up draws the map smaller and scales it back up)
+        setZoom(z) {
+          camState.base = z; camState.set = null;
+          mapView.z = z * (camState.f || 1) / (viewTurns() ? ROT_K : 1); camState.set = mapView.z; camState.K = viewTurns() ? ROT_K : 1;
+          applyMapView();
+        },
+        get timeScale() { return simScale; },
+        set timeScale(v) { simScale = Math.max(0, Math.min(1, +v || 0)); },
         exits: (r, c) => (inGrid(r, c) && isLane(grid[r][c]) ? roadExits(r, c) : []),
         isLane: (r, c) => inGrid(r, c) && isLane(grid[r][c]),
         parkOptions: () => (parkMode || free.on || align ? [] : findParkTargets().map(t => ({ place: t.place, side: t.side }))),

@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>The N-400 Language Helper</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+/* ── stage explorer ── */
+.stage-nav{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 .8rem; }
+.stage-tab{ font-size:.8rem; padding:5px 11px; display:inline-flex; align-items:center; gap:5px; }
+.stage-tab .n{ font-family:var(--font-mono); font-size:.7333rem; color:var(--text-muted); }
+.stage-tab[aria-selected="true"]{ background:var(--color-background-info); border-color:var(--text-accent); color:var(--color-text-info); font-weight:600; }
+.stage-tab[aria-selected="true"] .n{ color:var(--color-text-info); }
+.stage-tools{ display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 .6rem; }
+.stage-card{ background:var(--surface-2); border:1px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); padding:14px 16px; margin-bottom:14px; }
+.stage-card[hidden]{ display:none; }
+.stage-head{ display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+.stage-emoji{ font-size:1.8rem; line-height:1; }
+.stage-title{ font-size:1.06rem; font-weight:700; margin:0; }
+.stage-step{ font-size:.7333rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--pos-time); }
+.stage-what{ font-size:.9rem; line-height:1.6; margin:0 0 .7rem; }
+.stage-cols{ display:grid; grid-template-columns:repeat(auto-fit, minmax(17rem, 1fr)); gap:10px; }
+.stage-box{ background:var(--surface-1); border:1px solid var(--border); border-radius:var(--border-radius-md); padding:9px 11px; }
+.box-head{ font-size:.7333rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; margin-bottom:4px; }
+.box-head.hear{ color:var(--color-text-info); }
+.box-head.say{ color:var(--good); }
+.line{ display:block; padding:5px 0; border-top:.5px solid var(--color-border-tertiary); font-size:.8667rem; line-height:1.45; cursor:pointer; }
+.line:first-of-type{ border-top:none; }
+.line:hover{ color:var(--text-accent); }
+.line.say-line{ color:var(--good); }
+.stage-foot{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:.75rem; font-size:.8rem; color:var(--text-secondary); }
+.g-link{ font-size:.7667rem; padding:3px 10px; }
+.stage-tip{ margin-top:.7rem; font-size:.8333rem; line-height:1.55; background:var(--color-background-warning); color:var(--color-text-warning); border-radius:var(--border-radius-md); padding:7px 10px; }
+.word-pills{ display:flex; flex-wrap:wrap; gap:5px; margin-top:.6rem; }
+.word-pill{ font-size:.7667rem; padding:2px 9px; border-radius:999px; background:var(--pos-noun-bg); color:var(--pos-noun); cursor:pointer; border:none; }
+
+/* ── grammar toolkit ── */
+.g-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(19rem, 1fr)); gap:10px; }
+.g-card{ background:var(--surface-2); border:1px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); padding:12px 14px; scroll-margin-top:70px; transition:box-shadow .3s; }
+.g-card.flash{ box-shadow:0 0 0 3px var(--text-accent); }
+.g-title{ font-size:.9667rem; font-weight:700; margin:0 0 4px; display:flex; gap:6px; align-items:center; }
+.g-rule{ font-size:.8333rem; color:var(--text-secondary); line-height:1.55; margin:0 0 6px; }
+.g-rule b{ color:var(--text-primary); }
+.ex{ display:block; padding:5px 0; border-top:.5px dashed var(--color-border-tertiary); font-size:.8667rem; line-height:1.6; cursor:pointer; }
+.ex .ans{ display:block; color:var(--good); }
+.g-where{ margin-top:6px; font-size:.7333rem; color:var(--text-muted); }
+.sa-table{ width:100%; border-collapse:collapse; font-size:.8333rem; margin:4px 0; }
+.sa-table td{ padding:3px 4px; border-top:.5px solid var(--color-border-tertiary); }
+.sa-table td:first-child{ font-weight:700; color:var(--text-accent); white-space:nowrap; }
+.pp-list{ display:flex; flex-wrap:wrap; gap:4px; margin:4px 0 2px; }
+.pp{ font-size:.7667rem; padding:2px 8px; border-radius:999px; background:var(--surface-1); border:1px solid var(--border); cursor:pointer; }
+.pp b{ color:var(--pos-part); font-weight:700; }
+
+/* ── paraphrase groups ── */
+.para-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(17rem, 1fr)); gap:8px; }
+.para{ background:var(--surface-2); border:1px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); padding:9px 12px; }
+.para-head{ font-size:.7333rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--color-text-info); margin-bottom:3px; }
+.para .line:first-of-type{ font-weight:700; }
+
+/* ── vocabulary bank ── */
+.vb-tools{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:.6rem; }
+.vb-tools input[type="search"]{ flex:1 1 12rem; min-width:10rem; }
+.vb-filter{ font-size:.7667rem; padding:3px 10px; }
+.vb-filter[aria-pressed="true"]{ background:var(--color-background-info); border-color:var(--text-accent); color:var(--color-text-info); font-weight:600; }
+.vb-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(14rem, 1fr)); gap:6px; }
+.vb-card{ background:var(--surface-2); border:1px solid var(--color-border-tertiary); border-radius:var(--border-radius-md); padding:7px 10px; font-size:.8333rem; line-height:1.45; cursor:pointer; }
+.vb-card[hidden]{ display:none; }
+.vb-card .w{ display:block; font-weight:700; color:var(--pos-noun); font-size:.9rem; }
+.vb-card .es{ display:none; color:var(--color-text-success); font-size:.7667rem; }
+.show-es .vb-card .es{ display:block; }
+.vb-card .st{ float:right; font-size:.9rem; }
+.vb-count{ font-size:.7667rem; color:var(--text-muted); margin:.4rem 0 0; }
+
+/* ── repair language ── */
+.qa{ display:grid; grid-template-columns:repeat(auto-fill, minmax(13rem, 1fr)); gap:6px; margin:0 0 1rem; }
+.qa > div{ padding:7px 10px; border-radius:8px; background:var(--surface-2); border:1px solid var(--color-border-tertiary); font-size:.8667rem; line-height:1.5; cursor:pointer; }
+.qa .k{ font-weight:700; color:var(--text-accent); display:block; font-size:.7667rem; }
+
+.fact-table{ width:100%; border-collapse:collapse; font-size:.8333rem; margin:.3rem 0 .9rem; }
+.fact-table th, .fact-table td{ text-align:left; padding:6px 8px; border-bottom:.5px solid var(--color-border-tertiary); vertical-align:top; }
+.fact-table th{ font-size:.7333rem; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); font-weight:600; }
+.legal-note{ font-size:.7333rem; color:var(--text-muted); text-align:center; margin-top:.4rem; }
+
+@media print{
+  .stage-nav, .stage-tools, .vb-tools, #grammarToggle{ display:none !important; }
+  .stage-card[hidden]{ display:block !important; }
+  .vb-card[hidden]{ display:block !important; }
+}
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a2">A2 · Pre-intermediate</span>
+  <h1>The N-400 Language Helper</h1>
+  <p class="subtitle">Your road to U.S. citizenship, step by step: what happens, what people say to you, what you can say, and the grammar and words you need.</p>
+
+  <div class="rule-box">
+    <p><strong>How to use this page:</strong> tap any sentence to hear it. Right-click a word (or press and hold it) to see what it means.</p>
+    <p><strong>Green sentences</strong> are things <em>you</em> can say. <strong>Blue boxes</strong> are things you will <em>hear</em>.</p>
+  </div>
+
+  <div class="sec-div">The road to citizenship</div>
+  <div id="road"></div>
+
+  <div class="sec-div">Each step: what you hear and what you say</div>
+  <div class="stage-nav" id="stageNav" role="tablist" aria-label="Steps"></div>
+  <div class="stage-tools">
+    <span class="subtitle" style="margin:0">Choose a step. Or see them all.</span>
+    <span>
+      <button type="button" id="prevStage">← Back</button>
+      <button type="button" id="nextStage">Next →</button>
+      <button type="button" id="allStages" aria-pressed="false">📋 Show all</button>
+    </span>
+  </div>
+  <div id="stages"></div>
+
+  <div class="sec-div">Grammar toolkit</div>
+  <p class="subtitle">The grammar you meet most in the process. Tap an example to hear it.</p>
+  <button id="grammarToggle" class="grammar-toggle-btn" aria-pressed="false">🎨 Show Grammar</button>
+  <div class="pos-legend"></div>
+  <div class="g-grid" id="grammar"></div>
+
+  <div class="sec-div">Same question, other words</div>
+  <p class="subtitle">Officers don’t always read the form word for word. These questions ask the same thing. The first one is the form’s question.</p>
+  <div class="para-grid" id="paraphrases"></div>
+
+  <div class="sec-div">Check the meaning</div>
+  <p class="subtitle">These questions are easy to understand wrong. Answer them.</p>
+  <div id="ccq"></div>
+
+  <div class="sec-div">When you don’t understand</div>
+  <p class="subtitle">It is OK to ask. These sentences are polite. Tap one to hear it.</p>
+  <div class="qa" id="repair"></div>
+
+  <div class="sec-div">Word bank</div>
+  <div class="vb-tools">
+    <input type="search" id="vbSearch" placeholder="Find a word…" aria-label="Find a word" autocomplete="off">
+    <button type="button" id="vbEs" aria-pressed="false" title="Show Spanish">🇪🇸 Español</button>
+  </div>
+  <div class="vb-tools" id="vbFilters"></div>
+  <div class="vb-grid" id="vocab"></div>
+  <p class="vb-count" id="vbCount"></p>
+
+  <div class="sec-div">The tests: the numbers</div>
+  <table class="fact-table">
+    <thead><tr><th>Test</th><th>What you do</th><th>To pass</th></tr></thead>
+    <tbody>
+      <tr><td><strong>🗣️ Speaking</strong></td><td>No separate test. The officer listens to you in the whole interview.</td><td>Understand and answer the officer.</td></tr>
+      <tr><td><strong>📖 Reading</strong></td><td>Read a sentence out loud.</td><td>1 sentence correct (3 chances).</td></tr>
+      <tr><td><strong>✍️ Writing</strong></td><td>The officer says a sentence. You write it.</td><td>1 sentence correct (3 chances).</td></tr>
+      <tr><td><strong>🇺🇸 Civics</strong><br><span class="text-tertiary">N-400 sent on or after Oct. 20, 2025</span></td><td>Answer questions by speaking. 128 possible questions. The officer asks up to 20.</td><td>12 correct. The officer stops at 12 correct (pass) or 9 wrong (fail).</td></tr>
+      <tr><td><strong>🇺🇸 Civics</strong><br><span class="text-tertiary">N-400 sent before Oct. 20, 2025</span></td><td>The 2008 test. 100 possible questions. The officer asks up to 10.</td><td>6 correct.</td></tr>
+    </tbody>
+  </table>
+  <div class="rule-box">
+    <p><strong>Fail a test?</strong> You get one more chance, on another day. You only take again the test you failed.</p>
+    <p><strong>Age 65 or older, and a green card for 20 years or more?</strong> There are special rules (for example, a shorter civics test). Ask your teacher or a lawyer.</p>
+  </div>
+
+  <footer>The N-400 Language Helper — Extra (A2)</footer>
+  <p class="legal-note">English practice only. This page is not legal advice. Rules change: check the USCIS website before your interview. Last checked December 2026.</p>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script>
+/* what the hard words mean in this lesson (the learner's dictionary shows these first) */
+window.LESSON_DICT = {
+  'oath': { pos: 'noun', def: 'a serious promise', ex: 'You take an oath to tell the truth.', es: 'juramento' },
+  'swear': { pos: 'verb', def: 'to make a serious promise that something is true', ex: 'Do you swear to tell the truth?', es: 'jurar' },
+  'allegiance': { pos: 'noun', def: 'loyalty to a country: you support it and you are true to it', es: 'lealtad' },
+  'bear arms': { pos: 'verb', def: 'to carry and use a weapon, like a gun, to fight for your country', es: 'portar armas' },
+  'spouse': { pos: 'noun', def: 'your husband or your wife', es: 'cónyuge' },
+  'willing': { pos: 'adjective', def: 'ready to do something; you agree to do it', ex: 'Are you willing to take the oath?', es: 'dispuesto, dispuesta' },
+  'claim': { pos: 'verb', def: 'to say that something is true', es: 'afirmar' },
+  'overdue': { pos: 'adjective', def: 'late: it was not paid or done on time', ex: 'Do you owe any overdue taxes?', es: 'atrasado' },
+  'biometrics': { pos: 'noun', def: 'your fingerprints, photo and signature', es: 'datos biométricos' },
+  'continued': { pos: 'adjective', def: 'not finished yet: you need to send more papers or come back', ex: 'Your case is continued.', es: 'aplazado (caso)' },
+  'renounce': { pos: 'verb', def: 'to say officially that you give something up', es: 'renunciar' },
+  'eligible': { pos: 'adjective', def: 'you have the right to do it; you meet the rules', es: 'elegible' },
+  'evidence': { pos: 'noun', def: 'papers or facts that show something is true', es: 'pruebas' },
+  'abroad': { pos: 'adverb', def: 'in or to another country', es: 'en el extranjero' },
+  'landlord': { pos: 'noun', def: 'the owner of the house or apartment you rent', es: 'arrendador, casero' },
+  'current': { pos: 'adjective', def: 'of now; happening or true now', ex: 'What is your current address?', es: 'actual' },
+  'marital status': { pos: 'noun', def: 'married, single, divorced or widowed', es: 'estado civil' },
+  'noncombatant service': { pos: 'noun', def: 'helping the army, but you don’t fight', es: 'servicio no combatiente' },
+  'permanent resident': { pos: 'noun', def: 'a person with a green card, who can live and work in the U.S.', es: 'residente permanente' }
+};
+
+/* ── helpers ───────────────────────────────────────────────────────────────
+   Grammar markup in example strings: {aux|Have} → a POS-coloured span.     */
+function pos(s){ return String(s).replace(/\{(\w+)\|([^}]+)\}/g, '<span class="pos-hl pos-$1">$2</span>'); }
+function plain(s){ return String(s).replace(/\{\w+\|([^}]+)\}/g, '$1').replace(/<[^>]+>/g, ''); }
+function attr(s){ return plain(s).replace(/"/g, '&quot;'); }
+function sayIt(text){
+  if (window.HouseDict && HouseDict.say) HouseDict.say(String(text).replace(/\s+/g, ' ').trim());
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-line]');
+  if (d) sayIt(d.dataset.line);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const d = e.target.closest('[data-line]');
+  if (d) sayIt(d.dataset.line);
+});
+const lineHtml = (s, cls) => '<span class="line' + (cls ? ' ' + cls : '') + '" data-line="' + attr(s) + '" role="button" tabindex="0">🔊 ' + pos(s) + '</span>';
+
+/* ── grammar sets ──────────────────────────────────────────────────────── */
+const GRAMMAR = [
+  { id: 'short', emoji: '✅', title: 'Yes/no questions → short answers',
+    rule: 'Use the <b>first word of the question</b> in your answer. Then say one more thing.',
+    table: [['Do you …?', 'Yes, I do. / No, I don’t.'], ['Did you …?', 'Yes, I did. / No, I didn’t.'], ['Are you …?', 'Yes, I am. / No, I’m not.'],
+            ['Were you …?', 'Yes, I was. / No, I wasn’t.'], ['Have you …?', 'Yes, I have. / No, I haven’t.'], ['Is your wife …?', 'Yes, she is. / No, she isn’t.']],
+    ex: [['{aux|Do} you {verb|swear} to tell the truth?', 'Yes, I {aux|do}.'],
+         ['{aux|Are} you married?', 'Yes, I {aux|am}. My husband’s name is Luis.']] },
+  { id: 'ever', emoji: '🕰️', title: 'Have you ever + past participle …?',
+    rule: '<b>Ever</b> = at any time in your life, in any country. Most of Part 9 of the N-400 uses this. Answer: <b>No, I haven’t. / No, never. / Yes, I have.</b>',
+    pp: [['claim', 'claimed'], ['vote', 'voted'], ['register', 'registered'], ['use', 'used'], ['lie', 'lied'], ['fail', 'failed'],
+         ['help', 'helped'], ['be', 'been'], ['have', 'had'], ['sell', 'sold'], ['give', 'given'], ['take', 'taken']],
+    ex: [['{aux|Have} you {adverb|ever} {part|claimed} to be a U.S. citizen?', 'No, I {aux|haven’t}.'],
+         ['{aux|Have} you {adverb|ever} {part|voted} in a U.S. election?', 'No, never.']] },
+  { id: 'passive', emoji: '🔁', title: 'Questions with “been” + past participle (passive)',
+    rule: 'Someone did something <b>to you</b>: <b>have you ever been + past participle?</b> The police arrested you → you <b>were arrested</b>. Also: <b>Where were you born?</b>',
+    ex: [['{aux|Have} you {adverb|ever} {part|been arrested}?', 'No, I {aux|haven’t}.'],
+         ['{aux|Have} you {adverb|ever} {part|been deported}?', 'No, I haven’t.'],
+         ['{wh|Where} {aux|were} you {part|born}?', 'I {aux|was} {part|born} in Caracas, Venezuela.']] },
+  { id: 'howlong', emoji: '📏', title: 'How long have you …? → for / since',
+    rule: 'Present perfect for something that started in the past and is still true. <b>for</b> + a number of years · <b>since</b> + the year or date it started.',
+    ex: [['{wh|How long} {aux|have} you {part|lived} at this address?', 'I {aux|have} {part|lived} there {time|since 2021}.'],
+         ['{wh|How long} {aux|have} you {part|been} married?', 'For ten years. Since 2016.'],
+         ['{wh|How long} {aux|have} you {part|worked} there?', 'I’ve worked there {time|for six years}.']] },
+  { id: 'past', emoji: '📅', title: 'Past simple with dates',
+    rule: 'Finished things, with a time: <b>When did you …?</b> Dates: <b>in</b> 2019 · <b>in</b> May · <b>on</b> May 3 · <b>from</b> 2015 <b>to</b> 2018 · two years <b>ago</b>.',
+    ex: [['{wh|When} {aux|did} you {verb|leave} the country?', 'I {verb|left} {time|on July 3} and {verb|came back} {time|on July 24}.'],
+         ['{wh|When} {aux|did} you {verb|become} a permanent resident?', 'In 2019. On March 12, 2019.'],
+         ['{wh|Where} {aux|did} you {verb|work} before that?', 'I {verb|worked} at a hotel {time|from 2016 to 2020}.']] },
+  { id: 'willing', emoji: '🤝', title: 'Are you willing to …? · If the law requires it …',
+    rule: '<b>Willing to</b> + verb = you agree to do it, now or in the future. <b>If</b> the law requires it = only in that situation. Answer: <b>Yes, I am.</b>',
+    ex: [['{aux|Are} you {adj|willing} to {verb|take} the full Oath of Allegiance?', 'Yes, I {aux|am}.'],
+         ['{conj|If} the law requires it, {aux|are} you {adj|willing} to {verb|bear arms} on behalf of the United States?', 'Yes, I am.'],
+         ['{aux|Do} you {verb|support} the Constitution and form of government of the United States?', 'Yes, I do.']] },
+  { id: 'since', emoji: '🔄', title: 'Has anything changed since …?',
+    rule: '<b>Since you filed</b> = from the day you sent your N-400 to now. <b>Since your interview</b> = from the interview to now (on the oath day form). Tell the truth about new things.',
+    ex: [['{aux|Has} anything {part|changed} {time|since you filed}?', 'Yes. I {aux|have} {part|changed} jobs. I work at a school now.'],
+         ['{time|Since your interview}, {aux|have} you {part|traveled} outside the United States?', 'No, I {aux|haven’t}.'],
+         ['{aux|Have} you {part|moved} {time|since you applied}?', 'Yes, I moved in August. I told USCIS.']] },
+  { id: 'polite', emoji: '🙏', title: 'Polite requests and instructions',
+    rule: 'Officers ask with <b>May I …? / Could you …? / Can you …?</b> and give instructions with the plain verb: <b>Raise your right hand. Sign here.</b>',
+    ex: [['{aux|May} I {verb|see} your green card, please?', 'Of course. Here you are.'],
+         ['{aux|Could} you {verb|spell} your last name, please?', 'Sure. R-A-M-I-R-E-Z.'],
+         ['Please {verb|remain} standing and {verb|raise} your right hand.', 'OK.']] },
+  { id: 'tag', emoji: '❓', title: 'Checking questions: “…, right?” / “…, have you?”',
+    rule: 'Sometimes the officer <b>says</b> a sentence and checks it. Answer with the <b>facts</b>. Never arrested? → <b>No, I haven’t. / That’s right.</b> Not “Yes”.',
+    ex: [['You {aux|haven’t} {part|been arrested}, right?', 'No, I haven’t. That’s right.'],
+         ['You {aux|live} on Oak Street, {aux|don’t} you?', 'Yes, I do.'],
+         ['You {aux|haven’t} {part|traveled} since you filed, {aux|have} you?', 'No, I haven’t.']] },
+  { id: 'indirect', emoji: '🪞', title: 'Indirect questions: “Can you tell me …?”',
+    rule: 'A polite question can hide another question: <b>Can you tell me where you work?</b> = Where do you work? Don’t answer only “Yes”. Give the information.',
+    ex: [['{aux|Can} you tell me {wh|where} you {verb|work}?', 'I work at Lakeside Hospital.'],
+         ['{aux|Do} you know {wh|why} you {aux|are} here today?', 'Yes. For my citizenship interview.']] },
+  { id: 'wh', emoji: '🇺🇸', title: 'Civics questions: Who / What / Why / Name one',
+    rule: 'Civics questions use <b>wh- words</b>, often in the past: <b>Who was …? What did …? Why did …?</b> “<b>Name one …</b>” is an instruction. A short answer is OK: <b>The Constitution.</b>',
+    ex: [['{wh|What} {aux|is} the supreme law of the land?', 'The Constitution.'],
+         ['{wh|Who} {aux|was} the first President?', 'George Washington.'],
+         ['{verb|Name} one branch of the government.', 'Congress.']] },
+  { id: 'numbers', emoji: '🔢', title: 'Numbers, dates and spelling',
+    rule: 'Say years in two parts: <b>1985</b> = nineteen eighty-five · <b>2019</b> = twenty nineteen. Dates: <b>May 3rd</b>. Learn the alphabet for spelling names and streets.',
+    ex: [['{wh|What} {aux|is} your date of birth?', 'June fifth, nineteen eighty-five.'],
+         ['{wh|What} {aux|is} your A-Number?', 'A two-one-four, five-five-six, eight-nine-zero.']] }
+];
+const GRAMMAR_BY_ID = Object.fromEntries(GRAMMAR.map(g => [g.id, g]));
+
+/* ── stages ────────────────────────────────────────────────────────────── */
+const STAGES = [
+  { id: 'apply', emoji: '📝', name: 'Apply',
+    what: 'Fill out Form N-400 and send it, online or by mail. Pay the fee. USCIS sends you a letter (a receipt notice). <b>Keep a copy of your N-400</b>: at the interview, the officer asks about your answers.',
+    hear: ['We have received your application.', 'Please upload your evidence.', 'Your case is being reviewed.'],
+    say: ['I filed my N-400 in March 2026.', 'I applied online.', 'I have been a permanent resident since 2019.'],
+    grammar: ['past', 'howlong', 'numbers'],
+    tip: 'Study your own N-400. Its questions are the interview questions.' },
+  { id: 'bio', emoji: '🖐️', name: 'Biometrics',
+    what: 'Go to an Application Support Center. They take your fingerprints, a photo and your signature. Sometimes USCIS uses your old fingerprints, and you don’t go.',
+    hear: ['Do you have your appointment notice and a photo ID?', 'Put your right hand on the glass.', 'Press down with your four fingers.', 'Now your thumb.', 'Look at the camera. Please don’t smile.', 'Sign here, inside the box.'],
+    say: ['Here is my appointment notice.', 'Like this?', 'Which hand?', 'Sorry, could you repeat that?'],
+    grammar: ['polite'] },
+  { id: 'check', emoji: '🔍', name: 'Background check',
+    what: 'USCIS checks your history. They can also talk to your neighbors, landlord, employer or coworkers, and ask for letters about you (reference letters). <b>If you move, tell USCIS within 10 days.</b>',
+    hear: ['How do you know the applicant?', 'How long have you known her?', 'Does he live here?', 'Where does she work?', 'Can you write a letter about him?'],
+    say: ['I have known him for eight years.', 'She is my neighbor. She lives next door.', 'I moved on May 1. I updated my address online.'],
+    grammar: ['howlong', 'past', 'since'],
+    tip: 'Your neighbors and coworkers may need this English too. They answer questions about you.' },
+  { id: 'arrive', emoji: '🏢', name: 'Interview day: arriving',
+    what: 'Go to the USCIS office. Go through security and check in. Wait. An officer calls your name and takes you to an office. The officer starts listening to your English <b>now</b>, with small talk.',
+    hear: ['Please put your bag and phone on the belt.', 'Do you have your appointment letter?', 'Have a seat. Someone will call your name.', 'How did you get here today?', 'Sorry to keep you waiting.', 'It’s cold today, isn’t it?'],
+    say: ['I have an interview at nine thirty.', 'Here is my letter.', 'My son drove me.', 'That’s OK. No problem.', 'Yes, it is! Very cold.'],
+    grammar: ['past', 'polite', 'tag'] },
+  { id: 'truth', emoji: '✋', name: 'The oath to tell the truth',
+    what: 'You stand, raise your right hand and promise to tell the truth. Then the officer checks your documents.',
+    hear: ['Please remain standing and raise your right hand.', 'Do you swear that everything you say today will be the truth, the whole truth, and nothing but the truth?', 'You may sit down.', 'May I see your green card, your passport and your ID?'],
+    say: ['Yes, I do.', 'Here you are.', 'This is my new passport. My old one expired.'],
+    grammar: ['short', 'polite'] },
+  { id: 'n400', emoji: '📄', name: 'Your N-400 questions',
+    what: 'The longest part. The officer asks about your name, address, family, work and trips. Then the yes/no questions: your past, taxes, and the Constitution. Listen to the whole question. Some need “yes”, some need “no”.',
+    hear: ['What is your current address?', 'Have you used any other names?', 'What is your marital status?', 'Who is your employer?', 'How many trips have you taken outside the U.S. in the last five years?',
+           'Have you ever claimed to be a U.S. citizen?', 'Have you ever been arrested or detained?', 'Do you owe any overdue taxes?', 'Do you support the Constitution?',
+           'If the law requires it, are you willing to bear arms on behalf of the United States?', 'Has anything changed since you filed?'],
+    say: ['I have lived at 42 Oak Street since 2021.', 'No, I haven’t.', 'I’m married. I’ve been married for ten years.', 'I work at Lakeside Hospital.', 'I left on July 3 and came back on July 24.', 'Yes, I am.', 'Yes. I changed jobs in September.'],
+    grammar: ['ever', 'passive', 'howlong', 'past', 'willing', 'since', 'tag', 'indirect', 'numbers'],
+    tip: 'Don’t understand a word? Ask: “What does … mean?” Saying “yes” to a question you don’t understand is a big mistake.' },
+  { id: 'english', emoji: '📖', name: 'English test',
+    what: '<b>Speaking:</b> the whole interview. <b>Reading:</b> read a sentence out loud. <b>Writing:</b> the officer says a sentence and you write it. Most sentences are about history and government.',
+    hear: ['Please read this sentence out loud.', 'Read the next one, please.', 'Now I will say a sentence. Please write it here.', 'Again, please.'],
+    say: ['Who was the first President?', 'Washington was the first President.', 'Citizens can vote.', 'Congress meets in Washington, D.C.'],
+    grammar: ['wh'],
+    tip: 'Capital letters count in writing: names (Lincoln), places (California), months (July) and holidays (Labor Day).' },
+  { id: 'civics', emoji: '🇺🇸', name: 'Civics test',
+    what: 'The officer asks questions about U.S. history and government. You answer by speaking. There are no answer choices.',
+    hear: ['What is the supreme law of the land?', 'Name one branch of the government.', 'How many U.S. senators are there?', 'Who was the President during the Civil War?', 'Why did the colonists fight the British?'],
+    say: ['The Constitution.', 'Congress.', 'One hundred.', 'Abraham Lincoln.', 'Because of high taxes.'],
+    grammar: ['wh', 'past', 'numbers'] },
+  { id: 'decision', emoji: '📬', name: 'The decision',
+    what: 'At the end, the officer gives you a paper (Form N-652) with the result. <b>Granted:</b> you passed. <b>Continued:</b> not finished — send more papers or take a test again. <b>Denied:</b> USCIS says no.',
+    hear: ['Congratulations. You passed the tests.', 'Your application is recommended for approval.', 'Your case is continued. We need more documents.', 'You didn’t pass the civics test. You will get a second chance.', 'You will get a letter in the mail.'],
+    say: ['What happens next?', 'Which documents do I need to send?', 'When is the next test?', 'Thank you very much.'],
+    grammar: ['passive', 'past'] },
+  { id: 'ceremony', emoji: '🎉', name: 'The oath ceremony',
+    what: 'You get a notice (Form N-445). Sometimes the ceremony is the same day; sometimes it is weeks or months later. Answer the questions on the notice, give back your green card, and take the Oath of Allegiance. <b>You are a citizen only after the oath.</b>',
+    hear: ['Please check in at the table.', 'Since your interview, have you traveled outside the United States?', 'Please hand in your green card.', 'Please stand and raise your right hand.', 'Please repeat after me.', 'Congratulations! You are now citizens of the United States.'],
+    say: ['No, I haven’t.', 'Here is my green card.', 'I hereby declare, on oath …', 'So help me God.'],
+    grammar: ['since', 'polite'],
+    tip: 'The Oath has hard words: renounce, allegiance, bear arms. Study them in the word bank.' }
+];
+
+/* ── road (sequence strip) ─────────────────────────────────────────────── */
+HouseTimeline.build({
+  container: 'road',
+  steps: STAGES.map((s, i) => ({ emoji: s.emoji, word: (i + 1) + ' · ' + s.name })),
+  caption: 'Steps 4 to 9 are all on the interview day. The order of the tests can change.'
+});
+
+/* ── stage explorer ────────────────────────────────────────────────────── */
+const navEl = document.getElementById('stageNav');
+const stagesEl = document.getElementById('stages');
+navEl.innerHTML = STAGES.map((s, i) =>
+  '<button type="button" class="stage-tab" role="tab" data-stage="' + i + '" aria-selected="false"><span class="n">' + (i + 1) + '</span>' + s.emoji + ' ' + s.name + '</button>').join('');
+
+let VOCAB = [];   /* filled below; the stage cards list their words */
+function stageCard(s, i){
+  const words = VOCAB.filter(v => v.st === s.id).map(v => '<button type="button" class="word-pill" data-line="' + attr(v.w) + '">' + v.w + '</button>').join('');
+  return '<div class="stage-card" id="stage-' + s.id + '" role="tabpanel">' +
+    '<div class="stage-head"><span class="stage-emoji">' + s.emoji + '</span><div><div class="stage-step">Step ' + (i + 1) + ' of ' + STAGES.length + '</div><h2 class="stage-title">' + s.name + '</h2></div></div>' +
+    '<p class="stage-what">' + s.what + '</p>' +
+    '<div class="stage-cols">' +
+      '<div class="stage-box"><div class="box-head hear">👂 You hear</div>' + s.hear.map(h => lineHtml(h)).join('') + '</div>' +
+      '<div class="stage-box"><div class="box-head say">💬 You can say</div>' + s.say.map(h => lineHtml(h, 'say-line')).join('') + '</div>' +
+    '</div>' +
+    (words ? '<div class="word-pills">' + words + '</div>' : '') +
+    (s.tip ? '<div class="stage-tip">💡 ' + s.tip + '</div>' : '') +
+    '<div class="stage-foot">Grammar here: ' + s.grammar.map(g => '<button type="button" class="g-link" data-goto="' + g + '">' + GRAMMAR_BY_ID[g].emoji + ' ' + GRAMMAR_BY_ID[g].title.split(/[:·(]/)[0].trim() + '</button>').join('') + '</div>' +
+  '</div>';
+}
+
+let current = 0, showAll = false;
+function showStage(i){
+  current = Math.max(0, Math.min(STAGES.length - 1, i));
+  navEl.querySelectorAll('.stage-tab').forEach((b, k) => b.setAttribute('aria-selected', String(!showAll && k === current)));
+  stagesEl.querySelectorAll('.stage-card').forEach((c, k) => { c.hidden = !showAll && k !== current; });
+  document.getElementById('prevStage').disabled = showAll || current === 0;
+  document.getElementById('nextStage').disabled = showAll || current === STAGES.length - 1;
+}
+navEl.addEventListener('click', e => {
+  const b = e.target.closest('[data-stage]');
+  if (!b) return;
+  if (showAll) toggleAll(false);
+  showStage(+b.dataset.stage);
+});
+document.getElementById('prevStage').addEventListener('click', () => showStage(current - 1));
+document.getElementById('nextStage').addEventListener('click', () => showStage(current + 1));
+function toggleAll(on){
+  showAll = on;
+  const b = document.getElementById('allStages');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '☝️ One at a time' : '📋 Show all';
+  showStage(current);
+}
+document.getElementById('allStages').addEventListener('click', () => toggleAll(!showAll));
+
+/* jump from a stage to its grammar card */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-goto]');
+  if (!b) return;
+  const card = document.getElementById('g-' + b.dataset.goto);
+  if (!card) return;
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+  setTimeout(() => card.classList.remove('flash'), 1600);
+});
+
+/* ── grammar cards ─────────────────────────────────────────────────────── */
+document.getElementById('grammar').innerHTML = GRAMMAR.map(g => {
+  const where = STAGES.filter(s => s.grammar.includes(g.id)).map(s => s.emoji + ' ' + s.name).join(' · ');
+  return '<div class="g-card" id="g-' + g.id + '">' +
+    '<h3 class="g-title"><span>' + g.emoji + '</span>' + g.title + '</h3>' +
+    '<p class="g-rule">' + g.rule + '</p>' +
+    (g.table ? '<table class="sa-table">' + g.table.map(([q, a]) => '<tr><td>' + q + '</td><td>' + a + '</td></tr>').join('') + '</table>' : '') +
+    (g.pp ? '<div class="pp-list">' + g.pp.map(([b, p]) => '<span class="pp" data-line="' + b + ', ' + p + '">' + b + ' → <b>' + p + '</b></span>').join('') + '</div>' : '') +
+    g.ex.map(([q, a]) => '<span class="ex" data-line="' + attr(q) + ' ' + attr(a) + '" role="button" tabindex="0">🔊 ' + pos(q) + '<span class="ans">' + pos(a) + '</span></span>').join('') +
+    (where ? '<div class="g-where">Where: ' + where + '</div>' : '') +
+  '</div>';
+}).join('');
+
+/* ── same question, other words ────────────────────────────────────────── */
+const PARAPHRASES = [
+  ['🏠 Address', ['What is your current address?', 'Where do you live now?', 'What’s your home address?', 'Are you still living at 42 Oak Street?']],
+  ['💍 Marriage', ['What is your marital status?', 'Are you married?', 'Do you have a spouse?', 'Is this your current husband?']],
+  ['💼 Work', ['Who is your employer?', 'Where do you work?', 'Who do you work for?', 'What do you do for a living?']],
+  ['✈️ Trips', ['Have you traveled outside the United States?', 'Have you left the country?', 'Have you taken any trips abroad?', 'Have you been out of the country?']],
+  ['👮 Police', ['Have you ever been arrested?', 'Have you ever been detained by the police?', 'Have you ever been taken into custody?', 'Have you ever had a problem with the police?']],
+  ['💵 Taxes', ['Do you owe any overdue taxes?', 'Are you behind on your taxes?', 'Do you have any unpaid taxes?', 'Have you filed your taxes every year?']],
+  ['🔄 Changes', ['Has anything changed since you filed?', 'Is the information on your application still correct?', 'Any updates since you applied?', 'Have you moved or changed jobs since you applied?']],
+  ['🤔 Checking', ['Do you understand the question?', 'Does that make sense?', 'Are you following me?', 'Is that clear?']]
+];
+document.getElementById('paraphrases').innerHTML = PARAPHRASES.map(([head, qs]) =>
+  '<div class="para"><div class="para-head">' + head + '</div>' + qs.map(q => lineHtml(q)).join('') + '</div>').join('');
+
+/* ── concept checking questions ────────────────────────────────────────── */
+HouseCCQ.build({
+  container: 'ccq',
+  items: [
+    { sentence: '“You’ve never been arrested, right?” (You were never arrested.)',
+      questions: [
+        { q: 'What do you say?', opts: ['No, I haven’t.', 'Yes, I haven’t.'], correct: 0,
+          why: 'Answer with the facts. You were never arrested → <b>No, I haven’t.</b> or <b>That’s right.</b>' }
+      ] },
+    { sentence: '“Have you ever failed to file a tax return?” (You sent your taxes every year.)',
+      questions: [
+        { q: 'Is the officer asking “Did you send your taxes?”', opts: ['Yes', 'No'], correct: 1,
+          why: 'No. <b>Failed to file</b> = you did <b>not</b> send it. You always sent it, so the answer is <b>No, I haven’t.</b>' }
+      ] },
+    { sentence: '“Are you willing to perform noncombatant service?”',
+      questions: [
+        { q: 'Is this question about fighting?', opts: ['Yes', 'No'], correct: 1,
+          why: 'No. <b>Noncombatant</b> = you help the army, but you don’t fight.' }
+      ] },
+    { sentence: '“Your case is continued.”',
+      questions: [
+        { q: 'Is your case finished?', opts: ['Yes', 'No'], correct: 1,
+          why: 'No. You need to send more documents or take a test again. It is <b>not</b> “denied”.' }
+      ] },
+    { sentence: '“Since your interview, have you traveled outside the United States?”',
+      questions: [
+        { q: 'Is this about all your life?', opts: ['Yes', 'No'], correct: 1,
+          why: 'No. Only from the interview day until now.' }
+      ] },
+    { sentence: '“Can you tell me where you work?”',
+      questions: [
+        { q: 'Is “Yes, I can.” a good answer?', opts: ['Yes', 'No'], correct: 1,
+          why: 'No. The officer wants the information: <b>“I work at Lakeside Hospital.”</b>' }
+      ] }
+  ]
+});
+
+/* ── when you don't understand ─────────────────────────────────────────── */
+const REPAIR = [
+  ['You didn’t hear', 'Could you repeat that, please?'],
+  ['It was too fast', 'Could you speak more slowly, please?'],
+  ['One word is new', 'Sorry, what does “allegiance” mean?'],
+  ['The question is hard', 'Could you say that in a different way, please?'],
+  ['You want to check', 'Do you mean my job now, or my old job?'],
+  ['You need a moment', 'Let me think for a moment, please.'],
+  ['You made a mistake', 'Sorry, I made a mistake. I want to correct my answer.'],
+  ['You don’t remember', 'I don’t remember the exact date. It was in the summer of 2022.']
+];
+document.getElementById('repair').innerHTML = REPAIR.map(([k, s]) =>
+  '<div data-line="' + attr(s) + '" role="button" tabindex="0"><span class="k">' + k + '</span>🔊 ' + s + '</div>').join('');
+
+/* ── word bank: [word, meaning, step, Spanish] ─────────────────────────── */
+VOCAB = [
+  ['application', 'a form you fill out to ask for something', 'apply', 'solicitud'],
+  ['to file', 'to send an official form', 'apply', 'presentar'],
+  ['eligible', 'you have the right to do it; you meet the rules', 'apply', 'elegible'],
+  ['permanent resident', 'a person with a green card', 'apply', 'residente permanente'],
+  ['A-Number', 'your USCIS number (on your green card)', 'apply', 'número A'],
+  ['fee', 'money you pay to apply', 'apply', 'tarifa'],
+  ['evidence', 'papers that show something is true', 'apply', 'pruebas'],
+  ['receipt notice', 'a letter: “We got your application”', 'apply', 'aviso de recibo'],
+  ['biometrics', 'your fingerprints, photo and signature', 'bio', 'datos biométricos'],
+  ['fingerprints', 'the marks of your fingers', 'bio', 'huellas digitales'],
+  ['appointment notice', 'a letter with the day and time to go', 'bio', 'aviso de cita'],
+  ['signature', 'your name, written by you', 'bio', 'firma'],
+  ['background check', 'USCIS looks at your past', 'check', 'verificación de antecedentes'],
+  ['neighbor', 'a person who lives near you', 'check', 'vecino'],
+  ['landlord', 'the owner of the home you rent', 'check', 'arrendador, casero'],
+  ['coworker', 'a person you work with', 'check', 'compañero de trabajo'],
+  ['reference letter', 'a letter about you from a person who knows you', 'check', 'carta de referencia'],
+  ['change of address', 'you tell USCIS your new home', 'check', 'cambio de dirección'],
+  ['security', 'the check at the door (bags, phones)', 'arrive', 'seguridad'],
+  ['to check in', 'to say “I am here” at the desk', 'arrive', 'registrarse'],
+  ['waiting room', 'the room where you wait', 'arrive', 'sala de espera'],
+  ['officer', 'the USCIS person who interviews you', 'arrive', 'oficial'],
+  ['to swear', 'to make a serious promise', 'truth', 'jurar'],
+  ['oath', 'a serious promise', 'truth', 'juramento'],
+  ['to remain standing', 'to stay on your feet; don’t sit', 'truth', 'permanecer de pie'],
+  ['expired', 'too old to use; the date has passed', 'truth', 'vencido'],
+  ['current', 'of now', 'n400', 'actual'],
+  ['marital status', 'married, single, divorced or widowed', 'n400', 'estado civil'],
+  ['spouse', 'your husband or your wife', 'n400', 'cónyuge'],
+  ['employer', 'the company or person you work for', 'n400', 'empleador'],
+  ['self-employed', 'you have your own business', 'n400', 'trabajador independiente'],
+  ['trip', 'when you travel and come back', 'n400', 'viaje'],
+  ['abroad', 'in or to another country', 'n400', 'en el extranjero'],
+  ['to claim', 'to say that something is true', 'n400', 'afirmar'],
+  ['to register to vote', 'to sign up so you can vote', 'n400', 'inscribirse para votar'],
+  ['overdue taxes', 'taxes you didn’t pay on time', 'n400', 'impuestos atrasados'],
+  ['tax return', 'the form you send every year about your taxes', 'n400', 'declaración de impuestos'],
+  ['arrested', 'taken by the police', 'n400', 'arrestado'],
+  ['detained', 'kept by the police or immigration for a time', 'n400', 'detenido'],
+  ['convicted', 'a court said you are guilty', 'n400', 'condenado'],
+  ['deported', 'sent out of the country by the government', 'n400', 'deportado'],
+  ['Selective Service', 'men aged 18 to 26 register with it (for the military)', 'n400', 'Servicio Selectivo'],
+  ['to support', 'to agree with and help', 'n400', 'apoyar'],
+  ['willing', 'ready to do it; you agree', 'n400', 'dispuesto'],
+  ['to bear arms', 'to carry a gun and fight for the country', 'n400', 'portar armas'],
+  ['noncombatant service', 'helping the army, but you don’t fight', 'n400', 'servicio no combatiente'],
+  ['civilian direction', 'your bosses are not soldiers', 'n400', 'bajo dirección civil'],
+  ['to read aloud', 'to read and say the words', 'english', 'leer en voz alta'],
+  ['sentence', 'a group of words with a full idea', 'english', 'oración'],
+  ['capital letter', 'a big letter: A, B, C', 'english', 'mayúscula'],
+  ['civics', 'history and government of the country', 'civics', 'educación cívica'],
+  ['government', 'the people who lead the country', 'civics', 'gobierno'],
+  ['branch', 'one of the three parts of the government', 'civics', 'rama'],
+  ['Congress', 'the Senate and the House of Representatives', 'civics', 'Congreso'],
+  ['the Constitution', 'the most important law of the United States', 'civics', 'la Constitución'],
+  ['amendment', 'a change or an addition to the Constitution', 'civics', 'enmienda'],
+  ['the Bill of Rights', 'the first ten amendments', 'civics', 'la Carta de Derechos'],
+  ['colonists', 'people who lived in the 13 colonies', 'civics', 'colonos'],
+  ['the Civil War', 'the war between the North and the South (1861–1865)', 'civics', 'la Guerra Civil'],
+  ['granted', 'approved; you passed', 'decision', 'aprobado'],
+  ['continued', 'not finished: send papers or test again', 'decision', 'aplazado'],
+  ['denied', 'USCIS says no', 'decision', 'negado'],
+  ['to pass / to fail', 'to get / not get the score you need', 'decision', 'aprobar / reprobar'],
+  ['ceremony', 'an important event with special actions', 'ceremony', 'ceremonia'],
+  ['questionnaire', 'a list of questions to answer', 'ceremony', 'cuestionario'],
+  ['to hand in', 'to give something to an official', 'ceremony', 'entregar'],
+  ['allegiance', 'loyalty to a country', 'ceremony', 'lealtad'],
+  ['to renounce', 'to say officially that you give something up', 'ceremony', 'renunciar'],
+  ['Certificate of Naturalization', 'the paper that shows you are a citizen', 'ceremony', 'Certificado de Naturalización']
+].map(([w, d, st, es]) => ({ w, d, st, es }));
+
+stagesEl.innerHTML = STAGES.map(stageCard).join('');
+showStage(0);
+
+const vocabEl = document.getElementById('vocab');
+const stageOf = Object.fromEntries(STAGES.map(s => [s.id, s]));
+vocabEl.innerHTML = VOCAB.map(v =>
+  '<div class="vb-card" data-st="' + v.st + '" data-line="' + attr(v.w) + '" role="button" tabindex="0">' +
+  '<span class="st" title="' + stageOf[v.st].name + '">' + stageOf[v.st].emoji + '</span>' +
+  '<span class="w">' + v.w + '</span>' + v.d + '<span class="es" lang="es">' + v.es + '</span></div>').join('');
+
+const filtersEl = document.getElementById('vbFilters');
+filtersEl.innerHTML = '<button type="button" class="vb-filter" data-f="all" aria-pressed="true">All</button>' +
+  STAGES.map(s => '<button type="button" class="vb-filter" data-f="' + s.id + '" aria-pressed="false">' + s.emoji + ' ' + s.name + '</button>').join('');
+let vbStage = 'all';
+const vbSearch = document.getElementById('vbSearch');
+function filterVocab(){
+  const q = vbSearch.value.trim().toLowerCase();
+  let n = 0;
+  vocabEl.querySelectorAll('.vb-card').forEach((c, i) => {
+    const v = VOCAB[i];
+    const ok = (vbStage === 'all' || v.st === vbStage) && (!q || (v.w + ' ' + v.d + ' ' + v.es).toLowerCase().includes(q));
+    c.hidden = !ok;
+    if (ok) n++;
+  });
+  document.getElementById('vbCount').textContent = n + ' of ' + VOCAB.length + ' words';
+}
+filtersEl.addEventListener('click', e => {
+  const b = e.target.closest('[data-f]');
+  if (!b) return;
+  vbStage = b.dataset.f;
+  filtersEl.querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  filterVocab();
+});
+vbSearch.addEventListener('input', filterVocab);
+document.getElementById('vbEs').addEventListener('click', e => {
+  const on = !document.getElementById('page').classList.contains('show-es');
+  document.getElementById('page').classList.toggle('show-es', on);
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+});
+filterVocab();
+</script>
+<script>HouseGrammar.init();</script>
+</body>
+</html>

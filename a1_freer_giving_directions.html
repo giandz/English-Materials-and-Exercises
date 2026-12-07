@@ -27,6 +27,28 @@
   .city-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.8667rem; color:var(--text-secondary); margin-bottom:.6rem; }
   .city-bar b{ font-family:var(--font-mono); color:var(--text-primary); letter-spacing:.05em; }
   .city-bar .spacer{ flex:1; }
+  /* 🗺️ the way: the GPS's route line and turn chips (as in Backseat Driver's passenger screen) */
+  .dest-ring{ fill:none; stroke:#ff3b30; stroke-width:3; animation:ring 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
+  @keyframes ring{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.35; transform:scale(1.12); } }
+  .route-strip{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; background:#23262d; border-radius:var(--radius); padding:8px 10px; margin:0 0 12px; }
+  .route-strip .route-to{ flex-basis:100%; margin:0 0 2px; }
+  .route-strip[hidden]{ display:none; }
+  .route-to{ color:#fff; font-weight:700; font-size:.85rem; margin-right:4px; }
+  .turn-chip{ display:inline-flex; flex-direction:column; align-items:center; gap:3px; line-height:1; background:#363b45; color:#fff; border-radius:10px; padding:5px 7px; }
+  .turn-icon{ display:inline-flex; align-items:center; gap:2px; font-size:1.15rem; }
+  .turn-street{ font-size:.66rem; font-weight:700; white-space:nowrap; background:#1f6f43; color:#fff; border-radius:3px; padding:2px 4px; }
+  .turn-chip.place{ background:#fff; }
+  .turn-chip.dest{ box-shadow:0 0 0 2px #4da3ff; }
+  .turn-chip small{ font-size:.8rem; }
+  .turn-sep{ color:#7d8696; font-weight:700; }
+  .turn-check{ display:inline-flex; align-items:center; gap:5px; font-weight:600; color:var(--text-primary); cursor:pointer; }
+  .turn-check[hidden]{ display:none; }
+  .turn-check input{ width:16px; height:16px; margin:0; }
+  .say-form.flash input{ animation:sayflash .9s ease-in-out infinite; border-color:#f59f00; }
+  @keyframes sayflash{ 0%,100%{ box-shadow:0 0 0 0 rgba(245,159,0,0); } 50%{ box-shadow:0 0 0 5px rgba(245,159,0,.55); background:#fff8e6; } }
+  html[data-theme="dark"] .say-form.flash input{ animation-name:sayflashDark; }
+  @keyframes sayflashDark{ 0%,100%{ box-shadow:0 0 0 0 rgba(245,159,0,0); } 50%{ box-shadow:0 0 0 5px rgba(245,159,0,.55); background:#3a2e12; } }
+  @media (prefers-reduced-motion: reduce){ .say-form.flash input{ animation:none; box-shadow:0 0 0 3px rgba(245,159,0,.7); } }
 
   .play{ display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); gap:14px; align-items:start; }
   @media (max-width:760px){ .play{ grid-template-columns:1fr; } }
@@ -218,6 +240,8 @@
     <button type="button" id="newCityBtn">🎲 New city</button>
     <button type="button" id="restartBtn">↺ Start again</button>
     <span class="spacer"></span>
+    <label class="turn-check" id="routeBox" title="Show the way to the errand on the map, with the turns underneath"><input type="checkbox" id="routeToggle" checked> 🗺️ Show the way</label>
+    <label class="turn-check" id="turnBox" title="The car stops at every corner where it needs a direction, and waits for you"><input type="checkbox" id="turnBased" checked> ⏸️ Turn-based</label>
   </div>
 
   <div class="play">
@@ -234,7 +258,8 @@
         </div>
         <div class="view-btns" role="group" aria-label="What the map shows">
           <button type="button" id="viewMap" aria-pressed="true" title="The whole city">🗺️ City</button>
-          <button type="button" id="viewCar" aria-pressed="false" title="Close to the car">🚗 Car</button>
+          <button type="button" id="viewCar" aria-pressed="false" title="Close to the car, north up">🚗 Car</button>
+          <button type="button" id="viewUp" aria-pressed="false" title="Close to the car, which always points up: the map turns round it">🧭 Car up</button>
         </div>
       </div>
       <div class="drive-panel" id="drivePanel" hidden data-dict="off">
@@ -322,6 +347,8 @@
         <p class="all-done" id="allDone" hidden></p>
       </div>
 
+      <div class="route-strip" id="routeStrip" hidden aria-label="The way" aria-live="polite"></div>
+
       <div class="chat" id="chat">
         <div class="chat-head">
           <span>💬 In the car</span><span class="spacer"></span>
@@ -375,7 +402,14 @@
   if (!G || !A) { $('chatNow').textContent = 'Sorry, the city could not load.'; return; }
   const { DV, BACK, TO_LEFT, TO_RIGHT, DIRS4 } = G;
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // a random line — never the same one twice in a row from the same list
+  const lastPick = new Map();
+  const pick = a => {
+    const key = a.join('|'), was = lastPick.get(key);
+    const pool = a.length > 1 ? a.filter(x => x !== was) : a, x = pool[Math.floor(Math.random() * pool.length)];
+    lastPick.set(key, x);
+    return x;
+  };
   // a new person in the car every time an activity starts (never the same one twice in a row)
   const CAST = [
     { name: 'Leo', avatar: '🧔', he: 'he', him: 'him' }, { name: 'Mia', avatar: '👩', he: 'she', him: 'her' },
@@ -559,11 +593,14 @@
   const KNOWN = ['turn', 'left', 'right', 'straight', 'ahead', 'around', 'back', 'go', 'take', 'make', 'keep', 'going', 'continue', 'park', 'stop',
     'here', 'there', 'corner', 'block', 'blocks', 'first', 'second', 'third', 'fourth', 'next', 'street', 'avenue', 'road', 'lane', 'drive', 'boulevard',
     'one', 'two', 'three', 'four', 'five', 'on', 'at', 'onto', 'into', 'the', 'then', 'and', 'past', 'please', 'it', "it's", 'is', 'side', 'pull', 'over',
-    'wait', 'follow', 'along', 'down', 'up', 'until', 'carry', 'turning', 'way', 'wrong', 'where', 'to', 'let\'s', 'we', 'are', 'your', 'my', 'this', 'that'];
+    'wait', 'follow', 'along', 'down', 'up', 'until', 'till', 'when', 'once', 'after', 'reach', 'pass', 'come', 'soon', 'finally', 'afterwards', 'see', 'get', 'carry', 'turning', 'way', 'wrong', 'where', 'to', 'let\'s', 'we', 'are', 'your', 'my', 'this', 'that'];
   const SHORT = { lft: 'left', rigt: 'right', rite: 'right', rght: 'right', strait: 'straight', straigt: 'straight', its: "it's", st: 'street', ave: 'avenue', av: 'avenue',
     rd: 'road', ln: 'lane', dr: 'drive', blvd: 'boulevard', '1': 'one', '2': 'two', '3': 'three', '4': 'four', '5': 'five', 'u': 'u', uturn: 'u-turn' };
+  // words of the places' names and the streets' names are never "corrected" into a direction word ("shop" is not "stop")
+  const PROTECT = new Set(Object.keys(REASONS).concat(...Object.values(ALIASES), ['home', 'house', 'store', 'shop']).join(' ').split(/\s+/));
   function canon(w) {
     if (SHORT[w]) return SHORT[w];
+    if (PROTECT.has(w) || (typeof streets !== 'undefined' && streets && streets.some(st => st.keys.includes(w)))) return w;
     if (KNOWN.includes(w) || w.length < 4) return w;
     let best = w, bs = 74.9;
     KNOWN.forEach(k => { if (Math.abs(k.length - w.length) > 2) return; const s = closeness(w, k); if (s > bs) { bs = s; best = k; } });
@@ -617,7 +654,16 @@
     const street = st && (st.typed || st.on || !pl || pl.at !== st.at) ? st.street : null;
     const place = pl && !(street && st.at === pl.at) ? pl.place : null;
     if (has(/ (turn|turning|go|make|do) (a )?(around|round|back) | u ?-?turn | go back | wrong way /)) return { kind: 'uturn' };
-    if (has(/ (park|pull over|stop here|it's here|it is here|here it is|this is it|we're here|we are here|that's it|there it is) /) ||
+    // "park" the command ("park here", "park on the left") — not "the park" the place ("go to the park", "turn left at
+    // the park", "Park Road"). On its own, "park" is the place while there's nowhere to go yet, and the command after that.
+    const NOUN_BEFORE = ['the', 'a', 'to', 'at', 'by', 'near', 'past', 'opposite', 'of', 'beside', 'behind', 'from', 'toward', 'towards', 'this', 'that', 'our', 'big', 'city', 'next'];
+    const parkCmd = words.some((w, i) => w === 'park' && !NOUN_BEFORE.includes(words[i - 1]) &&
+      !['street', 'road', 'avenue', 'lane', 'drive', 'boulevard'].includes(words[i + 1]) &&
+      !(words.length === 1 && !T.dest && pl && pl.place.name === 'park'));
+    // "when you get to Main Street, …", "at the bank, …", "after the park, …": where the next thing happens
+    if ((street || place) && !side && has(/^ (when|once|if|after|until|till|at|by|as soon as|as you) /) && !parkCmd && !has(/ (stop|turn|take|make|go|drive) /))
+      return { kind: 'cond', street, place };
+    if (parkCmd || has(/ (pull over|stop here|it's here|it is here|here it is|this is it|we're here|we are here|that's it|there it is) /) ||
         has(/ (it's|it is|its) (on )?(the |your )?(left|right) / ) || has(/^ (on )?(the |your )(left|right)( side)? $/) || has(/ on (the|your) (left|right) side /) || has(/ on your (left|right) /))
       return { kind: 'park', side: has(/ (on |the |your )+(left|right)/) ? side : null };
     if (has(/ (stop|wait|hold on) /)) return { kind: 'stop' };
@@ -628,7 +674,9 @@
     if (has(/ (straight|ahead|keep going|keep driving|continue|go on|carry on|follow the road|drive on|go down|go up|go along|go past|past) /) || (street && has(/ (go|drive) /))) {
       const nw = words.findIndex(w => NUM[w] && !['first', 'second', 'third', 'fourth', 'next', 'a'].includes(w));
       const blocks = has(/ (block|blocks|corner|corners|street|streets) /) && nw >= 0 ? NUM[words[nw]] : null;
-      return { kind: 'straight', n: blocks || 1, blocks: !!blocks, past: has(/ past /) ? place : null };
+      // "go straight to / until / as far as Main Street (the bank)": on, until the corner with it
+      const until = (street || place) && has(/ (until|till|to|as far as|up to|get to|reach|reach the) /) && !has(/ past /) ? { street, place: street ? null : place } : null;
+      return { kind: 'straight', n: blocks || 1, blocks: !!blocks, past: has(/ past /) ? place : null, until };
     }
     if (place) return { kind: 'dest', place };
     if (has(/ (hi|hello|hey|good morning) /)) return { kind: 'hello' };
@@ -636,15 +684,59 @@
     if (street) return { kind: 'streetOnly', street };
     return { kind: '?' };
   }
+  /* Chained directions: "Go straight and turn left on Main Street. After that, take the second right,
+     then park on the left." Clauses are cut at commas, full stops and the joining words (and, then,
+     and then, after that, afterwards, next, finally, so…) and read one by one; then they are put
+     together: "when you get to Main Street, turn left" is one turn, and "go straight and turn left on
+     Main Street" means drive on until Main Street (not: cross one corner, then look for it). */
+  const VERB = '(turn|go|take|make|park|drive|keep|continue|stop|pull|follow|carry)';
   function read(text) {
-    const t = plain(text).replace(/[,;]/g, ' then ').replace(/\band then\b/g, ' then ').replace(/\band\b/g, ' then ');
-    const parts = t.split(/\bthen\b|\. /).map(s => (s.match(WORD) || []).map(canon)).filter(w => w.length);
-    return parts.map(readClause);
+    const t = plain(text)
+      .replace(/[,;:!?]+|\.\s+/g, ' then ')
+      .replace(/\b(and then|and after that|after that|after this|afterwards|and finally|finally|and next|later|then)\b/g, ' then ')
+      .replace(new RegExp('(^|\\bthen\\s+)next\\s+(?=' + VERB + '\\b)', 'g'), '$1 then ')
+      .replace(new RegExp('\\bso\\s+(?=' + VERB + '\\b)', 'g'), ' then ')
+      .replace(/\band\b/g, ' then ');
+    const parts = t.split(/\bthen\b/).map(s => (s.match(WORD) || []).map(canon)).filter(w => w.length);
+    return chain(parts.map(readClause));
+  }
+  function chain(steps) {
+    const out = [];
+    steps.forEach((s, i) => {
+      const nx = steps[i + 1];
+      if (s.kind === 'cond') {
+        if (nx && nx.kind === 'turn') { nx.street = nx.street || s.street; if (!nx.street) nx.place = nx.place || s.place; return; }
+        if (nx && nx.kind === 'straight') return;                          // "at the bank, go straight": on through it
+        out.push({ kind: 'straight', n: 1, blocks: false, until: { street: s.street, place: s.street ? null : s.place } });   // "… until Main Street" (and then park / stop / ask)
+        return;
+      }
+      if (s.kind === 'straight' && nx && nx.kind === 'turn' && !s.blocks && !s.past) {
+        if (s.until) { if (!nx.street && !nx.place) { nx.street = s.until.street; nx.place = s.until.place; } return; }   // "go straight to Main St. and turn left"
+        if (nx.street || nx.place || nx.nth) return;                       // "go straight and turn left on Main St.": the turn says where
+      }
+      out.push(s);
+    });
+    return out;
   }
 
   /* ═══════════════ 1. 🗣️ YOU GIVE DIRECTIONS: Leo drives ═══════════════ */
-  const T = { dest: null, queue: [], go: false, phase: 'dest', asked: '', memo: null, near: false, parkWant: null, lastCell: '', lastJ: null, said: {} };
+  const T = { awaiting: false, dest: null, queue: [], go: false, phase: 'dest', asked: '', memo: null, near: false, parkWant: null, lastCell: '', lastJ: null, said: {} };
   const SPEED = 24;
+  // "To the bakery? Good idea, we need bread. Which way?" — said many ways
+  const WHICH_WAY = ['Which way?', 'Which way do I go?', 'How do I get there?', 'Where do I go from here?', 'Tell me the way.', 'Show me the way!',
+    'So, which way?', 'OK, where to now?', 'Can you tell me the way?', 'You have the map. Which way?'];
+  const whichWay = () => pick(WHICH_WAY);
+  function destLine(p, e) {
+    const name = the(p), Name = capital(name), why = REASONS[p.name];
+    const echo = p.home ? pick(['Home? ', 'Back home? ', 'OK, home. ', 'Home it is! ', 'Time to go home? ']) :
+      pick(['To ' + name + '? ', Name + '? ', 'OK, ' + name + '. ', Name + ', right. ', 'Let’s go to ' + name + '! ', Name + ' it is! ', 'Off to ' + name + '! ']);
+    let ok;
+    if (!e) ok = pick(['It’s not on our list, but OK.', 'That isn’t on the list… but OK.', 'Hmm, it’s not on our list. Well, OK.', 'That’s not one of our errands, but sure.']);
+    else if (e.done) ok = pick(['We went there already, but OK.', 'Again? We were just there… OK.', 'We already did that one, but sure.', 'Back there? OK, if you say so.']);
+    else if (p.home) ok = pick(['Good, I’m tired.', 'Great, we’re almost done.', 'Sure.', 'OK!']);
+    else ok = pick(['No problem.', 'Sure.', 'Good idea.', 'OK!', 'Great.', 'Perfect.', 'Sounds good.'].concat(why ? ['We need to ' + why + '.', 'Good, I want to ' + why + '.', 'Yes, let’s ' + why + '.', 'Right, we have to ' + why + ' there.'] : []));
+    return echo + ok;
+  }
   function talkErrand() { return errands.talk.find(e => !e.done) || null; }
   const dirWord = { L: 'left', R: 'right' };
   // the street going off from square J along way d (the one you would be on)
@@ -681,6 +773,13 @@
     if (!T.go || !head || (head.kind !== 'straight' && head.kind !== 'turn')) { askHere(J); return true; }
     if (head.kind === 'straight') {
       if (!want(J.din)) { T.queue.shift(); leo('I can’t go straight here. ' + cornerLine(J)); stopHere(); return true; }
+      if (head.until) {
+        if (!reached(J, head.until)) return null;                    // not there yet: on
+        T.queue.shift();
+        const nx = T.queue[0];
+        if (nx && (nx.kind === 'park' || nx.kind === 'stop' || nx.kind === 'uturn')) { setTimeout(pump, 0); return nx.kind === 'park' ? null : true; }
+        return decideAt(J);                                          // there: the next thing to do, or ask
+      }
       head.n--;
       if (head.n <= 0) T.queue.shift();
       return null;
@@ -699,6 +798,12 @@
     stopHere();
     return true;
   }
+  // the corner of a street (it goes off to one side here), or the corner by a place
+  function reached(J, u) {
+    if (u.street) return DIRS4.some(d => d !== J.din && d !== BACK[J.din] && J.ex.includes(d) && streetOff(J, d) === u.street.name);
+    const p = u.place;
+    return !!p && (DIRS4.some(d => J.r + DV[d][0] === p.r && J.c + DV[d][1] === p.c) || [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => J.r + a === p.r && J.c + b === p.c));
+  }
   function costFrom(r, c, d) { const rt = T.dest && route(r, c, d, T.dest); return rt ? rt.cost : null; }
   function askHere(J) {
     const key = J.r + ',' + J.c + ',' + J.din;
@@ -707,7 +812,7 @@
     T.asked = key;
     leo(pick(['Which way now?', 'OK, where now?', 'And now?']) + ' ' + cornerLine(J));
   }
-  function stopHere() { T.go = false; }
+  function stopHere() { T.go = false; T.awaiting = true; }
 
   A.pilot.onDecide = info => {
     if (act !== 'talk') return;
@@ -736,14 +841,18 @@
   // the things to do, one after the other
   function pump() {
     const head = T.queue[0];
-    if (!head) return;
+    if (!head || T.visiting) return;                             // (not until the passenger is back in the car)
     if (A.parkMode === 'parked' || A.parkMode === 'in' || A.aligning) {
       if (A.parkMode === 'parked' && head.kind !== 'park') { A.backOut(); T.waitOut = true; }
       return;                                                      // (on again once out of the space)
     }
-    if (head.kind === 'park') { T.queue.shift(); doPark(head.side); return; }
+    if (head.kind === 'park') {
+      // "… and park on the left" at the end of a chain: drive on until the place is beside the road
+      if (head.wait && T.dest && !A.parkOptions().some(o => o.place.r === T.dest.r && o.place.c === T.dest.c)) { T.go = true; return; }
+      T.queue.shift(); doPark(head.side); return;
+    }
     if (head.kind === 'uturn') { A.signal('U'); T.go = true; T.memo = null; return; }
-    if (head.kind === 'stop') { T.queue.shift(); T.go = false; leo(pick(['OK, I’m stopping.', 'Stopping!']) + ' Which way now?'); return; }
+    if (head.kind === 'stop') { T.queue.shift(); T.go = false; T.awaiting = true; leo(pick(['OK, I’m stopping.', 'Stopping!']) + ' Which way now?'); return; }
     T.go = true; T.memo = null;
   }
   function doPark(side) {
@@ -766,7 +875,13 @@
       const nxt = talkErrand();
       T.dest = null; T.phase = 'dest';
       if (!nxt) { leo('We’re home! 🎉 That’s everything on the list. Thank you!'); finishTalk(); return; }
-      leo((p.home ? 'Home!' : 'Here we are: ' + the(p) + '! ' + (REASONS[p.name] ? capital(REASONS[p.name]) + ': done. ✓' : '✓')) + ' Where are we going next?');
+      leo('Here we are: ' + the(p) + '! ' + pick(['Go on, I’ll wait here.', 'I’ll wait in the car.', 'Take your time!']));
+      T.visiting = true;
+      startVisit(p, () => {
+        T.visiting = false;
+        leo('Welcome back! ' + (REASONS[p.name] ? capital(REASONS[p.name]) + ': done. ✓' : '✓') + ' Where are we going next?');
+        pump();
+      });
     } else if (T.dest) {
       leo('This is ' + the(p) + ', not ' + the(T.dest) + '. Which way?');
     } else {
@@ -786,16 +901,16 @@
       if (s.kind === 'dest') {
         const e = errands.talk.find(x => x.place === s.place);
         T.dest = s.place; T.phase = 'dirs';
-        speech.push(capital(s.place.home ? 'Home' : 'To ' + the(s.place)) + '? ' + (e ? (e.done ? 'We went there already, but OK.' : 'No problem.') : 'It’s not on our list, but OK.'));
+        speech.push(destLine(s.place, e));
       } else if (s.kind === 'straight' || s.kind === 'turn' || s.kind === 'uturn' || s.kind === 'park' || s.kind === 'stop') moves.push(s);
       else if (s.kind === 'hello') speech.push('Hi!');
       else if (s.kind === 'help') speech.push(T.dest ? 'Look at the map. Find ' + the(T.dest) + ' ' + T.dest.sym + '. Then tell me: left, right or straight?' : 'Look at our list. Where are we going first?');
       else if (s.kind === 'streetOnly') moves.push({ kind: 'straight', n: 1, street: s.street });
     });
     if (!moves.length) {
-      if (speech.length === 1 && speech[0] === 'Hi!') speech.push(T.dest ? 'Which way?' : 'Where are we going first?');
+      if (speech.length === 1 && speech[0] === 'Hi!') speech.push(T.dest ? whichWay() : 'Where are we going first?');
       if (speech.length) {
-        if (T.phase === 'dirs' && !T.go && !speech.some(x => /Which way/.test(x))) speech.push('Which way?');
+        if (T.phase === 'dirs' && !T.go && !speech.some(x => WHICH_WAY.includes(x))) speech.push(whichWay());
         leo(speech.join(' '));
       } else if (!T.dest) leo(pick(['Sorry? Where are we going? Tell me a place, for example “the bank”.', 'Where do you want to go? Say a place from our list.']));
       else leo(pick(['Sorry, I don’t understand. Say it another way, for example “turn left” or “go straight”.', 'Hmm? Left, right or straight?', 'Sorry? Try “turn right on … Street” or “it’s on the left”.']));
@@ -804,7 +919,7 @@
     if (!T.dest && moves.some(m => m.kind !== 'park' && m.kind !== 'stop')) speech.push('OK… but where are we going?');
     // check a turn onto a street that isn't there, before going anywhere
     const firstTurn = moves.find(m => m.kind === 'turn' && m.street);
-    if (firstTurn && !streetAheadOn(firstTurn)) {
+    if (firstTurn && firstTurn === moves[0] && !streetAheadOn(firstTurn)) {
       leo((speech.length ? speech.join(' ') + ' ' : '') + 'Hmm, I don’t see ' + firstTurn.street.full + ' on the ' + dirWord[firstTurn.dir] + '. Which way?');
       return;
     }
@@ -814,8 +929,18 @@
     if (m0.kind === 'straight') reply = pick(['Straight on. OK!', 'Go straight? Sure.', 'OK, straight ahead.']) + (m0.blocks ? ' ' + capital(['', 'one', 'two', 'three', 'four', 'five'][m0.n] || String(m0.n)) + (m0.n === 1 ? ' block.' : ' blocks.') : '');
     else if (m0.kind === 'turn') reply = (m0.nthWord && m0.nthWord !== 'next' ? 'The ' + m0.nthWord + ' ' + dirWord[m0.dir] : capital(dirWord[m0.dir])) + (m0.street ? ' on ' + m0.street.full : '') + (m0.place ? ' at ' + the(m0.place) : '') + '? OK.';
     else if (m0.kind === 'uturn') reply = pick(['I’m turning around now.', 'OK, turning around.']);
-    T.queue = moves.map(m => Object.assign({}, m));
-    T.memo = null; T.asked = '';
+    if (m0.kind === 'straight' && m0.until) reply = 'Straight on to ' + (m0.until.street ? m0.until.street.full : the(m0.until.place)) + '. OK!';
+    // a chain: say it all back, so the student hears how it was understood
+    if (moves.length > 1) {
+      const nums = ['', 'one', 'two', 'three', 'four', 'five'];
+      const say = m => m.kind === 'straight' ? 'straight on' + (m.until ? ' to ' + (m.until.street ? m.until.street.full : the(m.until.place)) : m.blocks ? ' for ' + (nums[m.n] || m.n) + (m.n === 1 ? ' block' : ' blocks') : m.past ? ' past ' + the(m.past) : '')
+        : m.kind === 'turn' ? (m.nthWord && m.nthWord !== 'next' ? 'the ' + m.nthWord + ' ' + dirWord[m.dir] : dirWord[m.dir]) + (m.street ? ' on ' + m.street.full : '') + (m.place ? ' at ' + the(m.place) : '')
+        : m.kind === 'uturn' ? 'turn around' : m.kind === 'park' ? 'park' + (m.side ? ' on the ' + m.side : '') : m.kind === 'stop' ? 'stop' : '';
+      const parts = moves.map(say).filter(Boolean);
+      reply = capital(parts.slice(0, -1).join(', ') + (parts.length > 1 ? ', then ' : '') + parts[parts.length - 1]) + '. ' + pick(['OK!', 'Got it.', 'No problem.']);
+    }
+    T.queue = moves.map((m, i) => Object.assign({}, m, m.kind === 'park' && i > 0 ? { wait: true } : null));
+    T.memo = null; T.asked = ''; T.awaiting = false;
     if (reply || speech.length) leo((speech.length ? speech.join(' ') + ' ' : '') + reply);
     pump();
   }
@@ -880,6 +1005,7 @@
   }
   function driveTick() {
     if (act !== 'drive' || !D.driving) return;
+    if (V.visiting) return;                                        // (Leo is out of the car)
     const e = driveErrand();
     if (!e) return;
     V.dest = e.place;
@@ -918,20 +1044,121 @@
     const p = e.place, nxt = driveErrand();
     V.lastKey = 'arrived'; V.lastCost = null; V.wrong = 0; V.lastLine = '';
     if (!nxt) { leo('We’re home! 🎉 Great driving. That’s everything on the list!'); $('allDone').hidden = false; $('allDone').textContent = '🎉 All done! Press 🎲 New city to drive again.'; return; }
-    leo((p.home ? 'Home!' : 'Perfect, ' + the(p) + '! ✓') + ' Now let’s go to ' + the(nxt.place) + '. ' + (A.parkMode === 'parked' ? 'Back out, and then I’ll tell you the way.' : ''));
-    V.lastKey = 'arrived';
-    setTimeout(() => { V.lastKey = ''; }, 2500);
+    leo('Perfect, ' + the(p) + '! ' + (REASONS[p.name] ? 'I’m going to ' + REASONS[p.name] + '. ' : '') + 'Wait for me here!');
+    V.visiting = true;
+    startVisit(p, () => {
+      V.visiting = false;
+      leo('I’m back! ✓ Now let’s go to ' + the(nxt.place) + '. ' + (A.parkMode === 'parked' ? 'Back out, and then I’ll tell you the way.' : ''));
+      V.lastKey = 'arrived';
+      setTimeout(() => { V.lastKey = ''; }, 2500);
+    });
   }
+
+  /* ═══════ 🚶 the errand itself: the passenger gets out, goes in, comes back ═══════
+     At each place on the list the passenger gets out of the passenger door (on the right), walks
+     to the door of the place, goes in for a few seconds, and comes back. The car doesn't move
+     until they are back in it (the car's world is stopped: A.timeScale 0). */
+  let visit = null;
+  const PED_HAIR = ['#212121', '#6d4c41', '#f2c94c', '#c0392b', '#9e9e9e'], PED_SHIRT = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#ec407a', '#00897b'];
+  const pickOf = a => a[Math.floor(Math.random() * a.length)];
+  function makePed() {
+    const g = svgEl('g', { 'pointer-events': 'none', id: 'errandWalker' }), body = svgEl('g', { transform: 'scale(' + (0.95 / 0.85).toFixed(3) + ')' });
+    body.appendChild(svgEl('ellipse', { cx: 0.5, cy: 0.6, rx: 1.4, ry: 1.9, fill: 'rgba(0,0,0,0.2)' }));
+    const feet = [-1, 1].map(sd => svgEl('ellipse', { cx: 0, cy: sd * 0.75, rx: 0.75, ry: 0.42, fill: '#263238' }));
+    feet.forEach(f => body.appendChild(f));
+    const shirt = pickOf(PED_SHIRT);
+    body.appendChild(svgEl('ellipse', { cx: 0, cy: 0, rx: 0.95, ry: 1.65, fill: shirt, stroke: 'rgba(0,0,0,0.35)', 'stroke-width': 0.25 }));
+    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0.15, cy: sd * 1.45, rx: 0.42, ry: 0.32, fill: '#f1c27d', stroke: 'rgba(0,0,0,0.25)', 'stroke-width': 0.15 })));
+    body.appendChild(svgEl('circle', { cx: 0.1, cy: 0, r: 0.85, fill: pickOf(PED_HAIR), stroke: 'rgba(0,0,0,0.3)', 'stroke-width': 0.15 }));
+    body.appendChild(svgEl('ellipse', { cx: 0.62, cy: 0, rx: 0.22, ry: 0.42, fill: '#f1c27d' }));
+    g.appendChild(body);
+    return { g, feet };
+  }
+  const WALK_V = 9, INSIDE = 3.2, FADE = 0.35;
+  function startVisit(place, back) {
+    const ps = A.pose(); if (!ps) { back(); return; }
+    const W = (A.car && A.car.W) || 4, rx = -ps.hy, ry = ps.hx;                 // the car's right
+    const door = { x: ps.x + rx * (W / 2 + 1.4), y: ps.y + ry * (W / 2 + 1.4) };
+    const pc = { x: place.c * CELL + CELL / 2, y: place.r * CELL + CELL / 2 };
+    const dx = pc.x - door.x, dy = pc.y - door.y, d = Math.hypot(dx, dy) || 1;
+    const walk = Math.max(0, d - 15);                                            // to the front of the building
+    const inside = { x: door.x + dx / d * walk, y: door.y + dy / d * walk };
+    const ped = makePed();
+    svg.appendChild(ped.g);
+    const tw = walk / WALK_V;
+    // the timeline: out of the car · walk there · in · (inside) · out · walk back · into the car
+    const T0 = FADE, T1 = T0 + tw, T2 = T1 + FADE, T3 = T2 + INSIDE, T4 = T3 + FADE, T5 = T4 + tw, T6 = T5 + FADE;
+    visit = { ped, door, inside, t0: performance.now(), T: [T0, T1, T2, T3, T4, T5, T6], back, ang: Math.atan2(dy, dx) * 180 / Math.PI };
+    A.timeScale = 0;
+  }
+  function runVisit() {
+    if (!visit) return;
+    const v = visit, t = (performance.now() - v.t0) / 1000, [T0, T1, T2, T3, T4, T5, T6] = v.T;
+    const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+    let at, op = 1, ang = v.ang, moving = false;
+    if (t < T0) { at = v.door; op = t / FADE; }
+    else if (t < T1) { at = lerp(v.door, v.inside, (t - T0) / (T1 - T0 || 1)); moving = true; }
+    else if (t < T2) { at = v.inside; op = 1 - (t - T1) / FADE; }
+    else if (t < T3) { at = v.inside; op = 0; }
+    else if (t < T4) { at = v.inside; op = (t - T3) / FADE; ang += 180; }
+    else if (t < T5) { at = lerp(v.inside, v.door, (t - T4) / (T5 - T4 || 1)); ang += 180; moving = true; }
+    else if (t < T6) { at = v.door; op = 1 - (t - T5) / FADE; ang += 180; }
+    else { v.ped.g.remove(); visit = null; A.timeScale = 1; v.back(); return; }
+    const sw = moving ? Math.sin(t * 14) * 0.55 : 0;                                // the feet, stepping
+    v.ped.feet[0].setAttribute('cx', sw.toFixed(2)); v.ped.feet[1].setAttribute('cx', (-sw).toFixed(2));
+    v.ped.g.setAttribute('transform', 'translate(' + at.x.toFixed(2) + ' ' + at.y.toFixed(2) + ') rotate(' + ang.toFixed(1) + ')');
+    v.ped.g.setAttribute('opacity', Math.max(0, Math.min(1, op)).toFixed(2));
+    if (svg.lastChild !== v.ped.g) svg.appendChild(v.ped.g);                        // above the car
+  }
+  function endVisit() { if (visit) { visit.ped.g.remove(); visit = null; } }
 
   /* ═══════════════ the frame loop: Leo's feet on the pedals ═══════════════ */
   let lastPark = null;
+  /* ⏸️ turn-based (giving directions): as the car comes to a corner where it needs a direction,
+     the world slows to a stop (1 s, eased), the map loses its colour and the answer box flashes.
+     The student's direction starts it again, the same way back. */
+  const TB = { k: 1, from: 1, to: 1, t0: 0 };
+  const easeInOut = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const turnBased = () => act === 'talk' && $('turnBased').checked;
+  try { const sv = localStorage.getItem('directions-turn-based'); if (sv === 'off') $('turnBased').checked = false; } catch (e) { /* private mode */ }
+  $('turnBased').addEventListener('change', () => { try { localStorage.setItem('directions-turn-based', $('turnBased').checked ? 'on' : 'off'); } catch (e) { /* private mode */ } });
+  function freeze(on) {
+    const to = on ? 0 : 1;
+    if (TB.to === to) return;
+    TB.from = TB.k; TB.to = to; TB.t0 = performance.now();
+  }
+  function runFreeze() {
+    // coming to a corner with nothing to do there: ask now, while the car still rolls
+    if (turnBased() && !T.awaiting && T.go && A.car.v > 1 && !A.parkMode && !A.aligning &&
+        (!T.queue.length || (T.queue[0].kind !== 'straight' && T.queue[0].kind !== 'turn'))) {
+      const u = A.upcoming && A.upcoming();
+      if (u && u.ex.length >= 2 && u.dist < 18 && u.dist > -2) {
+        T.awaiting = true; T.asked = u.r + ',' + u.c + ',' + u.din; T.lastJ = u;
+        leo(pick(['Which way now?', 'OK, where now?', 'And now?']) + ' ' + cornerLine(u));
+      }
+    }
+    freeze(turnBased() && T.awaiting && !A.parkMode);
+    const p = Math.min(1, (performance.now() - TB.t0) / 1000);
+    TB.k = TB.from + (TB.to - TB.from) * easeInOut(p);
+    if (A.timeScale !== undefined) A.timeScale = visit ? 0 : TB.k;
+    const sat = 0.12 + 0.88 * TB.k;
+    $('mapSvg').style.filter = sat < 0.995 ? 'saturate(' + sat.toFixed(3) + ')' : '';
+    const form = $('sayForm'), want = TB.to === 0;
+    if (form && form.classList.contains('flash') !== want) {
+      form.classList.toggle('flash', want);
+      const inp = $('sayInput');
+      if (want && inp && document.activeElement !== inp && matchMedia('(pointer:fine)').matches) inp.focus({ preventScroll: true });
+    }
+  }
   function frame() {
     requestAnimationFrame(frame);
+    runFreeze();
+    runVisit();
     if (!D.driving) return;
     if (act === 'talk') {
       const v = A.car.v;
       if (T.waitOut && !A.aligning && A.parkMode == null) { T.waitOut = false; pump(); }
-      const moving = T.go && !A.parkMode && !A.aligning && T.queue.length + 1 > 0;
+      const moving = T.go && !T.visiting && !A.parkMode && !A.aligning && T.queue.length + 1 > 0;
       A.input.gas = moving && v < SPEED;
       A.input.brake = !moving && v > 0.5 && !A.parkMode && !A.aligning;
       // parked: where?
@@ -951,12 +1178,91 @@
   setInterval(driveTick, 250);
 
   /* ═══════════════ the view, the errands, the two activities ═══════════════ */
-  function setView(close) {
-    $('viewMap').setAttribute('aria-pressed', String(!close)); $('viewCar').setAttribute('aria-pressed', String(close));
-    mapView.z = close ? 2.4 : 1; applyMapView();
+  // 🗺️ City (the whole map) · 🚗 Car (close to the car, north up) · 🧭 Car up (close, the map turns round the car)
+  let viewMode = 'city';
+  function setView(mode) {
+    viewMode = mode === true ? (A.view === 'car' ? 'up' : 'car') : mode === false ? 'city' : mode;
+    if (A.allowView) A.allowView(viewMode !== 'city');            // (the whole city never turns)
+    if (A.view !== undefined && viewMode !== 'city') A.view = viewMode === 'up' ? 'car' : 'north';
+    const z = viewMode === 'city' ? 1 : 2.4;
+    if (A.setZoom && D.driving) A.setZoom(z); else { mapView.z = z; applyMapView(); }
+    syncViewBtns();
   }
-  $('viewMap').addEventListener('click', () => setView(false));
-  $('viewCar').addEventListener('click', () => setView(true));
+  function syncViewBtns() {
+    const up = viewMode !== 'city' && A.view === 'car';          // (the ⚙️ Options drawer can turn it too, while you drive)
+    $('viewMap').setAttribute('aria-pressed', String(viewMode === 'city'));
+    $('viewCar').setAttribute('aria-pressed', String(viewMode !== 'city' && !up));
+    $('viewUp').setAttribute('aria-pressed', String(up));
+  }
+  $('viewMap').addEventListener('click', () => setView('city'));
+  $('viewCar').addEventListener('click', () => setView('car'));
+  $('viewUp').addEventListener('click', () => setView('up'));
+
+  /* ═══════ 🧭 the way (giving directions): the route to the errand, as the passenger's GPS shows it ═══════
+     A blue line from the car to the place, a pulsing ring on the place, and the turns underneath with
+     the street each one goes onto. It follows the car: drive another way and the way is worked out again. */
+  const showRoute = () => act === 'talk' && $('routeToggle').checked;
+  try { if (localStorage.getItem('directions-show-route') === 'off') $('routeToggle').checked = false; } catch (e) { /* private mode */ }
+  $('routeToggle').addEventListener('change', () => { try { localStorage.setItem('directions-show-route', $('routeToggle').checked ? 'on' : 'off'); } catch (e) { /* private mode */ } routeKey = '#'; drawRoute(); });
+  let routeKey = '', routeMarks = null;
+  function routeGoal() {
+    const open = errands.talk.filter(e => !e.done).map(e => e.place);
+    if (T.dest && open.includes(T.dest)) return T.dest;
+    return open[0] || null;
+  }
+  function clearRoute() {
+    if (typeof clearAllPaths === 'function') clearAllPaths();
+    if (routeMarks) routeMarks.innerHTML = '';
+    $('routeStrip').innerHTML = ''; $('routeStrip').hidden = true;
+  }
+  function drawRoute() {
+    const goal = showRoute() && D.driving && A.parkMode !== 'in' ? routeGoal() : null;
+    const off = !!(A.parkMode || A.aligning);                 // parked (or backing out): from the road beside the car
+    const s = goal && (off ? A.cell() : carState());
+    const key = s ? goal.r + ',' + goal.c + '|' + s.r + ',' + s.c + ',' + (off ? 'P' : s.d) : '';
+    if (key === routeKey) return;
+    routeKey = key;
+    clearRoute();
+    if (!s) return;
+    let rt = null;
+    if (!off) rt = route(s.r, s.c, s.d, goal);
+    else {
+      // the car will back out onto a road square next to it, facing either way along it: the shortest of those
+      [{ r: s.r, c: s.c }].concat(DIRS4.map(d => ({ r: s.r + DV[d][0], c: s.c + DV[d][1] }))).filter(q => A.isLane(q.r, q.c)).forEach(q =>
+        A.exits(q.r, q.c).forEach(d => { const t = route(q.r, q.c, d, goal); if (t && (!rt || t.cost < rt.cost)) rt = t; }));
+    }
+    if (!rt) return;
+    // the squares in order (a U-turn on the way stays on its square)
+    const leg = [];
+    rt.path.forEach(q => { const l = leg[leg.length - 1]; if (!l || l.r !== q.r || l.c !== q.c) leg.push({ r: q.r, c: q.c }); });
+    const uturn = rt.path.some(q => q.uturn);
+    const pts = leg.map(q => cellCenter(q.r, q.c));
+    if (off) { const ps = A.pose(); if (ps) pts.unshift({ x: ps.x, y: ps.y }); }
+    pts.push(midpoint(cellCenter(leg[leg.length - 1].r, leg[leg.length - 1].c), cellCenter(goal.r, goal.c)));
+    if (pts.length >= 2 && typeof drawPathVisual === 'function') {
+      const flags = pts.map(() => false), curved = pts.map((p, k) => k > 0 && k < pts.length - 1);
+      drawPathVisual(pts, flags, flags.slice(), pts.map(() => null), flags.slice(), PATH_COLORS.find(p => p.name === 'blue') || PATH_COLORS[0], true,
+        { r: leg[0].r, c: leg[0].c }, { r: goal.r, c: goal.c }, 'blue', curved);
+    }
+    if (!routeMarks || !routeMarks.isConnected) routeMarks = svgEl('g', { id: 'routeMarks', 'pointer-events': 'none' });
+    svg.appendChild(routeMarks);
+    routeMarks.appendChild(svgEl('circle', { cx: goal.c * CELL + CELL / 2, cy: goal.r * CELL + CELL / 2, r: CELL * 0.48, class: 'dest-ring' }));
+    // the turns, as the GPS chips: an arrow and the street it goes onto
+    const m = G && G.legManeuvers ? G.legManeuvers(leg.length > 1 ? leg : leg.concat(leg), goal) : null;
+    if (!m) return;
+    const road = t => (t ? (HouseCity.streetName(t.at.r, t.at.c, t.axis) || '') : '');
+    const chip = (icon, cls, label, street) => '<span class="turn-chip ' + (cls || '') + '" title="' + esc(label + (street ? ' · ' + fullName(street) : '')) + '">' +
+      '<span class="turn-icon">' + icon + '</span>' + (street ? '<span class="turn-street">' + esc(street) + '</span>' : '') + '</span>';
+    const sep = '<span class="turn-sep" aria-hidden="true">›</span>';
+    let html = '<span class="route-to">' + goal.sym + ' ' + esc(capital(the(goal))) + '</span>';
+    html += chip('🚗', 'place', 'from here', road(m.first));
+    if (uturn) html += sep + chip('↩️', '', 'turn around', '');
+    m.turns.forEach(t => { html += sep + chip(t.t === 'L' ? '⬅️' : '➡️', '', t.t === 'L' ? 'left' : 'right', road(t)); });
+    html += sep + chip(goal.sym + '<small>' + (m.side === 'L' ? '⬅️' : m.side === 'R' ? '➡️' : '⬆️') + '</small>', 'place dest',
+      m.side === 'L' ? 'on the left' : m.side === 'R' ? 'on the right' : 'in front', road(m.lastRoad));
+    $('routeStrip').innerHTML = html; $('routeStrip').hidden = false;
+  }
+  setInterval(() => { drawRoute(); syncViewBtns(); if (act === 'talk' && T.queue[0] && T.queue[0].kind === 'park' && T.queue[0].wait && !A.parkMode) pump(); }, 200);
   function drawErrands() {
     const list = errands[act], nowE = list.find(e => !e.done);
     $('errandList').innerHTML = list.map(e => {
@@ -965,7 +1271,7 @@
     }).join('');
   }
   const HOWTO = {
-    talk: '<strong>🗣️ You give directions.</strong> {N} drives, but {he} doesn’t know the city. Look at the map and the errands. Tell {him} where to go first, then which way at each corner: <em>Go straight</em>, <em>Turn left on Oak Street</em>, <em>Take the second right</em>, <em>Turn around</em>. When you see the place, say <em>It’s on the left</em> or <em>Park here</em>.',
+    talk: '<strong>🗣️ You give directions.</strong> {N} drives, but {he} doesn’t know the city. Look at the map and the errands. Tell {him} where to go first, then which way at each corner: <em>Go straight</em>, <em>Turn left on Oak Street</em>, <em>Take the second right</em>, <em>Turn around</em>. When you see the place, say <em>It’s on the left</em> or <em>Park here</em>. You can give several directions at once: <em>Go straight and turn left on Oak Street, then park on the right.</em>',
     drive: '<strong>🚗 You drive.</strong> {N} knows the way. Read (or 🔊 listen to) what {he} says and drive: ⛽ gas, 🛑 brake, ⬅️ ➡️ turn at the next corner (or the arrow keys). When {he} says “We’re here”, press the 🅿️ button for the place. Do all the errands on the list.'
   };
   function startAct(which) {
@@ -983,9 +1289,12 @@
     errands[act].forEach(e => { e.done = false; });
     $('logLines').innerHTML = ''; lastLeo = prevLeo = '';
     if (D.driving) D.stop();
-    Object.assign(T, { dest: null, queue: [], go: false, phase: 'dest', asked: '', memo: null, near: false, lastCell: '', waitOut: false });
+    Object.assign(TB, { k: 1, from: 1, to: 1, t0: 0 }); if (A.timeScale !== undefined) A.timeScale = 1;
+    $('turnBox').hidden = act !== 'talk'; $('routeBox').hidden = act !== 'talk';
+    Object.assign(T, { awaiting: false, dest: null, queue: [], go: false, phase: 'dest', asked: '', memo: null, near: false, lastCell: '', waitOut: false });
     Object.assign(V, { dest: null, lastKey: '', lastCost: null, wrong: 0, lastLine: '' });
     D.start(city.start.r, city.start.c);
+    routeKey = ''; clearRoute(); endVisit(); T.visiting = V.visiting = false;
     A.lock(act === 'talk');
     A.escapeStops(false);
     $('drivePanel').hidden = act !== 'drive';
@@ -1009,7 +1318,7 @@
   window.addEventListener('hashchange', () => { const m = /city=(\d{6})/.exec(location.hash); if (m && Number(m[1]) !== seed && buildCity(Number(m[1]))) startAct(act); });
   startAct('talk');
   // for the tests
-  window.OutAndAbout = { read, you, T, V, errands, get city() { return city; }, places: () => places, streets: () => streets, route, instruction, carState, startAct };
+  window.OutAndAbout = { TB, startVisit: (p, cb) => startVisit(p, cb || (() => {})), get visiting() { return !!visit; }, read, you, T, V, errands, get city() { return city; }, places: () => places, streets: () => streets, route, instruction, carState, startAct };
 })();
 
 </script>
