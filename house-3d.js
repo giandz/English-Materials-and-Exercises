@@ -68,6 +68,17 @@
     + '.h3d-part[aria-pressed="true"]{ border-color:var(--text-accent,#185fa5); background:var(--color-background-info,#e6f1fb); color:var(--color-text-info,#0c447c); }'
     + '.h3d-mini{ display:block; width:100%; min-width:96px; height:var(--h3d-h,104px); border-radius:var(--border-radius-md,8px); background:var(--surface-1,#f7f7f8); overflow:hidden; }'
     + '.h3d-mini > svg{ display:block; width:100%; height:100%; }'
+    /* the canvas renderer: the picture under the SVG that takes the pointer (and draws the leader line) */
+    + '.h3d-stage > canvas.h3d-cv{ position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }'
+    + '.h3d-stage > svg{ background:transparent; }'
+    + '.h3d-mini{ position:relative; }'
+    + '.h3d-mini > canvas.h3d-mini-cv{ display:block; width:100%; height:100%; }'
+    + '.h3d-thumb > canvas{ display:block; }'
+    + '@keyframes h3dHueBG{ 0%{ background-color:#ff2a2a } 16.7%{ background-color:#ffd000 } 33.3%{ background-color:#22d64a } 50%{ background-color:#00d2ff } 66.7%{ background-color:#2a5bff } 83.3%{ background-color:#d22aff } 100%{ background-color:#ff2a2a } }'
+    + '.h3d-markov{ position:absolute; inset:0; pointer-events:none; -webkit-mask-size:100% 100%; mask-size:100% 100%; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;'
+    +   ' animation:h3dHueBG 2.4s linear infinite; animation-delay:var(--h3d-t,0s); }'
+    + '.h3d-markov[hidden]{ display:none; }'
+    + '@media (prefers-reduced-motion: reduce){ .h3d-markov{ animation:none; background-color:#ff2a8a; } }'
     /* the part in a small picture (the matching games): a thick outline going round the colours of the rainbow */
     + '@keyframes h3dHue{ 0%{ stroke:#ff2a2a } 16.7%{ stroke:#ffd000 } 33.3%{ stroke:#22d64a } 50%{ stroke:#00d2ff } 66.7%{ stroke:#2a5bff } 83.3%{ stroke:#d22aff } 100%{ stroke:#ff2a2a } }'
     + '@keyframes h3dHueF{ 0%{ fill:#ff2a2a } 16.7%{ fill:#ffd000 } 33.3%{ fill:#22d64a } 50%{ fill:#00d2ff } 66.7%{ fill:#2a5bff } 83.3%{ fill:#d22aff } 100%{ fill:#ff2a2a } }'
@@ -572,16 +583,28 @@
   var LIGHT = norm([-0.35, 0.7, 0.62]);
   function f1(n) { return Math.round(n * 10) / 10; }
   /* the flat (affine) transform that takes the triangle p0 p1 p2 to s0 s1 s2, as an SVG matrix */
-  function triMatrix(p0, p1, p2, s0, s1, s2) {
+  function triM(p0, p1, p2, s0, s1, s2) {
     var x1 = p1[0] - p0[0], y1 = p1[1] - p0[1], x2 = p2[0] - p0[0], y2 = p2[1] - p0[1], det = x1 * y2 - x2 * y1;
     var u1 = s1[0] - s0[0], v1 = s1[1] - s0[1], u2 = s2[0] - s0[0], v2 = s2[1] - s0[1];
     var a = (u1 * y2 - u2 * y1) / det, c = (u2 * x1 - u1 * x2) / det, b = (v1 * y2 - v2 * y1) / det, d = (v2 * x1 - v1 * x2) / det;
     var e = s0[0] - a * p0[0] - c * p0[1], f = s0[1] - b * p0[0] - d * p0[1];
-    return [a, b, c, d, e, f].map(function (v) { return Math.round(v * 10000) / 10000; }).join(' ');
+    return [a, b, c, d, e, f];
+  }
+  function triMatrix(p0, p1, p2, s0, s1, s2) { return triM(p0, p1, p2, s0, s1, s2).map(function (v) { return Math.round(v * 10000) / 10000; }).join(' '); }
+  /* the clip of one triangle of a picture (cell gx, gy of an N × N grid; t = 0 upper right, 1 lower left), in the picture's
+     own pixels; the triangles overlap a little, so there are no hairline seams */
+  function clipPoly(N, gx, gy, t, W, H) {
+    var x0 = gx * W / N, y0 = gy * H / N, x1 = x0 + W / N, y1 = y0 + H / N, e = 3;
+    var L = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / L * e, ny = (x1 - x0) / L * e;   /* the diagonal, pushed out past the other triangle too */
+    return t === 0 ? [[x0 + nx, y0 + ny], [x0 - e, y0 - e], [x1 + e, y0 - e], [x1 + e, y1 + e], [x1 + nx, y1 + ny]]
+      : [[x0 - nx, y0 - ny], [x1 - nx, y1 - ny], [x1 + e, y1 + e], [x0 - e, y1 + e], [x0 - e, y0 - e]];
   }
 
   /* the faces as SVG paths, back to front; `mark` = the part drawn in the accent colour */
-  function drawFaces(scene, cam, mark, now, rainbow) {
+  function drawFaces(scene, cam, mark, now, rainbow) { return svgOf(buildList(scene, cam, mark, now, rainbow)); }
+  /* everything to draw, back to front: faces { sp (screen points), fill, stroke, sw, part, alpha, mark },
+     pictures on screens { scr }, steam { puff }, the glow of lights { glow } */
+  function buildList(scene, cam, mark, now, rainbow) {
     var D = cam.D(), eye = [0, 0, D], list = [];
     scene.world(now).forEach(function (f) {
       var cp = f.pts.map(function (p) { return cam.toCam(p); });
@@ -597,7 +620,7 @@
         edge = Math.abs(lum(inv) - lum(c2)) > 90 ? inv : lum(c2) > 128 ? [0, 0, 0] : [255, 255, 255];
         col = mix(col, inv, 0.1);
       }
-      list.push({ id: f.id, on: f.on, layer: f.layer, n: n, mid: mid, z: mid[2] + f.bias, d: 'M' + cp.map(function (c) { var s = cam.toScreen(c); return f1(s[0]) + ',' + f1(s[1]); }).join('L') + 'Z', fill: css(col), stroke: on ? css(edge) : css(f.seamless ? col : edge), sw: on ? (rainbow ? 1.3 : 1.8) : 0.6, part: f.part, alpha: f.alpha, cls: on && rainbow ? 'h3d-mark' : null });
+      list.push({ id: f.id, on: f.on, layer: f.layer, n: n, mid: mid, z: mid[2] + f.bias, sp: cp.map(function (c) { return cam.toScreen(c); }), mark: !!on, fill: css(col), stroke: on ? css(edge) : css(f.seamless ? col : edge), sw: on ? (rainbow ? 1.3 : 1.8) : 0.6, part: f.part, alpha: f.alpha, cls: on && rainbow ? 'h3d-mark' : null });
     });
     /* a thing lying on a surface ("on") is drawn just after that surface's face that looks the same way */
     var settle = function (x, depth) {
@@ -634,17 +657,16 @@
       list.forEach(function (y) { if (y.id === s.on && dot(y.n, n) > 0.9 && (!base || y.z > base.z)) base = y; });
       if (!base) return;
       var Sp = C.map(function (row) { return row.map(function (p) { return cam.toScreen(p); }); });
-      var id = s.id(scene), out = '';
+      var tris = [];
       for (gy = 0; gy < N; gy++) for (gx = 0; gx < N; gx++) {
         var q = [[gx, gy], [gx + 1, gy], [gx + 1, gy + 1], [gx, gy + 1]];
         [[0, 1, 2], [0, 2, 3]].forEach(function (t, ti) {
           var A = q[t[0]], B2 = q[t[1]], C2 = q[t[2]];
-          out += '<g transform="matrix(' + triMatrix(
-            [A[0] * w / N, A[1] * h / N], [B2[0] * w / N, B2[1] * h / N], [C2[0] * w / N, C2[1] * h / N],
-            Sp[A[1]][A[0]], Sp[B2[1]][B2[0]], Sp[C2[1]][C2[0]]) + ')"><use href="#' + id + '" clip-path="url(#' + TV.clipFor(N, gx, gy, ti, w, h) + ')"/></g>';
+          tris.push({ gx: gx, gy: gy, ti: ti, m: triM([A[0] * w / N, A[1] * h / N], [B2[0] * w / N, B2[1] * h / N], [C2[0] * w / N, C2[1] * h / N],
+            Sp[A[1]][A[0]], Sp[B2[1]][B2[0]], Sp[C2[1]][C2[0]]) });
         });
       }
-      list.push({ z: base.z + 0.035, raw: '<g pointer-events="none" opacity="' + f1(lv) + '">' + out + '</g>' });
+      list.push({ z: base.z + 0.035, scr: { id: s.id(scene), lv: lv, w: w, h: h, N: N, tris: tris } });
     });
     /* steam puffs: soft round clouds that rise, grow and fade */
     var tnow = now || performance.now();
@@ -653,27 +675,137 @@
       var sway = Math.sin(secs * 3 + q.seed * 6.28) * 0.7 * a;
       var p = add(q.p, add(mul(s.rise || [0, 6, 0], secs * (1 - 0.35 * a)), [sway, 0, 0]));
       var c = cam.toCam(p), sp = cam.toScreen(c), k = D / Math.max(D - c[2], D * 0.15) * cam.scale();
-      var r0 = s.r0 || 0.8, r = (r0 + ((s.r1 || 3.5) - r0) * Math.sqrt(a)) * k, op = (s.op || 0.75) * (1 - a) * Math.min(1, 0.25 + a * 6), g = '';
+      var r0 = s.r0 || 0.8, r = (r0 + ((s.r1 || 3.5) - r0) * Math.sqrt(a)) * k, op = (s.op || 0.75) * (1 - a) * Math.min(1, 0.25 + a * 6), cs = [];
       for (var j = 0; j < 3; j++) {
-        var an = q.seed * 6.28 + j * 2.09, rr = r * (0.65 + 0.12 * j);
-        g += '<circle cx="' + f1(sp[0] + Math.cos(an) * r * 0.45) + '" cy="' + f1(sp[1] + Math.sin(an) * r * 0.3) + '" r="' + f1(rr) + '" fill="url(#h3dSteam)"/>';
+        var an = q.seed * 6.28 + j * 2.09;
+        cs.push([sp[0] + Math.cos(an) * r * 0.45, sp[1] + Math.sin(an) * r * 0.3, r * (0.65 + 0.12 * j)]);
       }
-      list.push({ z: c[2] + (s.bias == null ? 2 : s.bias), raw: '<g pointer-events="none" opacity="' + f1(op * 100) / 100 + '">' + g + '</g>' });
+      list.push({ z: c[2] + (s.bias == null ? 2 : s.bias), puff: { op: op, cs: cs } });
     });
     /* the glow of a light, sorted in with the faces: walls in front of it hide it */
     (scene.m.lights || []).forEach(function (l, i) {
       var lv = scene.lv[i];
       if (!l.glow || lv < 0.01) return;
       var p = scene.groupPoint(l.glow, l.g), c = cam.project(p), r = (l.glowR || 9) * cam.scale() * (0.6 + 0.4 * lv);
-      list.push({ z: cam.toCam(p)[2] + (l.glowBias == null ? 1 : l.glowBias), raw: '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(r) + '" fill="url(#h3dGlow' + (l.glowCol === 'white' ? 'W' : '') + ')" opacity="' + f1(lv) + '" pointer-events="none"/>' });
+      list.push({ z: cam.toCam(p)[2] + (l.glowBias == null ? 1 : l.glowBias), glow: { x: c[0], y: c[1], r: r, lv: lv, white: l.glowCol === 'white' } });
     });
     list.sort(function (a, b) { return a.z - b.z; });
+    return list;
+  }
+  function pathD(sp) { return 'M' + sp.map(function (q) { return f1(q[0]) + ',' + f1(q[1]); }).join('L') + 'Z'; }
+  function svgOf(list) {
     return list.map(function (x) {
-      if (x.raw) return x.raw;
+      if (x.scr) {
+        var S = x.scr, out = '';
+        S.tris.forEach(function (t) {
+          out += '<g transform="matrix(' + t.m.map(function (v) { return Math.round(v * 10000) / 10000; }).join(' ') + ')"><use href="#' + S.id + '" clip-path="url(#' + TV.clipFor(S.N, t.gx, t.gy, t.ti, S.w, S.h) + ')"/></g>';
+        });
+        return '<g pointer-events="none" opacity="' + f1(S.lv) + '">' + out + '</g>';
+      }
+      if (x.puff) return '<g pointer-events="none" opacity="' + f1(x.puff.op * 100) / 100 + '">' + x.puff.cs.map(function (c) { return '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(c[2]) + '" fill="url(#h3dSteam)"/>'; }).join('') + '</g>';
+      if (x.glow) return '<circle cx="' + f1(x.glow.x) + '" cy="' + f1(x.glow.y) + '" r="' + f1(x.glow.r) + '" fill="url(#h3dGlow' + (x.glow.white ? 'W' : '') + ')" opacity="' + f1(x.glow.lv) + '" pointer-events="none"/>';
+      x.d = pathD(x.sp);
       return '<path d="' + x.d + '" fill="' + x.fill + '" stroke="' + x.stroke + '" stroke-width="' + x.sw + '" stroke-linejoin="round"' + (x.cls ? ' class="' + x.cls + '"' : '') + (x.alpha != null ? ' fill-opacity="' + x.alpha + '" stroke-opacity="' + f1(Math.min(1, x.alpha + 0.3)) + '"' : '') + (x.part ? ' data-part="' + x.part + '"' : '') + '/>'
         + (x.cls ? '<path d="' + x.d + '" class="h3d-markfill"/>' : '');
     }).join('');
   }
+  /* ── the same list, painted on a canvas: one element, nothing for the browser to lay out ──
+     A canvas is sized for the screen's pixel density. rainbow: the colour of the marked part's outline and tint (or null) */
+  var DPR = function () { return Math.min(2.5, global.devicePixelRatio || 1); };
+  function fitCanvas(cv, w, h) {
+    var k = DPR(), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return ctx;
+  }
+  function tracePath(ctx, sp) { ctx.beginPath(); ctx.moveTo(sp[0][0], sp[0][1]); for (var i = 1; i < sp.length; i++) ctx.lineTo(sp[i][0], sp[i][1]); ctx.closePath(); }
+  var GRAD = {
+    steam: [[0, 'rgba(201,208,215,.95)'], [0.6, 'rgba(188,196,204,.6)'], [1, 'rgba(180,188,197,0)']],
+    glow: [[0, 'rgba(255,226,122,.85)'], [0.45, 'rgba(255,210,74,.35)'], [1, 'rgba(255,210,74,0)']],
+    white: [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(244,248,255,.75)'], [1, 'rgba(232,240,255,0)']]
+  };
+  function radial(ctx, x, y, r, stops) { var g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(0.01, r)); stops.forEach(function (s) { g.addColorStop(s[0], s[1]); }); return g; }
+  function paintList(ctx, list, rainbow) {
+    ctx.lineJoin = 'round';
+    list.forEach(function (x) {
+      if (x.scr) {
+        var S = x.scr, img = TV.image(S.id);
+        if (!img) return;
+        ctx.globalAlpha = S.lv;
+        S.tris.forEach(function (t) {
+          ctx.save();
+          ctx.transform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]);
+          tracePath(ctx, clipPoly(S.N, t.gx, t.gy, t.ti, S.w, S.h));
+          ctx.clip();
+          ctx.drawImage(img, 0, 0, S.w, S.h);
+          ctx.restore();
+        });
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (x.puff) {
+        ctx.globalAlpha = Math.max(0, Math.min(1, x.puff.op));
+        x.puff.cs.forEach(function (c) { ctx.fillStyle = radial(ctx, c[0], c[1], c[2], GRAD.steam); ctx.beginPath(); ctx.arc(c[0], c[1], c[2], 0, 2 * Math.PI); ctx.fill(); });
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (x.glow) {
+        var G = x.glow;
+        ctx.globalAlpha = Math.max(0, Math.min(1, G.lv));
+        ctx.fillStyle = radial(ctx, G.x, G.y, G.r, G.white ? GRAD.white : GRAD.glow);
+        ctx.beginPath(); ctx.arc(G.x, G.y, G.r, 0, 2 * Math.PI); ctx.fill();
+        ctx.globalAlpha = 1;
+        return;
+      }
+      tracePath(ctx, x.sp);
+      ctx.globalAlpha = x.alpha != null ? x.alpha : 1;
+      ctx.fillStyle = x.fill; ctx.fill();
+      ctx.globalAlpha = x.alpha != null ? Math.min(1, x.alpha + 0.3) : 1;
+      ctx.strokeStyle = x.mark && rainbow ? rainbow : x.stroke; ctx.lineWidth = x.sw; ctx.stroke();
+      if (x.mark && rainbow) { ctx.globalAlpha = 0.5; ctx.fillStyle = rainbow; ctx.fill(); }
+      ctx.globalAlpha = 1;
+    });
+  }
+  /* where the marked part shows (the faces in front of it cut it away): its faces at half strength, its outline in full.
+     A still small picture gets its rainbow from this, as a CSS mask over a colour that CSS animates (no redrawing) */
+  function paintMask(ctx, list) {
+    ctx.lineJoin = 'round';
+    list.forEach(function (x) {
+      if (!x.sp) return;
+      tracePath(ctx, x.sp);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.globalAlpha = x.alpha != null ? x.alpha : 1;
+      ctx.fill();
+      if (!x.mark) { ctx.lineWidth = x.sw; ctx.stroke(); }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      if (x.mark) { ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = x.sw; ctx.stroke(); }
+    });
+  }
+  /* the rainbow's colour now (the same keyframes, and the same clock, as the CSS one) */
+  var HUES = [[255, 42, 42], [255, 208, 0], [34, 214, 74], [0, 210, 255], [42, 91, 255], [210, 42, 255], [255, 42, 42]];
+  var reduced = function () { return !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches); };
+  function rainbowAt(t) {
+    if (reduced()) return '#ff2a8a';
+    var u = (t % 2400) / 2400 * 6, i = Math.floor(u), f = u - i, a = HUES[i], b = HUES[i + 1];
+    return css(mix(a, b, f));
+  }
+  /* the part at a point (x, y in the drawing's own pixels): the front-most face there */
+  function inPoly(sp, x, y) {
+    var inside = false;
+    for (var i = 0, j = sp.length - 1; i < sp.length; j = i++) {
+      var a = sp[i], b = sp[j];
+      if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+    return inside;
+  }
+  function hitList(list, x, y) {
+    for (var i = list.length - 1; i >= 0; i--) { var f = list[i]; if (f.sp && inPoly(f.sp, x, y)) return f.part || null; }
+    return null;
+  }
+
   /* light from a lamp, finger taps and swipes */
   function drawFx(scene, cam, now) {
     var out = '', m = scene.m;
@@ -1067,7 +1199,7 @@
           c.pics[i] = canvas.toDataURL('image/png');
         } catch (e) { c.pics[i] = url; }   /* no canvas: the SVG itself, as one picture */
         c.busy = false;
-        if (c.at === i) c.el.setAttribute('href', c.pics[i]);
+        if (c.at === i) { c.el.setAttribute('href', c.pics[i]); notify(); }
         setTimeout(function () { fill(c); }, 0);   /* the next frame at once: the whole loop is ready quickly */
       };
       img.onerror = function () { c.pics[i] = url; c.busy = false; };
@@ -1084,10 +1216,10 @@
       Object.keys(chans).forEach(function (k) {
         var c = chans[k], period = 1000 / c.fps;
         if (!c.el.isConnected) return;
-        if (c.at < 0) { if (c.pics[0]) { c.at = 0; c.el.setAttribute('href', c.pics[0]); c.due = now + period; } }
+        if (c.at < 0) { if (c.pics[0]) { c.at = 0; c.el.setAttribute('href', c.pics[0]); c.due = now + period; notify(); } }
         else if (c.n > 1 && now >= c.due) {
           var nx = (c.at + 1) % c.n;
-          if (c.pics[nx]) { c.at = nx; c.el.setAttribute('href', c.pics[nx]); c.due = now - c.due > 2 * period ? now + period : c.due + period; }
+          if (c.pics[nx]) { c.at = nx; c.el.setAttribute('href', c.pics[nx]); c.due = now - c.due > 2 * period ? now + period : c.due + period; notify(); }
         }
         fill(c);
       });
@@ -1098,10 +1230,7 @@
       W = W || 640; H = H || 360;
       var id = 'h3dtvc' + N + '_' + gx + '_' + gy + '_' + t + '_' + W + 'x' + H;
       if (!clips[id] || !clips[id].isConnected) {
-        var x0 = gx * W / N, y0 = gy * H / N, x1 = x0 + W / N, y1 = y0 + H / N, e = 3;   /* they overlap a little: no hairline seams */
-        var L = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / L * e, ny = (x1 - x0) / L * e;   /* the diagonal, pushed out past the other triangle too */
-        var pts = t === 0 ? [[x0 + nx, y0 + ny], [x0 - e, y0 - e], [x1 + e, y0 - e], [x1 + e, y1 + e], [x1 + nx, y1 + ny]]
-          : [[x0 - nx, y0 - ny], [x1 - nx, y1 - ny], [x1 + e, y1 + e], [x0 - e, y1 + e], [x0 - e, y0 - e]];
+        var pts = clipPoly(N, gx, gy, t, W, H);
         var cp = document.createElementNS('http://www.w3.org/2000/svg', 'clipPath');
         cp.setAttribute('id', id);
         cp.innerHTML = '<polygon points="' + pts.map(function (p) { return p.join(','); }).join(' ') + '"/>';
@@ -1112,23 +1241,53 @@
     }
     /* choose which programme is on which channel (before any is shown): House3D.tv.lineup(['news', 'band', …]) */
     function setLineup(ids) { lineup = ids.filter(function (id) { return TYPES[id]; }); }
-    return { idFor: idFor, clipFor: clipFor, programme: programme, lineup: setLineup, TYPES: TYPES, W: W, H: H };
+    /* the canvas renderer: who wants to know when a picture changes, and each picture as an <img> (decoded once) */
+    var listeners = [], imgs = {};
+    function notify() { listeners.forEach(function (f) { try { f(); } catch (e) { /* a listener's problem */ } }); }
+    function onFrame(f) { listeners.push(f); }
+    function image(id) {
+      var el = document.getElementById(id), href = el && el.getAttribute('href');
+      if (!href) return null;
+      var img = imgs[href];
+      if (!img) { img = imgs[href] = new Image(); img.onload = notify; img.src = href; }
+      return img.complete && img.naturalWidth ? img : null;
+    }
+    return { idFor: idFor, clipFor: clipFor, programme: programme, lineup: setLineup, TYPES: TYPES, W: W, H: H, onFrame: onFrame, image: image };
+  })();
+
+  /* ══ which renderer ═══════════════════════════════════════════════════════
+     canvas (default): every picture is one <canvas>, painted back to front — far less for the browser to do than
+     hundreds of SVG paths a frame. svg: the old way, for comparing — add ?h3d=svg to the page's address, or
+     <html data-h3d-render="svg">. House3D.renderer says which one is in use. */
+  var CANVAS = (function () {
+    try {
+      if (document.documentElement.getAttribute('data-h3d-render') === 'svg' || /[?&]h3d=svg\b/.test(location.search)) return false;
+      var c = document.createElement('canvas');
+      return !!(c.getContext && c.getContext('2d'));
+    } catch (e) { return false; }
   })();
 
   /* ══ the viewer ══════════════════════════════════════════════════════════ */
+  var VIEWERS = [];   /* every viewer on the page (House3D.viewers): for tests */
   function viewer(o) {
     injectStyles();
     var host = typeof o.container === 'string' ? document.getElementById(o.container) : o.container;
     var ids = o.models || Object.keys(MODELS);
     host.classList.add('h3d-viewer');
     host.innerHTML = '<div class="h3d-picker" role="group" aria-label="Choose a device"></div>'
-      + '<div class="h3d-stage"><svg tabindex="0" role="img" aria-label="3D model"></svg><div class="h3d-label" hidden></div>'
+      + '<div class="h3d-stage">' + (CANVAS ? '<canvas class="h3d-cv" aria-hidden="true"></canvas>' : '') + '<svg tabindex="0" role="img" aria-label="3D model"></svg><div class="h3d-label" hidden></div>'
       + '<div class="h3d-hint">' + (o.hint || 'Drag to turn · right-drag or two fingers to move · wheel or pinch to zoom · point at or tap a part') + '</div>'
       + '<div class="h3d-tools"><button type="button" data-z="in" aria-label="Zoom in">＋</button><button type="button" data-z="out" aria-label="Zoom out">－</button><button type="button" data-z="reset" aria-label="Reset the view">⟲</button></div></div>'
       + '<div class="h3d-parts"></div>';
     var picker = host.querySelector('.h3d-picker'), stage = host.querySelector('.h3d-stage'), svg = stage.querySelector('svg');
     var label = stage.querySelector('.h3d-label'), partsRow = host.querySelector('.h3d-parts');
-    var scene, cam, hover = null, pinned = null, raf = 0;
+    var cv = stage.querySelector('canvas.h3d-cv'), drawn = [];
+    var scene, cam, hover = null, pinned = null, raf = 0, redraw = 0;
+    /* a new frame of a picture on a screen (the TV): draw again, once per frame at most */
+    if (CANVAS) TV.onFrame(function () {
+      if (!scene || !scene.m.screens || redraw || raf || !host.isConnected) return;
+      redraw = requestAnimationFrame(function () { redraw = 0; if (!raf) draw(); });
+    });
 
     ids.forEach(function (id) {
       var b = document.createElement('button');
@@ -1163,7 +1322,11 @@
       var s = size(); cam.w = s[0]; cam.h = s[1];
       svg.setAttribute('viewBox', '0 0 ' + f1(s[0]) + ' ' + f1(s[1]));
       var now = performance.now(), mark = current();
-      svg.innerHTML = DEFS + '<g>' + drawFaces(scene, cam, mark, now) + '</g><g>' + drawFx(scene, cam, now) + '</g>' + leader(mark);
+      if (CANVAS) {
+        drawn = buildList(scene, cam, mark, now);
+        paintList(fitCanvas(cv, s[0], s[1]), drawn);
+        svg.innerHTML = '<g>' + drawFx(scene, cam, now) + '</g>' + leader(mark);   /* only the finger and the leader line stay SVG */
+      } else svg.innerHTML = DEFS + '<g>' + drawFaces(scene, cam, mark, now) + '</g><g>' + drawFx(scene, cam, now) + '</g>' + leader(mark);
       partsRow.querySelectorAll('.h3d-part').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.part === mark)); });
       stage.classList.toggle('h3d-on-part', !!hover);
     }
@@ -1227,7 +1390,10 @@
 
     /* ── pointer: orbit, pan, pinch, hover, tap ── */
     var ptrs = {}, start = null, moved = false;
-    function partAt(x, y) { var el = document.elementFromPoint(x, y); return el && el.closest && svg.contains(el) && el.getAttribute('data-part'); }
+    function partAt(x, y) {
+      if (CANVAS) { var r = svg.getBoundingClientRect(); return hitList(drawn, x - r.left, y - r.top); }
+      var el = document.elementFromPoint(x, y); return el && el.closest && svg.contains(el) && el.getAttribute('data-part');
+    }
     svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     svg.addEventListener('pointerdown', function (e) {
       ptrs[e.pointerId] = [e.clientX, e.clientY];
@@ -1307,9 +1473,22 @@
     themeWatch(function () { if (scene) draw(); });
 
     load(o.start || ids[0]);
-    return { load: load, select: function (p) { pinned = p; labelFor = null; draw(); }, play: function (part, verb) {
+    return VIEWERS[VIEWERS.push({ load: load, select: function (p) { pinned = p; labelFor = null; draw(); }, play: function (part, verb) {
       var a = actionsOf(scene.m, part).filter(function (x) { return x.v === verb; })[0]; if (a) { scene.play(a); kick(); }
-    }, view: function (v) { Object.assign(cam, v); draw(); }, scene: function () { return scene; } };
+    }, view: function (v) { Object.assign(cam, v); draw(); }, scene: function () { return scene; },
+      /* for tests: the part at a point on the page, and a point on the page where a part shows */
+      partAt: partAt,
+      pointOf: function (part) {
+        var r = svg.getBoundingClientRect();
+        if (!CANVAS) { var el = [].slice.call(svg.querySelectorAll('path[data-part="' + part + '"]')).pop(); if (!el) return null; var b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }
+        for (var i = drawn.length - 1; i >= 0; i--) {
+          var f = drawn[i];
+          if (f.part !== part || !f.sp) continue;
+          var c = [0, 0]; f.sp.forEach(function (q) { c[0] += q[0] / f.sp.length; c[1] += q[1] / f.sp.length; });
+          if (hitList(drawn, c[0], c[1]) === part) return [r.left + c[0], r.top + c[1]];
+        }
+        return null;
+      } }) - 1];
   }
 
   function say(text, el) {
@@ -1329,6 +1508,13 @@
   function still(el, id, w, h) {
     var sc = new Scene(MODELS[id]), cam = new Camera(sc, w, h);
     cam.zoom = 1.02;
+    if (CANVAS) {
+      var cvs = document.createElement('canvas');
+      cvs.style.width = w + 'px'; cvs.style.height = h + 'px'; cvs.setAttribute('aria-hidden', 'true');
+      paintList(fitCanvas(cvs, w, h), buildList(sc, cam, null));
+      el.innerHTML = ''; el.appendChild(cvs);
+      return;
+    }
     el.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" aria-hidden="true">' + drawFaces(sc, cam, null) + '</svg>';
   }
 
@@ -1374,9 +1560,62 @@
       cam.target = mix(sc.m._center, p, mini.view.focus != null ? mini.view.focus : 0.65);
       cam.zoom = mini.view.zoom || sc.m.parts[mini.part].zoom || 1.7;
     }
+    if (CANVAS) { paintMini(mini, cam, w, h, now); return; }
     /* the rainbow outline goes on where it was when the picture is drawn again (every frame of an animation) */
     mini.el.innerHTML = '<svg viewBox="0 0 ' + f1(w) + ' ' + f1(h) + '" aria-hidden="true" style="--h3d-t:-' + Math.round(performance.now() % 2400) + 'ms">' + DEFS + drawFaces(sc, cam, mini.mark, now, true) + drawFx(sc, cam, now) + '</svg>';
   }
+  /* a small picture on a canvas. Playing: the rainbow is painted in, frame by frame. Still: it is painted once, and the
+     rainbow is a layer over it — a colour CSS animates, cut to the part's shape by a mask (no redrawing at all) */
+  var maskCv = null;
+  function paintMini(mini, cam, w, h, now) {
+    var el = mini.el;
+    if (!mini.cv || !mini.cv.isConnected) {
+      el.innerHTML = '';
+      mini.cv = document.createElement('canvas'); mini.cv.className = 'h3d-mini-cv'; mini.cv.setAttribute('aria-hidden', 'true');
+      el.appendChild(mini.cv);
+      mini.ov = null;
+    }
+    var list = buildList(mini.sc, cam, mini.mark, now, !!mini.mark), still = !mini.act;
+    paintList(fitCanvas(mini.cv, w, h), list, mini.mark && !still ? rainbowAt(performance.now()) : null);
+    paintFx(mini.cv.getContext('2d'), mini.sc, cam, now);
+    if (!mini.mark || !still) { if (mini.ov) mini.ov.hidden = true; return; }
+    maskCv = maskCv || document.createElement('canvas');
+    paintMask(fitCanvas(maskCv, w, h), list);
+    if (!mini.ov) {
+      mini.ov = document.createElement('div'); mini.ov.className = 'h3d-markov'; mini.ov.setAttribute('aria-hidden', 'true');
+      mini.ov.style.setProperty('--h3d-t', '-' + Math.round(performance.now() % 2400) + 'ms');
+      el.appendChild(mini.ov);
+    }
+    var url = 'url(' + maskCv.toDataURL() + ')';
+    mini.ov.style.webkitMaskImage = url; mini.ov.style.maskImage = url;
+    mini.ov.hidden = false;
+  }
+  /* a finger tapping or swiping, on a canvas */
+  function paintFx(ctx, scene, cam, now) {
+    if (!scene.fx.length) return;
+    var acc = css(accent());
+    scene.fx.forEach(function (f) {
+      var t = Math.min(1, (now - f.t0) / f.dur), a = f.act, P, op;
+      if (a.fx === 'tap') {
+        P = cam.project(scene.groupPoint(a.at, a.g));
+        ctx.globalAlpha = 1 - t; ctx.strokeStyle = acc; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(P[0], P[1], 4 + 18 * t, 0, 2 * Math.PI); ctx.stroke();
+        op = t > 0.7 ? (1 - t) / 0.3 : 1;
+        ctx.globalAlpha = op; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.beginPath(); ctx.arc(P[0], P[1], t < 0.35 ? 9 - 6 * t : 7, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      } else if (a.fx === 'swipe') {
+        var u = ease(Math.min(1, t / 0.8)), A = cam.project(scene.groupPoint(a.from, a.g)), B = cam.project(scene.groupPoint(a.to, a.g)), v = Math.max(0, u - 0.35);
+        P = [A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u];
+        op = t > 0.8 ? (1 - t) / 0.2 : 1;
+        ctx.globalAlpha = op * 0.4; ctx.strokeStyle = acc; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(A[0] + (B[0] - A[0]) * v, A[1] + (B[1] - A[1]) * v); ctx.lineTo(P[0], P[1]); ctx.stroke();
+        ctx.globalAlpha = op; ctx.lineWidth = 2; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.beginPath(); ctx.arc(P[0], P[1], 8, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+  /* a new frame on a screen (the TV): still small pictures that show it are drawn again */
+  if (CANVAS) TV.onFrame(function () {
+    minis.forEach(function (m) { if (!m.act && m.visible && m.sc.m.screens && m.el.isConnected) drawMini(m, performance.now()); });
+  });
   /* one loop for every playing picture: play, rest, play back, rest */
   function cycle(mini, now) {
     var a = mini.act, sc = mini.sc;
@@ -2652,5 +2891,5 @@
     withPower(m, powered([[10, 3, -14], [10, 1.2, -19], [2, 1.5, -23]], -4, -23));
   })();
 
-  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan };
+  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS };
 })(window);
