@@ -59,6 +59,17 @@
     + '.h3d-act:disabled{ opacity:.42; cursor:default; }'
     + '.h3d-act:disabled:hover{ background:var(--surface-1,#f7f7f8); border-color:var(--border,#ebebee); }'
     + '.h3d-close{ position:absolute; top:2px; right:4px; font-size:.8rem; padding:0 5px; border:none; background:none; color:var(--text-muted,#8b8b90); cursor:pointer; }'
+    /* full screen: the stage fills the screen, the device buttons are a toolbar along the top, the parts a row at the bottom */
+    + '.h3d-viewer.h3d-full{ position:fixed; inset:0; z-index:2000; margin:0; border-radius:0; border:none; display:flex; flex-direction:column; width:100vw; height:100vh; height:100dvh; }'
+    + '.h3d-viewer.h3d-full:fullscreen{ width:100%; height:100%; }'
+    + '.h3d-full .h3d-picker{ flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; gap:4px; padding:6px 8px; border-bottom:.5px solid var(--color-border-tertiary,#ebebee); scrollbar-width:thin; flex:0 0 auto; }'
+    + '.h3d-full .h3d-pick{ flex:0 0 auto; padding:2px 10px 2px 3px; font-size:.8rem; white-space:nowrap; }'
+    + '.h3d-full .h3d-pick .h3d-thumb{ width:28px; height:24px; overflow:hidden; }'
+    + '.h3d-full .h3d-pick .h3d-thumb > canvas{ width:28px !important; height:24px !important; }'
+    + '.h3d-full .h3d-stage{ flex:1 1 auto; height:auto; min-height:0; margin:0; border-radius:0; }'
+    + '.h3d-full .h3d-parts{ flex:0 0 auto; flex-wrap:nowrap; overflow-x:auto; padding:6px 8px; border-top:.5px solid var(--color-border-tertiary,#ebebee); }'
+    + '.h3d-full .h3d-part{ flex:0 0 auto; white-space:nowrap; }'
+    + 'html.h3d-noscroll, html.h3d-noscroll body{ overflow:hidden; }'
     + '.h3d-tools{ position:absolute; right:8px; bottom:8px; z-index:3; display:flex; gap:5px; }'
     + '.h3d-tools button{ width:34px; height:34px; padding:0; border-radius:50%; font-size:1rem; line-height:1; border:1px solid var(--border,#ebebee); background:var(--surface-2,#fff); color:var(--text-primary,#1a1a1a); cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.1); }'
     + '.h3d-hint{ position:absolute; left:10px; bottom:10px; z-index:1; right:130px; font-size:.7333rem; color:var(--text-muted,#8b8b90); pointer-events:none; line-height:1.35; }'
@@ -851,7 +862,7 @@
     }
     function faceMat(o) {
       var m = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true,
-        polygonOffsetFactor: o.layer ? -o.layer : 1, polygonOffsetUnits: o.layer ? -4 * o.layer : 1 });
+        polygonOffsetFactor: o.layer ? -o.layer : 1, polygonOffsetUnits: o.layer ? -16 * o.layer : 1 });
       if (o.alpha != null) { m.transparent = true; m.opacity = o.alpha; m.depthWrite = false; }
       return m;
     }
@@ -864,9 +875,10 @@
     var MASKL0 = new T.LineBasicMaterial({ color: 0, transparent: true, opacity: 0, blending: T.NoBlending });
     var MASK1 = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, blending: T.NoBlending });
 
+    var rigs = new Map();   /* this renderer's own meshes for each model (the viewer's and the small pictures' are separate) */
     /* a model's meshes, made once: one mesh (and its edges) for each group, part, key, see-through-ness and layer */
     function rig(model) {
-      if (model._rig) return model._rig;
+      if (rigs.has(model)) return rigs.get(model);
       var root = new T.Group(), map = {}, list = [], dyn = [];
       function bucket(o) {
         var k = [o.group, o.part, o.key, o.alpha, o.layer].join('|');
@@ -888,7 +900,7 @@
         B.mesh = new T.Mesh(geom(B.pos, B.col), faceMat(B)); B.mesh.matrixAutoUpdate = false; B.mat = B.mesh.material; root.add(B.mesh);
         if (B.lpos.length) {
           var lg = geom(B.lpos, B.lcol);
-          B.lines = new T.LineSegments(lg, lineMat(B)); B.lines.matrixAutoUpdate = false; B.lmat = B.lines.material; root.add(B.lines);
+          /* no outlines on the faces (smooth shapes, as a real appliance looks): only the marked part gets one */
           B.hl = new T.LineSegments(lg, HL); B.hl.matrixAutoUpdate = false; B.hl.layers.set(1); B.hl.visible = false; root.add(B.hl);   /* the marked part's outline */
         }
       });
@@ -897,18 +909,19 @@
         var g = new T.BufferGeometry(), a = s.tl, b = add(s.tl, s.u), c = add(add(s.tl, s.u), s.v), d = add(s.tl, s.v);
         g.setAttribute('position', new T.Float32BufferAttribute([].concat(a, b, c, a, c, d), 3));
         g.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0], 2));
-        var m = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
+        var m = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3.5, polygonOffsetUnits: -56 });
         var mesh = new T.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.visible = false; root.add(mesh);
         return { s: s, mesh: mesh };
       });
       /* things rebuilt every frame: cords whose ends move, clipped shapes, the 7-segment displays */
       var dynMesh = new T.Mesh(new T.BufferGeometry(), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
       var dynLines = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ vertexColors: true }));
-      var dispMesh = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
+      var dispMesh = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -64 }));
       [dynMesh, dynLines, dispMesh].forEach(function (o) { o.frustumCulled = false; root.add(o); });
       var sprites = [];
-      model._rig = { root: root, list: list, dyn: dyn, screens: screens, dynMesh: dynMesh, dynLines: dynLines, dispMesh: dispMesh, sprites: sprites };
-      return model._rig;
+      var R = { root: root, list: list, dyn: dyn, screens: screens, dynMesh: dynMesh, dynLines: dynLines, dispMesh: dispMesh, sprites: sprites };
+      rigs.set(model, R);
+      return R;
     }
 
     var tmp = new T.Matrix4(), tmp2 = new T.Matrix4(), tmp3 = new T.Matrix4(), axis = new T.Vector3();
@@ -973,11 +986,11 @@
         if (M) mesh.matrix.copy(M); else mesh.matrix.identity();
         if (d) mesh.matrix.premultiply(tmp.makeTranslation(0, -0.3 * d, 0));
         mesh.matrixWorldNeedsUpdate = true;
-        if (B.lines) { B.lines.matrix.copy(mesh.matrix); B.lines.matrixWorldNeedsUpdate = true; B.hl.matrix.copy(mesh.matrix); B.hl.matrixWorldNeedsUpdate = true; }
+        if (B.hl) { B.hl.matrix.copy(mesh.matrix); B.hl.matrixWorldNeedsUpdate = true; }
         var L = litOf(B.group), on = mark && B.part === mark;
-        if (o.mask) { mesh.material = on ? MASK1 : MASK0; if (B.lines) B.lines.material = MASKL0; }
+        if (o.mask) mesh.material = on ? MASK1 : MASK0;
         else {
-          mesh.material = B.mat; if (B.lines) B.lines.material = B.lmat;
+          mesh.material = B.mat;
           var dim = (1 - (L ? L.lv : 0)) * (1 - 0.35 * d);
           B.mat.color.setRGB(dim, dim, dim);
           var e = L ? c01(L.col).map(function (v) { return v * L.lv; }) : [0, 0, 0];
@@ -1022,7 +1035,7 @@
       });
       setGeom(R.dynMesh.geometry, pos, col); setGeom(R.dynLines.geometry, lp, lc);
       R.dynMesh.material = o.mask ? MASK0 : R.dynMesh.userData.mat || (R.dynMesh.userData.mat = R.dynMesh.material);
-      R.dynLines.visible = !o.mask;
+      R.dynLines.visible = false;
 
       /* the 7-segment displays */
       var dp = [], dc = [];
@@ -1082,7 +1095,8 @@
   /* the three.js renderer, once loaded (null until then, and when it could not load: the canvas renderer draws) */
   var R3 = null, R3V = null;
   var WANT3 = (function () {
-    try { return document.documentElement.getAttribute('data-h3d-render') === 'three' || /[?&]h3d=three\b/.test(location.search); } catch (e) { return false; }
+    /* three.js is the default; ?h3d=canvas (or <html data-h3d-render="canvas">) keeps the 2D canvas renderer */
+    try { return !(document.documentElement.getAttribute('data-h3d-render') === 'canvas' || /[?&]h3d=canvas\b/.test(location.search)); } catch (e) { return true; }
   })();
   /* copy a three.js picture onto a 2D canvas */
   function blit(ctx, r, w, h) { ctx.drawImage(r.canvas, r.x, r.y, r.w, r.h, 0, 0, w, h); }
@@ -1375,7 +1389,6 @@
           function () { return sky('#8fd0f5', '#e2f4fc') + '<path d="M0,170H640V230H0Z" fill="#3e8f4a"/>' + [40, 110, 180, 470, 540, 610].map(function (x, n) { return pine(x, 210, 70 + (n % 3) * 20, '#2a6b32'); }).join('')
             + '<rect y="215" width="640" height="80" fill="#3c8fd0"/><path d="M60,240h80M300,262h120M480,240h90" stroke="#a5d6f7" stroke-width="3"/><path d="M0,295H640V360H0Z" fill="#8a6a44"/><path d="M0,300H640" stroke="#6e5234" stroke-width="3"/>'; },
           function () { return sky('#f7c46a', '#fbe9b8') + '<circle cx="500" cy="80" r="40" fill="#fff6c4"/><path d="M0,250Q160,200 320,240T640,230V360H0Z" fill="#e7b36a"/>'
-            + '<path d="M120,320V220a14,14 0 0 1 28,0V320M120,270h-22v-30M148,260h22v-26" stroke="#3f8a4a" stroke-width="16" fill="none" stroke-linecap="round"/>'
             + '<path d="M380,240L460,140L540,240Z" fill="#d9a25a"/><path d="M460,140L540,240H500Z" fill="#c08848"/>'; }
         ];
         var order = PHOTO_ORDER || (PHOTO_ORDER = PLACES.map(function (_, i) { return i; }).sort(function () { return Math.random() - 0.5; }));
@@ -1537,9 +1550,10 @@
   })();
 
   /* ══ which renderer ═══════════════════════════════════════════════════════
-     canvas (default): every picture is one <canvas>, painted back to front — far less for the browser to do than
-     hundreds of SVG paths a frame. svg: the old way, for comparing — add ?h3d=svg to the page's address, or
-     <html data-h3d-render="svg">. House3D.renderer says which one is in use. */
+     three (default): three.js (WebGL), loaded from a CDN; until it has loaded, or if it cannot, the canvas renderer draws.
+     canvas (?h3d=canvas): every picture is one <canvas>, painted back to front. svg (?h3d=svg): the old way.
+     The same with <html data-h3d-render="canvas" | "svg">. House3D.renderer → 'canvas' or 'svg' (the 2D side);
+     House3D.three() → true while three.js draws. */
   var CANVAS = (function () {
     try {
       if (document.documentElement.getAttribute('data-h3d-render') === 'svg' || /[?&]h3d=svg\b/.test(location.search)) return false;
@@ -1558,7 +1572,7 @@
     host.innerHTML = '<div class="h3d-picker" role="group" aria-label="Choose a device"></div>'
       + '<div class="h3d-stage">' + (CANVAS ? '<canvas class="h3d-cv" aria-hidden="true"></canvas>' : '') + '<svg tabindex="0" role="img" aria-label="3D model"></svg><div class="h3d-label" hidden></div>'
       + '<div class="h3d-hint">' + (o.hint || 'Drag to turn · right-drag or two fingers to move · wheel or pinch to zoom · point at or tap a part') + '</div>'
-      + '<div class="h3d-tools"><button type="button" data-z="in" aria-label="Zoom in">＋</button><button type="button" data-z="out" aria-label="Zoom out">－</button><button type="button" data-z="reset" aria-label="Reset the view">⟲</button></div></div>'
+      + '<div class="h3d-tools"><button type="button" data-z="in" aria-label="Zoom in">＋</button><button type="button" data-z="out" aria-label="Zoom out">－</button><button type="button" data-z="reset" aria-label="Reset the view">⟲</button><button type="button" data-z="full" aria-label="Full screen" aria-pressed="false">⛶</button></div></div>'
       + '<div class="h3d-parts"></div>';
     var picker = host.querySelector('.h3d-picker'), stage = host.querySelector('.h3d-stage'), svg = stage.querySelector('svg');
     var label = stage.querySelector('.h3d-label'), partsRow = host.querySelector('.h3d-parts');
@@ -1746,8 +1760,31 @@
       else used = false;
       if (used) { e.preventDefault(); draw(); }
     });
+    /* full screen: the viewer fills the screen; the device buttons become a toolbar across the top.
+       The browser's own full screen where there is one (Esc leaves it); else (an iPhone) the viewer covers the page */
+    var fullBtn = stage.querySelector('[data-z="full"]');
+    function isFull() { return host.classList.contains('h3d-full'); }
+    function setFull(on) {
+      host.classList.toggle('h3d-full', on);
+      document.documentElement.classList.toggle('h3d-noscroll', on && !document.fullscreenElement);
+      fullBtn.setAttribute('aria-pressed', String(on)); fullBtn.textContent = on ? '✕' : '⛶';
+      fullBtn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); fullBtn.title = fullBtn.getAttribute('aria-label');
+      requestAnimationFrame(function () { if (scene) draw(); });
+    }
+    function full(on) {
+      var fs = host.requestFullscreen || host.webkitRequestFullscreen;
+      if (on && fs) { try { var r = fs.call(host); if (r && r.catch) r.catch(function () { setFull(true); }); } catch (e) { setFull(true); } }
+      else if (!on && (document.fullscreenElement || document.webkitFullscreenElement)) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else setFull(on);
+    }
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (ev) {
+      document.addEventListener(ev, function () { var el = document.fullscreenElement || document.webkitFullscreenElement; if (el === host || isFull()) setFull(el === host); });
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isFull() && !document.fullscreenElement) setFull(false); });
+    fullBtn.title = 'Full screen';
     stage.querySelector('.h3d-tools').addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.z === 'full') { full(!isFull()); return; }
       if (b.dataset.z === 'in') cam.zoom = Math.min(4, cam.zoom * 1.25);
       else if (b.dataset.z === 'out') cam.zoom = Math.max(0.4, cam.zoom / 1.25);
       else { var c = new Camera(scene, cam.w, cam.h); cam.yaw = c.yaw; cam.pitch = c.pitch; cam.zoom = c.zoom; cam.pan = [0, 0]; }
@@ -3183,7 +3220,7 @@
     withPower(m, powered([[10, 3, -14], [10, 1.2, -19], [2, 1.5, -23]], -4, -23));
   })();
 
-  /* ?h3d=three: load three.js from the jsDelivr CDN (a fixed version, so an update can never change the page), then
+  /* three.js (the default): load it from the jsDelivr CDN (a fixed version, so an update can never change the page), then
      draw everything again with it. Another copy: <html data-h3d-three="https://…/three.module.min.js">.
      If it cannot load (offline), the canvas renderer goes on drawing. */
   var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
