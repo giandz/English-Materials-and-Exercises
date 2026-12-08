@@ -2396,6 +2396,15 @@
     renderMode(); renderSignals();
   }
   function finishPark(pk) {
+    // a parking lot serves every place next to it: parked in one, the car is at the place it's going to
+    // (if that is one of them), whichever place's button sent it in
+    if (pk.st && pk.st.host && pk.st.host.lot) {
+      const lr = pk.st.host.r, lc = pk.st.host.c;
+      const near = DIRS4.map(d => namedPlaceAt(lr + DV[d][0], lc + DV[d][1])).filter(Boolean);
+      const want = S.city.stops[S.leg];
+      const hit = want && near.find(p => p.r === want.r && p.c === want.c);
+      if (hit) pk = Object.assign({}, pk, { place: hit });
+    }
     Object.assign(free, { x: pk.T.x, y: pk.T.y, th: pk.T.th });
     car.v = 0; car.still = 0;
     parkMode = 'parked'; car.parkedAt = pk;

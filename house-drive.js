@@ -499,7 +499,7 @@
      square with a choice of ways, pilot.hold({ r, c, din, ex }) answers true (wait before it),
      'L' / 'R' / null (the indicator to use), or undefined (leave it as it is); pilot.onDecide
      hears every square the car commits to. */
-  const pilot = { hold: null, onDecide: null, alignCost: null };     // alignCost(r, c, dir): extra cost of joining the road there, that way (out of a space)
+  const pilot = { hold: null, onDecide: null, alignCost: null, lotPlace: null };     // lotPlace(): the place a parking lot should count for (where the car is going)     // alignCost(r, c, dir): extra cost of joining the road there, that way (out of a space)
   // ⏱️ how fast the car's world runs (1 real time, 0 stopped): a page can slow it down (BackseatDrive.api.timeScale)
   let simScale = 1;
   // 🧭 a page may let the view turn (car up) even while its own pilot drives (BackseatDrive.api.allowView)
@@ -2189,6 +2189,15 @@
     renderMode(); renderSignals();
   }
   function finishPark(pk) {
+    // a parking lot serves every place next to it: parked in one, the car is at the place it's going to
+    // (if that is one of them), whichever place's button sent it in
+    if (pk.st && pk.st.host && pk.st.host.lot) {
+      const lr = pk.st.host.r, lc = pk.st.host.c;
+      const near = DIRS4.map(d => namedPlaceAt(lr + DV[d][0], lc + DV[d][1])).filter(Boolean);
+      const want = (pilot.lotPlace && pilot.lotPlace()) || S.city.stops[S.leg];
+      const hit = want && near.find(p => p.r === want.r && p.c === want.c);
+      if (hit) pk = Object.assign({}, pk, { place: hit });
+    }
     Object.assign(free, { x: pk.T.x, y: pk.T.y, th: pk.T.th });
     car.v = 0; car.still = 0;
     parkMode = 'parked'; car.parkedAt = pk;

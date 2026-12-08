@@ -942,6 +942,8 @@ window.DriveFull = function (cfg) {
 
   // the pilot: at every square with a choice of ways
   // backing out of a space: join the road facing the way to where we're going (each square more on the way costs more than the longer way out)
+  // a parking lot next to several places counts for the one we're going to
+  A.pilot.lotPlace = () => (act === 'talk' ? T.dest : V.dest) || null;
   A.pilot.alignCost = (r, c, d) => {
     const goal = act === 'talk' ? T.dest : V.dest;
     if (!goal) return 0;
