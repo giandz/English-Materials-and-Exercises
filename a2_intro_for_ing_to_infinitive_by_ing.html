@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Grandma’s New Phone — For -ing, To + Infinitive, By -ing</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+.cast-row{ display:flex; flex-wrap:wrap; gap:14px 18px; justify-content:center; align-items:flex-end; margin:0 0 1rem; padding:10px; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--border-radius-lg); font-size:.8667rem; }
+/* for + -ing · to + verb · by + -ing: always coloured (the lesson's own contrast, same colours as the clarf page) */
+.t-for{ color:#0c447c; font-weight:700; }
+.t-to{ color:#27500a; font-weight:700; }
+.t-by{ color:#633806; font-weight:700; }
+[data-theme="dark"] .t-for{ color:#85b7eb; } [data-theme="dark"] .t-to{ color:#97c459; } [data-theme="dark"] .t-by{ color:#ef9f27; }
+.colour-key{ display:flex; flex-wrap:wrap; gap:6px 16px; justify-content:center; font-size:.8667rem; color:var(--text-secondary); margin:0 0 8px; }
+.time-chip{ text-align:center; margin:10px 0; }
+
+.match-wrap .match-col-label{ text-align:center; }
+#picCol .match-card{ font-size:1.35rem; justify-content:center; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a2">A2 · Elementary</span>
+  <h1>Grandma’s New Phone</h1>
+  <p class="subtitle">Rosa has a new smartphone, but she doesn’t know how to use it. Her grandson Leo comes to her house to help.</p>
+
+  <div class="sec-div">Words for this lesson</div>
+  <p class="subtitle">Match the picture and the word. Tap a picture, then tap its word.</p>
+  <div class="score-bar"><span>Matched: <strong id="mScore">0</strong> / <span id="mTotal">0</span></span><button id="mReset">↺ Reset</button></div>
+  <div class="match-grid match-wrap">
+    <div><div class="match-col-label">Picture</div><div class="match-col" id="picCol"></div></div>
+    <div><div class="match-col-label">Word</div><div class="match-col" id="wordCol"></div></div>
+  </div>
+  <div class="win-msg" id="mWin">🎉 Great! You know the words for Rosa’s new phone.</div>
+  <div class="feedback" id="mFeedback"></div>
+
+  <div class="sec-div">Before you read</div>
+  <div id="preQuestions"></div>
+
+  <div class="sec-div">The people</div>
+  <div class="cast-row" id="castRow"></div>
+
+  <div class="sec-div">The conversation</div>
+  <div class="setting-chip"><span class="section-icon">🏡</span> Rosa’s kitchen · Saturday afternoon</div>
+  <div class="colour-key"><span class="t-for">for + -ing</span><span class="t-to">to + verb</span><span class="t-by">by + -ing</span></div>
+  <button class="grammar-toggle-btn" id="grammarToggle">🎨 Show Grammar</button>
+  <div class="pos-legend"></div>
+  <div id="conversation"></div>
+
+  <div class="sec-div">Check your answers</div>
+  <div id="quiz"></div>
+
+  <footer>Grandma’s New Phone — For -ing, to + infinitive, by -ing · purpose and method (A2)</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="stick-character.js"></script>
+<script src="stick-sentence.js"></script>
+<script>
+/* Rosa has a new smartphone; her grandson Leo helps her set it up */
+StickSentence.cast({
+  rosa: { base:'grandma', colour:'#CC3399', label:'Rosa' },
+  leo:  { base:'man',     colour:'#0099CC', label:'Leo' }
+});
+StickSentence.toggle();   /* stick figures hidden by default */
+
+/* The lesson's own colours stay on every page (they are the lesson, not grammar-toggle colours).
+   Shorthand in LINES: ⟨for taking⟩ ⟨to talk⟩ ⟨by tapping⟩ — the first word is tagged [prep], the rest [verb],
+   and every word gets the colour of its structure. expand() runs before StickSentence, fix() after it. */
+const MARK = { for: ['⟦', '⟧'], to: ['⟪', '⟫'], by: ['⦃', '⦄'] };
+const expand = s => s.replace(/⟨([^⟩]+)⟩/g, (_, ph) => {
+  const [head, ...rest] = ph.split(' '), [o, c] = MARK[head.toLowerCase()];
+  return '[' + o + head + c + '/prep] [' + o + rest.join(' ') + c + '/verb]';
+});
+const fix = h => h.replace(/⟦([^⟧]*)⟧/g, '<span class="t-for">$1</span>')
+                  .replace(/⟪([^⟫]*)⟫/g, '<span class="t-to">$1</span>')
+                  .replace(/⦃([^⦄]*)⦄/g, '<span class="t-by">$1</span>');
+
+/* the learner's dictionary (right-click / long press a word): what these words mean in this lesson */
+window.LESSON_DICT = {
+  'smartphone':   { pos:'noun', def:'a phone that is also a small computer: it has apps, a camera and the internet', ex:'I bought a new smartphone.', es:'teléfono inteligente' },
+  'app':          { pos:'noun', def:'a small program on your phone or tablet', ex:'That’s the camera app.', es:'aplicación, app' },
+  'tap':          { pos:'verb', def:'to touch the screen quickly with your finger', ex:'Tap the green button.', es:'tocar, pulsar' },
+  'swipe':        { pos:'verb', def:'to move your finger across the screen', ex:'Swipe the green button to answer.', es:'deslizar' },
+  'settings':     { pos:'noun', def:'the place on a phone or computer where you change how it works', ex:'Open the settings.', es:'configuración, ajustes' },
+  'brightness':   { pos:'noun', def:'how much light the screen gives', ex:'Turn down the brightness.', es:'brillo' },
+  'charger':      { pos:'noun', def:'the thing you use to put electricity in your phone', ex:'Here’s your charger.', es:'cargador' },
+  'download':     { pos:'verb', def:'to put an app, a file or a song from the internet on your phone or computer', ex:'You can download it from the app store.', es:'descargar' },
+  'video call':   { pos:'noun', def:'a phone call where you can see the other person', ex:'You can make video calls.', es:'videollamada' },
+  'password':     { pos:'noun', def:'a secret word or number that opens your phone or account', ex:'Don’t write your password on the phone!', es:'contraseña' }
+};
+
+/* ── picture → word ───────────────────────────────────────────────────── */
+const WORDS = [
+  ['📱', 'smartphone'], ['🔌', 'charger'], ['🪫', 'battery'], ['🔒🔢', 'password'], ['🎧', 'headphones'], ['📷', 'camera'],
+  ['👩‍🦳📹👨', 'video call'], ['💬', 'text message'], ['⚙️', 'settings'], ['🔆', 'brightness'], ['☁️⬇️📲', 'download'], ['👆📱', 'tap']
+];
+HouseMatching.build({
+  left: 'picCol', right: 'wordCol', scoreEl: 'mScore', totalEl: 'mTotal', winEl: 'mWin', resetBtn: 'mReset', feedbackEl: 'mFeedback',
+  pairs: WORDS.map(([e, w]) => ({ id: w, left: e, right: w }))
+});
+
+/* ── the people ───────────────────────────────────────────────────────── */
+document.getElementById('castRow').innerHTML = ['{Rosa (Grandma)|rosa}', '{Leo (her grandson)|leo}'].map(StickSentence.html).join('');
+
+const SPEAKERS = {
+  Rosa: { cast: 'rosa', avatar: '👩‍🦳', av: 'av-a', side: 'left' },
+  Leo:  { cast: 'leo',  avatar: '👨‍🦱', av: 'av-b', side: 'right' }
+};
+/* each speaker's avatar takes the colour of their stick figure (overrides the house.css av-* colours) */
+const avStyle = s => { const c = (StickSentence.cast()[s.cast] || {}).colour;
+  return c ? 'background:' + c + '40;box-shadow:inset 0 0 0 2px ' + c : ''; };
+
+/* [who, line]. {words|figures} puts stick figures (or @ pictures) over the words; [words/pos] marks the grammar colours.
+   ⟨for -ing⟩ = what a thing is for · ⟨to + verb⟩ = why someone does something · ⟨by -ing⟩ = how (the method). */
+const LINES = [
+  ['Leo',  '[Hi/none], {[Grandma/noun]|rosa}! [Is/verb] [that/subject] {[a new phone/complement]|@📱}?'],
+  ['Rosa', '[Yes/none]! {[I/subject]|rosa} [bought/verb] [it/object] ⟨to talk⟩ [to/prep] {[you and your sister/object]|leo}. [But/conj] [it’s/subject] [so difficult/adj]! 😅'],
+  ['Leo',  '[Don’t worry/verb]. [It’s/subject] [easy/adj]. [You/subject] [can use/verb] [it/object] ⟨for making⟩ {[video calls/object]|@📹}, [too/adverb].'],
+  ['Rosa', '[Video calls/noun]? [How/wh] [do/aux] [I/subject] [start/verb] [one/object]?'],
+  ['Leo',  '[You/subject] [start/verb] [a call/object] ⟨by tapping⟩ [my name/object] [and then/conj] [this green button/object]. 👆'],
+  ['Rosa', '[Oh/none], [I see/none]. [And/conj] [what’s/wh] {[this little picture/subject]|@📷} [for/prep]?'],
+  ['Leo',  '[That’s/subject] [the camera app/complement]. [It’s/subject] ⟨for taking⟩ [photos/object].'],
+  ['Rosa', '[And/conj] {[this blue one/subject]|@💬}?'],
+  ['Leo',  '[That one’s/subject] ⟨for sending⟩ [text messages/object] [to your friends/prep].'],
+  ['Rosa', '[Hmm/none]. [The words/subject] [are/verb] [so small/adj]. {[I/subject]|rosa:😖} [can’t read/neg] [them/object]!'],
+  ['Leo',  '[No problem/none]. [You/subject] [can make/verb] [the words/object] [bigger/adj] ⟨by changing⟩ {[the settings/object]|@⚙️}. [Look/verb] — [like this/adverb].'],
+  ['Rosa', '[Much better/none]! [Thank you/none], [dear/none]. [Oh no/none] — [the battery/subject] [is/verb] [low/adj] [already/adverb]! 🪫'],
+  ['Leo',  '[You/subject] [can save/verb] [battery/object] ⟨by turning down⟩ {[the brightness/object]|@🔆}. [And/conj] [here’s/verb] {[your charger/subject]|@🔌}. [Charge/verb] [your phone/object] [every night/time].'],
+  ['Rosa', '[What/wh] [are/verb] {[these/subject]|@🎧} [for/prep]? [They/subject] [were/verb] [in the box/prep].'],
+  ['Leo',  '[Those/subject] [are/verb] [headphones/complement]. [They’re/subject] ⟨for listening⟩ [to music/prep] [or the radio/object]. 🎶'],
+  ['Rosa', '[Lovely/adj]! [Now/time], [my friend Carmen/subject] [uses/verb] [an app/object] ⟨to learn⟩ [Italian/object]. 🇮🇹 [Can/aux] {[I/subject]|rosa} [get/verb] [it/object], [too/adverb]?'],
+  ['Leo',  '[Sure/none]. [You/subject] [download/verb] [apps/object] ⟨by going⟩ [to the app store/prep]. [But first/conj], [you/subject] [need/verb] {[a password/object]|@🔒} ⟨to protect⟩ [your phone/object].'],
+  ['Rosa', '[Okay/none]. {[I’ll/subject]|rosa} [write/verb] [it/object] [on the back of the phone/prep]!'],
+  ['Leo',  '[No/none], [Grandma/noun]! 😂 [Never/adverb] [do/aux] [that/object]! [Okay/none], {[I/subject]|leo} [have to/verb] [go/verb] [now/time]. {[I’ll/subject]|leo:phone} [call/verb] [you/object] [tonight/time] ⟨to say⟩ [good night/object].'],
+  ['—', '🌙 That night…'],
+  ['Rosa', '[Leo/noun]! [It’s/subject] [me/complement]! {[I/subject]|rosa:happy} [answered/verb] [your call/object] ⟨by swiping⟩ [the green button/object]! 📹'],
+  ['Leo',  '[Well done/none], [Grandma/noun]! [You’re/subject] [a phone expert/complement] [now/time]! 🥳']
+];
+const conv = document.getElementById('conversation');
+LINES.forEach(([who, text]) => {
+  if (who === '—') { conv.insertAdjacentHTML('beforeend', '<div class="time-chip"><span class="setting-chip">' + text + '</span></div>'); return; }
+  const s = SPEAKERS[who], right = s.side === 'right';
+  conv.insertAdjacentHTML('beforeend',
+    '<div class="bubble-wrap' + (right ? ' right' : '') + '">' +
+      '<div class="avatar ' + s.av + '" style="' + avStyle(s) + '">' + s.avatar + '</div>' +
+      '<div class="bubble-col"><div class="bname' + (right ? ' right' : '') + '">' + who + '</div>' +
+      '<div class="bubble ' + (right ? 'right' : 'left') + '">' + fix(StickSentence.html(expand(text))) + '</div></div>' +
+    '</div>');
+});
+
+/* one question for each structure: why (to + verb) · how (by + -ing) · what for (for + -ing) */
+const CQ_ITEMS = [
+  { q: 'Why did Rosa buy a new phone?', opts: ['To learn Italian.', 'To talk to her grandchildren.', 'To take photos.'], correct: 1 },
+  { q: 'How can Rosa make the words on the screen bigger?', opts: ['By turning down the brightness.', 'By going to the app store.', 'By changing the settings.'], correct: 2 },
+  { q: 'What are the headphones for?', opts: ['For listening to music.', 'For making video calls.', 'For sending text messages.'], correct: 0 }
+];
+HouseComprehension.build({ pre: 'preQuestions', quiz: 'quiz', items: CQ_ITEMS });
+</script>
+<script>HouseGrammar.init();</script>
+</body>
+</html>

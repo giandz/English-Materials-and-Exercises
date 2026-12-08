@@ -963,6 +963,7 @@ window.DriveFull = function (cfg) {
     const head = T.queue[0];
     if (window.OUT_DEBUG) console.log('decideAt', JSON.stringify({ J: [J.r, J.c, J.din, J.ex, J.lots], head, car: carState() }));
     const lots = J.lots || [], want = d => J.ex.includes(d), wantTurn = d => want(d) || lots.includes(d);
+    if (T.go && head && head.kind === 'uturn') return 'U';         // a U-turn still to make: here (the indicator was lost, say)
     if (!T.go || !head || (head.kind !== 'straight' && head.kind !== 'turn')) { askHere(J); return true; }
     if (head.kind === 'straight') {
       if (!want(J.din)) { T.queue.shift(); leo('I can’t go straight here. ' + cornerLine(J)); stopHere(); return true; }
@@ -1020,7 +1021,7 @@ window.DriveFull = function (cfg) {
     if (act !== 'talk') return;
     T.memo = null; T.asked = '';
     const head = T.queue[0];
-    if (info.uturn) {
+    if (info.uturn || info.out === BACK[info.din]) {
       if (head && head.kind === 'uturn') T.queue.shift();
       else if (!A.exits(info.r, info.c).filter(e => e !== BACK[info.din]).length) leo('Oh, it’s a dead end! I’m turning around.');
       afterMove();
@@ -1053,7 +1054,11 @@ window.DriveFull = function (cfg) {
       if (head.wait && T.dest && !A.parkOptions().some(o => o.place.r === T.dest.r && o.place.c === T.dest.c)) { T.go = true; return; }
       T.queue.shift(); doPark(head.side); return;
     }
-    if (head.kind === 'uturn') { A.signal('U'); T.go = true; T.memo = null; return; }
+    if (head.kind === 'uturn') {
+      // done once the car faces the other way (however it turned round: a U-turn, a roundabout, a dead end)
+      if (!head.from) head.from = A.heading();
+      A.signal('U'); T.go = true; T.memo = null; return;
+    }
     if (head.kind === 'stop') { T.queue.shift(); T.go = false; T.awaiting = true; leo(pick(['OK, I’m stopping.', 'Stopping!']) + ' Which way now?'); return; }
     T.go = true; T.memo = null;
   }
@@ -1104,7 +1109,22 @@ window.DriveFull = function (cfg) {
     const moves = [], speech = [];
     steps.forEach(s => {
       if (s.kind === 'dest') {
-        const e = errands.talk.find(x => x.place === s.place);
+        const same = (a, b) => a && b && a.r === b.r && a.c === b.c;
+        const e = errands.talk.find(x => same(x.place, s.place) && !x.done), wasThere = errands.talk.find(x => same(x.place, s.place) && x.done);
+        const cur = T.dest, curOk = cur && errands.talk.some(x => same(x.place, cur) && !x.done);
+        const P = capital(the(s.place));
+        // already on the way to a place on the list: another place doesn't change it (a typo that looks like a place, say)
+        if (curOk && !same(s.place, cur)) {
+          speech.push(pick([P + '? I thought we were going to ' + the(cur) + '.', P + '? But we’re going to ' + the(cur) + ', right?', 'Hmm, ' + the(s.place) + '? I think we’re going to ' + the(cur) + '.']));
+          return;
+        }
+        // not a place on the list (or one we've been to): say so, and offer the next errand
+        if (!e) {
+          const nx = talkErrand();
+          speech.push(P + '? ' + (wasThere ? pick(['We went there already!', 'We were just there!']) : pick(['It’s not on our list.', 'We don’t need to go there today.', 'That isn’t one of our errands.'])) +
+            (nx ? ' ' + pick(['What about ' + the(nx.place) + '?', 'How about ' + the(nx.place) + '?', 'Let’s go to ' + the(nx.place) + '!']) : ''));
+          return;
+        }
         T.dest = s.place; T.phase = 'dirs'; T.near = false;
         speech.push(destLine(s.place, e));
       } else if (s.kind === 'straight' || s.kind === 'turn' || s.kind === 'uturn' || s.kind === 'park' || s.kind === 'stop') moves.push(s);
@@ -1282,42 +1302,87 @@ window.DriveFull = function (cfg) {
     return { g, feet };
   }
   const WALK_V = 9, INSIDE = 3.2, FADE = 0.35;
+  /* The way from the passenger door to the place and back: straight there if it can, or round the
+     front or the back of the car (whichever is shorter) — never through it. */
+  function walkAround(ps, L, W, door, goal) {
+    const hx = ps.hx, hy = ps.hy, loc = q => ({ a: (q.x - ps.x) * hx + (q.y - ps.y) * hy, b: -(q.x - ps.x) * hy + (q.y - ps.y) * hx });
+    const world = (a, b) => ({ x: ps.x + hx * a - hy * b, y: ps.y + hy * a + hx * b });
+    const ha = L / 2 + 0.6, hb = W / 2 + 0.6;                       // the car's body (and a little room)
+    // does the straight line p→q cross the car? (in the car's own frame: a box)
+    const hits = (p, q) => {
+      const P = loc(p), Q = loc(q);
+      let t0 = 0, t1 = 1;
+      const da = Q.a - P.a, db = Q.b - P.b;
+      for (const [d, lo, hi, v] of [[da, -ha, ha, P.a], [db, -hb, hb, P.b]]) {
+        if (Math.abs(d) < 1e-9) { if (v <= lo || v >= hi) return false; continue; }
+        let u0 = (lo - v) / d, u1 = (hi - v) / d;
+        if (u0 > u1) [u0, u1] = [u1, u0];
+        t0 = Math.max(t0, u0); t1 = Math.min(t1, u1);
+        if (t0 >= t1) return false;
+      }
+      return t1 - t0 > 1e-3;
+    };
+    const ca = L / 2 + 1.8, cb = W / 2 + 1.8;                       // the corners to walk round, a step off the car
+    const FR = world(ca, cb), BR = world(-ca, cb), FL = world(ca, -cb), BL = world(-ca, -cb);
+    const len = pts => pts.reduce((t, q, i) => i ? t + Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) : 0, 0);
+    const ok = pts => pts.every((q, i) => !i || !hits(pts[i - 1], q));
+    const ways = [[door, goal], [door, FR, goal], [door, BR, goal], [door, FR, FL, goal], [door, BR, BL, goal]].filter(ok);
+    return ways.length ? ways.sort((a, b) => len(a) - len(b))[0] : [door, goal];
+  }
+  // a point `d` along a path, and the way it faces there
+  function alongPath(pts, d) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d <= l || i === pts.length - 1) { const k = l ? Math.min(1, d / l) : 1; return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, ang: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI }; }
+      d -= l;
+    }
+    return { x: pts[0].x, y: pts[0].y, ang: 0 };
+  }
   function startVisit(place, back) {
     const ps = A.pose(); if (!ps) { back(); return; }
-    const W = (A.car && A.car.W) || 4, rx = -ps.hy, ry = ps.hx;                 // the car's right
+    const W = (A.car && A.car.W) || 4, L = (A.car && A.car.L) || 8, rx = -ps.hy, ry = ps.hx;   // the car's right
     const door = { x: ps.x + rx * (W / 2 + 1.4), y: ps.y + ry * (W / 2 + 1.4) };
     const pc = { x: place.c * CELL + CELL / 2, y: place.r * CELL + CELL / 2 };
     const dx = pc.x - door.x, dy = pc.y - door.y, d = Math.hypot(dx, dy) || 1;
     const walk = Math.max(0, d - 15);                                            // to the front of the building
-    const inside = { x: door.x + dx / d * walk, y: door.y + dy / d * walk };
+    let inside = { x: door.x + dx / d * walk, y: door.y + dy / d * walk };
+    let path = walkAround(ps, L, W, door, inside);
+    // round the car: aim at the building from the last corner instead
+    if (path.length > 2) {
+      const c = path[path.length - 2], ex = pc.x - c.x, ey = pc.y - c.y, e = Math.hypot(ex, ey) || 1, w2 = Math.max(0, e - 15);
+      inside = { x: c.x + ex / e * w2, y: c.y + ey / e * w2 };
+      path[path.length - 1] = inside;
+    }
+    const plen = path.reduce((t, q, i) => i ? t + Math.hypot(q.x - path[i - 1].x, q.y - path[i - 1].y) : 0, 0);
     const ped = makePed();
     svg.appendChild(ped.g);
-    const tw = walk / WALK_V;
+    if (A.passenger) A.passenger(false);                                        // (on a motorbike: off the back seat)
+    const tw = plen / WALK_V;
     // the timeline: out of the car · walk there · in · (inside) · out · walk back · into the car
     const T0 = FADE, T1 = T0 + tw, T2 = T1 + FADE, T3 = T2 + INSIDE, T4 = T3 + FADE, T5 = T4 + tw, T6 = T5 + FADE;
-    visit = { ped, door, inside, t0: performance.now(), T: [T0, T1, T2, T3, T4, T5, T6], back, ang: Math.atan2(dy, dx) * 180 / Math.PI };
+    visit = { ped, path, back_path: path.slice().reverse(), plen, door, inside, t0: performance.now(), T: [T0, T1, T2, T3, T4, T5, T6], back };
     A.timeScale = 0;
   }
   function runVisit() {
     if (!visit) return;
     const v = visit, t = (performance.now() - v.t0) / 1000, [T0, T1, T2, T3, T4, T5, T6] = v.T;
-    const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
-    let at, op = 1, ang = v.ang, moving = false;
-    if (t < T0) { at = v.door; op = t / FADE; }
-    else if (t < T1) { at = lerp(v.door, v.inside, (t - T0) / (T1 - T0 || 1)); moving = true; }
-    else if (t < T2) { at = v.inside; op = 1 - (t - T1) / FADE; }
-    else if (t < T3) { at = v.inside; op = 0; }
-    else if (t < T4) { at = v.inside; op = (t - T3) / FADE; ang += 180; }
-    else if (t < T5) { at = lerp(v.inside, v.door, (t - T4) / (T5 - T4 || 1)); ang += 180; moving = true; }
-    else if (t < T6) { at = v.door; op = 1 - (t - T5) / FADE; ang += 180; }
-    else { v.ped.g.remove(); visit = null; A.timeScale = 1; v.back(); return; }
+    const out = k => alongPath(v.path, v.plen * k), home = k => alongPath(v.back_path, v.plen * k);
+    let at, op = 1, moving = false;
+    if (t < T0) { at = out(0); op = t / FADE; }
+    else if (t < T1) { at = out((t - T0) / (T1 - T0 || 1)); moving = true; }
+    else if (t < T2) { at = out(1); op = 1 - (t - T1) / FADE; }
+    else if (t < T3) { at = out(1); op = 0; }
+    else if (t < T4) { at = home(0); op = (t - T3) / FADE; }
+    else if (t < T5) { at = home((t - T4) / (T5 - T4 || 1)); moving = true; }
+    else if (t < T6) { at = home(1); op = 1 - (t - T5) / FADE; }
+    else { v.ped.g.remove(); visit = null; A.timeScale = 1; if (A.passenger) A.passenger(true); v.back(); return; }
     const sw = moving ? Math.sin(t * 14) * 0.55 : 0;                                // the feet, stepping
     v.ped.feet[0].setAttribute('cx', sw.toFixed(2)); v.ped.feet[1].setAttribute('cx', (-sw).toFixed(2));
-    v.ped.g.setAttribute('transform', 'translate(' + at.x.toFixed(2) + ' ' + at.y.toFixed(2) + ') rotate(' + ang.toFixed(1) + ')');
+    v.ped.g.setAttribute('transform', 'translate(' + at.x.toFixed(2) + ' ' + at.y.toFixed(2) + ') rotate(' + at.ang.toFixed(1) + ')');
     v.ped.g.setAttribute('opacity', Math.max(0, Math.min(1, op)).toFixed(2));
     if (svg.lastChild !== v.ped.g) svg.appendChild(v.ped.g);                        // above the car
   }
-  function endVisit() { if (visit) { visit.ped.g.remove(); visit = null; } }
+  function endVisit() { if (visit) { visit.ped.g.remove(); visit = null; } if (A.passenger) A.passenger(true); }
 
   /* ═══════════════ the frame loop: Leo's feet on the pedals ═══════════════ */
   let lastPark = null;
@@ -1365,6 +1430,9 @@ window.DriveFull = function (cfg) {
     if (act === 'talk') {
       const v = A.car.v;
       if (T.waitOut && !A.aligning && A.parkMode == null) { T.waitOut = false; pump(); }
+      // a U-turn is done when the car faces back the way it came: never make it twice
+      const hq = T.queue[0];
+      if (hq && hq.kind === 'uturn' && hq.from && A.heading() === BACK[hq.from] && !A.aligning && !A.parkMode) { T.queue.shift(); if (A.car.signal === 'U') A.signal(null); pump(); }
       if (T.outAsk && !A.aligning && A.parkMode == null) {
         T.outAsk = false;
         if (!T.queue.length) { T.go = false; T.awaiting = true; leo(pick(['OK, we’re out.', 'Out of the space!', 'There we go.']) + ' ' + whichWay()); }
@@ -1560,7 +1628,7 @@ window.DriveFull = function (cfg) {
   window.addEventListener('hashchange', () => { const m = /city=(\d{6})/.exec(location.hash); if (m && Number(m[1]) !== seed && buildCity(Number(m[1]))) startAct(act); });
   startAct('talk');
   // for the tests
-  window.OutAndAbout = { get rightIdea() { return lastRight; }, route: (...a) => route(...a), nextStep: d => nextStep(d), TB, startVisit: (p, cb) => startVisit(p, cb || (() => {})), get visiting() { return !!visit; }, read, you, T, V, errands, get city() { return city; }, places: () => places, streets: () => streets, route, instruction, carState, startAct };
+  window.OutAndAbout = { walkAround: (...a) => walkAround(...a), get visitPath() { return visit && visit.path; }, get rightIdea() { return lastRight; }, route: (...a) => route(...a), nextStep: d => nextStep(d), TB, startVisit: (p, cb) => startVisit(p, cb || (() => {})), get visiting() { return !!visit; }, read, you, T, V, errands, get city() { return city; }, places: () => places, streets: () => streets, route, instruction, carState, startAct };
 })();
 
 </script>

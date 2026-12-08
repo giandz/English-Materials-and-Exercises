@@ -544,7 +544,7 @@
     if (p.signal !== car.signal) { car.signal = p.signal; renderSignals(); }
     const cut = trim(); rebuild(cut);
     car.lastPlan = { before, signal, cut, after: car.verts };       // kept, so a late indicator can still change it (redecide)
-    if (pilot.onDecide && Jh) { const L = lastV(); try { pilot.onDecide({ r: Jh.r, c: Jh.c, din: pdin, out: headingOf(Jh, L), uturn: !p.verts[p.verts.length - 2].cell, to: { r: L.r, c: L.c } }); } catch (e) { console.error(e); } }
+    if (pilot.onDecide && Jh) { const L = lastV(); try { pilot.onDecide({ r: Jh.r, c: Jh.c, din: pdin, out: headingOf(Jh, L), uturn: !p.verts[p.verts.length - 2].cell || headingOf(Jh, L) === BACK[pdin], to: { r: L.r, c: L.c } }); } catch (e) { console.error(e); } }
     return true;
   }
   // The car decides what to do at a square a little before it gets there (it
@@ -850,8 +850,8 @@
   function makeMotoTwoUp(color) {
     const g = makeMotoEl(color), riders = g.querySelectorAll('[data-rider]'), front = riders[0], frontHelmet = riders[riders.length - 1];
     // the passenger's shoulders tuck under the rider's back; their helmet, higher up, is seen whole on top
-    const shoulders = svgEl('ellipse', { cx: -2.55, cy: 0, rx: 1.0, ry: 1.5, fill: '#5d4037', 'data-rider': '1' });
-    const helmet = svgEl('circle', { cx: -2.2, cy: 0, r: 0.85, fill: '#fafafa', stroke: 'rgba(0,0,0,0.45)', 'stroke-width': 0.25, 'data-rider': '1' });
+    const shoulders = svgEl('ellipse', { cx: -2.55, cy: 0, rx: 1.0, ry: 1.5, fill: '#5d4037', 'data-rider': '1', 'data-passenger': '1' });
+    const helmet = svgEl('circle', { cx: -2.2, cy: 0, r: 0.85, fill: '#fafafa', stroke: 'rgba(0,0,0,0.45)', 'stroke-width': 0.25, 'data-rider': '1', 'data-passenger': '1' });
     g.insertBefore(shoulders, front);
     g.insertBefore(helmet, frontHelmet.nextSibling);
     return g;
@@ -938,6 +938,7 @@
     const nb = carBody();
     car.layer.replaceChild(nb, car.el);
     car.el = nb;
+    if (car.passengerOff) nb.querySelectorAll('[data-passenger]').forEach(e => { e.style.display = 'none'; });
     setTrailer();
     wayKey = '';
     if (car.sm) { drawCar(); drawWay(); }
@@ -2910,6 +2911,8 @@
         lock(on) { locked = !!on; if (locked) releaseAll(); },
         escapeStops(on) { escStops = !!on; },
         // a page's choice of vehicle (and colour) for this visit: not saved as the person's own choice
+        // the passenger (the one riding behind, on a motorbike) gets off and back on
+        passenger(on) { car.passengerOff = !on; if (car.layer) car.layer.querySelectorAll('[data-passenger]').forEach(e => { e.style.display = on ? '' : 'none'; }); },
         ride(kind, color) {
           if (!VEHICLES[kind]) return;
           const wasWalking = walking();
