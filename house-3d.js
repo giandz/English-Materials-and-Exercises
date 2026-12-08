@@ -806,6 +806,287 @@
     return null;
   }
 
+  /* ══ the three.js renderer (?h3d=three) ═══════════════════════════════════
+     three.module.js and three.core.js, next to this file, loaded only when asked for. One WebGL renderer for the
+     whole page (browsers allow only about 16 WebGL canvases): each picture is rendered into a corner of its canvas,
+     then copied onto the picture's own 2D canvas. The models become meshes once; each frame only the groups'
+     matrices, the lights' colours and a few changing things (cords, displays, steam) are updated.
+     Colours are worked out as the SVG and canvas renderers do (no colour management), so all three look alike. */
+  function makeThree(T, own) {
+    if (T.ColorManagement) T.ColorManagement.enabled = false;
+    var gl = new T.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
+    gl.outputColorSpace = T.LinearSRGBColorSpace;
+    gl.setPixelRatio(1);
+    gl.autoClear = false;
+    var canvas = gl.domElement, CW = 0, CH = 0;
+    var world3 = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, 1, 1000);
+    world3.add(camera);
+    world3.add(new T.AmbientLight(0xffffff, 0.5 * Math.PI));
+    var sun = new T.DirectionalLight(0xffffff, 0.55 * Math.PI), front = new T.DirectionalLight(0xffffff, 0.08 * Math.PI);
+    sun.position.set(LIGHT[0], LIGHT[1], LIGHT[2]); front.position.set(0, 0, 1);
+    [sun, front].forEach(function (l) { camera.add(l); camera.add(l.target); });   /* lights that turn with the camera */
+    var V3 = function (p) { return new T.Vector3(p[0], p[1], p[2]); };
+    var c01 = function (c) { return [c[0] / 255, c[1] / 255, c[2] / 255]; };
+
+    /* a soft round picture for glows and steam */
+    function gradTex(stops) {
+      var c = document.createElement('canvas'); c.width = c.height = 64;
+      var x = c.getContext('2d'); x.fillStyle = radial(x, 32, 32, 32, stops); x.fillRect(0, 0, 64, 64);
+      var t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace; return t;
+    }
+    var TEX = { steam: gradTex(GRAD.steam), glow: gradTex(GRAD.glow), white: gradTex(GRAD.white) };
+
+    /* polygons → triangles (a fan) and edges, into arrays */
+    function addPoly(B, pts, col, seamless) {
+      var c = c01(col), e = [c[0] * 0.62, c[1] * 0.62, c[2] * 0.62];
+      for (var i = 1; i < pts.length - 1; i++) [pts[0], pts[i], pts[i + 1]].forEach(function (p) { B.pos.push(p[0], p[1], p[2]); B.col.push(c[0], c[1], c[2]); });
+      if (seamless) return;
+      for (i = 0; i < pts.length; i++) { var a = pts[i], b = pts[(i + 1) % pts.length]; B.lpos.push(a[0], a[1], a[2], b[0], b[1], b[2]); B.lcol.push(e[0], e[1], e[2], e[0], e[1], e[2]); }
+    }
+    function geom(pos, col) {
+      var g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+      return g;
+    }
+    function faceMat(o) {
+      var m = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true,
+        polygonOffsetFactor: o.layer ? -o.layer : 1, polygonOffsetUnits: o.layer ? -4 * o.layer : 1 });
+      if (o.alpha != null) { m.transparent = true; m.opacity = o.alpha; m.depthWrite = false; }
+      return m;
+    }
+    function lineMat(o) {
+      var m = new T.LineBasicMaterial({ vertexColors: true });
+      if (o.alpha != null) { m.transparent = true; m.opacity = Math.min(1, o.alpha + 0.3); m.depthWrite = false; }
+      return m;
+    }
+    var HL = new T.LineBasicMaterial({ color: 0x000000 }), MASK0 = new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0, blending: T.NoBlending });
+    var MASKL0 = new T.LineBasicMaterial({ color: 0, transparent: true, opacity: 0, blending: T.NoBlending });
+    var MASK1 = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, blending: T.NoBlending });
+
+    /* a model's meshes, made once: one mesh (and its edges) for each group, part, key, see-through-ness and layer */
+    function rig(model) {
+      if (model._rig) return model._rig;
+      var root = new T.Group(), map = {}, list = [], dyn = [];
+      function bucket(o) {
+        var k = [o.group, o.part, o.key, o.alpha, o.layer].join('|');
+        if (!map[k]) { map[k] = Object.assign({ pos: [], col: [], lpos: [], lcol: [] }, o); list.push(map[k]); }
+        return map[k];
+      }
+      model._faces.forEach(function (f) {
+        if (f.tube) {
+          var t = f.tube;
+          if (t.startGroup || t.endGroup) { dyn.push(f); return; }
+          var B = bucket({ group: t.group || null, part: t.part || null, key: null, alpha: null, layer: 0 });
+          tubeFaces(t.pts, t.r).forEach(function (q) { addPoly(B, q, rgb(t.col)); });
+          return;
+        }
+        if (f.clipY != null || f.clipZ != null) { dyn.push(f); return; }
+        addPoly(bucket({ group: f.group, part: f.part, key: f.key != null ? f.key : null, alpha: f.alpha != null ? f.alpha : null, layer: f.on ? (f.layer || 1) : 0 }), f.pts, f.col, f.seamless);
+      });
+      list.forEach(function (B) {
+        B.mesh = new T.Mesh(geom(B.pos, B.col), faceMat(B)); B.mesh.matrixAutoUpdate = false; B.mat = B.mesh.material; root.add(B.mesh);
+        if (B.lpos.length) {
+          var lg = geom(B.lpos, B.lcol);
+          B.lines = new T.LineSegments(lg, lineMat(B)); B.lines.matrixAutoUpdate = false; B.lmat = B.lines.material; root.add(B.lines);
+          B.hl = new T.LineSegments(lg, HL); B.hl.matrixAutoUpdate = false; B.hl.layers.set(1); B.hl.visible = false; root.add(B.hl);   /* the marked part's outline */
+        }
+      });
+      /* pictures on screens */
+      var screens = (model.screens || []).map(function (s) {
+        var g = new T.BufferGeometry(), a = s.tl, b = add(s.tl, s.u), c = add(add(s.tl, s.u), s.v), d = add(s.tl, s.v);
+        g.setAttribute('position', new T.Float32BufferAttribute([].concat(a, b, c, a, c, d), 3));
+        g.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0], 2));
+        var m = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
+        var mesh = new T.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.visible = false; root.add(mesh);
+        return { s: s, mesh: mesh };
+      });
+      /* things rebuilt every frame: cords whose ends move, clipped shapes, the 7-segment displays */
+      var dynMesh = new T.Mesh(new T.BufferGeometry(), new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      var dynLines = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ vertexColors: true }));
+      var dispMesh = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
+      [dynMesh, dynLines, dispMesh].forEach(function (o) { o.frustumCulled = false; root.add(o); });
+      var sprites = [];
+      model._rig = { root: root, list: list, dyn: dyn, screens: screens, dynMesh: dynMesh, dynLines: dynLines, dispMesh: dispMesh, sprites: sprites };
+      return model._rig;
+    }
+
+    var tmp = new T.Matrix4(), tmp2 = new T.Matrix4(), tmp3 = new T.Matrix4(), axis = new T.Vector3();
+    function opsMatrix(ops) {
+      var M = new T.Matrix4();
+      ops.forEach(function (op) {
+        if (op.rot) {
+          var pv = op.rot.pivot || [0, 0, 0], k = AX[op.rot.ax] || norm(op.rot.ax);
+          axis.set(k[0], k[1], k[2]);
+          tmp.makeTranslation(-pv[0], -pv[1], -pv[2]); tmp2.makeRotationAxis(axis, op.deg * Math.PI / 180); tmp3.makeTranslation(pv[0], pv[1], pv[2]);
+          M.premultiply(tmp).premultiply(tmp2).premultiply(tmp3);
+        } else M.premultiply(tmp.makeTranslation(op.move[0], op.move[1], op.move[2]));
+      });
+      return M;
+    }
+    function setGeom(g, pos, col) {
+      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+    }
+    function sprite(R, i, tex) {
+      var s = R.sprites[i];
+      if (!s) { s = R.sprites[i] = new T.Sprite(new T.SpriteMaterial({ transparent: true, depthWrite: false })); R.root.add(s); }
+      if (s.material.map !== tex) { s.material.map = tex; s.material.needsUpdate = true; }
+      s.visible = true; return s;
+    }
+    var texOf = new Map();
+    function screenTex(img) {
+      var t = texOf.get(img);
+      if (!t) { t = new T.Texture(img); t.colorSpace = T.NoColorSpace; t.needsUpdate = true; texOf.set(img, t); }
+      return t;
+    }
+    var current = null;
+    function lum(c) { return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; }
+
+    /* → { canvas, x, y, w, h }: where the picture is on the shared canvas.
+       o.rainbow: the marked part's colour (a playing small picture); o.mask: draw only where the marked part shows */
+    function render(scene, cam, mark, now, w, h, o) {
+      o = o || {};
+      var k = DPR(), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
+      if (own ? (W !== CW || H !== CH) : (W > CW || H > CH)) { CW = own ? W : Math.max(CW, W); CH = own ? H : Math.max(CH, H); gl.setSize(CW, CH, false); }   /* own: the viewer's canvas, shown as it is */
+      var R = rig(scene.m);
+      if (current !== R.root) { if (current) world3.remove(current); world3.add(R.root); current = R.root; }
+      now = now || performance.now();
+      /* the camera, as Camera.toScreen has it: D from the target, `scale` px per unit there, panned in px */
+      var D = cam.D(), sc = cam.scale(), y = cam.yaw * Math.PI / 180, x = cam.pitch * Math.PI / 180;
+      var inv = function (c) { var a = [c[0], c[1] * Math.cos(x) + c[2] * Math.sin(x), -c[1] * Math.sin(x) + c[2] * Math.cos(x)]; return [a[0] * Math.cos(y) - a[2] * Math.sin(y), a[1], a[0] * Math.sin(y) + a[2] * Math.cos(y)]; };
+      var eye = add(cam.target, inv([0, 0, D])), up = inv([0, 1, 0]);
+      camera.fov = 2 * Math.atan(h / (2 * D * sc)) * 180 / Math.PI; camera.aspect = w / h;
+      camera.near = Math.max(0.01, D * 0.15); camera.far = D * 4;
+      camera.position.set(eye[0], eye[1], eye[2]); camera.up.set(up[0], up[1], up[2]); camera.lookAt(V3(cam.target));
+      var pan = function (dx, dy) { camera.setViewOffset(w, h, -cam.pan[0] + dx, -cam.pan[1] + dy, w, h); };
+      pan(0, 0);
+      camera.updateMatrixWorld();
+
+      var mats = {}, matOf = function (g) { if (!g) return null; if (!mats[g]) mats[g] = opsMatrix(scene.ops(g)); return mats[g]; };
+      var lits = {}, litOf = function (g) { if (!g) return null; if (!(g in lits)) lits[g] = scene.lit(g); return lits[g]; };
+      var pressed = scene.pressed(now), markLum = null;
+      R.list.forEach(function (B) {
+        var M = matOf(B.group), d = B.key != null ? pressed[B.key] || 0 : 0;
+        var mesh = B.mesh;
+        if (M) mesh.matrix.copy(M); else mesh.matrix.identity();
+        if (d) mesh.matrix.premultiply(tmp.makeTranslation(0, -0.3 * d, 0));
+        mesh.matrixWorldNeedsUpdate = true;
+        if (B.lines) { B.lines.matrix.copy(mesh.matrix); B.lines.matrixWorldNeedsUpdate = true; B.hl.matrix.copy(mesh.matrix); B.hl.matrixWorldNeedsUpdate = true; }
+        var L = litOf(B.group), on = mark && B.part === mark;
+        if (o.mask) { mesh.material = on ? MASK1 : MASK0; if (B.lines) B.lines.material = MASKL0; }
+        else {
+          mesh.material = B.mat; if (B.lines) B.lines.material = B.lmat;
+          var dim = (1 - (L ? L.lv : 0)) * (1 - 0.35 * d);
+          B.mat.color.setRGB(dim, dim, dim);
+          var e = L ? c01(L.col).map(function (v) { return v * L.lv; }) : [0, 0, 0];
+          if (on && o.rainbow) { var rc = c01(rgb(o.rainbow)); e = [e[0] + rc[0] * 0.5, e[1] + rc[1] * 0.5, e[2] + rc[2] * 0.5]; B.mat.color.multiplyScalar(0.5); }
+          B.mat.emissive.setRGB(e[0], e[1], e[2]);
+          if (on && markLum == null) { var cs = B.col, n = cs.length / 3, s = [0, 0, 0]; for (var i = 0; i < cs.length; i += 3) { s[0] += cs[i]; s[1] += cs[i + 1]; s[2] += cs[i + 2]; } markLum = lum(s.map(function (v) { return v / n * 255; })); }
+        }
+        if (B.hl) B.hl.visible = !!on;
+      });
+      /* the marked part's outline: black on light things, white on dark ones; the rainbow; white in the mask */
+      HL.color.set(o.mask ? 0xffffff : o.rainbow ? o.rainbow : markLum != null && markLum < 110 ? 0xffffff : 0x111111);
+      HL.transparent = !!o.mask; HL.blending = o.mask ? T.NoBlending : T.NormalBlending;
+
+      /* screens */
+      R.screens.forEach(function (S) {
+        var s = S.s, show = !o.mask && s.show(scene), lv = 1, img = null;
+        if (show && s.fade) { lv = 0; (scene.m.lights || []).forEach(function (l, i) { if (l.g === s.fade) lv = Math.max(lv, scene.lv[i]); }); }
+        if (show && lv > 0.02) img = TV.image(s.id(scene));
+        S.mesh.visible = !!img;
+        if (!img) return;
+        var tex = screenTex(img);
+        if (S.mesh.material.map !== tex) { S.mesh.material.map = tex; S.mesh.material.needsUpdate = true; }
+        S.mesh.material.opacity = lv;
+        var M = matOf(s.g); if (M) S.mesh.matrix.copy(M); else S.mesh.matrix.identity(); S.mesh.matrixWorldNeedsUpdate = true;
+      });
+
+      /* cords whose ends move, and clipped shapes */
+      var pos = [], col = [], lp = [], lc = [], B2 = { pos: pos, col: col, lpos: lp, lcol: lc };
+      R.dyn.forEach(function (f) {
+        if (f.tube) {
+          var t = f.tube, pts = t.pts.slice();
+          if (t.endGroup) pts[pts.length - 1] = scene.place(pts[pts.length - 1], scene.ops(t.endGroup));
+          if (t.startGroup) pts[0] = scene.place(pts[0], scene.ops(t.startGroup));
+          if (t.group) { var to = scene.ops(t.group); if (to.length) pts = pts.map(function (p) { return scene.place(p, to); }); }
+          tubeFaces(pts, t.r).forEach(function (q) { addPoly(B2, q, rgb(t.col)); });
+          return;
+        }
+        var ops = f.group ? scene.ops(f.group) : [], ps = ops.length ? f.pts.map(function (p) { return scene.place(p, ops); }) : f.pts;
+        if (f.clipY != null) ps = ps.map(function (p) { return p[1] < f.clipY ? [p[0], f.clipY, p[2]] : p; });
+        if (f.clipZ != null) ps = ps.map(function (p) { return p[2] < f.clipZ ? [p[0], p[1], f.clipZ] : p; });
+        addPoly(B2, ps, f.col, f.seamless);
+      });
+      setGeom(R.dynMesh.geometry, pos, col); setGeom(R.dynLines.geometry, lp, lc);
+      R.dynMesh.material = o.mask ? MASK0 : R.dynMesh.userData.mat || (R.dynMesh.userData.mat = R.dynMesh.material);
+      R.dynLines.visible = !o.mask;
+
+      /* the 7-segment displays */
+      var dp = [], dc = [];
+      if (!o.mask) (scene.m.displays || []).forEach(function (d, i) {
+        var lv = scene.dv[i];
+        if (lv < 0.01) return;
+        var ops = d.g ? scene.ops(d.g) : [], u = d.u || [1, 0, 0], v = d.v || [0, 1, 0], c = c01(mix(rgb(d.bg || '#000000'), rgb(d.col), lv));
+        var text = d.textFn ? d.textFn(scene) : scene.dtext[i];
+        var polys = d.font === 'pix' ? pixPolys(text, d.h) : d.font === 'seg16' ? seg16Polys(text, d.h, d.cells) : segPolys(text, d.h);
+        polys.forEach(function (poly) {
+          var pts = poly.map(function (q) { var p = add(add(d.at, mul(u, q[0])), mul(v, q[1])); return ops.length ? scene.place(p, ops) : p; });
+          for (var j = 1; j < pts.length - 1; j++) [pts[0], pts[j], pts[j + 1]].forEach(function (p) { dp.push(p[0], p[1], p[2]); dc.push(c[0], c[1], c[2]); });
+        });
+      });
+      setGeom(R.dispMesh.geometry, dp, dc);
+      R.dispMesh.material.side = T.DoubleSide;
+
+      /* glows and steam: soft round sprites */
+      R.sprites.forEach(function (s) { s.visible = false; });
+      var n = 0, toEye = function (p, by) { var e = sub(eye, p), l = Math.hypot(e[0], e[1], e[2]) || 1; return add(p, mul(e, by / l)); };
+      if (!o.mask) {
+        (scene.m.lights || []).forEach(function (l, i) {
+          var lv = scene.lv[i];
+          if (!l.glow || lv < 0.01) return;
+          var s = sprite(R, n++, l.glowCol === 'white' ? TEX.white : TEX.glow), r = (l.glowR || 9) * (0.6 + 0.4 * lv);
+          var p = toEye(scene.groupPoint(l.glow, l.g), l.glowBias == null ? 1 : l.glowBias);
+          s.position.set(p[0], p[1], p[2]); s.scale.set(2 * r, 2 * r, 1); s.material.opacity = Math.min(1, lv);
+        });
+        var right = inv([1, 0, 0]), upv = inv([0, 1, 0]);
+        (scene.puffs || []).forEach(function (q) {
+          var st = q.s, life = st.life || 1600, secs = Math.max(0, now - q.t0) / 1000, a = Math.min(1, secs * 1000 / life);
+          var sway = Math.sin(secs * 3 + q.seed * 6.28) * 0.7 * a;
+          var p = add(q.p, add(mul(st.rise || [0, 6, 0], secs * (1 - 0.35 * a)), [sway, 0, 0]));
+          var r0 = st.r0 || 0.8, r = r0 + ((st.r1 || 3.5) - r0) * Math.sqrt(a), op = (st.op || 0.75) * (1 - a) * Math.min(1, 0.25 + a * 6);
+          p = toEye(p, st.bias == null ? 2 : st.bias);
+          for (var j = 0; j < 3; j++) {
+            var an = q.seed * 6.28 + j * 2.09, rr = r * (0.65 + 0.12 * j), c = add(p, add(mul(right, Math.cos(an) * r * 0.45), mul(upv, -Math.sin(an) * r * 0.3)));
+            var s = sprite(R, n++, TEX.steam); s.position.set(c[0], c[1], c[2]); s.scale.set(2 * rr, 2 * rr, 1); s.material.opacity = Math.max(0, Math.min(1, op));
+          }
+        });
+      }
+
+      /* draw: the scene, then the marked part's outline 2 px wide (drawn again, a pixel off each way) */
+      gl.setViewport(0, 0, W, H); gl.setScissor(0, 0, W, H); gl.setScissorTest(true);
+      gl.setClearColor(0x000000, 0); gl.clear(true, true, true);
+      camera.layers.set(0); gl.render(world3, camera);
+      if (mark) {
+        camera.layers.set(1);
+        [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dxy) { pan(dxy[0] * 0.6, dxy[1] * 0.6); gl.render(world3, camera); });
+        camera.layers.set(0); pan(0, 0);
+      }
+      gl.setScissorTest(false);
+      return { canvas: canvas, x: 0, y: CH - H, w: W, h: H };
+    }
+    return { render: render, gl: gl };
+  }
+  /* the three.js renderer, once loaded (null until then, and when it could not load: the canvas renderer draws) */
+  var R3 = null, R3V = null;
+  var WANT3 = (function () {
+    try { return document.documentElement.getAttribute('data-h3d-render') === 'three' || /[?&]h3d=three\b/.test(location.search); } catch (e) { return false; }
+  })();
+  /* copy a three.js picture onto a 2D canvas */
+  function blit(ctx, r, w, h) { ctx.drawImage(r.canvas, r.x, r.y, r.w, r.h, 0, 0, w, h); }
+
   /* light from a lamp, finger taps and swipes */
   function drawFx(scene, cam, now) {
     var out = '', m = scene.m;
@@ -1282,6 +1563,7 @@
     var picker = host.querySelector('.h3d-picker'), stage = host.querySelector('.h3d-stage'), svg = stage.querySelector('svg');
     var label = stage.querySelector('.h3d-label'), partsRow = host.querySelector('.h3d-parts');
     var cv = stage.querySelector('canvas.h3d-cv'), drawn = [];
+    function list() { if (!drawn) drawn = buildList(scene, cam, current(), performance.now()); return drawn; }   /* what is drawn where (to point at a part) */
     var scene, cam, hover = null, pinned = null, raf = 0, redraw = 0;
     /* a new frame of a picture on a screen (the TV): draw again, once per frame at most */
     if (CANVAS) TV.onFrame(function () {
@@ -1322,7 +1604,14 @@
       var s = size(); cam.w = s[0]; cam.h = s[1];
       svg.setAttribute('viewBox', '0 0 ' + f1(s[0]) + ' ' + f1(s[1]));
       var now = performance.now(), mark = current();
-      if (CANVAS) {
+      if (CANVAS && R3V) {
+        drawn = null;   /* worked out when the pointer needs it */
+        /* the viewer has its own WebGL canvas, shown as it is (no copying); the small pictures share another one */
+        var gc = R3V.gl.domElement;
+        if (gc.parentNode !== stage) { gc.className = 'h3d-cv'; gc.setAttribute('aria-hidden', 'true'); stage.insertBefore(gc, svg); cv.style.display = 'none'; }
+        R3V.render(scene, cam, mark, now, s[0], s[1]);
+        svg.innerHTML = '<g>' + drawFx(scene, cam, now) + '</g>' + leader(mark);
+      } else if (CANVAS) {
         drawn = buildList(scene, cam, mark, now);
         paintList(fitCanvas(cv, s[0], s[1]), drawn);
         svg.innerHTML = '<g>' + drawFx(scene, cam, now) + '</g>' + leader(mark);   /* only the finger and the leader line stay SVG */
@@ -1391,7 +1680,7 @@
     /* ── pointer: orbit, pan, pinch, hover, tap ── */
     var ptrs = {}, start = null, moved = false;
     function partAt(x, y) {
-      if (CANVAS) { var r = svg.getBoundingClientRect(); return hitList(drawn, x - r.left, y - r.top); }
+      if (CANVAS) { var r = svg.getBoundingClientRect(); return hitList(list(), x - r.left, y - r.top); }
       var el = document.elementFromPoint(x, y); return el && el.closest && svg.contains(el) && el.getAttribute('data-part');
     }
     svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
@@ -1473,7 +1762,7 @@
     themeWatch(function () { if (scene) draw(); });
 
     load(o.start || ids[0]);
-    return VIEWERS[VIEWERS.push({ load: load, select: function (p) { pinned = p; labelFor = null; draw(); }, play: function (part, verb) {
+    return VIEWERS[VIEWERS.push({ _draw: function () { if (scene) draw(); }, load: load, select: function (p) { pinned = p; labelFor = null; draw(); }, play: function (part, verb) {
       var a = actionsOf(scene.m, part).filter(function (x) { return x.v === verb; })[0]; if (a) { scene.play(a); kick(); }
     }, view: function (v) { Object.assign(cam, v); draw(); }, scene: function () { return scene; },
       /* for tests: the part at a point on the page, and a point on the page where a part shows */
@@ -1481,11 +1770,12 @@
       pointOf: function (part) {
         var r = svg.getBoundingClientRect();
         if (!CANVAS) { var el = [].slice.call(svg.querySelectorAll('path[data-part="' + part + '"]')).pop(); if (!el) return null; var b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }
-        for (var i = drawn.length - 1; i >= 0; i--) {
-          var f = drawn[i];
+        var dl = list();
+        for (var i = dl.length - 1; i >= 0; i--) {
+          var f = dl[i];
           if (f.part !== part || !f.sp) continue;
           var c = [0, 0]; f.sp.forEach(function (q) { c[0] += q[0] / f.sp.length; c[1] += q[1] / f.sp.length; });
-          if (hitList(drawn, c[0], c[1]) === part) return [r.left + c[0], r.top + c[1]];
+          if (hitList(dl, c[0], c[1]) === part) return [r.left + c[0], r.top + c[1]];
         }
         return null;
       } }) - 1];
@@ -1575,12 +1865,14 @@
       el.appendChild(mini.cv);
       mini.ov = null;
     }
-    var list = buildList(mini.sc, cam, mini.mark, now, !!mini.mark), still = !mini.act;
-    paintList(fitCanvas(mini.cv, w, h), list, mini.mark && !still ? rainbowAt(performance.now()) : null);
+    var still = !mini.act, list = null;
+    if (R3) blit(fitCanvas(mini.cv, w, h), R3.render(mini.sc, cam, mini.mark, now, w, h, { rainbow: mini.mark && !still ? rainbowAt(performance.now()) : null }), w, h);
+    else { list = buildList(mini.sc, cam, mini.mark, now, !!mini.mark); paintList(fitCanvas(mini.cv, w, h), list, mini.mark && !still ? rainbowAt(performance.now()) : null); }
     paintFx(mini.cv.getContext('2d'), mini.sc, cam, now);
     if (!mini.mark || !still) { if (mini.ov) mini.ov.hidden = true; return; }
     maskCv = maskCv || document.createElement('canvas');
-    paintMask(fitCanvas(maskCv, w, h), list);
+    if (R3) blit(fitCanvas(maskCv, w, h), R3.render(mini.sc, cam, mini.mark, now, w, h, { mask: true }), w, h);
+    else paintMask(fitCanvas(maskCv, w, h), list);
     if (!mini.ov) {
       mini.ov = document.createElement('div'); mini.ov.className = 'h3d-markov'; mini.ov.setAttribute('aria-hidden', 'true');
       mini.ov.style.setProperty('--h3d-t', '-' + Math.round(performance.now() % 2400) + 'ms');
@@ -2891,5 +3183,16 @@
     withPower(m, powered([[10, 3, -14], [10, 1.2, -19], [2, 1.5, -23]], -4, -23));
   })();
 
-  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS };
+  /* ?h3d=three: load three.js from the jsDelivr CDN (a fixed version, so an update can never change the page), then
+     draw everything again with it. Another copy: <html data-h3d-three="https://…/three.module.min.js">.
+     If it cannot load (offline), the canvas renderer goes on drawing. */
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+  if (CANVAS && WANT3) {
+    import(document.documentElement.getAttribute('data-h3d-three') || THREE_URL).then(function (T) {
+      R3 = makeThree(T); R3V = makeThree(T, true);
+      VIEWERS.forEach(function (v) { v._draw(); });
+      minis.forEach(function (m) { if (m.el.isConnected) drawMini(m, performance.now()); });
+    }).catch(function (e) { if (global.console) console.warn('house-3d: three.js could not load; the canvas renderer draws instead.', e); });
+  }
+  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS, three: function () { return !!R3; } };
 })(window);
