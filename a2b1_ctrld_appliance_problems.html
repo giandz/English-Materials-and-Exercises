@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>keeps ~ing, won’t, needs to be ~ed, is missing — Practice</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+
+.flow-card .h3d-mini{ max-width:300px; margin:6px 0 4px; }
+.match-card .h3d-mini{ width:100%; min-width:120px; }
+#leftCol .match-card{ padding:4px; }
+.prob-forms{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 .6rem; }
+.prob-forms span{ font-size:.8rem; font-weight:600; padding:3px 10px; border-radius:999px; background:var(--surface-1); border:1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a2b1">A2/B1 · Pre-intermediate</span>
+  <h1>What’s wrong with it? — Practice</h1>
+  <p class="subtitle">Say what the problem is.</p>
+
+  <div class="sec-div">Practice 1 — Match the halves</div>
+  <p class="subtitle">Look at the appliance (watch it for a moment). Tap it, then tap the sentence.</p>
+  <div class="score-bar"><span>Matched: <strong id="mScore">0</strong> / <span id="mTotal">0</span></span><button id="mReset">↺ Reset</button></div>
+  <div class="match-grid">
+    <div><div class="match-col-label">Appliance</div><div class="match-col" id="leftCol"></div></div>
+    <div><div class="match-col-label">The problem</div><div class="match-col" id="rightCol"></div></div>
+  </div>
+  <div class="win-msg" id="mWin">🎉 All matched!</div>
+  <div class="feedback" id="mFeedback"></div>
+
+  <div class="sec-div">Practice 2 — Word order</div>
+  <p class="subtitle">Tap the words to build the sentence. Tap a word again to take it back, or drag to change the order.</p>
+  <button class="grammar-toggle-btn" id="grammarToggle">🎨 Show Grammar</button>
+  <div class="pos-legend"></div>
+  <div class="score-bar"><span>Correct: <strong id="woScore">0</strong> / <span id="woTotal">0</span></span></div>
+  <div id="woItems"></div>
+
+  <div class="sec-div">Practice 3 — Complete the sentences</div>
+  <p class="subtitle">Write the missing words. The bar turns green 🔴→🟢 when you are right.</p>
+  <div id="gfItems"></div>
+
+  <footer>Problems with appliances — Controlled practice (A2/B1)</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="house-3d.js"></script>
+<script>
+/* a small 3D picture of an appliance with a problem (house-3d.js) */
+const mini = (id, part, h) => '<span class="h3d-mini" data-model="' + id + '"' + (part ? ' data-part="' + part + '"' : '') + ' data-mark="off" data-height="' + (h || 120) + '"></span>';
+const HALVES = [
+  [mini('tv-dead'), 'It won’t turn on.'],
+  [mini('lamp-flicker'), 'It keeps flickering.'],
+  [mini('fridge-door'), 'The door won’t close.'],
+  [mini('kettle-leak'), 'It keeps leaking.'],
+  [mini('phone-crack'), 'The screen needs replacing.'],
+  [mini('microwave-knob', 'knob'), 'It’s missing a knob.'],
+  [mini('toaster-dirty'), 'It needs to be cleaned.'],
+  [mini('fan-cord', 'cord'), 'The power cord needs to be replaced.']
+];
+const WO_ITEMS = [
+  { context: '💻 Again and again…', text: 'My laptop / keeps / turning off.', pos: ['subject', 'verb', 'verb'] },
+  { context: '🚗 Every morning', text: 'The car / won’t / start / in the cold.', pos: ['subject', 'neg', 'verb', 'prep'] },
+  { context: '🚰 Drip, drip…', text: 'The kitchen tap / needs / to be / fixed.', pos: ['subject', 'verb', 'aux', 'part'] },
+  { context: '📺 The remote control', text: 'This remote / is / missing / two buttons.', pos: ['subject', 'aux', 'verb', 'object'] },
+  { context: '🔋 0%', text: 'My phone / needs / charging / again.', pos: ['subject', 'verb', 'verb', 'adverb'] },
+  { context: '🍽️ A question for the technician', text: 'Why / does / the dishwasher / keep / stopping?', pos: ['wh', 'aux', 'subject', 'verb', 'verb'] }
+];
+const GF_LABELS = { keeps: 'keep + -ing', wont: 'won’t', needs: 'needs', missing: 'be missing' };
+const GF_ITEMS = [
+  { category: 'keeps', direct: 'Again and again, all night.', template: 'The baby monitor {0} beeping all night.', hints: [{ accepted: ['keeps', 'kept'] }] },
+  { category: 'wont', direct: 'I tried five times, but no.', template: 'The car {0} start.', hints: [{ accepted: ['won’t', "won't", 'will not'] }] },
+  { category: 'needs', direct: 'The windows are very dirty. (two answers)', template: 'The windows need {0}.', hints: [{ accepted: ['cleaning', 'to be cleaned'] }] },
+  { category: 'needs', direct: 'The light bulb is broken. (change)', template: 'The light bulb needs to be {0}.', hints: [{ accepted: ['changed'] }] },
+  { category: 'missing', direct: 'Two buttons aren’t there.', template: 'The remote control {0} two buttons.', hints: [{ accepted: ['is missing', '’s missing', "'s missing"] }] },
+  { category: 'keeps', direct: 'jam — again and again', template: 'The printer keeps {0}.', hints: [{ accepted: ['jamming'] }] },
+  { category: 'wont', direct: 'The door is stuck.', template: 'The bathroom door {0} open.', hints: [{ accepted: ['won’t', "won't", 'will not'] }] },
+  { category: 'needs', direct: 'There’s a hole in my jacket. (repair — two answers)', template: 'My jacket needs {0}.', hints: [{ accepted: ['repairing', 'to be repaired'] }] },
+  { category: 'keeps', direct: 'turn off — again and again', template: 'My laptop keeps {0}.', hints: [{ accepted: ['turning off'] }] },
+  { category: 'missing', direct: 'The letter A isn’t on my keyboard!', template: 'My keyboard {0} the letter A.', hints: [{ accepted: ['is missing', '’s missing', "'s missing"] }] }
+];
+
+HouseMatching.build({
+  left: 'leftCol', right: 'rightCol', scoreEl: 'mScore', totalEl: 'mTotal', winEl: 'mWin', resetBtn: 'mReset', feedbackEl: 'mFeedback',
+  pairs: HALVES.map(([a, b], i) => ({ id: 'h' + i, left: a, right: b }))
+});
+HouseWordOrder.build({ container: 'woItems', items: WO_ITEMS, scoreEl: 'woScore', totalEl: 'woTotal' });
+HouseGapFill.build({ container: 'gfItems', items: GF_ITEMS, labels: GF_LABELS });
+</script>
+<script>HouseGrammar.init();</script>
+</body>
+</html>

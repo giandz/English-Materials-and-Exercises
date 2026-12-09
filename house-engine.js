@@ -2183,6 +2183,7 @@ ${pastelCSS()}
     //   bx.fm   materials per world side ({ xm, xp, ym, yp }) — wall finishes
     //   bx.deco a decoration for the long visible face
     //   bx.cyl  draw as a round column instead of a box
+    const NO_HIDE = {};
     function boxSVG(bx) {
       if (bx.plant) return plantSVG(bx);
       if (bx.cyl === 'mat') return cylMatSVG(bx);
@@ -2194,9 +2195,10 @@ ${pastelCSS()}
         const mb = (bx.fm && bx.fm[sb]) || bx.m, ma = (bx.fm && bx.fm[sa]) || bx.m;
         const flQ = [[a0, b1, z0], [a1, b1, z0], [a1, b1, z1], [a0, b1, z1]], frQ = [[a1, b0, z0], [a1, b1, z0], [a1, b1, z1], [a1, b0, z1]];
         const ptFl = (u, z) => P(a0 + u * (a1 - a0), b1, z), ptFr = (u, z) => P(a1, b0 + u * (b1 - b0), z);
-        s += holed(`<polygon class="m-${mb} fl" points="${pts(flQ)}"/>` + textureSVG(mb, bx, sb), flQ, a1 - a0, ptFl, bx);
+        const hid = bx.hide || NO_HIDE;   // world sides that touch a solid neighbour of the same size: never seen
+        if (!hid[sb]) s += holed(`<polygon class="m-${mb} fl" points="${pts(flQ)}"/>` + textureSVG(mb, bx, sb), flQ, a1 - a0, ptFl, bx);
         if (bx.deco && a1 - a0 > 0.3) s += decoSVG(bx.deco, { len: a1 - a0, pt: (u, z) => { const [x, y] = P(a0 + u * (a1 - a0), b1, z); return x.toFixed(2) + ' ' + y.toFixed(2); } }, bx);
-        s += holed(`<polygon class="m-${ma} fr" points="${pts(frQ)}"/>` + textureSVG(ma, bx, sa), frQ, b1 - b0, ptFr, bx);
+        if (!hid[sa]) s += holed(`<polygon class="m-${ma} fr" points="${pts(frQ)}"/>` + textureSVG(ma, bx, sa), frQ, b1 - b0, ptFr, bx);
         if (bx.deco && b1 - b0 > 0.3) s += decoSVG(bx.deco, { len: b1 - b0, pt: (u, z) => { const [x, y] = P(a1, b0 + u * (b1 - b0), z); return x.toFixed(2) + ' ' + y.toFixed(2); } }, bx);
         // front-only decorations (a screen, a microwave door, cabinet doors): only on the face that
         // is the front, and turned so the viewer's left is the front's left
@@ -2359,10 +2361,35 @@ ${pastelCSS()}
         if (base === 'lattice') return [box(fp, 0.04, 0.1, 'latt'), box(thinAcross(fp, o, 0.02), 0.1, FH - 0.06, 'none', { deco: 'lattice' }), box(fp, FH - 0.06, FH, 'latt')];
         return [box(thinAcross(fp, o, 0.01), 0.03, FH - 0.05, 'mesh', { deco: 'chain' }), box(thinAcross(fp, o, 0.05), FH - 0.05, FH, 'metal')];
       };
+      /* Hidden faces: a wall piece's ends touch the corner posts, and a post's sides touch the walls
+         it joins. Where the touching piece is as big as the face (a post at least as tall as the
+         wall; a plain wall at least as tall as the post), that face is inside the wall and is never
+         seen, so it isn't drawn (bx.hide). Only plain pieces: a ghost or an erase preview is
+         see-through, so all its faces stay. */
+      const posts = postList(st);
+      const solidPost = (x, y) => posts.get(x + ',' + y) === 'solid' && !posts.fenceOnly.has(x + ',' + y);
+      const hideEnds = (e, fp, boxes) => {
+        const [[x0, y0], [x1, y1]] = edgeEnds(e.o, e.r, e.c), lo = solidPost(x0, y0), hi = solidPost(x1, y1);
+        if (!lo && !hi) return;
+        const [k0, k1, s0, s1] = e.o === 'h' ? ['x0', 'x1', 'xm', 'xp'] : ['y0', 'y1', 'ym', 'yp'];
+        boxes.forEach(b => {
+          if (lo && Math.abs(b[k0] - fp[k0]) < 1e-6) b.hide = { ...(b.hide || {}), [s0]: 1 };
+          if (hi && Math.abs(b[k1] - fp[k1]) < 1e-6) b.hide = { ...(b.hide || {}), [s1]: 1 };
+        });
+      };
       const add = (k, v, cls) => {
         const H = edgeH(k);
         const e = parseKey(k), fp = segFootprint(e.o, e.r, e.c, st, v.type === 'fence');
         const fm = sidesFm(e.o, v);
+        if (!cls && v.type !== 'fence') {   // the pieces put in the wall's own footprint below get their hidden ends
+          const n0 = items.length;
+          add2(k, v, cls, H, e, fp, fm);
+          for (let i = n0; i < items.length; i++) if (items[i].fp === fp) hideEnds(e, fp, items[i].boxes);
+          return;
+        }
+        add2(k, v, cls, H, e, fp, fm);
+      };
+      const add2 = (k, v, cls, H, e, fp, fm) => {
         if (v.type === 'wall') {
           items.push({ fp, cls, src: k, boxes: [box(fp, 0, H, 'wall', { fm })] });
         } else if (v.type === 'fence') {
@@ -2417,7 +2444,6 @@ ${pastelCSS()}
       // Corner posts take the finish of the walls they join, face by face,
       // so a brick corner stays brick all the way round.
       const edgeAt = k => st.edges.get(k) || (st.gone && st.gone.get(k)) || null;
-      const posts = postList(st);
       posts.forEach((kind, pk) => {
         const [x, y] = pk.split(',').map(Number);
         const fence = posts.fenceOnly.has(pk), hw = (fence ? FPOST : T) / 2;
@@ -2436,7 +2462,16 @@ ${pastelCSS()}
         const hh = wallish(edgeAt(key('h', y, x))) || wallish(edgeAt(key('h', y, x - 1)));
         const vv = wallish(edgeAt(key('v', y, x))) || wallish(edgeAt(key('v', y - 1, x)));
         const fm = { ...(hh ? sidesFm('h', hh) : {}), ...(vv ? sidesFm('v', vv) : {}) };
-        items.push({ fp, cls: pcls, boxes: [box(fp, 0, vertexH(x, y), 'post', { fm })] });
+        const pb = box(fp, 0, vertexH(x, y), 'post', { fm });
+        if (!pcls) {   // a side against a plain wall at least as tall as the post is inside the wall
+          const hide = {};
+          [['xp', key('h', y, x)], ['xm', key('h', y, x - 1)], ['yp', key('v', y, x)], ['ym', key('v', y - 1, x)]].forEach(([sd, k]) => {
+            const v = st.edges.get(k);
+            if (v && v.type === 'wall' && !(st.ghost && st.ghost.has(k)) && edgeH(k) >= vertexH(x, y) - 1e-6) hide[sd] = 1;
+          });
+          pb.hide = hide;
+        }
+        items.push({ fp, cls: pcls, boxes: [pb] });
       });
       (st.columns || []).forEach(({ k, cls }) => {
         const fp = colFootprint(k), round = (st.colStyles && st.colStyles.get(k)) === 'round';
@@ -2835,8 +2870,37 @@ ${pastelCSS()}
                 storey below or on this storey, minus stair holes; squares on
                 the outside edge reach out half a wall so the slab caps the
                 walls underneath. L = MAX_LEVEL + 1 is the roof. */
+    /* Floor slabs are one box per square, so most of their sides touch the next square's side and
+       can never be seen: each square's box lists those sides (hide) and they aren't drawn. Only
+       squares whose neighbour is as tall (same bottom, top at least as high) and plain (no ghost or
+       erase class) count. */
+    function hideSides(grid, r, c) {
+      const me = grid.get(r + ',' + c); if (!me || me.cls) return null;
+      const h = {};
+      [['xp', 0, 1], ['xm', 0, -1], ['yp', 1, 0], ['ym', -1, 0]].forEach(([sd, dr, dc]) => {
+        const n = grid.get((r + dr) + ',' + (c + dc));
+        if (n && !n.cls && n.z0 <= me.z0 + 1e-6 && n.z1 >= me.z1 - 1e-6) h[sd] = 1;
+      });
+      return h;
+    }
+    /* The planks and tile joints of the floors (fwood, ftile…) are drawn in world metres, so the
+       piece of one square joins up with the next. Drawn square by square that was a path per
+       square; instead slabItems keeps them aside (items.floorPat) and drawSlabs draws them after the
+       slabs as one path per finish. Nothing in a floor's slabs comes in front of its tops, so the
+       order doesn't change. */
+    function drawSlabs(out, items) {
+      drawItems(out, items);
+      const by = new Map();
+      (items.floorPat || []).forEach(bx => {
+        const m = /^<path class="([^"]+)" d="([^"]*)"\/>$/.exec(floorPatternSVG(bx.tpm, bx));
+        if (m) by.set(m[1], (by.get(m[1]) || '') + m[2]);
+      });
+      by.forEach((d, cls) => out.push(`<path class="${cls}" d="${d}"/>`));
+    }
     function slabItems(L, rm) {
       const items = [];
+      items.floorPat = [];
+      const grid = new Map();   // "r,c" → { z0, z1, cls } of each square's box, for the hidden sides
       const inRoomL = (rm[L] || EMPTY_ROOMS).inRoom;
       const fencedL = (rm[L] || EMPTY_ROOMS).fenced.inRoom;
       if (L <= 0) {
@@ -2851,15 +2915,21 @@ ${pastelCSS()}
           if (holes.has(r + ',' + c)) continue;
           const fp = { x0: c, x1: c + 1, y0: r, y1: r + 1 }, pc = poolCls.get(r + ',' + c);
           if (pc !== undefined) {
-            items.push({ fp, cls: pc, boxes: [{ ...fp, z0, z1: z1 - 0.15, m: 'pooltile', mt: 'water', tp: 'water' }] });
+            const bx = { ...fp, z0, z1: z1 - 0.15, m: 'pooltile', mt: 'water', tp: 'water' };
+            grid.set(r + ',' + c, { z0: bx.z0, z1: bx.z1, cls: pc, bx });
+            items.push({ fp, cls: pc, boxes: [bx] });
             continue;
           }
           const fm = inRoomL(r, c) ? FLOOR_MAT[floorStyleAt(L, r, c)] : null;
           const nearPool = L === 0 && solid.size && [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].some(([dr, dc]) => isPool(r + dr, c + dc));
           const top = fm || (nearPool ? 'coping' : (L === 0 && fencedL(r, c)) ? 'grass' : 'lot');
           const sides = nearPool ? { xm: isPool(r, c - 1) ? 'pooltile' : null, xp: isPool(r, c + 1) ? 'pooltile' : null, ym: isPool(r - 1, c) ? 'pooltile' : null, yp: isPool(r + 1, c) ? 'pooltile' : null } : null;
-          items.push({ fp, cls: '', boxes: [{ ...fp, z0, z1, m: 'earth', mt: top, tp: fm, fm: sides }] });
+          const bx = { ...fp, z0, z1, m: 'earth', mt: top, fm: sides };
+          if (fm) { bx.tpm = fm; items.floorPat.push(bx); }
+          grid.set(r + ',' + c, { z0, z1, cls: '', bx });
+          items.push({ fp, cls: '', boxes: [bx] });
         }
+        grid.forEach((g, k) => { const [r, c] = k.split(',').map(Number), h = hideSides(grid, r, c); if (h) g.bx.hide = h; });
         if (L === 0 && holes.size) items.push(...rimStrips(L, (r, c) => r >= 0 && r < state.ROWS && c >= 0 && c < state.COLS && !holes.has(r + ',' + c), holes, z0, z1, 'earth', 'lot'));
         return items;
       }
@@ -2875,8 +2945,12 @@ ${pastelCSS()}
           y0: r - (has(r - 1, c) ? 0 : T / 2), y1: r + 1 + (has(r + 1, c) ? 0 : T / 2)
         };
         const fm = inRoomL(r, c) ? FLOOR_MAT[floorStyleAt(L, r, c)] : null;
-        items.push({ fp, cls: '', boxes: [{ ...fp, z0, z1, m: 'conc', mt: fm || (fencedL(r, c) ? 'deck' : 'conc'), tp: fm }] });
+        const bx = { ...fp, z0, z1, m: 'conc', mt: fm || (fencedL(r, c) ? 'deck' : 'conc') };
+        if (fm) { bx.tpm = fm; items.floorPat.push(bx); }
+        grid.set(r + ',' + c, { z0, z1, cls: '', bx });
+        items.push({ fp, cls: '', boxes: [bx] });
       }
+      grid.forEach((g, k) => { const [r, c] = k.split(',').map(Number), h = hideSides(grid, r, c); if (h) g.bx.hide = h; });
       if (holes.size) items.push(...rimStrips(L, has, holes, z0, z1, 'conc', 'conc'));
       return items;
     }
@@ -2982,24 +3056,24 @@ ${pastelCSS()}
         // earth block below (added a few lines down) — so its own walls, furniture and stairs would
         // never actually show; skip building them rather than computing and discarding that work
         if (L === -1 && state.level !== -1) {
-          drawItems(out, slabItems(-1, rmBy));
+          drawSlabs(out, slabItems(-1, rmBy));
           out.push(`<path class="lot-line" d="${gridPath(baseZ(-1), (r, c) => rmBy[-1].inRoom(r, c))}"/>`);
           return;
         }
         if (L === -1) {
-          drawItems(out, slabItems(-1, rmBy));
+          drawSlabs(out, slabItems(-1, rmBy));
           out.push(`<path class="lot-line" d="${gridPath(baseZ(-1), (r, c) => rmBy[-1].inRoom(r, c))}"/>`);
         } else if (L === 0) {
           if (bUsed) {
             // the earth around the basement: just its two outer sides
             out.push(boxSVG({ x0: 0, x1: state.COLS, y0: 0, y1: state.ROWS, z0: -LEVEL_H - SLAB, z1: -FLOOR_T, m: 'earth', sidesOnly: true }));
           }
-          drawItems(out, slabItems(0, rmBy));
+          drawSlabs(out, slabItems(0, rmBy));
           const holes = holeSquares(0);
           const ps0 = poolSquares();
           out.push(`<path class="lot-line" d="${gridPath(0, (r, c) => rmBy[0].inRoom(r, c) || rmBy[0].fenced.inRoom(r, c) || holes.has(r + ',' + c) || ps0.has(r + ',' + c))}"/>`);
         } else {
-          if (state.showSlabs) drawItems(out, slabItems(L, rmBy));
+          if (state.showSlabs) drawSlabs(out, slabItems(L, rmBy));
           if (L === state.level) {
             const z = baseZ(L);
             out.push(`<polygon class="air-edge" points="${lotOutline(z)}"/>`);
@@ -3017,7 +3091,7 @@ ${pastelCSS()}
         if (drawn.includes(L - 1)) items.push(...roofItems(stBy[L - 1], L - 1));
         drawItems(out, items);
       });
-      if (state.showCeiling && !state.wallsDown && !state.cutout) drawItems(out, slabItems(state.level + 1, rmBy));
+      if (state.showCeiling && !state.wallsDown && !state.cutout) drawSlabs(out, slabItems(state.level + 1, rmBy));
       drawItems(out, roofItems(stBy[state.level], state.level));
       // mouse target
       if (state.hover && !state.drag) {
@@ -4124,6 +4198,7 @@ ${pastelCSS()}
       stage.innerHTML = pictureSvg(view.house, { level: view.level, rot: view.rot, walls: view.walls, roofs: view.roofs, labels, box: view.vb, alt: o.alt });
       const svg = stage.firstElementChild;
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      HouseGL.apply(svg);
       stage.setAttribute('aria-label', (o.alt || 'A house') + ' — ' + floorName(view.level));
       host.querySelector('.hv-floor .hv-read').textContent = floorName(view.level);
       const i = view.levels.indexOf(view.level);
@@ -4224,6 +4299,353 @@ ${pastelCSS()}
     set(o.house, {});
     return { set, get level() { return view.level; }, setLevel(L) { if (view.levels.includes(L)) { view.level = L; draw(); } } };
   }
+
+
+  /* ══ THE THREE.JS RENDERER (the default) ════════════════════════════════════
+     The house is still built as SVG, as before: renderIso's markup, the people put into it by
+     house-character-3d.js, the hit testing (through getScreenCTM) and the overlays all stay as
+     they are. HouseGL.apply(svg) then hands the plain parts of the drawing to three.js: every run
+     of drawables, one after another in the painter's order, that are nothing but flat polygons
+     (walls, floors, furniture boxes) is drawn by WebGL into one canvas, which takes the run's
+     place in the drawing (in a <foreignObject>). Anything else — a person, a texture, a window cut
+     into a wall, a round thing, a roof, something selected or faded — stays SVG, between the
+     canvases, so the order is exactly the SVG's own and a wall in front of someone still hides them.
+     Colours are read from the drawing's own CSS (so themes and custom finishes come through) and
+     drawn with colour management off, so they match. A thousand-odd polygons become a few canvases.
+
+     three.js comes from the jsDelivr CDN at a pinned version, on the first apply().
+       <html data-house-render="svg">  or  ?house=svg   never use it (the SVG as before)
+       <html data-house-three="url">                     load three.js from somewhere else
+     Offline, without WebGL, or if the WebGL context is lost, the drawing simply stays SVG.
+
+       HouseGL.apply(svg)     after the SVG has been put in the page (and again after each redraw)
+       HouseGL.restore(svg)   back to plain SVG
+       HouseGL.enabled()      → true once three.js is drawing
+     The canvases follow the viewBox (zoom and pan) and the page's size, and are drawn again at the
+     new resolution; a theme change puts the SVG back and hands it over again. */
+  const HouseGL = (() => {
+    const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+    const SVGNS = 'http://www.w3.org/2000/svg', XHTML = 'http://www.w3.org/1999/xhtml';
+    const doc = global.document, root = doc && doc.documentElement;
+    const WANT = !!root && !(root.getAttribute('data-house-render') === 'svg' || /[?&]house=svg\b/.test(global.location ? global.location.search : ''));
+    const MIN_POLYS = (root && root.getAttribute("data-house-min")) ? +root.getAttribute("data-house-min") : 24;             // a shorter run of plain polygons stays SVG: not worth a canvas
+    const MAX_SIDE = 4096, MAX_AREA = 16e6;
+    let T = null, R = null, scene3 = null, cam = null, loading = null, dead = !WANT, BITMAP = false;
+    const pending = new Set(), live = new Set(), watched = new WeakSet();
+
+    function load() {
+      if (dead || loading) return;
+      const url = root.getAttribute('data-house-three') || THREE_URL;
+      loading = import(url).then(mod => {
+        T = mod;
+        T.ColorManagement.enabled = false;
+        /* Where the browser can, three.js draws into an OffscreenCanvas and each finished picture is
+           handed to its canvas as an ImageBitmap (a 'bitmaprenderer' canvas): no copying back from
+           the graphics card. Elsewhere it draws into a canvas that is copied with drawImage, which
+           makes the card stop and send the pixels back. */
+        BITMAP = typeof global.OffscreenCanvas === 'function' && 'transferToImageBitmap' in global.OffscreenCanvas.prototype;
+        const canvas = BITMAP ? new global.OffscreenCanvas(1, 1) : doc.createElement('canvas');
+        R = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: !BITMAP });
+        R.setPixelRatio(1);
+        R.outputColorSpace = T.LinearSRGBColorSpace;
+        R.setClearColor(0x000000, 0);
+        R.autoClear = false;
+        scene3 = new T.Scene();
+        cam = new T.OrthographicCamera(-1, 1, 1, -1, -10, 10);
+        canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); giveUp('the WebGL context was lost'); });
+        const todo = Array.from(pending); pending.clear();
+        todo.forEach(svg => { if (svg.isConnected) apply(svg); });
+      }).catch(err => giveUp(err && err.message || err));
+    }
+    function giveUp(why) {
+      if (dead) return;
+      dead = true; R = null;
+      if (global.console) console.warn('HouseGL: three.js is not drawing the house (' + why + '); it stays SVG.');
+      Array.from(live).forEach(seg => restoreSeg(seg));
+      pending.clear();
+    }
+
+    /* ── reading the drawing ── */
+    function colour(v) {   // → [r, g, b, a] (0–1), null for none, false for anything else (a pattern, a gradient)
+      if (!v || v === 'none' || v === 'transparent') return null;
+      const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(v);
+      if (!m) return false;
+      let a = m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4];
+      return [m[1] / 255, m[2] / 255, m[3] / 255, a];
+    }
+    const plainStyle = cs => cs.filter === 'none' && (cs.mask === 'none' || !cs.mask) && (cs.clipPath === 'none' || !cs.clipPath) && cs.transform === 'none';
+    function polyOf(p, out) {   // false: not something WebGL can draw the same
+      if (p.getAttribute('transform') || p.hasAttribute('clip-path') || p.hasAttribute('mask') || p.hasAttribute('filter')) return false;
+      const cs = getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility !== 'visible') return true;
+      if (!plainStyle(cs) || (cs.strokeDasharray && cs.strokeDasharray !== 'none')) return false;
+      const fill = colour(cs.fill), stroke = colour(cs.stroke);
+      if (fill === false || stroke === false) return false;
+      const op = +cs.opacity, sw = parseFloat(cs.strokeWidth) || 0;
+      let subs;   // [{ pts, closed }]
+      if (p.tagName === 'polygon') {
+        const pts = [], L = p.points;
+        for (let i = 0; i < L.numberOfItems; i++) { const q = L.getItem(i); pts.push([q.x, q.y]); }
+        subs = [{ pts, closed: true }];
+      } else if (!(subs = straightPath(p.getAttribute('d') || ''))) return false;   // a curve: SVG
+      if (fill) fill[3] *= +cs.fillOpacity * op;
+      if (stroke) stroke[3] *= +cs.strokeOpacity * op;
+      const f = fill && fill[3] > 0.002 ? fill : null, st = stroke && sw > 0 && stroke[3] > 0.002 ? stroke : null;
+      const cap = cs.strokeLinecap || 'butt', round = (cs.strokeLinejoin || 'miter') === 'round';
+      subs.forEach(sp => { if (sp.pts.length >= 2) out.push({ pts: sp.pts, closed: sp.closed, fill: f, stroke: st, sw, cap, round }); });
+      return true;
+    }
+    /* path data made only of straight lines (M L H V Z, either case) → subpaths, or null */
+    function straightPath(d) {
+      const t = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+      if (!t) return [];
+      const subs = []; let cur = null, x = 0, y = 0, sx = 0, sy = 0, cmd = '', i = 0;
+      const num = () => +t[i++];
+      while (i < t.length) {
+        if (/[a-zA-Z]/.test(t[i])) cmd = t[i++];
+        const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase();
+        if (C === 'M') { x = num() + (rel ? x : 0); y = num() + (rel ? y : 0); sx = x; sy = y; cur = { pts: [[x, y]], closed: false }; subs.push(cur); cmd = rel ? 'l' : 'L'; }
+        else if (C === 'L') { x = num() + (rel ? x : 0); y = num() + (rel ? y : 0); cur.pts.push([x, y]); }
+        else if (C === 'H') { x = num() + (rel ? x : 0); cur.pts.push([x, y]); }
+        else if (C === 'V') { y = num() + (rel ? y : 0); cur.pts.push([x, y]); }
+        else if (C === 'Z') { if (cur) cur.closed = true; x = sx; y = sy; cur = null; }
+        else return null;
+        if (!cur && C !== 'Z' && i < t.length && !/[a-zA-Z]/.test(t[i])) return null;
+      }
+      return subs;
+    }
+    /* what each drawable turned out to be, by its markup: a redraw while dragging repeats most of
+       them, so only the new ones have their styles read (forgotten on a theme change) */
+    const known = new Map();
+    function drawable(el, ctx) {
+      const key = ctx + '|' + el.outerHTML;
+      if (known.has(key)) return known.get(key);
+      const v = readDrawable(el);
+      if (known.size > 30000) known.clear();
+      known.set(key, v);
+      return v;
+    }
+    function readDrawable(el) {   // → the polygons of a plain drawable, or null
+      const out = [];
+      if (el.tagName === 'polygon' || el.tagName === 'path') return polyOf(el, out) ? out : null;
+      if (el.tagName !== 'g' || !el.classList.contains('it') || el.getAttribute('transform')) return null;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none') return out;
+      if (!plainStyle(cs) || +cs.opacity < 1) return null;   // selected (a glow), faded, clipped: SVG
+      for (const k of el.children) if ((k.tagName !== 'polygon' && k.tagName !== 'path') || !polyOf(k, out)) return null;
+      return out;
+    }
+
+    /* ── building the triangles: fills, then outlines as strips with round corners ── */
+    function geometry(polys) {
+      const P = [], C = [];
+      const tri = (a, b, c, col) => { P.push(a[0], a[1], 0, b[0], b[1], 0, c[0], c[1], 0); for (let k = 0; k < 3; k++) C.push(col[0], col[1], col[2], col[3]); };
+      const convex = pts => { let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], c = pts[(i + 2) % pts.length];
+        const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]); if (Math.abs(cr) < 1e-9) continue; if (!s) s = Math.sign(cr); else if (Math.sign(cr) !== s) return false; } return true; };
+      polys.forEach(({ pts, fill, stroke, sw, closed, cap, round }) => {
+        if (closed == null) closed = true;
+        const n = pts.length, loop = closed && n > 2, conv = loop && convex(pts), h = sw / 2;
+        // the outward normal of edge i of a convex outline (centroid test), half a line long
+        let cx = 0, cy = 0; if (conv) { pts.forEach(q => { cx += q[0] / n; cy += q[1] / n; }); }
+        const norm = i => { const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+          if (len < 1e-9) return null; let nx = -dy / len * h, ny = dx / len * h;
+          if (conv && nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; } return [nx, ny]; };
+        /* An outline in the face's own colour (it only closes the seams between faces): the face grown
+           by half a line, as one shape — corners cut flat, which at one or two pixels looks the same */
+        if (stroke && fill && conv && stroke.every((v, k) => Math.abs(v - fill[k]) < 1e-3)) {
+          const N = []; for (let i = 0; i < n; i++) N.push(norm(i));
+          const out = [];
+          for (let i = 0; i < n; i++) { const q = pts[i], np = N[(i + n - 1) % n], nn = N[i];
+            if (np) out.push([q[0] + np[0], q[1] + np[1]]); if (nn) out.push([q[0] + nn[0], q[1] + nn[1]]); }
+          for (let i = 1; i < out.length - 1; i++) tri(out[0], out[i], out[i + 1], fill);
+          return;
+        }
+        if (fill && n >= 3) {
+          if (conv) for (let i = 1; i < n - 1; i++) tri(pts[0], pts[i], pts[i + 1], fill);
+          else T.ShapeUtils.triangulateShape(pts.map(q => new T.Vector2(q[0], q[1])), []).forEach(([a, b, c]) => tri(pts[a], pts[b], pts[c], fill));
+        }
+        if (!stroke) return;
+        const sq = !loop && cap === 'square' ? h : 0, N = [];
+        for (let i = 0; i < (loop ? n : n - 1); i++) {
+          const a = pts[i], b = pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+          const nv = len < 1e-9 ? null : norm(i); N[i] = nv;
+          if (!nv) continue;
+          const [nx, ny] = nv, ux = dx / len, uy = dy / len;
+          const ea = !loop && i === 0 ? sq : 0, eb = !loop && i === n - 2 ? sq : 0;   // square caps reach past the ends
+          const A = [a[0] - ux * ea, a[1] - uy * ea], B = [b[0] + ux * eb, b[1] + uy * eb];
+          const a1 = [A[0] + nx, A[1] + ny], a2 = [A[0] - nx, A[1] - ny], b1 = [B[0] + nx, B[1] + ny], b2 = [B[0] - nx, B[1] - ny];
+          tri(a1, b1, b2, stroke); tri(a1, b2, a2, stroke);
+        }
+        if (stroke[3] <= 0.99) return;   // a see-through line: corners would overlap and darken it
+        // corners: a flat (bevel) triangle closing the gap between two lines (only the outside one on a
+        // convex outline); round caps on open lines that ask for them
+        const corner = (q, p0, p1, both) => { tri(q, [q[0] + p0[0], q[1] + p0[1]], [q[0] + p1[0], q[1] + p1[1]], stroke); if (both) tri(q, [q[0] - p0[0], q[1] - p0[1]], [q[0] - p1[0], q[1] - p1[1]], stroke); };
+        for (let i = 0; i < n; i++) {
+          const q = pts[i], inner = loop || (i > 0 && i < n - 1);
+          if (inner) { const p0 = N[(i + n - 1) % n], p1 = N[i % (loop ? n : n - 1)]; if (p0 && p1) corner(q, p0, p1, !conv); }
+          else if (cap === 'round') { const k = 8; for (let j = 0; j < k; j++) { const t0 = j / k * 2 * Math.PI, t1 = (j + 1) / k * 2 * Math.PI;
+            tri(q, [q[0] + h * Math.cos(t0), q[1] + h * Math.sin(t0)], [q[0] + h * Math.cos(t1), q[1] + h * Math.sin(t1)], stroke); } }
+        }
+      });
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.BufferAttribute(new Float32Array(P), 3));
+      g.setAttribute('color', new T.BufferAttribute(new Float32Array(C), 4));
+      return g;
+    }
+    /* The triangles of a run are kept by the run's markup: a redraw while dragging something
+       repeats most runs exactly (the floors, the other storeys), and those reuse theirs. */
+    let material = null;
+    const meshes = new Map();   // run markup → mesh (most recently used last)
+    function meshOf(seg) {
+      if (seg.mesh) return seg.mesh;
+      let m = meshes.get(seg.html);
+      if (m) meshes.delete(seg.html);
+      else {
+        /* forceSinglePass: a see-through double-sided mesh is otherwise drawn in two passes (the
+           triangles facing away first), which breaks the painter's order the triangles are in */
+        material = material || new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, forceSinglePass: true });
+        m = new T.Mesh(geometry(seg.polys), material);
+        m.frustumCulled = false;
+      }
+      meshes.set(seg.html, m);
+      if (meshes.size > 48) {   // forget the oldest that no run on the page uses
+        const used = new Set(Array.from(live).map(x => x.html));
+        for (const [h, old] of meshes) { if (meshes.size <= 48) break; if (!used.has(h)) { old.geometry.dispose(); meshes.delete(h); } }
+      }
+      return (seg.mesh = m);
+    }
+
+    /* ── segments: one canvas for each run ── */
+    function makeSeg(svg, scene, run) {
+      const polys = [].concat(...run.map(r => r.polys));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      polys.forEach(({ pts, sw, stroke }) => { const m = stroke ? sw / 2 + 0.5 : 0.5; pts.forEach(([x, y]) => { x0 = Math.min(x0, x - m); y0 = Math.min(y0, y - m); x1 = Math.max(x1, x + m); y1 = Math.max(y1, y + m); }); });
+      const fo = doc.createElementNS(SVGNS, 'foreignObject');
+      fo.setAttribute('class', 'hgl-seg');
+      fo.setAttribute('pointer-events', 'none');
+      const canvas = doc.createElementNS(XHTML, 'canvas');
+      canvas.setAttribute('style', 'display:block;width:100%;height:100%');
+      fo.appendChild(canvas);
+      scene.insertBefore(fo, run[0].el);
+      const seg = { svg, fo, canvas, polys, box: [x0, y0, x1, y1], html: run.map(r => r.el.outerHTML).join(''), mesh: null };
+      run.forEach(r => r.el.remove());
+      fo._hgl = seg;
+      live.add(seg);
+      return seg;
+    }
+    function dispose(seg) { seg.mesh = null; live.delete(seg); }   // its triangles stay in the cache
+    function restoreSeg(seg) {
+      if (seg.fo.isConnected) {
+        const g = doc.createElementNS(SVGNS, 'g'); g.innerHTML = seg.html;
+        while (g.firstChild) seg.fo.parentNode.insertBefore(g.firstChild, seg.fo);
+        seg.fo.remove();
+      }
+      dispose(seg);
+    }
+    function sweep() { Array.from(live).forEach(seg => { if (!seg.fo.isConnected) dispose(seg); }); }
+
+    let CW = 0, CH = 0;
+    function paint(seg) {
+      if (!R || !seg.fo.isConnected) return;
+      const svg = seg.svg, ctm = svg.getScreenCTM();
+      if (!ctm) return;
+      let k = Math.hypot(ctm.a, ctm.b) * (global.devicePixelRatio || 1);
+      // only what is in view (and a little round it), at the screen's own resolution
+      const vb = svg.viewBox && svg.viewBox.baseVal, b = seg.box;
+      let [x0, y0, x1, y1] = b;
+      if (vb && vb.width > 0 && vb.height > 0) {
+        // the view and a quarter of a view round it, so a pan doesn't need a new drawing until it goes that far
+        const mx = vb.width * 0.25, my = vb.height * 0.25;
+        x0 = Math.max(x0, vb.x - mx); y0 = Math.max(y0, vb.y - my); x1 = Math.min(x1, vb.x + vb.width + mx); y1 = Math.min(y1, vb.y + vb.height + my);
+      }
+      if (x1 <= x0 || y1 <= y0 || !(k > 0)) { seg.fo.setAttribute('width', 0); seg.fo.setAttribute('height', 0); return; }
+      const w = x1 - x0, h = y1 - y0;
+      k = Math.min(k, MAX_SIDE / w, MAX_SIDE / h, Math.sqrt(MAX_AREA / (w * h)));
+      seg.done = { x0, y0, x1, y1, k: Math.hypot(ctm.a, ctm.b) * (global.devicePixelRatio || 1) };
+      /* sizes in steps of 128 px: the canvases of one view mostly share a size, so the drawing buffer
+         isn't made again for each (the extra strip is drawn empty) */
+      const step = v => Math.min(MAX_SIDE, Math.max(128, Math.ceil(v / 128) * 128));
+      const W = step(w * k), H = step(h * k);
+      // the canvas covers whole pixels: its box in the drawing is a hair bigger than the run's
+      const fw = W / k, fh = H / k;
+      [['x', x0], ['y', y0], ['width', fw], ['height', fh]].forEach(([a, v]) => seg.fo.setAttribute(a, v.toFixed(3)));
+      if (BITMAP) { if (W !== CW || H !== CH) { CW = W; CH = H; R.setSize(W, H, false); } }   // the bitmap is the whole canvas
+      else if (W > CW || H > CH) { CW = Math.max(CW, W); CH = Math.max(CH, H); R.setSize(CW, CH, false); }
+      R.setViewport(0, 0, W, H); R.setScissor(0, 0, W, H); R.setScissorTest(true); R.clear();
+      cam.left = x0; cam.right = x0 + fw; cam.top = y0; cam.bottom = y0 + fh; cam.updateProjectionMatrix();
+      scene3.add(meshOf(seg));
+      R.render(scene3, cam);
+      scene3.remove(seg.mesh);
+      R.setScissorTest(false);
+      const c = seg.canvas;
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      if (BITMAP) { (seg.ctx || (seg.ctx = c.getContext('bitmaprenderer'))).transferFromImageBitmap(R.domElement.transferToImageBitmap()); return; }
+      const ctx = seg.ctx || (seg.ctx = c.getContext('2d'));
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(R.domElement, 0, CH - H, W, H, 0, 0, W, H);
+    }
+    const queued = new Set(); let raf = 0;
+    function repaint(svg) {
+      queued.add(svg);
+      if (raf) return;
+      raf = (global.requestAnimationFrame || setTimeout)(() => { raf = 0; const q = Array.from(queued); queued.clear();
+        q.forEach(s => { if (!s.isConnected) return; s.querySelectorAll('foreignObject.hgl-seg').forEach(fo => fo._hgl && refresh(fo._hgl)); }); });
+    }
+    /* After the view moves: the canvases move and scale with it by themselves, so a canvas is only
+       drawn again when the view has gone past what it holds (straight away), or the zoom has changed
+       the size of its pixels by more than a fifth (once the zooming stops: meanwhile the browser
+       stretches the old one). */
+    const SETTLE = 160;
+    function refresh(seg) {
+      const d = seg.done, svg = seg.svg, ctm = svg.getScreenCTM(), vb = svg.viewBox && svg.viewBox.baseVal;
+      if (!d || !ctm || !vb || !(vb.width > 0)) { paint(seg); return; }
+      const b = seg.box, k = Math.hypot(ctm.a, ctm.b) * (global.devicePixelRatio || 1);
+      const need = [Math.max(b[0], vb.x), Math.max(b[1], vb.y), Math.min(b[2], vb.x + vb.width), Math.min(b[3], vb.y + vb.height)];
+      const covered = need[2] <= need[0] || need[3] <= need[1] ||
+        (need[0] >= d.x0 - 0.5 && need[1] >= d.y0 - 0.5 && need[2] <= d.x1 + 0.5 && need[3] <= d.y1 + 0.5);
+      if (!covered) { clearTimeout(seg.later); paint(seg); return; }
+      if (Math.abs(k / d.k - 1) > 0.2) { clearTimeout(seg.later); seg.later = setTimeout(() => paint(seg), SETTLE); }
+    }
+    function watch(svg) {
+      if (watched.has(svg)) return;
+      watched.add(svg);
+      if (global.MutationObserver) new MutationObserver(() => repaint(svg)).observe(svg, { attributes: true, attributeFilter: ['viewBox', 'width', 'height', 'style', 'class'] });
+      if (global.ResizeObserver) new ResizeObserver(() => repaint(svg)).observe(svg);
+    }
+    /* a theme change: the colours were read from the CSS, so read them again */
+    const shown = new Set();
+    function rethemed() { known.clear(); Array.from(shown).forEach(svg => { if (!svg.isConnected) { shown.delete(svg); return; } restore(svg); apply(svg); }); }
+    if (root && global.MutationObserver) new MutationObserver(rethemed).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    if (global.matchMedia) { const mq = global.matchMedia('(prefers-color-scheme: dark)'); (mq.addEventListener ? mq.addEventListener('change', rethemed) : mq.addListener && mq.addListener(rethemed)); }
+
+    function apply(svg) {
+      if (!svg || dead) return false;
+      load();
+      if (!R) { pending.add(svg); return false; }
+      sweep();
+      const scene = svg.querySelector('.iso-scene');
+      if (!scene) return false;
+      let run = [], n = 0;
+      const ctx = (svg.getAttribute('class') || '') + '|' + (scene.getAttribute('class') || '');
+      const flush = () => { if (n >= MIN_POLYS) makeSeg(svg, scene, run); run = []; n = 0; };
+      Array.from(scene.children).forEach(el => {
+        const polys = el.tagName === 'foreignObject' ? null : drawable(el, ctx);
+        if (polys) { run.push({ el, polys }); n += polys.length; } else flush();
+      });
+      flush();
+      shown.add(svg);
+      watch(svg);
+      svg.querySelectorAll('foreignObject.hgl-seg').forEach(fo => fo._hgl && paint(fo._hgl));
+      return true;
+    }
+    function restore(svg) {
+      if (!svg) return;
+      svg.querySelectorAll('foreignObject.hgl-seg').forEach(fo => fo._hgl ? restoreSeg(fo._hgl) : fo.remove());
+      pending.delete(svg);
+    }
+    return { apply, restore, enabled: () => !!R, wanted: WANT, URL: THREE_URL, _test: { colour, geometry: polys => geometry(polys), live } };
+  })();
+  global.HouseGL = HouseGL;
 
   global.HousePicture = { svg: pictureSvg, draw: pictureDraw, room, house, thing };
   global.HouseViewer = { build: viewerBuild };

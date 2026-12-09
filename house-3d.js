@@ -101,6 +101,11 @@
     + '.h3d-dot{ fill:var(--text-accent,#185fa5); stroke:var(--surface-2,#fff); stroke-width:1.5; }'
     + '.h3d-finger{ fill:rgba(255,255,255,.75); stroke:var(--text-accent,#185fa5); stroke-width:2; }'
     + '.h3d-ring{ fill:none; stroke:var(--text-accent,#185fa5); stroke-width:2; }'
+    + '.h3d-beep{ fill:none; stroke:#e8453c; stroke-width:2; stroke-linecap:round; pointer-events:none; }'
+    /* a problem, under the picture: "The lamp keeps flickering." */
+    + '.h3d-caption{ display:flex; align-items:center; gap:.45em; margin:8px 10px 0; padding:7px 12px; border-radius:var(--border-radius-md,8px); background:var(--bg-q,#fdf1da); color:var(--text-q,#8a5a10); font-size:.9333rem; font-weight:600; }'
+    + '.h3d-caption[hidden]{ display:none; }'
+    + '.h3d-missing{ color:var(--bad,#b0392f); font-size:.8rem; font-weight:600; margin-top:1px; }'
     + '.h3d-trail{ fill:none; stroke:var(--text-accent,#185fa5); stroke-width:3; stroke-linecap:round; opacity:.45; }';
 
   function injectStyles() {
@@ -191,9 +196,25 @@
   }
 
   /* a model, made ready to draw: its faces, groups and motions */
+  /* the outline of a shape: edges with one face, or between faces at an angle (not the seams round a cylinder) */
+  function featureEdges(fs) {
+    var map = {}, out = [], key = function (p) { return p.map(function (v) { return Math.round(v * 100); }).join(','); };
+    fs.forEach(function (f) {
+      var n = norm(cross(sub(f[1], f[0]), sub(f[2], f[0])));
+      for (var i = 0; i < f.length; i++) {
+        var a = f[i], b = f[(i + 1) % f.length], ka = key(a), kb = key(b), k = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+        (map[k] = map[k] || { a: a, b: b, n: [] }).n.push(n);
+      }
+    });
+    Object.keys(map).forEach(function (k) {
+      var e = map[k];
+      if (e.n.length === 1 || e.n.some(function (n) { return dot(n, e.n[0]) < Math.cos(25 * Math.PI / 180); })) out.push([e.a, e.b]);
+    });
+    return out;
+  }
   function compile(model) {
     if (model._faces) return model;
-    var faces = [];
+    var faces = [], ghosts = [];
     /* the model's size first: small things on a surface (knobs, buttons, screens…) are sorted a little
        in front of the big faces they sit on, so a big face never hides them */
     var ext = function (s) {
@@ -209,9 +230,11 @@
         : s.t === 'top' ? [[[s.e[0], s.e[2], s.e[3]], [s.e[0], s.e[2], s.e[4]], [s.e[1], s.e[2], s.e[4]], [s.e[1], s.e[2], s.e[3]]]].map(function (f) { return orient(f, [0, -1e6, 0]); })
         : s.t === 'faces' ? s.faces : s.t === 'tube' ? null : [];
       if (s.t === 'tube') { faces.push({ tube: s, shape: si }); return; }
-      fs.forEach(function (f) { faces.push({ pts: f, col: rgb(s.col), part: s.part || null, group: s.group || s.part || null, id: s.id || null, on: s.on || null, layer: s.layer || 1, bias: (s.bias || 0) + (ext(s) < big * 0.3 ? 2.5 : 0), clipY: s.clipY, clipZ: s.clipZ, seamless: s.seamless, alpha: s.alpha, key: s.key, shape: si }); });
+      if (s.ghost) { featureEdges(fs).forEach(function (e) { ghosts.push({ a: e[0], b: e[1], group: s.group || s.part || null }); }); }
+      fs.forEach(function (f) { faces.push({ ghost: !!s.ghost, pts: f, col: rgb(s.col), part: s.part || null, group: s.group || s.part || null, id: s.id || null, on: s.on || null, layer: s.layer || 1, bias: (s.bias || 0) + (ext(s) < big * 0.3 ? 2.5 : 0), clipY: s.clipY, clipZ: s.clipZ, seamless: s.seamless, alpha: s.alpha, key: s.key, shape: si }); });
     });
     model._faces = faces;
+    model._ghosts = ghosts;
     /* bounds: the middle and the size the camera fits */
     var all = [];
     faces.forEach(function (f) { (f.pts || f.tube.pts).forEach(function (p) { all.push(p); }); });
@@ -261,7 +284,7 @@
   };
   Scene.prototype.on = function (k) { return (this.val[k] || 0) > 0.5; };
   /* plugged in: the plug all the way in (a model with no plug has batteries) */
-  Scene.prototype.plugged = function () { return !this.m.motions.plug || this.val.plug > 0.97; };
+  Scene.prototype.plugged = function () { return !this.m.dead && (!this.m.motions.plug || this.val.plug > 0.97); };   /* dead: a problem — it won't turn on */
   Scene.prototype.ops = function (g) {
     /* the moves on group g (in motion order), then its parent's */
     var out = [], m = this.m, self = this;
@@ -313,6 +336,7 @@
         tubeFaces(pts, t.r).forEach(function (q) { out.push({ pts: q, col: tl ? mix(tc, tl.col, tl.lv) : tc, glow: tl ? tl.lv : 0, part: t.part || null, bias: t.bias || 0 }); });
         return;
       }
+      if (f.ghost) return;   /* a missing part: only its dotted outline is drawn */
       var ops = opsOf(f.group), pts = ops.length ? f.pts.map(function (p) { return self.place(p, ops); }) : f.pts;
       if (f.clipY != null) pts = pts.map(function (p) { return p[1] < f.clipY ? [p[0], f.clipY, p[2]] : p; });
       if (f.clipZ != null) pts = pts.map(function (p) { return p[2] < f.clipZ ? [p[0], p[1], f.clipZ] : p; });
@@ -326,7 +350,7 @@
       if (lv < 0.01) return;
       var ops = opsOf(d.g), u = d.u || [1, 0, 0], v = d.v || [0, 1, 0], col = mix(rgb(d.bg || '#000000'), rgb(d.col), lv);
       var text = d.textFn ? d.textFn(self) : self.dtext[i];
-      (d.font === 'pix' ? pixPolys(text, d.h) : d.font === 'seg16' ? seg16Polys(text, d.h, d.cells) : segPolys(text, d.h)).forEach(function (poly) {
+      (d.polys ? d.polys : d.font === 'pix' ? pixPolys(text, d.h) : d.font === 'seg16' ? seg16Polys(text, d.h, d.cells) : segPolys(text, d.h)).forEach(function (poly) {
         var pts = poly.map(function (q) { var p = add(add(d.at, mul(u, q[0])), mul(v, q[1])); return ops.length ? self.place(p, ops) : p; });
         out.push({ pts: pts, col: col, glow: lv, part: d.part, bias: 0, id: null, on: d.on, layer: d.layer || 3 });
       });
@@ -406,6 +430,8 @@
       var st = act.step || mo.step || 0.2, mx = act.max || 1;
       to = Math.max(0, Math.min(mx, Math.round(v / st + (to === 'up' ? 1 : -1)) * st));
     }
+    var stuck = this.m.stuck && this.m.stuck[k];   /* a problem: the door won't close — it only goes so far */
+    if (stuck && typeof to === 'number') to = Math.max(stuck[0], Math.min(stuck[1], to));
     if (to === 'bounce') {
       var times = act.times || 1, seq = [];
       for (var i = 0; i < times; i++) seq.push(1, 0);
@@ -475,7 +501,7 @@
   /* ── 7-segment digits ─────────────────────────────────────────────────────
      text: digits, '-', '°', ' ', ':' and '.' (a decimal point after the digit before it).
      → polygons in the display's own plane, centred on 0,0; h = the height of a digit */
-  var SEG = { '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', '°': 'abfg', ' ': '' };
+  var SEG = { '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', '°': 'abfg', 'E': 'adefg', 'r': 'eg', ' ': '' };
   function segPolys(text, h) {
     var w = h * 0.52, t = h * 0.15, gap = h * 0.22, sk = 0.1, glyphs = [];
     String(text).split('').forEach(function (ch) { if (ch === '.' && glyphs.length) glyphs[glyphs.length - 1].dot = true; else glyphs.push({ ch: ch }); });
@@ -679,6 +705,11 @@
       }
       list.push({ z: base.z + 0.035, scr: { id: s.id(scene), lv: lv, w: w, h: h, N: N, tris: tris } });
     });
+    /* a missing part: its outline, dotted (sorted in with the faces, so what is in front of it hides it) */
+    (scene.m._ghosts || []).forEach(function (e) {
+      var ops = e.group ? scene.ops(e.group) : [], a = cam.toCam(ops.length ? scene.place(e.a, ops) : e.a), b = cam.toCam(ops.length ? scene.place(e.b, ops) : e.b);
+      list.push({ z: (a[2] + b[2]) / 2 + 3, seg: [cam.toScreen(a), cam.toScreen(b)] });
+    });
     /* steam puffs: soft round clouds that rise, grow and fade */
     var tnow = now || performance.now();
     (scene.puffs || []).forEach(function (q) {
@@ -691,7 +722,7 @@
         var an = q.seed * 6.28 + j * 2.09;
         cs.push([sp[0] + Math.cos(an) * r * 0.45, sp[1] + Math.sin(an) * r * 0.3, r * (0.65 + 0.12 * j)]);
       }
-      list.push({ z: c[2] + (s.bias == null ? 2 : s.bias), puff: { op: op, cs: cs } });
+      list.push({ z: c[2] + (s.bias == null ? 2 : s.bias), puff: { op: op, cs: cs, drop: s.kind === 'drop' } });
     });
     /* the glow of a light, sorted in with the faces: walls in front of it hide it */
     (scene.m.lights || []).forEach(function (l, i) {
@@ -713,7 +744,8 @@
         });
         return '<g pointer-events="none" opacity="' + f1(S.lv) + '">' + out + '</g>';
       }
-      if (x.puff) return '<g pointer-events="none" opacity="' + f1(x.puff.op * 100) / 100 + '">' + x.puff.cs.map(function (c) { return '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(c[2]) + '" fill="url(#h3dSteam)"/>'; }).join('') + '</g>';
+      if (x.puff) return '<g pointer-events="none" opacity="' + f1(x.puff.op * 100) / 100 + '">' + x.puff.cs.map(function (c) { return '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(c[2]) + '" fill="url(#' + (x.puff.drop ? 'h3dDrop' : 'h3dSteam') + ')"/>'; }).join('') + '</g>';
+      if (x.seg) return '<path d="M' + f1(x.seg[0][0]) + ',' + f1(x.seg[0][1]) + 'L' + f1(x.seg[1][0]) + ',' + f1(x.seg[1][1]) + '" fill="none" stroke="' + GHOST + '" stroke-width="1.5" stroke-dasharray="2.5 2.5" stroke-linecap="round" pointer-events="none"/>';
       if (x.glow) return '<circle cx="' + f1(x.glow.x) + '" cy="' + f1(x.glow.y) + '" r="' + f1(x.glow.r) + '" fill="url(#h3dGlow' + (x.glow.white ? 'W' : '') + ')" opacity="' + f1(x.glow.lv) + '" pointer-events="none"/>';
       x.d = pathD(x.sp);
       return '<path d="' + x.d + '" fill="' + x.fill + '" stroke="' + x.stroke + '" stroke-width="' + x.sw + '" stroke-linejoin="round"' + (x.cls ? ' class="' + x.cls + '"' : '') + (x.alpha != null ? ' fill-opacity="' + x.alpha + '" stroke-opacity="' + f1(Math.min(1, x.alpha + 0.3)) + '"' : '') + (x.part ? ' data-part="' + x.part + '"' : '') + '/>'
@@ -732,8 +764,10 @@
     return ctx;
   }
   function tracePath(ctx, sp) { ctx.beginPath(); ctx.moveTo(sp[0][0], sp[0][1]); for (var i = 1; i < sp.length; i++) ctx.lineTo(sp[i][0], sp[i][1]); ctx.closePath(); }
+  var GHOST = '#7a808a';   /* the dotted outline of a missing part */
   var GRAD = {
     steam: [[0, 'rgba(201,208,215,.95)'], [0.6, 'rgba(188,196,204,.6)'], [1, 'rgba(180,188,197,0)']],
+    drop: [[0, 'rgba(120,190,245,1)'], [0.55, 'rgba(70,150,225,.85)'], [1, 'rgba(70,150,225,0)']],
     glow: [[0, 'rgba(255,226,122,.85)'], [0.45, 'rgba(255,210,74,.35)'], [1, 'rgba(255,210,74,0)']],
     white: [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(244,248,255,.75)'], [1, 'rgba(232,240,255,0)']]
   };
@@ -758,8 +792,13 @@
       }
       if (x.puff) {
         ctx.globalAlpha = Math.max(0, Math.min(1, x.puff.op));
-        x.puff.cs.forEach(function (c) { ctx.fillStyle = radial(ctx, c[0], c[1], c[2], GRAD.steam); ctx.beginPath(); ctx.arc(c[0], c[1], c[2], 0, 2 * Math.PI); ctx.fill(); });
+        x.puff.cs.forEach(function (c) { ctx.fillStyle = radial(ctx, c[0], c[1], c[2], x.puff.drop ? GRAD.drop : GRAD.steam); ctx.beginPath(); ctx.arc(c[0], c[1], c[2], 0, 2 * Math.PI); ctx.fill(); });
         ctx.globalAlpha = 1;
+        return;
+      }
+      if (x.seg) {
+        ctx.save(); ctx.setLineDash([2.5, 2.5]); ctx.lineCap = 'round'; ctx.strokeStyle = GHOST; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x.seg[0][0], x.seg[0][1]); ctx.lineTo(x.seg[1][0], x.seg[1][1]); ctx.stroke(); ctx.restore();
         return;
       }
       if (x.glow) {
@@ -845,7 +884,7 @@
       var x = c.getContext('2d'); x.fillStyle = radial(x, 32, 32, 32, stops); x.fillRect(0, 0, 64, 64);
       var t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace; return t;
     }
-    var TEX = { steam: gradTex(GRAD.steam), glow: gradTex(GRAD.glow), white: gradTex(GRAD.white) };
+    var TEX = { steam: gradTex(GRAD.steam), drop: gradTex(GRAD.drop), glow: gradTex(GRAD.glow), white: gradTex(GRAD.white) };
 
     /* polygons → triangles (a fan) and edges, into arrays */
     function addPoly(B, pts, col, seamless) {
@@ -893,6 +932,7 @@
           tubeFaces(t.pts, t.r).forEach(function (q) { addPoly(B, q, rgb(t.col)); });
           return;
         }
+        if (f.ghost) return;
         if (f.clipY != null || f.clipZ != null) { dyn.push(f); return; }
         addPoly(bucket({ group: f.group, part: f.part, key: f.key != null ? f.key : null, alpha: f.alpha != null ? f.alpha : null, layer: f.on ? (f.layer || 1) : 0 }), f.pts, f.col, f.seamless);
       });
@@ -919,7 +959,15 @@
       var dispMesh = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -64 }));
       [dynMesh, dynLines, dispMesh].forEach(function (o) { o.frustumCulled = false; root.add(o); });
       var sprites = [];
-      var R = { root: root, list: list, dyn: dyn, screens: screens, dynMesh: dynMesh, dynLines: dynLines, dispMesh: dispMesh, sprites: sprites };
+      /* missing parts: dotted outlines, one set for each group */
+      var gmap = {}, ghostList = [];
+      (model._ghosts || []).forEach(function (e) { var k = e.group || ''; if (!gmap[k]) { gmap[k] = { group: e.group, pos: [] }; ghostList.push(gmap[k]); } gmap[k].pos.push(e.a[0], e.a[1], e.a[2], e.b[0], e.b[1], e.b[2]); });
+      ghostList.forEach(function (G) {
+        var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(G.pos, 3));
+        G.lines = new T.LineSegments(g, new T.LineDashedMaterial({ color: GHOST, dashSize: 0.55, gapSize: 0.45 }));
+        G.lines.computeLineDistances(); G.lines.matrixAutoUpdate = false; root.add(G.lines);
+      });
+      var R = { ghosts: ghostList, root: root, list: list, dyn: dyn, screens: screens, dynMesh: dynMesh, dynLines: dynLines, dispMesh: dispMesh, sprites: sprites };
       rigs.set(model, R);
       return R;
     }
@@ -1004,6 +1052,10 @@
       HL.color.set(o.mask ? 0xffffff : o.rainbow ? o.rainbow : markLum != null && markLum < 110 ? 0xffffff : 0x111111);
       HL.transparent = !!o.mask; HL.blending = o.mask ? T.NoBlending : T.NormalBlending;
 
+      R.ghosts.forEach(function (G) {
+        var M = matOf(G.group); if (M) G.lines.matrix.copy(M); else G.lines.matrix.identity(); G.lines.matrixWorldNeedsUpdate = true;
+        G.lines.visible = !o.mask;
+      });
       /* screens */
       R.screens.forEach(function (S) {
         var s = S.s, show = !o.mask && s.show(scene), lv = 1, img = null;
@@ -1044,7 +1096,7 @@
         if (lv < 0.01) return;
         var ops = d.g ? scene.ops(d.g) : [], u = d.u || [1, 0, 0], v = d.v || [0, 1, 0], c = c01(mix(rgb(d.bg || '#000000'), rgb(d.col), lv));
         var text = d.textFn ? d.textFn(scene) : scene.dtext[i];
-        var polys = d.font === 'pix' ? pixPolys(text, d.h) : d.font === 'seg16' ? seg16Polys(text, d.h, d.cells) : segPolys(text, d.h);
+        var polys = d.polys ? d.polys : d.font === 'pix' ? pixPolys(text, d.h) : d.font === 'seg16' ? seg16Polys(text, d.h, d.cells) : segPolys(text, d.h);
         polys.forEach(function (poly) {
           var pts = poly.map(function (q) { var p = add(add(d.at, mul(u, q[0])), mul(v, q[1])); return ops.length ? scene.place(p, ops) : p; });
           for (var j = 1; j < pts.length - 1; j++) [pts[0], pts[j], pts[j + 1]].forEach(function (p) { dp.push(p[0], p[1], p[2]); dc.push(c[0], c[1], c[2]); });
@@ -1073,7 +1125,7 @@
           p = toEye(p, st.bias == null ? 2 : st.bias);
           for (var j = 0; j < 3; j++) {
             var an = q.seed * 6.28 + j * 2.09, rr = r * (0.65 + 0.12 * j), c = add(p, add(mul(right, Math.cos(an) * r * 0.45), mul(upv, -Math.sin(an) * r * 0.3)));
-            var s = sprite(R, n++, TEX.steam); s.position.set(c[0], c[1], c[2]); s.scale.set(2 * rr, 2 * rr, 1); s.material.opacity = Math.max(0, Math.min(1, op));
+            var s = sprite(R, n++, st.kind === 'drop' ? TEX.drop : TEX.steam); s.position.set(c[0], c[1], c[2]); s.scale.set(2 * rr, 2 * rr, 1); s.material.opacity = Math.max(0, Math.min(1, op));
           }
         });
       }
@@ -1102,8 +1154,25 @@
   function blit(ctx, r, w, h) { ctx.drawImage(r.canvas, r.x, r.y, r.w, r.h, 0, 0, w, h); }
 
   /* light from a lamp, finger taps and swipes */
+  /* a problem: the appliance keeps beeping — little sound waves beside a point, pulsing */
+  function beepArcs(scene, cam, now) {
+    var b = scene.m.problem && scene.m.problem.beep;
+    if (!b || !scene.plugged()) return null;
+    var P = cam.project(scene.groupPoint(b.at, b.g)), t = (now % 900) / 900, k = Math.max(0.6, Math.min(1.6, cam.zoom)), out = [];
+    for (var i = 0; i < 3; i++) {
+      var r = (7 + 6 * i) * k, op = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, t * 1.6 - i * 0.22))));
+      out.push({ x: P[0], y: P[1], r: r, op: op });
+    }
+    return out;
+  }
   function drawFx(scene, cam, now) {
-    var out = '', m = scene.m;
+    var out = '', m = scene.m, arcs = beepArcs(scene, cam, now || performance.now());
+    if (arcs) arcs.forEach(function (a) {
+      [-1, 1].forEach(function (sd) {
+        var a0 = sd > 0 ? -0.6 : Math.PI - 0.6, a1 = a0 + 1.2;
+        out += '<path class="h3d-beep" d="M' + f1(a.x + a.r * Math.cos(a0)) + ',' + f1(a.y + a.r * Math.sin(a0)) + 'A' + f1(a.r) + ',' + f1(a.r) + ' 0 0 1 ' + f1(a.x + a.r * Math.cos(a1)) + ',' + f1(a.y + a.r * Math.sin(a1)) + '" opacity="' + f1(a.op) + '"/>';
+      });
+    });
     scene.fx.forEach(function (f) {
       var t = Math.min(1, (now - f.t0) / f.dur), a = f.act;
       if (a.fx === 'tap') {
@@ -1120,7 +1189,7 @@
     });
     return out;
   }
-  var DEFS = '<defs><radialGradient id="h3dSteam"><stop offset="0" stop-color="#c9d0d7" stop-opacity=".95"/><stop offset=".6" stop-color="#bcc4cc" stop-opacity=".6"/><stop offset="1" stop-color="#b4bcc5" stop-opacity="0"/></radialGradient><radialGradient id="h3dGlow"><stop offset="0" stop-color="#ffe27a" stop-opacity=".85"/><stop offset=".45" stop-color="#ffd24a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd24a" stop-opacity="0"/></radialGradient>'
+  var DEFS = '<defs><radialGradient id="h3dSteam"><stop offset="0" stop-color="#c9d0d7" stop-opacity=".95"/><stop offset=".6" stop-color="#bcc4cc" stop-opacity=".6"/><stop offset="1" stop-color="#b4bcc5" stop-opacity="0"/></radialGradient><radialGradient id="h3dDrop"><stop offset="0" stop-color="#78bef5"/><stop offset=".55" stop-color="#4696e1" stop-opacity=".85"/><stop offset="1" stop-color="#4696e1" stop-opacity="0"/></radialGradient><radialGradient id="h3dGlow"><stop offset="0" stop-color="#ffe27a" stop-opacity=".85"/><stop offset=".45" stop-color="#ffd24a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd24a" stop-opacity="0"/></radialGradient>'
     + '<radialGradient id="h3dGlowW"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset=".3" stop-color="#f4f8ff" stop-opacity=".75"/><stop offset="1" stop-color="#e8f0ff" stop-opacity="0"/></radialGradient></defs>';
 
   /* what a motion's value will be once it stops moving */
@@ -1567,13 +1636,13 @@
   function viewer(o) {
     injectStyles();
     var host = typeof o.container === 'string' ? document.getElementById(o.container) : o.container;
-    var ids = o.models || Object.keys(MODELS);
+    var ids = o.models || Object.keys(MODELS).filter(function (k) { return !MODELS[k].problem; });   /* appliances with a problem only when asked for */
     host.classList.add('h3d-viewer');
     host.innerHTML = '<div class="h3d-picker" role="group" aria-label="Choose a device"></div>'
       + '<div class="h3d-stage">' + (CANVAS ? '<canvas class="h3d-cv" aria-hidden="true"></canvas>' : '') + '<svg tabindex="0" role="img" aria-label="3D model"></svg><div class="h3d-label" hidden></div>'
       + '<div class="h3d-hint">' + (o.hint || 'Drag to turn · right-drag or two fingers to move · wheel or pinch to zoom · point at or tap a part') + '</div>'
       + '<div class="h3d-tools"><button type="button" data-z="in" aria-label="Zoom in">＋</button><button type="button" data-z="out" aria-label="Zoom out">－</button><button type="button" data-z="reset" aria-label="Reset the view">⟲</button><button type="button" data-z="full" aria-label="Full screen" aria-pressed="false">⛶</button></div></div>'
-      + '<div class="h3d-parts"></div>';
+      + '<div class="h3d-caption" hidden></div><div class="h3d-parts"></div>';
     var picker = host.querySelector('.h3d-picker'), stage = host.querySelector('.h3d-stage'), svg = stage.querySelector('svg');
     var label = stage.querySelector('.h3d-label'), partsRow = host.querySelector('.h3d-parts');
     var cv = stage.querySelector('canvas.h3d-cv'), drawn = [];
@@ -1588,7 +1657,7 @@
     ids.forEach(function (id) {
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'h3d-pick'; b.dataset.model = id;
-      b.innerHTML = '<span class="h3d-thumb"></span><span>' + MODELS[id].name + '</span>';
+      b.innerHTML = '<span class="h3d-thumb"></span><span>' + (MODELS[id].label || MODELS[id].name) + '</span>';
       picker.appendChild(b);
       still(b.querySelector('.h3d-thumb'), id, 34, 28);
       b.addEventListener('click', function () { load(id); });
@@ -1601,6 +1670,8 @@
       hover = pinned = null;
       picker.querySelectorAll('.h3d-pick').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.model === id)); });
       svg.setAttribute('aria-label', 'A 3D ' + MODELS[id].name + '. Its parts are listed below.');
+      var capEl = host.querySelector('.h3d-caption'), cap = MODELS[id].caption;
+      capEl.hidden = !cap; capEl.innerHTML = cap ? '<span aria-hidden="true">🔧</span><span data-say="' + String(cap).replace(/<[^>]+>/g, '').replace(/"/g, '&quot;') + '">' + cap + '</span>' : '';
       /* parts with the same name (several buttons…) get one chip: the top-left-most one */
       var byName = {}, order = [];
       Object.keys(scene.m.parts).forEach(function (p) {
@@ -1660,7 +1731,7 @@
       labelFor = id;
       var p = scene.m.parts[id], acts = actionsOf(scene.m, id);
       label.innerHTML = (pinned ? '<button type="button" class="h3d-close" aria-label="Close">✕</button>' : '')
-        + '<div class="h3d-name" data-say="' + p.name + '">' + p.name + '</div>' + (acts.length ? '<div class="h3d-can">You can:</div>' : '') + '<ul>'
+        + '<div class="h3d-name" data-say="' + p.name + '">' + p.name + '</div>' + (p.missing ? '<div class="h3d-missing">It is missing!</div>' : '') + (acts.length ? '<div class="h3d-can">You can:</div>' : '') + '<ul>'
         + acts.map(function (a, i) {
           var moves = a.m || a.fx || a.seq;
           return '<li><button type="button" class="h3d-act' + (moves ? '' : ' h3d-still') + '" data-i="' + i + '">' + (moves ? '▶ ' : '– ') + a.v + '</button></li>';
@@ -1860,7 +1931,7 @@
     el.setAttribute('role', 'img');
     el.setAttribute('aria-label', act ? 'an animation' : 'a picture');
     el.setAttribute('data-dict', 'off');
-    var mini = { el: el, sc: sc, part: part, act: act, visible: true, t0: performance.now(), phase: -1, mark: el.dataset.mark !== 'off' ? part : null };
+    var mini = { amb: !!model.ambient, el: el, sc: sc, part: part, act: act, visible: true, t0: performance.now(), phase: -1, mark: el.dataset.mark !== 'off' ? part : null };
     var p = model.parts[part] || {};
     mini.view = p.view || model.view || {};
     if (p.pose) { Object.keys(p.pose).forEach(function (k) { sc.val[k] = p.pose[k]; }); sc.settle(); }   /* e.g. the door open to show a shelf */
@@ -1871,7 +1942,7 @@
     if (ro) ro.observe(el);
     drawMini(mini, performance.now());
     if (io) io.observe(el);
-    if (act) runMinis();
+    if (act || mini.amb) runMinis();
   }
   function drawMini(mini, now) {
     var r = mini.el.getBoundingClientRect(), w = Math.max(60, r.width), h = Math.max(50, r.height);
@@ -1902,7 +1973,7 @@
       el.appendChild(mini.cv);
       mini.ov = null;
     }
-    var still = !mini.act, list = null;
+    var still = !mini.act && !mini.amb, list = null;
     if (R3) blit(fitCanvas(mini.cv, w, h), R3.render(mini.sc, cam, mini.mark, now, w, h, { rainbow: mini.mark && !still ? rainbowAt(performance.now()) : null }), w, h);
     else { list = buildList(mini.sc, cam, mini.mark, now, !!mini.mark); paintList(fitCanvas(mini.cv, w, h), list, mini.mark && !still ? rainbowAt(performance.now()) : null); }
     paintFx(mini.cv.getContext('2d'), mini.sc, cam, now);
@@ -1921,6 +1992,12 @@
   }
   /* a finger tapping or swiping, on a canvas */
   function paintFx(ctx, scene, cam, now) {
+    var arcs = beepArcs(scene, cam, now || performance.now());
+    if (arcs) arcs.forEach(function (a) {
+      ctx.globalAlpha = a.op; ctx.strokeStyle = '#e8453c'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      [-1, 1].forEach(function (sd) { var a0 = sd > 0 ? -0.6 : Math.PI - 0.6; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, a0, a0 + 1.2); ctx.stroke(); });
+      ctx.globalAlpha = 1;
+    });
     if (!scene.fx.length) return;
     var acc = css(accent());
     scene.fx.forEach(function (f) {
@@ -1976,12 +2053,13 @@
       if (now - last > 38) {
         last = now;
         minis.forEach(function (m) {
-          if (!m.act) return;
+          if (!m.act && !m.amb) return;
           any = true;
           if (!m.visible) return;
-          cycle(m, now); drawMini(m, now);
+          if (m.act) cycle(m, now); else m.sc.tick(now);
+          drawMini(m, now);
         });
-      } else any = minis.some(function (m) { return m.act; });
+      } else any = minis.some(function (m) { return m.act || m.amb; });
       if (any) miniRaf = requestAnimationFrame(step);
     };
     miniRaf = requestAnimationFrame(step);
@@ -3220,6 +3298,126 @@
     withPower(m, powered([[10, 3, -14], [10, 1.2, -19], [2, 1.5, -23]], -4, -23));
   })();
 
+  /* ══ problems ════════════════════════════════════════════════════════════
+     An appliance with something wrong with it: a copy of a model, with a caption under the viewer.
+       House3D.problem(id, base, spec) → the new model.  House3D.PROBLEMS: the ready-made ones (below).
+     spec: text (the caption) ·
+       missing:[parts]       the part is drawn as a dotted outline, with no fill; its label says "It is missing!"
+       dead:true             it won't turn on: nothing lights up or works, as if it were unplugged
+       stuck:{ motion:[lo, hi] }   a door that won't close: the motion can't go past these values
+       flicker:{ groups, mode:'flicker'|'cut' }   lights that keep flickering (or keep going off for a moment)
+       shake:{ g, wobble, hz } · leak:{ at, g } (drops, a puddle) · beep:{ at, g } (sound waves) · blink:{ id, text } (a display)
+       decals:[{ kind:'crack'|'dirt'|'battery', on, g, at, u, v, w, h }]   drawn on a surface
+       recolor:{ part: colour } · nolight:[groups] · pose:{ motion: value } (how it starts) · extra:[shapes] */
+  function flickOn(now, mode) {
+    if (mode === 'cut') return (now % 4200) < 3100;                 /* on for 3 s, off for 1 */
+    var k = Math.floor(now / 70), r = Math.abs(Math.sin(k * 12.9898 + 78.233) * 43758.5453) % 1;
+    return r > 0.32 || Math.floor(now / 1700) % 3 === 0 && r > 0.1;  /* a bad flicker, sometimes calmer */
+  }
+  function seeded(n) { var x = n; return function () { x = (x * 9301 + 49297) % 233280; return x / 233280; }; }
+  /* polygons for a decal, in its own plane (u right, v up), anticlockwise */
+  function decalPolys(o) {
+    var out = [], rnd = seeded(o.seed || 7), w = o.w || 6, h = o.h || 6;
+    var bar = function (a, b, t) {
+      var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * t / 2, ny = dx / l * t / 2;
+      out.push([[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]]);
+    };
+    if (o.kind === 'crack') {   /* lines from where it was hit, each a little zigzag, some with a branch */
+      var c = [w * (o.cx || 0.15), h * (o.cy || 0.2)], t = Math.min(w, h) * 0.03, R = Math.max(w, h) * 0.75;
+      for (var i = 0; i < 9; i++) {
+        var an = i / 9 * Math.PI * 2 + rnd() * 0.5, p = c, len = R * (0.45 + rnd() * 0.6);
+        for (var s = 1; s <= 4; s++) {
+          var a2 = an + (rnd() - 0.5) * 0.7, q = [c[0] + Math.cos(a2) * len * s / 4, c[1] + Math.sin(a2) * len * s / 4];
+          q = [Math.max(-w / 2, Math.min(w / 2, q[0])), Math.max(-h / 2, Math.min(h / 2, q[1]))];
+          bar(p, q, t * (1.2 - s * 0.2));
+          if (s === 2 && rnd() > 0.5) { var b2 = an + (rnd() > 0.5 ? 0.9 : -0.9); bar(q, [Math.max(-w / 2, Math.min(w / 2, q[0] + Math.cos(b2) * len * 0.3)), Math.max(-h / 2, Math.min(h / 2, q[1] + Math.sin(b2) * len * 0.3))], t * 0.6); }
+          p = q;
+        }
+      }
+      for (i = 0; i < 8; i++) { var a0 = i / 8 * Math.PI * 2, a1 = (i + 1) / 8 * Math.PI * 2, rr = Math.min(w, h) * 0.08; bar([c[0] + Math.cos(a0) * rr, c[1] + Math.sin(a0) * rr], [c[0] + Math.cos(a1) * rr, c[1] + Math.sin(a1) * rr], t); }
+    } else if (o.kind === 'dirt') {   /* stains and crumbs */
+      for (var j = 0; j < (o.n || 9); j++) {
+        var cx = (rnd() - 0.5) * w, cy = (rnd() - 0.5) * h, r = Math.min(w, h) * (0.04 + rnd() * 0.1), poly = [];
+        for (var k = 0; k < 9; k++) { var a = k / 9 * Math.PI * 2, rr2 = r * (0.65 + rnd() * 0.5); poly.push([cx + Math.cos(a) * rr2, cy + Math.sin(a) * rr2 * 0.8]); }
+        out.push(poly);
+      }
+    } else if (o.kind === 'battery') {   /* an empty battery: an outline, its tip, a little red at the bottom */
+      var bw = w * 0.5, bh = h * 0.42, tt = Math.min(w, h) * 0.05;
+      bar([-bw / 2, -bh / 2], [bw / 2, -bh / 2], tt); bar([bw / 2, -bh / 2], [bw / 2, bh / 2], tt); bar([bw / 2, bh / 2], [-bw / 2, bh / 2], tt); bar([-bw / 2, bh / 2], [-bw / 2, -bh / 2], tt);
+      out.push([[bw / 2 + tt, -bh * 0.2], [bw / 2 + tt * 3, -bh * 0.2], [bw / 2 + tt * 3, bh * 0.2], [bw / 2 + tt, bh * 0.2]]);
+      out.push([[-bw / 2 + tt * 1.5, -bh / 2 + tt * 1.5], [-bw / 2 + bw * 0.16, -bh / 2 + tt * 1.5], [-bw / 2 + bw * 0.16, bh / 2 - tt * 1.5], [-bw / 2 + tt * 1.5, bh / 2 - tt * 1.5]]);
+    }
+    return out;
+  }
+  var DECAL_COL = { crack: '#e9eef3', dirt: '#5e4127', battery: '#e8453c' };
+  function problem(id, base, o) {
+    var b = MODELS[base], m = {};
+    Object.keys(b).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'id') m[k] = b[k]; });
+    m.problem = o; m.caption = o.text; m.label = o.label || String(o.text || '').replace(/^The /, '').replace(/\.$/, '');
+    m.shapes = b.shapes.map(function (s) {
+      var c = Object.assign({}, s);
+      if (o.missing && o.missing.indexOf(s.part) >= 0) c.ghost = true;
+      if (o.recolor && o.recolor[s.part]) c.col = o.recolor[s.part];
+      return c;
+    }).concat(o.extra || []);
+    m.parts = Object.assign({}, b.parts);
+    (o.missing || []).forEach(function (p) { if (m.parts[p]) m.parts[p] = Object.assign({}, m.parts[p], { can: [], missing: true }); });
+    m.motions = {};
+    Object.keys(b.motions || {}).forEach(function (k) { m.motions[k] = Object.assign({}, b.motions[k]); });
+    Object.keys(o.pose || {}).forEach(function (k) { if (m.motions[k]) m.motions[k].start = o.pose[k]; });
+    if (o.dead) m.dead = true;
+    if (o.stuck) {
+      m.stuck = o.stuck;
+      Object.keys(o.stuck).forEach(function (k) { var mo = m.motions[k]; if (mo) mo.start = Math.max(o.stuck[k][0], Math.min(o.stuck[k][1], mo.start || 0)); });
+    }
+    m.lights = (b.lights || []).filter(function (l) { return !(o.nolight && o.nolight.indexOf(l.g) >= 0); }).map(function (l) {
+      if (!o.flicker || o.flicker.groups.indexOf(l.g) < 0) return l;
+      var c = Object.assign({}, l), w = l.when, mode = o.flicker.mode;
+      c.when = function (sc) { return w(sc) && flickOn(sc.now, mode); };
+      c.fadeIn = 40; c.fadeOut = mode === 'cut' ? 220 : 60;
+      return c;
+    });
+    m.spins = (b.spins || []).concat(o.shake ? [{ g: o.shake.g, wobble: o.shake.wobble || [0.35, 0, 0.25], hz: o.shake.hz || 9, ease: 300, when: function (sc) { return sc.plugged(); } }] : []);
+    m.steam = (b.steam || []).concat(o.leak ? [{ kind: 'drop', at: o.leak.at, g: o.leak.g, every: 520, life: 650, rise: [0, -o.leak.at[1] / 0.42, 0], r0: 0.38, r1: 0.42, op: 1, bias: 1.5, when: function () { return true; } }] : []);
+    m.displays = (b.displays || []).map(function (d) {
+      return o.blink && o.blink.id === d.id ? Object.assign({}, d, { textFn: function (sc) { return (sc.now % 900) < 520 ? o.blink.text : ''; } }) : d;
+    }).concat((o.decals || []).map(function (d, i) {
+      var col = d.col || DECAL_COL[d.kind];
+      return { id: 'decal' + i, g: d.g, on: d.on, layer: 6, part: d.part, at: d.at, u: d.u || [1, 0, 0], v: d.v || [0, 1, 0], polys: decalPolys(d), col: col, bg: col, when: function () { return true; } };
+    }));
+    if (o.flicker || o.shake || o.leak || o.beep || o.blink) { m.ambient = true; m.alive = function () { return true; }; }
+    return define(id, m);
+  }
+  /* the ready-made problems: { id, base, part (to look at), form, text } */
+  var PROBLEMS = [
+    { id: 'tv-dead', base: 'tv', part: 'screen', form: 'wont', text: 'The TV won’t turn on.', spec: { dead: true } },
+    { id: 'washer-wont', base: 'washer', part: 'button', form: 'wont', text: 'The washing machine won’t start.', spec: { stuck: { run: [0, 0] } } },
+    { id: 'fridge-door', base: 'fridge', part: 'door', form: 'wont', text: 'The fridge door won’t close.', spec: { stuck: { fdoor: [0.3, 1] } } },
+    { id: 'stereo-tray', base: 'stereo', part: 'tray', form: 'wont', text: 'The CD tray won’t open.', spec: { stuck: { tray: [0, 0] } } },
+    { id: 'lamp-flicker', base: 'lamp', part: 'bulb', form: 'keeps', text: 'The lamp keeps flickering.', spec: { flicker: { groups: ['bulb'] }, pose: { lsw: 1 } } },
+    { id: 'washer-shake', base: 'washer', part: 'lid', form: 'keeps', text: 'The washing machine keeps shaking.', spec: { shake: { g: 'wb', wobble: [0.4, 0, 0.3], hz: 9 } } },
+    { id: 'kettle-leak', base: 'kettle', part: 'spout', form: 'keeps', text: 'The kettle keeps leaking.', spec: {
+      leak: { at: [7.2, 1.2, 7.2], g: 'kettle' },
+      extra: [C([9.5, 0.04, 10], 'y', 4.6, 0.03, '#7cc0ec', null, null, { flat: true, open: 'bottom', seg: 22, alpha: 0.8 }), C([14, 0.05, 8.5], 'y', 2.2, 0.03, '#7cc0ec', null, null, { flat: true, open: 'bottom', seg: 16, alpha: 0.8 })] } },
+    { id: 'laptop-off', base: 'laptop', part: 'screen', form: 'keeps', text: 'The laptop keeps turning off.', spec: { flicker: { groups: ['lscr'], mode: 'cut' } } },
+    { id: 'fridge-beep', base: 'fridge', part: 'screen', form: 'keeps', text: 'The fridge keeps beeping.', spec: { beep: { at: [-6.5, 53.8, 16.5], g: 'fscrg' }, blink: { id: 'fdisp', text: 'Er' } } },
+    { id: 'phone-crack', base: 'phone', part: 'screen', form: 'needs', text: 'The screen needs to be replaced.', spec: {
+      decals: [{ kind: 'crack', on: 'pscr', at: [0, 9.2, 0.5], w: 6.8, h: 14, cx: 0.18, cy: 0.12, seed: 11 }] } },
+    { id: 'lamp-bulb', base: 'lamp', part: 'bulb', form: 'needs', text: 'The light bulb needs to be changed.', spec: { recolor: { bulb: '#55554e' }, nolight: ['bulb'], pose: { lsw: 1 } } },
+    { id: 'toaster-dirty', base: 'toaster', part: 'slot', form: 'needs', text: 'The toaster needs cleaning.', spec: {
+      decals: [{ kind: 'dirt', on: 'tbody', at: [-3, 10, 8], w: 18, h: 13, n: 13, seed: 5 }] } },
+    { id: 'fan-cord', base: 'fan', part: 'cord', form: 'needs', text: 'The power cord needs to be replaced.', spec: {
+      extra: [C([0, 1, -12.9], 'z', 0.78, 1.3, '#8b8f94', 'cord', null, { seg: 10 }),
+        B([-0.8, 0.8, 0.5, 1.5, -13.4, -12.4], '#c8752f', 'cord'), B([0.6, 2.4, 1.0, 1.25, -13.1, -12.85], '#d98a3a', 'cord'), B([-2.3, -0.6, 0.7, 0.95, -13.2, -12.95], '#d98a3a', 'cord'),
+        B([0.4, 1.9, 1.35, 1.55, -12.7, -12.5], '#d98a3a', 'cord')] } },
+    { id: 'laptop-charge', base: 'laptop', part: 'screen', form: 'needs', text: 'The laptop needs charging.', spec: {
+      nolight: ['lscr'], pose: { dc: 1 }, decals: [{ kind: 'battery', on: 'lscrf', g: 'lscr', at: [0, 12.85, -10.02], w: 10, h: 10 }] } },
+    { id: 'microwave-knob', base: 'microwave', part: 'knob', form: 'missing', text: 'The microwave is missing a knob.', spec: { missing: ['knob'] } },
+    { id: 'stove-knobs', base: 'stove', part: 'knob2', form: 'missing', text: 'The stove is missing two knobs.', spec: { missing: ['knob2', 'knob4'] } },
+    { id: 'washer-lid', base: 'washer', part: 'lid', form: 'missing', text: 'The washing machine is missing its lid.', spec: { missing: ['lid', 'handle'] } }
+  ];
+  PROBLEMS.forEach(function (p) { problem(p.id, p.base, Object.assign({ text: p.text }, p.spec)); });
+
   /* three.js (the default): load it from the jsDelivr CDN (a fixed version, so an update can never change the page), then
      draw everything again with it. Another copy: <html data-h3d-three="https://…/three.module.min.js">.
      If it cannot load (offline), the canvas renderer goes on drawing. */
@@ -3231,5 +3429,5 @@
       minis.forEach(function (m) { if (m.el.isConnected) drawMini(m, performance.now()); });
     }).catch(function (e) { if (global.console) console.warn('house-3d: three.js could not load; the canvas renderer draws instead.', e); });
   }
-  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS, three: function () { return !!R3; } };
+  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS, three: function () { return !!R3; }, problem: problem, PROBLEMS: PROBLEMS.map(function (p) { return { id: p.id, base: p.base, part: p.part, form: p.form, text: p.text }; }) };
 })(window);

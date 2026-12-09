@@ -84,6 +84,11 @@
   border-radius:var(--border-radius-md); padding:7px 11px; margin:0 0 10px; }
 .data-note[hidden]{ display:none; }
 .pc-ask{ grid-column:2 / 4; font-size:.8333rem; color:var(--text-muted); font-style:italic; }
+/* in full screen the players' bar sits on the Earth, bottom centre, above the bottom bubbles */
+.wv-stage > .players-head{ position:absolute; z-index:6; left:50%; bottom:calc(var(--wv-bottom, 0px) + 10px); transform:translateX(-50%);
+  margin:0; padding:5px 6px 5px 14px; flex-wrap:nowrap; white-space:nowrap; border-radius:999px;
+  background:var(--surface-2); border:1px solid var(--border); box-shadow:0 2px 8px rgba(0,0,0,.18); color:var(--text-primary); }
+.wv-stage > .players-head ~ .wv-hint{ display:none; }
 </style>
 </head>
 <body>
@@ -424,6 +429,19 @@ viewer = WorldViewer.build({
     onPlace: (pi, ci) => { if (!players[pi]) return; players[pi].city = ci; renderPlayers(); pushToViewer(); }
   }
 });
+/* ⛶ full screen shows only the Earth: the bar with ➕ Add player / ➖ Remove player goes along with it
+   (onto the stage), and back to its place on the page afterwards */
+(function () {
+  const bar = document.querySelector('.players-head'), home = document.createComment('players bar');
+  bar.parentNode.insertBefore(home, bar);
+  function moved() {
+    const f = document.fullscreenElement || document.webkitFullscreenElement, stage = document.querySelector('#worldViewer .wv-stage');
+    if (f && f === stage) { if (bar.parentNode !== stage) stage.appendChild(bar); }
+    else if (bar.parentNode !== home.parentNode) home.parentNode.insertBefore(bar, home.nextSibling);
+  }
+  document.addEventListener('fullscreenchange', moved);
+  document.addEventListener('webkitfullscreenchange', moved);
+})();
 
 let pushTimer = 0;
 function pushToViewer(focus) {

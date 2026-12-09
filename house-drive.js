@@ -1010,7 +1010,8 @@
   let viewEl = null, wallsEl = null, ghostsEl = null, viewKey = '';
   function renderTunnelView() {
     const t = inTunnelNow() || underTube();
-    car.layer.style.opacity = (t || ghost) ? '0.5' : '';
+    const op = (t || ghost) ? '0.5' : '';
+    if (car.layer.style.opacity !== op) car.layer.style.opacity = op;
     if (!viewEl || !viewEl.isConnected) {
       viewEl = svgEl('g', { id: 'tunnelView', 'pointer-events': 'none' });
       wallsEl = svgEl('g', {}); ghostsEl = svgEl('g', {});
@@ -1038,7 +1039,7 @@
       }
     }
     // the other vehicles (and people) down there with it, as ghosts
-    ghostsEl.innerHTML = '';
+    if (ghostsEl.firstChild) ghostsEl.textContent = '';
     if (t && LEVEL.traffic) {
       const want = t.under ? 'under' : 'tunnel';
       HouseCity.trafficBodies().forEach(o => {
@@ -1287,10 +1288,12 @@
      or the water. Something straight ahead (or behind) lights both bars. ── */
   const PROX_N = 6, PROX_RANGE = 30, PROX_L = ['🟩', '🟩', '🟨', '🟨', '🟥', '🟥'], PROX_R = ['🟥', '🟥', '🟨', '🟨', '🟩', '🟩'];
   let proxEl = null, proxRearEl = null, proxKey = '', proxTick = 0;
+  let proxMissAt = -1e9;
   function ensureProx() {
     if (proxEl && proxEl.isConnected && proxRearEl && proxRearEl.isConnected) return proxEl;
+    if (performance.now() - proxMissAt < 1000) return null;              // (no wheel on this page: look again in a second)
     const wrap = document.querySelector('#dash .wheel-wrap') || document.querySelector('.wheel-wrap');
-    if (!wrap) return null;
+    if (!wrap) { proxMissAt = performance.now(); return null; }
     const old = document.getElementById('proxStyle');
     if (old) old.remove();
     const st = document.createElement('style');
@@ -2327,9 +2330,25 @@
     const v = parseFloat(document.documentElement.style.getPropertyValue('--drive-lift'));
     return isFinite(v) ? v : 0;
   }
+  // the map's size on the page, kept up to date by a ResizeObserver: reading it every frame
+  // (clientWidth) made the browser lay the page out again in the middle of each frame
+  const mapSize = { el: null, w: 0, h: 0, ro: null };
+  function mapBox() {
+    const el = document.getElementById('mapSvg');
+    if (el !== mapSize.el) {
+      if (mapSize.ro) mapSize.ro.disconnect();
+      mapSize.el = el; mapSize.ro = null;
+      if (el && window.ResizeObserver) {
+        mapSize.ro = new ResizeObserver(() => { mapSize.w = el.clientWidth; mapSize.h = el.clientHeight; });
+        mapSize.ro.observe(el);
+      }
+      mapSize.w = el ? el.clientWidth : 0; mapSize.h = el ? el.clientHeight : 0;
+    } else if (!mapSize.ro && el) { mapSize.w = el.clientWidth; mapSize.h = el.clientHeight; }
+    return mapSize;
+  }
   function viewPx() {
-    const el = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
-    const w = (el && el.clientWidth) || 1, h = document.body.classList.contains('map-full') ? ((el && el.clientHeight) || w) : w * H / W;
+    const W = COLS * CELL, H = ROWS * CELL, mb = mapBox();
+    const w = mb.w || 1, h = document.body.classList.contains('map-full') ? (mb.h || w) : w * H / W;
     return { w, h, ppu: z => Math.min(w / W, h / H) * z };
   }
   // how much bigger the turned map is drawn, so it still covers the whole frame (a wide or tall frame needs more)
@@ -2441,7 +2460,7 @@
     } else { camState.angV = 0; camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7)); }
     // the car, from the middle of the view (the view stops at the edge of the map; the car doesn't)
     const svgEl = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
-    const ew = svgEl.clientWidth || R.clientWidth, eh = document.body.classList.contains('map-full') ? (svgEl.clientHeight || ew) : ew * H / W;
+    const mb = mapBox(), ew = mb.w || R.clientWidth, eh = document.body.classList.contains('map-full') ? (mb.h || ew) : ew * H / W;
     const ppu = Math.min(ew / W, eh / H) * mapView.z;
     const dx = (c.x - mapView.cx) * ppu, dy = (c.y - mapView.cy) * ppu;      // (the camera's point: the car, or a little off it with 🎢 inertia)
     const lift = driveLift();
@@ -2499,6 +2518,12 @@
     });
   }
 
+  function carParts() {
+    const tr = car.trailer && car.trailer.el, p = car._parts;
+    if (p && p.el === car.el && p.tr === tr && p.layer === car.layer) return p;
+    const q = sel => Array.prototype.slice.call(car.layer.querySelectorAll(sel));
+    return (car._parts = { el: car.el, tr, layer: car.layer, tail: q('[data-tail]'), L: q('.blinker-L'), R: q('.blinker-R'), lamp: null, bl: null, br: null });
+  }
   function drawCar() {
     const p = carPose();
     if (walking()) {
@@ -2510,11 +2535,14 @@
     car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)})`);
     // rear lamps: white while backing up, red when braking or stopped
     const lamp = car.v < -0.5 || (pedal.reversing && input.brake) ? TAIL.rev : (input.brake || Math.abs(car.v) < 0.5) ? TAIL.brake : TAIL.off;
-    car.layer.querySelectorAll('[data-tail]').forEach(e => e.setAttribute('fill', lamp));
+    // the lamps are looked up once per body (a new car or colour, a trailer), and only touched when they change
+    const parts = carParts();
+    if (parts.lamp !== lamp) { parts.lamp = lamp; parts.tail.forEach(e => e.setAttribute('fill', lamp)); }
     drawTrailer();
     const on = car.blink < 0.4, st = free.on ? steerInput() || (Math.abs(steerAngle()) > 0.25 ? Math.sign(free.steer) : 0) : 0;
-    car.layer.querySelectorAll('.blinker-L').forEach(e => e.classList.toggle('on', on && (car.signal === 'L' || car.signal === 'U' || st < 0)));
-    car.layer.querySelectorAll('.blinker-R').forEach(e => e.classList.toggle('on', on && (car.signal === 'R' || st > 0)));
+    const bl = on && (car.signal === 'L' || car.signal === 'U' || st < 0), br = on && (car.signal === 'R' || st > 0);
+    if (parts.bl !== bl) { parts.bl = bl; parts.L.forEach(e => e.classList.toggle('on', bl)); }
+    if (parts.br !== br) { parts.br = br; parts.R.forEach(e => e.classList.toggle('on', br)); }
     // the camera follows the car (north up or car up, and the speed zoom)
     camera(p);
   }

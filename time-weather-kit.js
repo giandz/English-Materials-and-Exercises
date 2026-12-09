@@ -10,9 +10,11 @@
                       (the terminator), and a weather-report bubble for each
                       speaker connected by a line to their city
 
-   Everything is drawn locally: the country outlines (public-domain Natural
-   Earth data via johan/world.geo.json, simplified to 0.1°) are embedded below,
-   so the page needs no map service and no network.
+   The country outlines (public-domain Natural Earth data via
+   johan/world.geo.json, simplified to 0.1°) are embedded below, so the page
+   needs no map service. The Earth is drawn with three.js (WebGL), loaded from
+   the jsDelivr CDN; offline, or without WebGL, it is drawn pixel by pixel
+   instead, exactly as before (see "THE THREE.JS RENDERER").
 
    WorldViewer.build({
      container: 'worldViewer',
@@ -471,6 +473,188 @@
     return tex;
   }
 
+  /* ════════════════════════════════════════════════════════════════════
+     THE THREE.JS RENDERER (the default)
+     three.js is loaded from the jsDelivr CDN (a fixed version, so an update
+     can never change the page). The Earth — the globe as a sphere, or the
+     flat map as a plane — is drawn by WebGL with one shader that does what
+     the pixel loop in shadePixels does (the same textures, the same light,
+     clouds, city lights, sun glint, twilight and haze), at full resolution
+     even while the globe turns. One WebGL renderer for the whole page: each
+     viewer's Earth is drawn into a corner of its canvas and copied onto the
+     viewer's own 2D canvas, between the sky (stars, Sun, Moon, the glow) and
+     the overlay, which stay as they are.
+     Until three.js has loaded, or if it can't (offline), the pixel loop
+     draws. <html data-wv-render="canvas"> (or ?wv=canvas) keeps the pixel
+     loop; <html data-wv-three="https://…/three.module.min.js"> uses another
+     copy of three.js. WorldViewer.three() → true while three.js draws.
+     ════════════════════════════════════════════════════════════════════ */
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+  var GL = null, GL_VIEWERS = [];
+  var WANT3 = (function () {
+    try { return !(document.documentElement.getAttribute('data-wv-render') === 'canvas' || /[?&]wv=canvas\b/.test(location.search)); } catch (e) { return true; }
+  })();
+
+  var EARTH_VERT = [
+    'varying vec3 vP;',
+    'varying vec2 vUv;',
+    'void main() { vP = position; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+  ].join('\n');
+  /* the pixel loop of shadePixels, per fragment (colours in 0 … 255, as there) */
+  var EARTH_FRAG = [
+    'precision highp float;',
+    'uniform sampler2D uSat;',
+    'uniform sampler2D uMap;',
+    'uniform sampler2D uCL;',     // R: clouds, G: city lights
+    'uniform vec3 uS;',           // towards the Sun
+    'uniform vec3 uC;',           // towards the viewer (globe)
+    'uniform vec3 uH;',           // the half-vector, for the glint
+    'uniform float uGlobe;',
+    'uniform float uSatLook;',
+    'varying vec3 vP;',
+    'varying vec2 vUv;',
+    'const float PI = 3.141592653589793;',
+    'void main() {',
+    '  vec3 w; float z; vec2 tc;',
+    '  if (uGlobe > 0.5) {',
+    '    w = normalize(vP);',
+    '    z = clamp(dot(w, uC), 0.0, 1.0);',
+    '    float lat = asin(clamp(w.z, -1.0, 1.0)), lon = atan(w.y, w.x);',
+    '    tc = vec2((lon + PI) / (2.0 * PI), (PI / 2.0 - lat) / PI);',
+    '  } else {',
+    '    tc = vec2(vUv.x, 1.0 - vUv.y);',
+    '    float lat = (0.5 - tc.y) * PI, lon = (tc.x - 0.5) * 2.0 * PI;',
+    '    w = vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));',
+    '    z = 1.0;',
+    '  }',
+    '  float d = dot(w, uS);',
+    '  vec3 c;',
+    '  if (uSatLook > 0.5) {',
+    '    vec3 st = texture2D(uSat, tc).rgb * 255.0;',
+    '    vec4 q = texture2D(uCL, tc);',
+    '    float cl = q.r, lights = q.g;',
+    '    float day = smoothstep(-0.09, 0.07, d);',
+    '    float lam = d > 0.0 ? sqrt(d) : 0.0, lit = 0.22 + 0.9 * lam;',
+    '    c = st * lit;',
+    '    if (uGlobe > 0.5 && d > 0.0 && st.b > st.r + 25.0) {',        // sun glint on open water
+    '      float sp = dot(w, uH);',
+    '      if (sp > 0.9) { float g = pow(sp, 60.0) * 120.0 * (1.0 - cl); c += vec3(g, g, g * 0.9); }',
+    '    }',
+    '    float cw = 250.0 * lit;',
+    '    c += (vec3(cw, cw, cw + 4.0) - c) * cl;',
+    '    float tw = exp(-(d * d) / 0.0036) * 0.55;',                    // twilight along the terminator
+    '    c += vec3(120.0, 50.0, 10.0) * tw;',
+    '    float lt = lights * (1.0 - cl * 0.8);',                         // the night side, with city lights
+    '    vec3 n = st * vec3(0.05, 0.05, 0.06) + vec3(6.0, 10.0, 26.0) + vec3(255.0, 196.0, 110.0) * lt + vec3(30.0, 34.0, 48.0) * cl;',
+    '    c = n + (c - n) * day;',
+    '    if (uGlobe > 0.5) {',                                            // the limb: darker, and hazy blue by day
+    '      float limb = 0.62 + 0.38 * sqrt(z), haze = pow(1.0 - z, 3.0) * 0.75 * (0.25 + 0.75 * day);',
+    '      c = c * limb + (vec3(110.0, 170.0, 255.0) - c * limb) * haze;',
+    '    }',
+    '  } else {',
+    '    vec3 m = texture2D(uMap, tc).rgb * 255.0;',
+    '    float k = (1.0 - smoothstep(-0.1, 0.03, d)) * 0.58;',
+    '    c = m + (vec3(14.0, 28.0, 72.0) - m) * k;',
+    '    if (uGlobe > 0.5) c *= 0.7 + 0.3 * sqrt(z);',
+    '  }',
+    '  gl_FragColor = vec4(clamp(c / 255.0, 0.0, 1.0), 1.0);',
+    '}'
+  ].join('\n');
+
+  function makeGL(T) {
+    if (T.ColorManagement) T.ColorManagement.enabled = false;
+    /* Where the browser can, the Earth is drawn into an OffscreenCanvas and handed over as an
+       ImageBitmap, which the viewer's canvas draws without the graphics card having to stop and send
+       the pixels back (as a WebGL canvas copied with drawImage does, every frame the Earth turns). */
+    var BITMAP = typeof OffscreenCanvas === 'function' && 'transferToImageBitmap' in OffscreenCanvas.prototype;
+    var gl = new T.WebGLRenderer({ canvas: BITMAP ? new OffscreenCanvas(1, 1) : undefined, antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: !BITMAP });
+    gl.outputColorSpace = T.LinearSRGBColorSpace;   // colours as the pixel loop has them (no colour management)
+    gl.setPixelRatio(1);
+    gl.setClearColor(0x000000, 0);
+    var canvas = gl.domElement, CW = 0, CH = 0;
+    var tx = buildTextures();
+    function dataTex(data, w, h) {
+      var t = new T.DataTexture(data, w, h, T.RGBAFormat, T.UnsignedByteType);
+      t.colorSpace = T.NoColorSpace;
+      t.wrapS = T.RepeatWrapping; t.wrapT = T.ClampToEdgeWrapping;   // east–west it goes round: no seam at 180°
+      t.magFilter = T.LinearFilter; t.minFilter = T.LinearFilter; t.generateMipmaps = false;
+      t.needsUpdate = true;
+      return t;
+    }
+    var u8 = function (a) { return new Uint8Array(a.buffer, a.byteOffset, a.length); };
+    var satTex = dataTex(u8(tx.sat), TW, TH), mapTex = dataTex(u8(tx.map), TW, TH);
+    var mat = new T.ShaderMaterial({
+      vertexShader: EARTH_VERT, fragmentShader: EARTH_FRAG,
+      uniforms: {
+        uSat: { value: satTex }, uMap: { value: mapTex }, uCL: { value: null },
+        uS: { value: new T.Vector3() }, uC: { value: new T.Vector3() }, uH: { value: new T.Vector3() },
+        uGlobe: { value: 1 }, uSatLook: { value: 1 }
+      }
+    });
+    var scene = new T.Scene();
+    var globe = new T.Mesh(new T.SphereGeometry(1, 128, 96), mat);
+    var flat = new T.Mesh(new T.PlaneGeometry(2, 2), mat);
+    scene.add(globe); scene.add(flat);
+    var camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+
+    /* each viewer's clouds (they follow its cities' weather) with the city lights, as one texture */
+    function cloudTex(state, clouds) {
+      if (state.arr === clouds && state.tex) return state.tex;
+      var n = NW * NH, data = state.data || (state.data = new Uint8Array(n * 4)), L = tx.lights;
+      for (var i = 0; i < n; i++) { data[i * 4] = clouds[i] * 255; data[i * 4 + 1] = L[i] * 255; data[i * 4 + 3] = 255; }
+      if (!state.tex) state.tex = dataTex(data, NW, NH); else state.tex.needsUpdate = true;
+      state.arr = clouds;
+      return state.tex;
+    }
+
+    /* the Earth, w × h px (already × the pixel ratio) → { canvas, x, y, w, h }: where it is on the shared canvas */
+    function draw(o) {
+      var W = Math.max(1, Math.round(o.w)), H = Math.max(1, Math.round(o.h));
+      if (BITMAP) { if (W !== CW || H !== CH) { CW = W; CH = H; gl.setSize(W, H, false); } }   // the bitmap is the whole canvas
+      else if (W > CW || H > CH) { CW = Math.max(CW, W); CH = Math.max(CH, H); gl.setSize(CW, CH, false); }
+      var U = mat.uniforms, F = o.frame;
+      U.uCL.value = cloudTex(o.state, o.clouds);
+      U.uS.value.set(o.sun[0], o.sun[1], o.sun[2]);
+      U.uC.value.set(F.c[0], F.c[1], F.c[2]);
+      U.uH.value.set(o.half[0], o.half[1], o.half[2]);
+      U.uGlobe.value = o.globe ? 1 : 0;
+      U.uSatLook.value = o.sat ? 1 : 0;
+      globe.visible = !!o.globe; flat.visible = !o.globe;
+      if (o.globe) {
+        /* looking at the Earth from out along F.c, with north (F.n) up: the screen's x is F.e, as in project() */
+        camera.position.set(F.c[0] * 3, F.c[1] * 3, F.c[2] * 3);
+        camera.up.set(F.n[0], F.n[1], F.n[2]);
+      } else {
+        camera.position.set(0, 0, 3);
+        camera.up.set(0, 1, 0);
+      }
+      camera.lookAt(0, 0, 0);
+      camera.updateMatrixWorld();
+      gl.setViewport(0, 0, W, H); gl.setScissor(0, 0, W, H); gl.setScissorTest(true);
+      gl.clear(true, true, true);
+      gl.render(scene, camera);
+      gl.setScissorTest(false);
+      if (BITMAP) return { canvas: canvas.transferToImageBitmap(), x: 0, y: 0, w: W, h: H, bitmap: true };
+      return { canvas: canvas, x: 0, y: CH - H, w: W, h: H };
+    }
+    return { draw: draw };
+  }
+
+  /* load three.js once (from the first viewer built), then draw every viewer again with it */
+  var glAsked = false;
+  function loadThree() {
+    if (glAsked || !WANT3) return;
+    glAsked = true;
+    try {
+      import(document.documentElement.getAttribute('data-wv-three') || THREE_URL).then(function (T) {
+        try { GL = makeGL(T); }
+        catch (e) { GL = null; if (global.console) console.warn('time-weather-kit: WebGL is not available; the Earth is drawn pixel by pixel instead.', e); return; }
+        GL_VIEWERS.forEach(function (f) { f(); });
+      }).catch(function (e) { if (global.console) console.warn('time-weather-kit: three.js could not load; the Earth is drawn pixel by pixel instead.', e); });
+    } catch (e) { /* no dynamic import: the pixel loop draws */ }
+  }
+
+
   /* Each city gets its own sky: the cloud field is pulled towards the city's
      cloud cover, so the satellite view agrees with the weather report. */
   function cityClouds(base, cities) {
@@ -813,7 +997,13 @@
   var CSS = ''
     + '.wv{ margin:0 0 1rem; }'
     /* the ⚙️ options button matches the house ☀️/🌙 toggle; fixed chrome, so px */
-    + '.wv-opts{ position:absolute; left:10px; bottom:10px; z-index:6; }'
+    + '.wv-opts{ position:absolute; left:10px; bottom:10px; z-index:6; display:flex; gap:8px; }'
+    + '.wv-opts-btn[hidden]{ display:none; }'
+    + '.wv-fs-btn[aria-pressed="true"]{ background:var(--surface-1); border-color:var(--text-accent); }'
+    /* full screen: the stage fills the screen and the Earth grows to fit it */
+    + '.wv-stage:fullscreen{ border-radius:0; width:100%; height:100% !important; }'
+    + '.wv-stage:-webkit-full-screen{ border-radius:0; width:100%; height:100% !important; }'
+    + '.wv-stage.has-fs.is-narrow.has-place .wv-hint{ left:104px; }'
     + '.wv-opts-btn{ width:38px; height:38px; border-radius:50%; padding:0; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); font-size:16px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,0.12); }'
     + '.wv-opts-btn[aria-expanded="true"]{ background:var(--surface-1); border-color:var(--text-accent); }'
     + '.wv-panel{ position:absolute; left:0; bottom:46px; width:max-content; max-width:min(300px, calc(100vw - 40px)); display:flex; flex-direction:column; gap:6px; padding:10px; border-radius:14px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); box-shadow:0 8px 24px rgba(0,0,0,.28); }'
@@ -1053,6 +1243,7 @@
             '</div>' +
           '</div>' +
           '<button type="button" class="wv-opts-btn" aria-label="Viewer options" title="Viewer options" aria-expanded="false">⚙️</button>' +
+          '<button type="button" class="wv-opts-btn wv-fs-btn" aria-label="Full screen" title="Full screen" aria-pressed="false" hidden>⛶</button>' +
         '</div>' +
         (opts.placeTool
           ? '<div class="wv-place"><button type="button" class="wv-place-btn" aria-pressed="false" title="Choose a city by touching the map">📍 Place</button></div>' +
@@ -1411,6 +1602,8 @@
       return { x: geo.mx + (lon + 180) / 360 * geo.mw, y: geo.my + (90 - lat) / 180 * geo.mh, z: 1, vis: true };
     }
 
+    var fsEl = function () { return document.fullscreenElement || document.webkitFullscreenElement; };
+    var isFull = function () { return fsEl() === stage; };
     /* ── layout ─────────────────────────────────────────────────────────── */
     function layout() {
       W = stage.clientWidth || host.clientWidth || 600;
@@ -1448,14 +1641,16 @@
       var bottom = bands[1].length ? bandH[1] + pad * 2 : 0;
       stage.style.setProperty('--wv-bottom', bottom + 'px');
 
+      var full = isFull(), FH = full ? (stage.clientHeight || global.innerHeight) : 0, room = Math.max(120, FH - top - bottom);
       if (mode === 'globe') {
-        var areaH = Math.round(Math.min(W * (wide ? 0.72 : 0.96), 480));
+        var areaH = full ? room : Math.round(Math.min(W * (wide ? 0.72 : 0.96), 480));
         H = top + areaH + bottom;
         geo = { cx: W / 2, cy: top + areaH / 2, R: Math.min(W, areaH) * 0.45, top: top };
       } else {
-        var mh = Math.round(W / 2);
-        H = top + mh + bottom;
-        geo = { mx: 0, my: top, mw: W, mh: mh };
+        var mh = Math.round(W / 2), mw = W;
+        if (full && mh > room) { mh = room; mw = mh * 2; }
+        H = full ? Math.max(FH, top + mh + bottom) : top + mh + bottom;
+        geo = { mx: (W - mw) / 2, my: full ? top + (H - top - bottom - mh) / 2 : top, mw: mw, mh: mh };
       }
       stage.style.height = H + 'px';
       cv.style.width = W + 'px'; cv.style.height = H + 'px';
@@ -1565,6 +1760,23 @@
       return box;
     }
 
+    /* the Earth drawn by three.js (null while it is not loaded: then the pixel loop draws) */
+    var glState = {};
+    function earthGL(sun) {
+      if (!GL) return null;
+      var globe = mode === 'globe', F = frame(), S = vec(sun.lat, sun.lon);
+      var box = globe ? { x: geo.cx - geo.R, y: geo.cy - geo.R, w: geo.R * 2, h: geo.R * 2 } : { x: geo.mx, y: geo.my, w: geo.mw, h: geo.mh };
+      try {
+        var img = GL.draw({ w: box.w * dpr, h: box.h * dpr, globe: globe, sat: look === 'satellite', frame: F, sun: S,
+          half: norm([S[0] + F.c[0], S[1] + F.c[1], S[2] + F.c[2]]), clouds: clouds, state: glState });
+        return { img: img, box: box };
+      } catch (e) {
+        if (global.console) console.warn('time-weather-kit: three.js could not draw; the Earth is drawn pixel by pixel instead.', e);
+        GL = null;
+        return null;
+      }
+    }
+
     /* ── drawing ────────────────────────────────────────────────────────── */
     var seen = {};
     function render(low, spin) {
@@ -1590,9 +1802,13 @@
         ctx.beginPath(); ctx.arc(geo.cx, geo.cy, geo.R * 1.12, 0, Math.PI * 2); ctx.fill();
       }
 
-      var box = shadePixels(sun, low, spin);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(off, box.x, box.y, box.w, box.h);
+      var gl = earthGL(sun);
+      if (gl) { ctx.drawImage(gl.img.canvas, gl.img.x, gl.img.y, gl.img.w, gl.img.h, gl.box.x, gl.box.y, gl.box.w, gl.box.h); if (gl.img.bitmap) gl.img.canvas.close(); }
+      else {
+        var box = shadePixels(sun, low, spin);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(off, box.x, box.y, box.w, box.h);
+      }
       if (bodies) bodies.forEach(function (bd) { if (bd.glare) bd.glare(); });   // sun glare goes over the Earth
       drawOverlay(sun, bodies);
       updateLegend();
@@ -2149,6 +2365,26 @@
 
     // the ⚙️ menu
     var optsBtn = host.querySelector('.wv-opts-btn'), panel = host.querySelector('.wv-panel');
+    /* ⛶ full screen: just the stage (the Earth or the map, its bubbles and its buttons); press again
+       or Esc to leave. Hidden where the browser can't do it (an iPhone, for one). */
+    var fsBtn = host.querySelector('.wv-fs-btn');
+    if (document.fullscreenEnabled || document.webkitFullscreenEnabled) { fsBtn.hidden = false; stage.classList.add('has-fs'); }
+    fsBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      try {
+        if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        else { var p = (stage.requestFullscreen || stage.webkitRequestFullscreen).call(stage); if (p && p.catch) p.catch(function () {}); }
+      } catch (err) { /* refused */ }
+    });
+    function fsChanged() {
+      var on = isFull();
+      fsBtn.setAttribute('aria-pressed', String(on));
+      fsBtn.title = on ? 'Leave full screen (Esc)' : 'Full screen'; fsBtn.setAttribute('aria-label', fsBtn.title);
+      if (!on) stage.style.height = '';
+      onResize();
+    }
+    document.addEventListener('fullscreenchange', fsChanged);
+    document.addEventListener('webkitfullscreenchange', fsChanged);
     function openMenu(on) {
       panel.hidden = !on;
       optsBtn.setAttribute('aria-expanded', String(on));
@@ -2245,6 +2481,8 @@
     updateBubbles(true);
     relayout();
     setInterval(function () { updateBubbles(false); }, 1000);
+    GL_VIEWERS.push(function () { render(false); });   // three.js has loaded: draw again with it
+    loadThree();
 
     return {
       setMode: function (m) { mode = m === 'map' ? 'map' : 'globe'; relayout(); },
@@ -2263,5 +2501,6 @@
     };
   }
 
-  global.WorldViewer = { build: build, flag: flagOf, sunAt: sunAt, moonAt: moonAt, localTime: localParts };
+  global.WorldViewer = { build: build, flag: flagOf, sunAt: sunAt, moonAt: moonAt, localTime: localParts, three: function () { return !!GL; },
+    _test: { textures: buildTextures, vert: EARTH_VERT, frag: EARTH_FRAG, NW: NW, NH: NH, TW: TW, TH: TH } };
 })(window);

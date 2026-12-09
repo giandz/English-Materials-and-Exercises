@@ -133,6 +133,18 @@
   .zoom-btn.zoom-reset{ font-size:12px; min-width:46px; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
   .zoom-btn:hover{ background:var(--surface-1); }
   .zoom-btn:focus-visible{ outline:2px solid var(--slot-accent); outline-offset:1px; }
+  .zoom-btn.zoom-fs{ font-size:15px; }
+  .zoom-btn[hidden]{ display:none; }
+  /* a view in full screen: the picture fills the screen (fitted, the rest in the view's own colour) */
+  .view-frame:fullscreen{ border-radius:0; border:0; width:100%; height:100%; }
+  .view-frame:-webkit-full-screen{ border-radius:0; border:0; width:100%; height:100%; }
+  .view-frame:fullscreen > #isoSvg, .view-frame:fullscreen > #planSvg{ width:100%; height:100%; max-height:none; }
+  /* the night layers cover exactly the box the house is drawn in (the screen), so the dark fills it and
+     the lights stay on their lamps: without max-height:none they kept the page's 74vh cap, came out
+     shorter than the picture, and fitted their copy of the view differently from it */
+  .view-frame:fullscreen > .hb-night{ inset:0; width:100%; height:100% !important; max-height:none; }
+  .view-frame:-webkit-full-screen > .hb-night{ inset:0; width:100%; height:100% !important; max-height:none; }
+  .view-frame:-webkit-full-screen > #isoSvg, .view-frame:-webkit-full-screen > #planSvg{ width:100%; height:100%; max-height:none; }
   .view-frame svg.panning{ cursor:grabbing !important; }
   .view-frame svg.space-pan{ cursor:grab; }
   .frame-caption{
@@ -404,6 +416,7 @@
         <button type="button" class="zoom-btn" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
         <button type="button" class="zoom-btn zoom-reset" data-zoom="reset" title="Fit the whole view (0). Mouse wheel zooms; right-drag, middle-drag or Space + drag pans; on a touch screen pinch and drag with two fingers." aria-label="Reset zoom and pan">100%</button>
         <button type="button" class="zoom-btn" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button type="button" class="zoom-btn zoom-fs" data-zoom="full" title="Full screen" aria-label="Full screen" aria-pressed="false" hidden>⛶</button>
       </div>
       <span class="frame-caption" id="isoCaption">Ground floor</span>
     </div>
@@ -413,6 +426,7 @@
         <button type="button" class="zoom-btn" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
         <button type="button" class="zoom-btn zoom-reset" data-zoom="reset" title="Fit the whole view (0). Mouse wheel zooms; right-drag, middle-drag or Space + drag pans; on a touch screen pinch and drag with two fingers." aria-label="Reset zoom and pan">100%</button>
         <button type="button" class="zoom-btn" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button type="button" class="zoom-btn zoom-fs" data-zoom="full" title="Full screen" aria-label="Full screen" aria-pressed="false" hidden>⛶</button>
       </div>
       <span class="frame-caption" id="planCaption">Ground floor plan</span>
     </div>
@@ -741,7 +755,7 @@
     liveBase = { stBy: Object.fromEntries(LEVELS.map(L => [L, { ...stBy[L], furniture: stBy[L].furniture.slice() }])), sig: liveSig() };
     // the plan first: the 3D view adds stand-ins for the people to stBy
     if (state.viewMode !== 'iso') planSvg.innerHTML = renderPlan(stBy, rmBy) + `<g class="hb-plan-people">${planPeople()}</g>`;
-    if (state.viewMode !== 'plan') isoSvg.innerHTML = isoWithPeople(stBy, rmBy);
+    if (state.viewMode !== 'plan') { isoSvg.innerHTML = isoWithPeople(stBy, rmBy); if (window.HouseGL) HouseGL.apply(isoSvg); }   // three.js draws the plain parts
     if (typeof nightRefresh === 'function') nightRefresh();
   }
   /* Redrawing only the people. While people walk (and swimmers tread water) the house stays as it
@@ -1958,8 +1972,36 @@
   document.querySelectorAll('.zoom-tools').forEach(box => box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const v = box.dataset.view;
-    if (b.dataset.zoom === 'in') zoomAt(v, 1.25); else if (b.dataset.zoom === 'out') zoomAt(v, 0.8); else resetCam(v);
+    if (b.dataset.zoom === 'full') toggleFull(box.closest('.view-frame'));
+    else if (b.dataset.zoom === 'in') zoomAt(v, 1.25); else if (b.dataset.zoom === 'out') zoomAt(v, 0.8); else resetCam(v);
   }));
+  /* ⛶ full screen: just the view it is pressed in (the 3D view or the plan), with its own tools on
+     it; press again or Esc to leave. Hidden where the browser can't do it (an iPhone, for one). */
+  const fsNow = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function toggleFull(frame) {
+    try {
+      if (fsNow()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else if (frame) { const p = (frame.requestFullscreen || frame.webkitRequestFullscreen).call(frame); if (p && p.catch) p.catch(() => {}); }
+    } catch (e) { /* refused */ }
+  }
+  // the toolbar and its drawers (the dock) go into the view in full screen, and back afterwards
+  const dock = document.getElementById('dock'), dockHome = document.createComment('dock');
+  dock.parentNode.insertBefore(dockHome, dock);
+  function fullChanged() {
+    const f = fsNow();
+    if (f && f.classList.contains('view-frame')) { if (dock.parentNode !== f) f.appendChild(dock); }
+    else if (dock.parentNode !== dockHome.parentNode) dockHome.parentNode.insertBefore(dock, dockHome.nextSibling);
+    document.querySelectorAll('.zoom-fs').forEach(b => {
+      const on = !!f && f.contains(b);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Leave full screen (Esc)' : 'Full screen'; b.setAttribute('aria-label', b.title);
+    });
+    // the view is a new size: fit it again, and the night sky with it
+    requestAnimationFrame(() => { ['iso', 'plan'].forEach(v => applyCam(v)); if (typeof nightRefresh === 'function') nightRefresh(); });
+  }
+  if (document.fullscreenEnabled || document.webkitFullscreenEnabled) document.querySelectorAll('.zoom-fs').forEach(b => { b.hidden = false; });
+  document.addEventListener('fullscreenchange', fullChanged);
+  document.addEventListener('webkitfullscreenchange', fullChanged);
   let spaceDown = false;
   /* Gestures that move the camera instead of building. They are handled
      first and mark the event, so the tool handlers leave it alone:

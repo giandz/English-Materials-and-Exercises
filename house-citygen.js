@@ -51,8 +51,21 @@
     const K = (r, c) => r * n + c;
     const RC = k => [Math.floor(k / n), k % n];
     const inside = (r, c) => r >= 0 && r < n && c >= 0 && c < n;
-    const nbrs = (road, k) => { const [r, c] = RC(k); return DIRS4.filter(d => { const rr = r + DV[d][0], cc = c + DV[d][1]; return inside(rr, cc) && road.has(K(rr, cc)); }); };
-    return { n, K, RC, inside, nbrs };
+    // (no closures or arrays made per call: these run thousands of times per city)
+    const nbrs = (road, k) => {
+      const r = (k / n) | 0, c = k - r * n, o = [];
+      if (r > 0 && road.has(k - n)) o.push('N');
+      if (c < n - 1 && road.has(k + 1)) o.push('E');
+      if (r < n - 1 && road.has(k + n)) o.push('S');
+      if (c > 0 && road.has(k - 1)) o.push('W');
+      return o;
+    };
+    const deg = (road, k) => {
+      const r = (k / n) | 0, c = k - r * n;
+      return (r > 0 && road.has(k - n) ? 1 : 0) + (c < n - 1 && road.has(k + 1) ? 1 : 0) +
+        (r < n - 1 && road.has(k + n) ? 1 : 0) + (c > 0 && road.has(k - 1) ? 1 : 0);
+    };
+    return { n, K, RC, inside, nbrs, deg };
   }
 
   // Shortest drive from one place to another: from any road square beside
@@ -62,59 +75,118 @@
   // entrance side), partner: Map(tunnel → the tunnel at the other end) }. A highway is
   // quicker; at an overpass the road and the highway go straight on (no turning);
   // a tunnel is entered by its mouth and comes out of the other tunnel's.
-  function routeBetween(geo, road, from, to, net) {
-    const { K, RC, inside } = geo;
+  /* The search itself: Dijkstra over (square, way in) states, with an indexed
+     binary heap. It pops the states in exactly the order the first version (a
+     list scanned for the lowest cost, the earliest-added first on a tie) did, so
+     every city number still builds the same city. A search from one place runs
+     once and answers for every place it reaches (routesFrom), in the order it
+     found them, so choosing the stops does not search again for each place it
+     tries. */
+  const DI = { N: 0, E: 1, S: 2, W: 3 }, DN = ['N', 'E', 'S', 'W'];
+  function searchFrom(geo, road, from, net) {
+    const { n, inside } = geo, N = n * n;
     const T = k => net ? net.type.get(k) : undefined;
-    const side = p => DIRS4.map(d => [p.r + DV[d][0], p.c + DV[d][1]]).filter(([r, c]) => inside(r, c) && road.has(K(r, c)) && !T(K(r, c))).map(([r, c]) => K(r, c));
-    const starts = side(from), goals = new Set(side(to));
-    if (!starts.length || !goals.size) return null;
-    const dist = new Map(), prev = new Map(), done = new Set(), open = [];
-    const sk = (k, d) => k + ':' + d;
-    starts.forEach(k => { dist.set(sk(k, '-'), 0); open.push([k, '-']); });
-    let best = null;
-    while (open.length) {
-      let bi = 0;
-      for (let i = 1; i < open.length; i++) if (dist.get(sk(...open[i])) < dist.get(sk(...open[bi]))) bi = i;
-      const [k, d] = open.splice(bi, 1)[0];
-      const key = sk(k, d);
-      if (done.has(key)) continue;
-      done.add(key);
-      if (goals.has(k)) { best = key; break; }
-      const [r, c] = RC(k);
-      const tk = T(k);
-      if (tk === 'tun' && d === BACK[net.entr.get(k)]) {            // in at the mouth: through to the other end
-        const p = net.partner.get(k), [pr, pc] = RC(p), nk = sk(p, d), cost = dist.get(key) + Math.abs(pr - r) + Math.abs(pc - c);
-        if (!dist.has(nk) || cost < dist.get(nk) - 1e-9) { dist.set(nk, cost); prev.set(nk, key); open.push([p, d]); }
-        return;
+    const starts = [];
+    DIRS4.forEach(d => { const r = from.r + DV[d][0], c = from.c + DV[d][1]; if (inside(r, c) && road.has(r * n + c) && !T(r * n + c)) starts.push(r * n + c); });
+    const S = N * 5, dist = new Float64Array(S).fill(Infinity), seq = new Int32Array(S), prev = new Int32Array(S).fill(-1);
+    const done = new Uint8Array(S), pos = new Int32Array(S).fill(-1), heap = [];
+    let nseq = 0;
+    const less = (a, b) => dist[a] < dist[b] || (dist[a] === dist[b] && seq[a] < seq[b]);
+    const up = i => { const x = heap[i]; while (i > 0) { const p = (i - 1) >> 1; if (!less(x, heap[p])) break; heap[i] = heap[p]; pos[heap[i]] = i; i = p; } heap[i] = x; pos[x] = i; };
+    const down = i => {
+      const x = heap[i], L = heap.length;
+      for (;;) {
+        let m = 2 * i + 1; if (m >= L) break;
+        if (m + 1 < L && less(heap[m + 1], heap[m])) m++;
+        if (!less(heap[m], x)) break;
+        heap[i] = heap[m]; pos[heap[i]] = i; i = m;
       }
-      DIRS4.forEach(nd => {
-        if (d !== '-' && nd === BACK[d]) return;
-        if (tk === 'over' && d !== '-' && nd !== d) return;          // under (or over) the highway: straight on
-        if (tk === 'tun' && nd !== net.entr.get(k)) return;          // out of a tunnel by its mouth
+      heap[i] = x; pos[x] = i;
+    };
+    // a state's place in the queue is its first push: a cheaper cost found later keeps it
+    const push = (s, cost, from) => { dist[s] = cost; if (from >= 0) prev[s] = from; if (pos[s] < 0) { seq[s] = nseq++; heap.push(s); up(heap.length - 1); } else up(pos[s]); };
+    starts.forEach(k => push(k * 5 + 4, 0, -1));
+    const firstAt = new Int32Array(N).fill(-1), firstState = new Int32Array(N).fill(-1);   // the first state popped on each square, and when
+    let pops = 0, abortAt = Infinity;
+    while (heap.length) {
+      const s = heap[0], last = heap.pop();
+      if (heap.length) { heap[0] = last; pos[last] = 0; down(0); }
+      pos[s] = -2;
+      done[s] = 1;
+      const k = (s / 5) | 0, di = s - k * 5, d = di === 4 ? '-' : DN[di], here = pops++;
+      if (firstAt[k] < 0) { firstAt[k] = here; firstState[k] = s; }
+      const r = (k / n) | 0, c = k - r * n, tk = T(k), ds = dist[s];
+      if (tk === 'tun' && d === BACK[net.entr.get(k)]) {            // in at the mouth: through to the other end
+        const p = net.partner.get(k);
+        if (p == null) continue;
+        const pr = (p / n) | 0, pc = p - pr * n, ns = p * 5 + di, cost = ds + Math.abs(pr - r) + Math.abs(pc - c);
+        if (dist[ns] === Infinity || cost < dist[ns] - 1e-9) { if (!done[ns]) push(ns, cost, s); }
+        continue;
+      }
+      for (let q = 0; q < 4; q++) {
+        const nd = DN[q];
+        if (d !== '-' && nd === BACK[d]) continue;
+        if (tk === 'over' && d !== '-' && nd !== d) continue;
+        if (tk === 'tun' && nd !== net.entr.get(k)) continue;
         const rr = r + DV[nd][0], cc = c + DV[nd][1];
-        if (!inside(rr, cc) || !road.has(K(rr, cc))) return;
-        const tn = T(K(rr, cc));
-        if (tn === 'tun' && nd !== BACK[net.entr.get(K(rr, cc))]) return;   // a tunnel only from its mouth
-        const step = tn === 'hw' && tk === 'hw' ? 0.5 : 1;               // the highway is quicker
-        const nk = sk(K(rr, cc), nd), cost = dist.get(key) + step + (d !== '-' && nd !== d ? 0.6 : 0);
-        if (!dist.has(nk) || cost < dist.get(nk) - 1e-9) { dist.set(nk, cost); prev.set(nk, key); open.push([K(rr, cc), nd]); }
-      });
+        if (!inside(rr, cc)) continue;
+        const kk = rr * n + cc;
+        if (!road.has(kk)) continue;
+        const tn = T(kk);
+        if (tn === 'tun' && nd !== BACK[net.entr.get(kk)]) continue;
+        const step = tn === 'hw' && tk === 'hw' ? 0.5 : 1;
+        const ns = kk * 5 + q, cost = ds + step + (d !== '-' && nd !== d ? 0.6 : 0);
+        if (dist[ns] === Infinity || cost < dist[ns] - 1e-9) { if (!done[ns]) push(ns, cost, s); else { dist[ns] = cost; prev[ns] = s; } }
+      }
     }
-    if (!best) return null;
+    return { geo, road, net, starts, firstAt, firstState, prev, abortAt };
+  }
+  // the way from the search's place to `to`, as routeBetween gives it
+  function routeTo(run, to) {
+    const { geo, road, net } = run, { n, inside } = geo;
+    if (!run.starts.length) return null;
+    const T = k => net ? net.type.get(k) : undefined;
+    let best = -1, at = Infinity;
+    DIRS4.forEach(d => {
+      const r = to.r + DV[d][0], c = to.c + DV[d][1], k = r * n + c;
+      if (!inside(r, c) || !road.has(k) || T(k)) return;
+      const f = run.firstAt[k];
+      if (f >= 0 && f < at) { at = f; best = run.firstState[k]; }
+    });
+    if (best < 0 || at > run.abortAt) return null;
     const path = [];
-    for (let s = best; s; s = prev.get(s)) path.unshift(Number(s.split(':')[0]));
-    return path.map(k => { const [r, c] = RC(k); return { r, c }; });
+    for (let s = best; s >= 0; s = run.prev[s]) { const k = (s / 5) | 0; path.unshift({ r: (k / n) | 0, c: k % n }); }
+    return path;
+  }
+  function routeBetween(geo, road, from, to, net) {
+    return routeTo(searchFrom(geo, road, from, net), to);
+  }
+  // one search per place, kept while the map stays the same
+  function router(geo, road, net) {
+    const runs = new Map();
+    return (from, to) => {
+      let run = runs.get(from);
+      if (!run) { run = searchFrom(geo, road, from, net); runs.set(from, run); }
+      return routeTo(run, to);
+    };
   }
 
   function connected(geo, road, links) {
     if (!road.size) return false;
-    const first = road.values().next().value, seen = new Set([first]), q = [first];
+    const n = geo.n, seen = new Uint8Array(n * n), q = [];
+    const first = road.values().next().value;
+    let count = 0;
+    const see = m => { if (!seen[m]) { seen[m] = 1; count++; q.push(m); } };
+    see(first);
     while (q.length) {
-      const k = q.pop(), [r, c] = geo.RC(k);
-      geo.nbrs(road, k).forEach(d => { const nk = geo.K(r + DV[d][0], c + DV[d][1]); if (!seen.has(nk)) { seen.add(nk); q.push(nk); } });
-      if (links && links.has(k) && !seen.has(links.get(k))) { seen.add(links.get(k)); q.push(links.get(k)); }
+      const k = q.pop(), r = (k / n) | 0, c = k - r * n;
+      if (r > 0 && road.has(k - n)) see(k - n);
+      if (c < n - 1 && road.has(k + 1)) see(k + 1);
+      if (r < n - 1 && road.has(k + n)) see(k + n);
+      if (c > 0 && road.has(k - 1)) see(k - 1);
+      if (links && links.has(k)) see(links.get(k));
     }
-    return seen.size === road.size;
+    return count === road.size;
   }
 
   // places with a parking lot next door instead of spaces in front (as the engine's NO_FRONT_PARKING)
@@ -180,8 +252,11 @@
         if (hwy && s.cells.some(k => onLine(hwy, k))) return;             // the highway stays whole
         const trial = new Set(road);
         s.cells.forEach(k => trial.delete(k));
-        let changed = true;
-        while (changed) { changed = false; trial.forEach(k => { if (!geo.nbrs(trial, k).length) { trial.delete(k); changed = true; } }); }
+        // a square left with no road beside it goes too (only a neighbour of the stretch can be one)
+        s.cells.forEach(k => {
+          const r = (k / n) | 0, c = k - r * n;
+          [r > 0 ? k - n : -1, c < n - 1 ? k + 1 : -1, r < n - 1 ? k + n : -1, c > 0 ? k - 1 : -1].forEach(m => { if (m >= 0 && trial.has(m) && !geo.deg(trial, m)) trial.delete(m); });
+        });
         if (trial.size >= n * 2 && connected(geo, trial)) road = trial;
       });
 
@@ -387,18 +462,19 @@
 
       // the stops: a different place each time, never just next door
       const stops = [];
+      const routeBetween = router(geo, road, net);          // (shadows the one above: same answers, one search per place)
       let cur = home, ok = true, pool = places.slice();
       for (let i = 0; i < L.nStops; i++) {
         const order = shuffled(pool, rand);
         let pickP = null;
-        for (const p of order) { const rt = routeBetween(geo, road, cur, p, net); if (rt && rt.length >= L.minLeg) { pickP = p; break; } }
-        if (!pickP) pickP = order.find(p => routeBetween(geo, road, cur, p, net));
+        for (const p of order) { const rt = routeBetween(cur, p); if (rt && rt.length >= L.minLeg) { pickP = p; break; } }
+        if (!pickP) pickP = order.find(p => routeBetween(cur, p));
         if (!pickP) { ok = false; break; }
         stops.push(pickP); pool = pool.filter(p => p !== pickP); cur = pickP;
       }
       if (!ok) continue;
       stops.push(home);                                   // …and back home at the end
-      const legs = stops.map((s, i) => routeBetween(geo, road, i ? stops[i - 1] : home, s, net));
+      const legs = stops.map((s, i) => routeBetween(i ? stops[i - 1] : home, s));
       if (legs.some(l => !l || l.length < 1)) continue;
       const r0 = legs[0], a = r0[0], b = r0[1] || r0[0];
       const startDir = b.r < a.r ? 'N' : b.r > a.r ? 'S' : b.c > a.c ? 'E' : b.c < a.c ? 'W' : DIRS4.find(d => road.has(K(a.r + DV[d][0], a.c + DV[d][1]))) || 'E';
