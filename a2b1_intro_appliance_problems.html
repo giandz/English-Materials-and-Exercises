@@ -27,6 +27,10 @@
 #leftCol .match-card{ padding:4px; }
 .prob-forms{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 .6rem; }
 .prob-forms span{ font-size:.8rem; font-weight:600; padding:3px 10px; border-radius:999px; background:var(--surface-1); border:1px solid var(--border); }
+.prob-forms{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+.prob-form{ font-family:inherit; font-size:.8667rem; font-weight:600; padding:4px 14px; border-radius:999px; border:1.5px solid var(--color-border-secondary,#e3e3e6); background:var(--surface-2,#fff); color:var(--text-primary,#1a1a1a); cursor:pointer; }
+.prob-form[aria-pressed="true"]{ border-color:var(--text-accent,#185fa5); background:var(--color-background-info,#e6f1fb); color:var(--color-text-info,#0c447c); }
+
 </style>
 </head>
 <body>
@@ -58,7 +62,15 @@
   <div id="conversation"></div>
 
   <div class="sec-div">See the problems</div>
-  <p class="subtitle">Ana’s apartment. Choose an appliance and read its problem under the picture. Turn it, and point at or tap the parts.</p>
+  <p class="subtitle">Choose an appliance and read its problem under the picture. Turn it, and point at or tap the parts. Start with the problems in Ana’s apartment, then look at one kind of problem at a time, or all of them.</p>
+  <div class="prob-forms" role="group" aria-label="Kind of problem">
+    <button type="button" class="prob-form" data-form="ana" aria-pressed="true">Ana’s apartment</button>
+    <button type="button" class="prob-form" data-form="all" aria-pressed="false">All</button>
+    <button type="button" class="prob-form" data-form="wont" aria-pressed="false">won’t ~</button>
+    <button type="button" class="prob-form" data-form="keeps" aria-pressed="false">keeps ~ing</button>
+    <button type="button" class="prob-form" data-form="needs" aria-pressed="false">needs ~</button>
+    <button type="button" class="prob-form" data-form="missing" aria-pressed="false">is missing ~</button>
+  </div>
   <div id="probViewer"></div>
 
   <div class="sec-div">Check your answers</div>
@@ -121,8 +133,16 @@ const CQ_ITEMS = [
   { q: 'Why can’t Ana set the microwave timer?', opts: ['The microwave is missing a knob.', 'The microwave won’t turn on.', 'The microwave keeps beeping.'], correct: 0 }
 ];
 /* Ana’s apartment, in 3D */
-House3D.viewer({ container: 'probViewer', models: ['washer-wont', 'fridge-beep', 'fridge-door', 'lamp-flicker', 'lamp-bulb', 'microwave-knob'], start: 'washer-wont',
-  hint: 'Drag to turn · pinch or wheel to zoom · point at or tap a part' });
+/* every ready-made problem; the buttons above show Ana’s (from the conversation), one kind at a time, or all */
+const ANA = ['washer-wont', 'fridge-beep', 'fridge-door', 'lamp-flicker', 'lamp-bulb', 'microwave-knob'];
+function showProblems(form) {
+  const ids = form === 'ana' ? ANA : House3D.PROBLEMS.filter(p => form === 'all' || p.form === form).map(p => p.id);
+  House3D.viewer({ container: 'probViewer', models: ids, start: ids.indexOf('washer-wont') >= 0 ? 'washer-wont' : ids[0],
+    hint: 'Drag to turn · pinch or wheel to zoom · point at or tap a part' });
+  document.querySelectorAll('.prob-form').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.form === form)));
+}
+document.querySelector('.prob-forms').addEventListener('click', e => { const b = e.target.closest('.prob-form'); if (b) showProblems(b.dataset.form); });
+showProblems('ana');
 
 /* ── the conversation ─────────────────────────────────────────────────── */
 const avStyle = s => { const c = (StickSentence.cast()[s.cast] || {}).colour;

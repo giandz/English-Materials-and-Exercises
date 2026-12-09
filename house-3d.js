@@ -230,7 +230,15 @@
         : s.t === 'top' ? [[[s.e[0], s.e[2], s.e[3]], [s.e[0], s.e[2], s.e[4]], [s.e[1], s.e[2], s.e[4]], [s.e[1], s.e[2], s.e[3]]]].map(function (f) { return orient(f, [0, -1e6, 0]); })
         : s.t === 'faces' ? s.faces : s.t === 'tube' ? null : [];
       if (s.t === 'tube') { faces.push({ tube: s, shape: si }); return; }
-      if (s.ghost) { featureEdges(fs).forEach(function (e) { ghosts.push({ a: e[0], b: e[1], group: s.group || s.part || null }); }); }
+      if (s.ghost) {
+        var gE = featureEdges(fs);
+        /* a round thing has no edges along its side: a few lines down it show its shape (a lampshade, a knob) */
+        if (s.t === 'cyl' && !s.flat) {
+          var sg = s.seg || 20, r2 = s.r2 == null ? s.r : s.r2, cmap = { x: function (a, b, h) { return [s.c[0] + h, s.c[1] + a, s.c[2] + b]; }, y: function (a, b, h) { return [s.c[0] + a, s.c[1] + h, s.c[2] + b]; }, z: function (a, b, h) { return [s.c[0] + a, s.c[1] + b, s.c[2] + h]; } }[s.ax];
+          for (var gi = 0; gi < 8; gi++) { var gt = gi / 8 * Math.PI * 2; gE.push([cmap(s.r * Math.cos(gt), s.r * Math.sin(gt), -s.len / 2), cmap(r2 * Math.cos(gt), r2 * Math.sin(gt), s.len / 2)]); }
+        }
+        gE.forEach(function (e) { ghosts.push({ a: e[0], b: e[1], group: s.group || s.part || null }); });
+      }
       fs.forEach(function (f) { faces.push({ ghost: !!s.ghost, pts: f, col: rgb(s.col), part: s.part || null, group: s.group || s.part || null, id: s.id || null, on: s.on || null, layer: s.layer || 1, bias: (s.bias || 0) + (ext(s) < big * 0.3 ? 2.5 : 0), clipY: s.clipY, clipZ: s.clipZ, seamless: s.seamless, alpha: s.alpha, key: s.key, shape: si }); });
     });
     model._faces = faces;
@@ -431,7 +439,21 @@
       to = Math.max(0, Math.min(mx, Math.round(v / st + (to === 'up' ? 1 : -1)) * st));
     }
     var stuck = this.m.stuck && this.m.stuck[k];   /* a problem: the door won't close — it only goes so far */
-    if (stuck && typeof to === 'number') to = Math.max(stuck[0], Math.min(stuck[1], to));
+    if (stuck && typeof to === 'number') {
+      var cl = Math.max(stuck[0], Math.min(stuck[1], to));
+      if (Math.abs(cl - to) > 1e-6) {
+        /* it goes as far as it can, then tries: 10% of the rest of the way, back, once more, back — and stays */
+        if (Math.abs(v - cl) > 0.02) {
+          var d0 = dur * Math.max(0.4, Math.abs(cl - v));
+          this.anim[k] = { from: v, to: cl, t0: now, dur: d0, next: [] };
+          this.queue.push({ t: now + d0 + 120, act: Object.assign({}, act, { to: to, also: null }) });
+          return;
+        }
+        var e = v + 0.1 * (to - v);
+        this.anim[k] = { from: v, to: e, t0: now, dur: 230, next: [v, e, v] };
+        return;
+      }
+    }
     if (to === 'bounce') {
       var times = act.times || 1, seq = [];
       for (var i = 0; i < times; i++) seq.push(1, 0);
@@ -985,10 +1007,24 @@
       });
       return M;
     }
+    /* the things rebuilt every frame keep their GPU buffers: the numbers are copied into them (a new buffer every frame
+       is never freed, and after a while the GPU runs out of memory: the picture flickers). Only when a buffer is too
+       small is it replaced by a bigger one, the old one freed */
     function setGeom(g, pos, col) {
-      g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-      g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-      g.computeBoundingSphere();
+      var P = g.getAttribute('position'), n = pos.length;
+      if (!P || P.array.length < n) {
+        var cap = 3 * 1024; while (cap < n) cap *= 2;
+        g.dispose();
+        g.setAttribute('position', new T.BufferAttribute(new Float32Array(cap), 3).setUsage(T.DynamicDrawUsage));
+        g.setAttribute('color', new T.BufferAttribute(new Float32Array(cap), 3).setUsage(T.DynamicDrawUsage));
+        P = g.getAttribute('position');
+      }
+      var Cc = g.getAttribute('color');
+      P.array.set(pos); Cc.array.set(col);
+      P.clearUpdateRanges(); Cc.clearUpdateRanges();
+      if (n) { P.addUpdateRange(0, n); Cc.addUpdateRange(0, n); }
+      P.needsUpdate = true; Cc.needsUpdate = true;
+      g.setDrawRange(0, n / 3);
     }
     function sprite(R, i, tex) {
       var s = R.sprites[i];
@@ -1063,8 +1099,9 @@
         if (show && lv > 0.02) img = TV.image(s.id(scene));
         S.mesh.visible = !!img;
         if (!img) return;
-        var tex = screenTex(img);
-        if (S.mesh.material.map !== tex) { S.mesh.material.map = tex; S.mesh.material.needsUpdate = true; }
+        /* one texture for each screen: a new frame of the programme goes into it (a texture for every frame was never freed) */
+        if (!S.tex) { S.tex = new T.Texture(img); S.tex.colorSpace = T.NoColorSpace; S.tex.needsUpdate = true; S.mesh.material.map = S.tex; S.mesh.material.needsUpdate = true; }
+        else if (S.tex.image !== img) { S.tex.image = img; S.tex.needsUpdate = true; }
         S.mesh.material.opacity = lv;
         var M = matOf(s.g); if (M) S.mesh.matrix.copy(M); else S.mesh.matrix.identity(); S.mesh.matrixWorldNeedsUpdate = true;
       });
@@ -1638,6 +1675,9 @@
     var host = typeof o.container === 'string' ? document.getElementById(o.container) : o.container;
     var ids = o.models || Object.keys(MODELS).filter(function (k) { return !MODELS[k].problem; });   /* appliances with a problem only when asked for */
     host.classList.add('h3d-viewer');
+    /* a new viewer in the same place (the page rebuilds it) retires the old one: it stops drawing (they share one WebGL canvas) */
+    var me = {}; host._h3dv = me;
+    var live = function () { return host._h3dv === me && host.isConnected; };
     host.innerHTML = '<div class="h3d-picker" role="group" aria-label="Choose a device"></div>'
       + '<div class="h3d-stage">' + (CANVAS ? '<canvas class="h3d-cv" aria-hidden="true"></canvas>' : '') + '<svg tabindex="0" role="img" aria-label="3D model"></svg><div class="h3d-label" hidden></div>'
       + '<div class="h3d-hint">' + (o.hint || 'Drag to turn · right-drag or two fingers to move · wheel or pinch to zoom · point at or tap a part') + '</div>'
@@ -1686,6 +1726,7 @@
     }
     function current() { return pinned || hover; }
     function draw() {
+      if (!live()) return;
       var s = size(); cam.w = s[0]; cam.h = s[1];
       svg.setAttribute('viewBox', '0 0 ' + f1(s[0]) + ' ' + f1(s[1]));
       var now = performance.now(), mark = current();
@@ -1706,6 +1747,7 @@
     }
     function loop() {
       raf = 0;
+      if (!live()) return;
       var busy = scene.tick(performance.now());
       draw();
       if (busy) raf = requestAnimationFrame(loop);
@@ -3341,6 +3383,16 @@
         for (var k = 0; k < 9; k++) { var a = k / 9 * Math.PI * 2, rr2 = r * (0.65 + rnd() * 0.5); poly.push([cx + Math.cos(a) * rr2, cy + Math.sin(a) * rr2 * 0.8]); }
         out.push(poly);
       }
+    } else if (o.kind === 'blot') {   /* a broken LCD: patches that spread out from where it was hit (black ink, colours bleeding) */
+      var bc = [w * (o.cx || 0), h * (o.cy || 0)];
+      for (var bj = 0; bj < (o.n || 6); bj++) {
+        var bx = bc[0] + (rnd() - 0.5) * w * (o.spread || 0.5), by = bc[1] + (rnd() - 0.5) * h * (o.spread || 0.5), br = Math.min(w, h) * (o.r || 0.12) * (0.5 + rnd()), bp = [];
+        for (var bk = 0; bk < 12; bk++) { var ba = bk / 12 * Math.PI * 2, brr = br * (0.55 + rnd() * 0.7); bp.push([Math.max(-w / 2, Math.min(w / 2, bx + Math.cos(ba) * brr * 1.3)), Math.max(-h / 2, Math.min(h / 2, by + Math.sin(ba) * brr))]); }
+        out.push(bp);
+      }
+    } else if (o.kind === 'lines') {   /* lines of dead pixels across the whole screen: xs (−0.5 … 0.5), up and down (or ys, across) */
+      (o.xs || []).forEach(function (x) { var lw = (o.lw || 0.012) * w; out.push([[x * w - lw / 2, -h / 2], [x * w + lw / 2, -h / 2], [x * w + lw / 2, h / 2], [x * w - lw / 2, h / 2]]); });
+      (o.ys || []).forEach(function (y) { var lh = (o.lw || 0.012) * h; out.push([[-w / 2, y * h - lh / 2], [w / 2, y * h - lh / 2], [w / 2, y * h + lh / 2], [-w / 2, y * h + lh / 2]]); });
     } else if (o.kind === 'battery') {   /* an empty battery: an outline, its tip, a little red at the bottom */
       var bw = w * 0.5, bh = h * 0.42, tt = Math.min(w, h) * 0.05;
       bar([-bw / 2, -bh / 2], [bw / 2, -bh / 2], tt); bar([bw / 2, -bh / 2], [bw / 2, bh / 2], tt); bar([bw / 2, bh / 2], [-bw / 2, bh / 2], tt); bar([-bw / 2, bh / 2], [-bw / 2, -bh / 2], tt);
@@ -3353,7 +3405,7 @@
   function problem(id, base, o) {
     var b = MODELS[base], m = {};
     Object.keys(b).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'id') m[k] = b[k]; });
-    m.problem = o; m.caption = o.text; m.label = o.label || String(o.text || '').replace(/^The /, '').replace(/\.$/, '');
+    m.problem = o; m.caption = o.text; m.label = o.label || String(o.text || '').replace(/^The /, 'the ').replace(/\.$/, '');
     m.shapes = b.shapes.map(function (s) {
       var c = Object.assign({}, s);
       if (o.missing && o.missing.indexOf(s.part) >= 0) c.ghost = true;
@@ -3394,6 +3446,10 @@
     { id: 'washer-wont', base: 'washer', part: 'button', form: 'wont', text: 'The washing machine won’t start.', spec: { stuck: { run: [0, 0] } } },
     { id: 'fridge-door', base: 'fridge', part: 'door', form: 'wont', text: 'The fridge door won’t close.', spec: { stuck: { fdoor: [0.3, 1] } } },
     { id: 'stereo-tray', base: 'stereo', part: 'tray', form: 'wont', text: 'The CD tray won’t open.', spec: { stuck: { tray: [0, 0] } } },
+    { id: 'toaster-lever', base: 'toaster', part: 'lever', form: 'wont', text: 'The toaster lever won’t go down.', spec: { stuck: { lever: [0, 0] } } },
+    { id: 'dryer-door', base: 'dryer', part: 'door', form: 'wont', text: 'The dryer door won’t open.', spec: { stuck: { ddoor: [0, 0] } } },
+    { id: 'kettle-switch', base: 'kettle', part: 'switch', form: 'wont', text: 'The kettle won’t switch on.', spec: { stuck: { ksw: [0, 0] } } },
+    { id: 'fan-wont', base: 'fan', part: 'switch', form: 'wont', text: 'The fan won’t turn on.', spec: { stuck: { speed: [0, 0] } } },
     { id: 'lamp-flicker', base: 'lamp', part: 'bulb', form: 'keeps', text: 'The lamp keeps flickering.', spec: { flicker: { groups: ['bulb'] }, pose: { lsw: 1 } } },
     { id: 'washer-shake', base: 'washer', part: 'lid', form: 'keeps', text: 'The washing machine keeps shaking.', spec: { shake: { g: 'wb', wobble: [0.4, 0, 0.3], hz: 9 } } },
     { id: 'kettle-leak', base: 'kettle', part: 'spout', form: 'keeps', text: 'The kettle keeps leaking.', spec: {
@@ -3401,8 +3457,18 @@
       extra: [C([9.5, 0.04, 10], 'y', 4.6, 0.03, '#7cc0ec', null, null, { flat: true, open: 'bottom', seg: 22, alpha: 0.8 }), C([14, 0.05, 8.5], 'y', 2.2, 0.03, '#7cc0ec', null, null, { flat: true, open: 'bottom', seg: 16, alpha: 0.8 })] } },
     { id: 'laptop-off', base: 'laptop', part: 'screen', form: 'keeps', text: 'The laptop keeps turning off.', spec: { flicker: { groups: ['lscr'], mode: 'cut' } } },
     { id: 'fridge-beep', base: 'fridge', part: 'screen', form: 'keeps', text: 'The fridge keeps beeping.', spec: { beep: { at: [-6.5, 53.8, 16.5], g: 'fscrg' }, blink: { id: 'fdisp', text: 'Er' } } },
+    { id: 'tv-off', base: 'tv', part: 'screen', form: 'keeps', text: 'The TV keeps turning off.', spec: { flicker: { groups: ['tvs', 'pic0', 'pic1', 'pic2', 'pic3'], mode: 'cut' } } },
+    { id: 'dryer-shake', base: 'dryer', part: 'door', form: 'keeps', text: 'The dryer keeps shaking.', spec: { shake: { g: 'db', wobble: [0.4, 0.05, 0.3], hz: 10 } } },
+    { id: 'fridge-light', base: 'fridge', part: 'door', form: 'keeps', text: 'The fridge light keeps flickering.', spec: { flicker: { groups: ['flight'] }, pose: { fdoor: 1 } } },
+    { id: 'microwave-beep', base: 'microwave', part: 'screen', form: 'keeps', text: 'The microwave keeps beeping.', spec: { beep: { at: [17, 23.75, 19.2], g: 'mscr' }, blink: { id: 'mdisp', text: 'Er' } } },
     { id: 'phone-crack', base: 'phone', part: 'screen', form: 'needs', text: 'The screen needs to be replaced.', spec: {
-      decals: [{ kind: 'crack', on: 'pscr', at: [0, 9.2, 0.5], w: 6.8, h: 14, cx: 0.18, cy: 0.12, seed: 11 }] } },
+      decals: [
+        { kind: 'lines', col: '#2ee86a', on: 'pscr', at: [0, 9.2, 0.505], w: 6.8, h: 14, xs: [-0.36, -0.07, 0.29], lw: 0.022 },
+        { kind: 'lines', col: '#e234d6', on: 'pscr', at: [0, 9.2, 0.506], w: 6.8, h: 14, xs: [-0.21, 0.12, 0.44], lw: 0.03 },
+        { kind: 'lines', col: '#2fd2ef', on: 'pscr', at: [0, 9.2, 0.507], w: 6.8, h: 14, xs: [-0.29, 0.03], lw: 0.016 },
+        { kind: 'lines', col: '#f6e23a', on: 'pscr', at: [0, 9.2, 0.508], w: 6.8, h: 14, xs: [0.2], lw: 0.04 },
+        { kind: 'lines', col: '#ffffff', on: 'pscr', at: [0, 9.2, 0.509], w: 6.8, h: 14, xs: [-0.44, 0.36], lw: 0.012 },
+        { kind: 'crack', on: 'pscr', at: [0, 9.2, 0.51], w: 6.8, h: 14, cx: 0.18, cy: 0.12, seed: 11 }] } },
     { id: 'lamp-bulb', base: 'lamp', part: 'bulb', form: 'needs', text: 'The light bulb needs to be changed.', spec: { recolor: { bulb: '#55554e' }, nolight: ['bulb'], pose: { lsw: 1 } } },
     { id: 'toaster-dirty', base: 'toaster', part: 'slot', form: 'needs', text: 'The toaster needs cleaning.', spec: {
       decals: [{ kind: 'dirt', on: 'tbody', at: [-3, 10, 8], w: 18, h: 13, n: 13, seed: 5 }] } },
@@ -3412,9 +3478,25 @@
         B([0.4, 1.9, 1.35, 1.55, -12.7, -12.5], '#d98a3a', 'cord')] } },
     { id: 'laptop-charge', base: 'laptop', part: 'screen', form: 'needs', text: 'The laptop needs charging.', spec: {
       nolight: ['lscr'], pose: { dc: 1 }, decals: [{ kind: 'battery', on: 'lscrf', g: 'lscr', at: [0, 12.85, -10.02], w: 10, h: 10 }] } },
+    { id: 'tv-crack', base: 'tv', part: 'screen', form: 'needs', text: 'The TV screen needs to be replaced.', spec: {
+      decals: [
+        { kind: 'blot', col: '#d42cc8', on: 'tvs', at: [0, 22.5, 1.69], w: 47, h: 26, cx: 0.25, cy: 0.2, spread: 0.55, r: 0.16, n: 4, seed: 21 },
+        { kind: 'blot', col: '#22c8e6', on: 'tvs', at: [0, 22.5, 1.692], w: 47, h: 26, cx: 0.2, cy: 0.15, spread: 0.5, r: 0.12, n: 3, seed: 9 },
+        { kind: 'blot', col: '#050608', on: 'tvs', at: [0, 22.5, 1.694], w: 47, h: 26, cx: 0.25, cy: 0.2, spread: 0.3, r: 0.13, n: 6, seed: 4 },
+        { kind: 'lines', col: '#f2f2f2', on: 'tvs', at: [0, 22.5, 1.696], w: 47, h: 26, xs: [-0.31, 0.06], ys: [-0.18], lw: 0.006 },
+        { kind: 'lines', col: '#2ee86a', on: 'tvs', at: [0, 22.5, 1.697], w: 47, h: 26, xs: [-0.12, 0.41], lw: 0.008 },
+        { kind: 'crack', on: 'tvs', at: [0, 22.5, 1.7], w: 47, h: 26, cx: 0.25, cy: 0.2, seed: 7 }] } },
+    { id: 'fridge-dirty', base: 'fridge', part: 'door', form: 'needs', text: 'The fridge needs cleaning.', spec: {
+      decals: [{ kind: 'dirt', on: 'fd', g: 'fdoor', at: [0, 21, 16.02], w: 26, h: 32, n: 15, seed: 3 }] } },
+    { id: 'phone-charge', base: 'phone', part: 'screen', form: 'needs', text: 'The phone needs charging.', spec: {
+      pose: { pon: 0 }, stuck: { pon: [0, 0] }, decals: [{ kind: 'battery', on: 'pscr', at: [0, 9.2, 0.52], w: 4, h: 4 }] } },
     { id: 'microwave-knob', base: 'microwave', part: 'knob', form: 'missing', text: 'The microwave is missing a knob.', spec: { missing: ['knob'] } },
     { id: 'stove-knobs', base: 'stove', part: 'knob2', form: 'missing', text: 'The stove is missing two knobs.', spec: { missing: ['knob2', 'knob4'] } },
-    { id: 'washer-lid', base: 'washer', part: 'lid', form: 'missing', text: 'The washing machine is missing its lid.', spec: { missing: ['lid', 'handle'] } }
+    { id: 'washer-lid', base: 'washer', part: 'lid', form: 'missing', text: 'The washing machine is missing its lid.', spec: { missing: ['lid', 'handle'] } },
+    { id: 'fridge-handle', base: 'fridge', part: 'handle', form: 'missing', text: 'The fridge is missing a handle.', spec: { missing: ['handle'] } },
+    { id: 'mixer-paddle', base: 'mixer', part: 'beater', form: 'missing', text: 'The mixer is missing its paddle.', spec: { missing: ['beater'] } },
+    { id: 'lamp-shade', base: 'lamp', part: 'shade', form: 'missing', text: 'The lamp is missing its shade.', spec: { missing: ['shade'], pose: { lsw: 1 } } },
+    { id: 'tv-remote', base: 'tv', part: 'remote', form: 'missing', text: 'The TV is missing its remote control.', spec: { missing: ['remote'] } }
   ];
   PROBLEMS.forEach(function (p) { problem(p.id, p.base, Object.assign({ text: p.text }, p.spec)); });
 
@@ -3429,5 +3511,5 @@
       minis.forEach(function (m) { if (m.el.isConnected) drawMini(m, performance.now()); });
     }).catch(function (e) { if (global.console) console.warn('house-3d: three.js could not load; the canvas renderer draws instead.', e); });
   }
-  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS, three: function () { return !!R3; }, problem: problem, PROBLEMS: PROBLEMS.map(function (p) { return { id: p.id, base: p.base, part: p.part, form: p.form, text: p.text }; }) };
+  global.House3D = { tv: TV, viewer: viewer, define: define, models: MODELS, mount: mountMini, scan: scan, renderer: CANVAS ? 'canvas' : 'svg', viewers: VIEWERS, three: function () { return !!R3; }, glInfo: function () { return R3V ? { viewer: R3V.gl.info.memory, minis: R3.gl.info.memory } : null; }, problem: problem, PROBLEMS: PROBLEMS.map(function (p) { return { id: p.id, base: p.base, part: p.part, form: p.form, text: p.text }; }) };
 })(window);
