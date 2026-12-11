@@ -3,6 +3,7 @@
 
    Bundles these things:
      · the light/dark theme toggle
+     · HouseEmoji     — the same emoji (Noto Color Emoji) on every device
      · HouseWordOrder — the tap/drag sentence-builder engine
      · HouseGapFill   — the Damerau-Levenshtein accuracy-bar gap fill
      · HouseGrammar   — the part-of-speech highlighting toggle
@@ -75,6 +76,133 @@
     else if (mql.addListener) mql.addListener(onSystemChange); // older Safari
   }
 })();
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   HOUSE EMOJI — the same emoji on every device
+   The library was designed with Noto Color Emoji (the emoji of most Linux
+   systems). Windows, Apple and Android each draw emoji their own way, so this
+   loads Noto Color Emoji from Google Fonts (only the pieces a page uses are
+   downloaded) and adds it to every font list on the page: house.css, the page's
+   own styles (Karla, Fraunces, JetBrains Mono…), the styles kits add later, and
+   font-family in style="" or on SVG text. It goes after the text fonts, so
+   letters and numbers keep their font and only emoji change, and before any
+   emoji font a list already names, so it wins over Segoe UI Emoji and Apple
+   Color Emoji.
+
+   Offline, or if Google Fonts cannot be reached, the device's own emoji show.
+   Text drawn on a <canvas> is not changed. A page keeps the device's own emoji
+   with <html data-emoji="system">.
+
+     HouseEmoji.refresh()   go over the styles again (after adding some by hand)
+     HouseEmoji.add(list)   a font list with the emoji font in it, e.g. for canvas text
+   ══════════════════════════════════════════════════════════════════════════ */
+(function (global) {
+  'use strict';
+  var doc = document, root = doc.documentElement;
+  if (root.getAttribute('data-emoji') === 'system') return;
+
+  var FAMILY = '"Noto Color Emoji"';
+  var CSS_URL = 'https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap';
+  /* the font comes before the first of these: a generic family, or another emoji font */
+  var BEFORE = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|emoji|math|fangsong|ui-[a-z-]+)$|emoji/i;
+  var KEYWORD = /^(inherit|initial|unset|revert|revert-layer)$/i;
+  /* the house's font variables, set again on <html> so they work even where a stylesheet cannot be read (file://) */
+  var VARS = ['--font-sans', '--font-mono', '--font-head', '--font-body', '--font-display', '--font-serif'];
+
+  function add(list) {
+    var v = String(list || '').trim();
+    if (!v || KEYWORD.test(v) || /var\(/.test(v) || /noto color emoji/i.test(v)) return list;
+    var parts = v.split(','), at = parts.length;
+    for (var i = 0; i < parts.length; i++) {
+      if (BEFORE.test(parts[i].trim().replace(/^["']|["']$/g, ''))) { at = i; break; }
+    }
+    parts.splice(at, 0, ' ' + FAMILY);
+    return parts.map(function (p) { return p.trim(); }).join(', ');
+  }
+
+  function fixStyle(st) {
+    if (!st) return;
+    var f = st.getPropertyValue('font-family');
+    if (f) { var n = add(f); if (n !== f) st.setProperty('font-family', n, st.getPropertyPriority('font-family')); }
+    for (var i = 0; i < st.length; i++) {
+      var p = st[i];
+      if (p.indexOf('--') === 0 && /font/i.test(p)) {
+        var v = st.getPropertyValue(p), nv = add(v);
+        if (nv !== v) st.setProperty(p, nv, st.getPropertyPriority(p));
+      }
+    }
+  }
+  function fixRules(rules) {
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      if (r.style) fixStyle(r.style);
+      if (r.cssRules) fixRules(r.cssRules);       /* @media, @supports, @layer */
+    }
+  }
+  function fixSheets() {
+    for (var i = 0; i < doc.styleSheets.length; i++) {
+      var s = doc.styleSheets[i], rules = null;
+      try { rules = s.cssRules; } catch (e) { continue; }   /* another site's sheet (Google Fonts) or file:// */
+      if (rules) fixRules(rules);
+    }
+  }
+  function fixVars() {
+    var cs = getComputedStyle(root);
+    VARS.forEach(function (name) {
+      var v = cs.getPropertyValue(name), nv = add(v);
+      if (v && nv !== v) root.style.setProperty(name, nv);
+    });
+  }
+  function fixElements(scope) {
+    var all = (scope || doc).querySelectorAll('[style*="font-family"], [font-family]');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.style) fixStyle(el.style);
+      var a = el.getAttribute('font-family');
+      if (a) { var na = add(a); if (na !== a) el.setAttribute('font-family', na); }
+    }
+  }
+  function refresh() { fixSheets(); fixVars(); fixElements(); }
+
+  /* the font itself, once */
+  if (!doc.getElementById('house-emoji-font')) {
+    ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'].forEach(function (h, i) {
+      var pc = doc.createElement('link'); pc.rel = 'preconnect'; pc.href = h; if (i) pc.crossOrigin = '';
+      doc.head.appendChild(pc);
+    });
+    var link = doc.createElement('link');
+    link.id = 'house-emoji-font'; link.rel = 'stylesheet'; link.href = CSS_URL;
+    doc.head.appendChild(link);
+  }
+
+  /* styles added later (kits inject their own <style>, sheets finish loading), batched to one pass a frame */
+  var queued = false;
+  function queue() { if (queued) return; queued = true; (global.requestAnimationFrame || setTimeout)(function () { queued = false; refresh(); }); }
+  function watchLinks() {
+    doc.querySelectorAll('link[rel~="stylesheet"]').forEach(function (l) {
+      if (l._houseEmoji) return; l._houseEmoji = true; l.addEventListener('load', queue);
+    });
+  }
+  if (global.MutationObserver) new MutationObserver(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (m.type === 'attributes') { queue(); return; }
+      for (var j = 0; j < m.addedNodes.length; j++) {
+        var n = m.addedNodes[j];
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === 'STYLE' || n.tagName === 'LINK') { watchLinks(); queue(); return; }
+        if ((n.matches && n.matches('[style*="font-family"], [font-family]')) || (n.querySelector && n.querySelector('[style*="font-family"], [font-family]'))) { queue(); return; }
+      }
+    }
+  }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['font-family'] });
+
+  watchLinks();
+  refresh();
+  if (doc.readyState !== 'complete') global.addEventListener('load', refresh);
+
+  global.HouseEmoji = { refresh: refresh, add: add, family: FAMILY };
+})(window);
 
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1005,9 +1133,37 @@
 
    Answering locks that question, marks the chosen option, and reveals the
    correct one if the pick was wrong.
+
+   The options are shown shuffled, so authors can keep writing the right answer
+   first in `opts`. The order comes from the question's words, so it is the same
+   on every device and every reload. `correct` and each button's data-o still
+   count from the order in the data.
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
+
+  // The options' order is shuffled from the question's own words, not at random:
+  // every device shows the same order (a teacher's screen matches the class's,
+  // and "the second one" means the same thing to everyone in a 🤝 session),
+  // and it stays the same on reload. Each option is equally likely to land in
+  // any place, so the right answer is first only about as often as chance says.
+  function hash(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function orderFor(item) {
+    var n = item.opts.length, order = [];
+    for (var i = 0; i < n; i++) order.push(i);
+    if (n < 2) return order;
+    var seed = hash(item.q + '\u0000' + item.opts.join('\u0000')) || 1;
+    var rnd = function () { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+    rnd(); rnd();                     /* warm up: neighbouring seeds start far apart */
+    for (var k = n - 1; k > 0; k--) {
+      var j = Math.floor(rnd() * (k + 1)), x = order[k]; order[k] = order[j]; order[j] = x;
+    }
+    return order;
+  }
 
   function build(opts) {
     var items = opts.items || [];
@@ -1032,8 +1188,10 @@
       var block = document.createElement('div');
       block.className = 'quiz-q';
       var html = '<div class="q-text">' + (qi + 1) + '. ' + item.q + '</div>';
-      item.opts.forEach(function (o, oi) {
-        html += '<button class="opt" data-q="' + qi + '" data-o="' + oi + '">' + o + '</button>';
+      // Shown in a shuffled order, so the right answer is not always first.
+      // data-o keeps each option's place in the data (the answer key, and ICwhatUC's).
+      orderFor(item).forEach(function (oi) {
+        html += '<button class="opt" data-q="' + qi + '" data-o="' + oi + '">' + item.opts[oi] + '</button>';
       });
       html += '<div class="q-feedback" id="' + quizEl.id + '-fb-' + qi + '"></div>';
       block.innerHTML = html;
@@ -1055,7 +1213,8 @@
         fb.className = 'q-feedback correct';
       } else {
         e.target.classList.add('incorrect');
-        buttons[correctIdx].classList.add('correct');
+        var right = quizEl.querySelector('.opt[data-q="' + qi + '"][data-o="' + correctIdx + '"]');
+        if (right) right.classList.add('correct');
         fb.textContent = '✗ Not quite — the correct answer is highlighted.';
         fb.className = 'q-feedback incorrect';
       }
