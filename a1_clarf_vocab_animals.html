@@ -91,11 +91,15 @@
 <script src="house.js"></script>
 <script src="house-vocab.js"></script>
 <script>
+/* four groups: all four in a row (two rows of two on a phone), not three and one */
+document.head.insertAdjacentHTML('beforeend', '<style>.hv-bins:has(> :nth-child(4):last-child){ grid-template-columns:repeat(4,minmax(0,1fr)); }'
+  + '@media (max-width:620px){ .hv-bins:has(> :nth-child(4):last-child){ grid-template-columns:repeat(2,minmax(0,1fr)); } }</style>');
 const LOOK = [
   ['Penguins <span class="hl">can’t</span> fly. They <span class="hl">can</span> swim very fast.', '<div class="big-pic">🐧 🚫🕊️ · ✅🏊</div>',
     '<b>can</b> ✅ · <b>can’t</b> 🚫 + a verb: <i>can swim, can’t fly</i>'],
   ['They’ve <span class="hl">got</span> wings.', '<div class="big-pic">🐧🪽</div>', '<b>have got / has got</b> = have: <i>A penguin <b>has got</b> wings.</i>'],
-  ['<span class="hl">Insects</span> have got six legs.', '<div class="big-pic">🐜 🐝 🦋</div>', 'ants, bees and butterflies are <b>insects</b>']
+  ['<span class="hl">Insects</span> have got six legs.', '<div class="big-pic">🐜 🐝 🦋</div>', 'ants, bees and butterflies are <b>insects</b>'],
+  ['A whale is a <span class="hl">mammal</span>, like a cow or a monkey.', '<div class="big-pic">🐋 🐄 🐒</div>', '<b>mammals</b> have got hair or fur, and their babies drink milk — a whale isn’t a fish!']
 ];
 const COLS = [{ icon: '🕊️', label: 'fly' }, { icon: '🏊', label: 'swim' }, { icon: '💨', label: 'run fast' },
   { icon: '🌳', label: 'climb trees' }, { icon: '⤴️', label: 'jump' }, { icon: '🐛', label: 'crawl' }];
@@ -130,11 +134,13 @@ const SORTS = [
     words: [['cow', 0, 'Cows live <b>on a farm</b>.'], ['pig', 0, 'Pigs live <b>on a farm</b>.'], ['goat', 0, 'Goats live <b>on a farm</b>.'], ['sheep', 0, 'Sheep live <b>on a farm</b>.'],
       ['lion', 1, 'Lions live <b>in the wild</b> — in Africa.'], ['tiger', 1, 'Tigers live <b>in the wild</b> — in Asia.'], ['monkey', 1, 'Monkeys live <b>in the wild</b> — in trees.'],
       ['whale', 2, 'Whales live <b>in the sea</b>.'], ['dolphin', 2, 'Dolphins live <b>in the sea</b>.'], ['shark', 2, 'Sharks live <b>in the sea</b>.']] },
-  { title: 'What are they?', groups: [{ label: 'birds', icon: '🐦' }, { label: 'insects', icon: '🐞' }, { label: 'other animals', icon: '🐾' }],
+  { title: 'What are they?', groups: [{ label: 'birds', icon: '🐦' }, { label: 'insects', icon: '🐞' }, { label: 'mammals', icon: '🐄' }, { label: 'other animals', icon: '🐾' }],
     words: [['duck', 0, 'A duck has got feathers: it’s a <b>bird</b>.'], ['penguin', 0, 'A penguin has got feathers and wings: it’s a <b>bird</b> — but it can’t fly!'], ['owl', 0, 'An owl is a <b>bird</b>.'],
       ['ant', 1, 'An ant has got six legs: it’s an <b>insect</b>.'], ['bee', 1, 'A bee has got six legs: it’s an <b>insect</b>.'], ['butterfly', 1, 'A butterfly has got six legs: it’s an <b>insect</b>.'],
-      ['frog', 2, 'A frog hasn’t got feathers or six legs.'], ['whale', 2, 'A whale isn’t a fish or a bird.'], ['rabbit', 2, 'A rabbit hasn’t got feathers or six legs.']],
-    note: 'Birds and insects have got wings.' }
+      ['whale', 2, 'A whale isn’t a fish: its babies drink milk. It’s a <b>mammal</b>.'], ['rabbit', 2, 'A rabbit has got fur, and its babies drink milk: it’s a <b>mammal</b>.'],
+      ['bat', 2, 'A bat can fly, but it isn’t a bird: it has got fur, not feathers. It’s a <b>mammal</b>.'],
+      ['frog', 3, 'A frog hasn’t got feathers, fur or six legs.'], ['snake', 3, 'A snake hasn’t got feathers, fur or legs.'], ['shark', 3, 'A shark is a fish — not a mammal.']],
+    note: 'Birds and insects have got wings. Mammals have got hair or fur, and their babies drink milk.' }
 ];
 const MYSTERY = [
   { answer: 'penguin', pic: '🐧', options: ['penguin', 'duck', 'whale', 'owl'],
@@ -142,7 +148,9 @@ const MYSTERY = [
   { answer: 'monkey', pic: '🐒', options: ['monkey', 'tiger', 'frog', 'rabbit'],
     clues: ['The ❓ can climb trees very well.', 'The ❓ has got long arms and a long tail.', 'The ❓ loves bananas!'] },
   { answer: 'sheep', pic: '🐑', options: ['sheep', 'goat', 'cow', 'pig'],
-    clues: ['The ❓ lives on a farm.', 'We get wool from the ❓.', 'The ❓ is white and it says “baa”.'] }
+    clues: ['The ❓ lives on a farm.', 'We get wool from the ❓.', 'The ❓ is white and it says “baa”.'] },
+  { answer: 'whale', pic: '🐋', options: ['whale', 'shark', 'penguin', 'dolphin'],
+    clues: ['The ❓ lives in the sea, but it isn’t a fish — it’s a mammal.', 'The ❓ is very, very big — bigger than a bus.', 'The ❓ is the biggest animal in the world!'] }
 ];
 const CCQ = [
   { sentence: 'Penguins have got wings, but they can’t fly.', questions: [
@@ -151,7 +159,10 @@ const CCQ = [
   { sentence: 'A cheetah can run very fast.', questions: [
     { q: 'Is a cheetah slow?', opts: ['Yes', 'No'], correct: 1, why: 'No. <b>Fast</b> is the opposite of slow.' } ] },
   { sentence: 'Ants are insects.', questions: [
-    { q: 'Have ants got six legs?', opts: ['Yes', 'No'], correct: 0, why: 'Yes. All insects have got six legs.' } ] }
+    { q: 'Have ants got six legs?', opts: ['Yes', 'No'], correct: 0, why: 'Yes. All insects have got six legs.' } ] },
+  { sentence: 'A whale is a mammal.', questions: [
+    { q: 'Is a whale a fish?', opts: ['Yes', 'No'], correct: 1, why: 'No — it lives in the sea, but it’s a <b>mammal</b>.' },
+    { q: 'Do baby whales drink milk?', opts: ['Yes', 'No'], correct: 0, why: 'Yes. The babies of all <b>mammals</b> drink milk.' } ] }
 ];
 const FORM_RULE = '<p><strong>+ s:</strong> a duck → two duck<b>s</b> · a monkey → monkey<b>s</b> · <strong>+ es:</strong> a fox → fox<b>es</b></p>' +
   '<p><strong>The same:</strong> a sheep → two <b>sheep</b> · a fish → two <b>fish</b> · a deer → two <b>deer</b></p>' +
@@ -172,7 +183,8 @@ const EH_ITEMS = [
   { words: ['Insects', 'have', 'got', 'six', 'leg', '.'], error: { type: 'wrong', wordIndex: 4, options: ['legs', 'leges', 'a leg'], correct: 'legs' } },
   { words: ['A', 'cheetah', 'can', 'run', 'very', 'slow', '.'], error: { type: 'wrong', wordIndex: 5, options: ['fast', 'fastly', 'faster'], correct: 'fast' } },
   { words: ['A', 'frog', 'can', 'jump', 'and', 'it', 'swim', '.'], error: { type: 'missing', gapIndex: 6, options: ['can', 'is', 'has'], correct: 'can' } },
-  { words: ['Whales', 'live', 'in', 'a', 'farm', '.'], error: { type: 'wrong', wordIndex: 4, options: ['the sea', 'a tree', 'the sky'], correct: 'the sea' } }
+  { words: ['Whales', 'live', 'in', 'a', 'farm', '.'], error: { type: 'wrong', wordIndex: 4, options: ['the sea', 'a tree', 'the sky'], correct: 'the sea' } },
+  { words: ['A', 'whale', 'is', 'a', 'fish', '.'], error: { type: 'wrong', wordIndex: 4, options: ['mammal', 'bird', 'insect'], correct: 'mammal' } }
 ];
 
 document.getElementById('look').innerHTML = LOOK.map(([sent, vis, note]) =>

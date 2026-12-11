@@ -77,7 +77,8 @@ window.LESSON_DICT = {
   'wing':    { pos:'noun', def:'one of the two parts of a bird or an insect that it uses to fly', ex:'A duck has got two wings.', es:'ala' },
   'insect':  { pos:'noun', def:'a very small animal with six legs, like an ant or a bee', ex:'Ants are insects.', es:'insecto' },
   'climb':   { pos:'verb', def:'to go up something, using your hands and feet', ex:'Monkeys can climb trees.', es:'trepar' },
-  'fast':    { pos:'adverb', def:'quickly', ex:'A cheetah can run very fast.', es:'rápido' }
+  'fast':    { pos:'adverb', def:'quickly', ex:'A cheetah can run very fast.', es:'rápido' },
+  'mammal':  { pos:'noun', def:'an animal with hair or fur; its babies drink milk from their mother', ex:'Cows, monkeys and whales are mammals.', es:'mamífero' }
 };
 const WORDS = [['🦆', 'a duck'], ['🦁', 'a lion'], ['🐒', 'a monkey'], ['🐧', 'a penguin'], ['🐄', 'a cow'],
   ['🐸', 'a frog'], ['🐇', 'a rabbit'], ['🐑', 'a sheep'], ['🐅', 'a tiger'], ['🐋', 'a whale']];
@@ -99,6 +100,8 @@ const LINES = [
   ['Dad', '[Yes/none]! [Tigers/subject] [love/verb] [water/object]. [They/subject] [can/aux] [swim/verb] [very well/adverb].'],
   ['Emma', '[Is/verb] [there/subject] [a whale/object] [at the zoo/prep]?'],
   ['Dad', '[No/none], [whales/subject] [are/verb] [too big/adj]. [They/subject] [live/verb] [in the sea/prep].'],
+  ['Emma', '[Is/verb] [a whale/subject] [a big fish/object]?'],
+  ['Dad', '[No/none]! [A whale/subject] [is/verb] [a mammal/object], [like/prep] [a cow/object] [or/conj] [a monkey/object]. [Its babies/subject] [drink/verb] [milk/object].'],
   ['Emma', '[What’s/wh] [in that small house/prep]?'],
   ['Dad', '[Insects/subject]. [Ants/subject], [bees/subject], [butterflies/subject] … [Insects/subject] [have got/verb] [six legs/object].'],
   ['Emma', '[Yuck/none]! [Can/aux] [we/subject] [see/verb] [the farm animals/object]? [I/subject] [want/verb] [to touch/verb] [a rabbit/object]!'],
@@ -107,6 +110,7 @@ const LINES = [
 const CQ_ITEMS = [
   { q: 'What can penguins do?', opts: ['Swim very fast', 'Fly', 'Climb trees'], correct: 0 },
   { q: 'Why is there no whale at the zoo?', opts: ['It’s too big', 'It’s asleep', 'It can’t swim'], correct: 0 },
+  { q: 'What is a whale?', opts: ['A mammal', 'A fish', 'A bird'], correct: 0 },
   { q: 'What does Emma want to touch?', opts: ['A rabbit', 'A lion', 'An insect'], correct: 0 }
 ];
 

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Animal Lab — can / can’t · has got</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+
+.lab-ctrl{ border:.5px solid var(--color-border-tertiary,#ebebee); border-radius:var(--border-radius-lg,12px); background:var(--surface-2,#fff); padding:10px 12px; margin:0 0 12px; display:flex; flex-direction:column; gap:8px; }
+.lab-row{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.lab-lab{ font-size:.7333rem; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--text-muted,#8b8b90); min-width:4.6rem; }
+.lab-chip{ font-family:inherit; font-size:.8667rem; font-weight:500; padding:4px 12px; border-radius:999px; border:1.5px solid var(--color-border-secondary,#e3e3e6); background:var(--surface-2,#fff); color:var(--text-primary,#1a1a1a); cursor:pointer; }
+.lab-chip[aria-pressed="true"]{ border-color:var(--text-accent,#185fa5); background:var(--color-background-info,#e6f1fb); color:var(--color-text-info,#0c447c); font-weight:600; }
+.lab-go{ font-family:inherit; font-size:.9333rem; font-weight:600; padding:7px 16px; border-radius:999px; border:1.5px solid var(--text-accent,#185fa5); background:var(--text-accent,#185fa5); color:#fff; cursor:pointer; align-self:flex-start; }
+.lab-score{ display:flex; flex-wrap:wrap; gap:6px 18px; }
+.lab-how{ border:.5px solid var(--color-border-tertiary,#ebebee); border-radius:var(--border-radius-lg,12px); background:var(--surface-1,#f7f7f8); padding:8px 12px; margin:0 0 12px; font-size:.9333rem; line-height:1.6; }
+.lab-how summary{ cursor:pointer; font-weight:600; color:var(--text-accent,#185fa5); }
+.lab-how p{ margin:.4rem 0; }
+.qz{ border:.5px solid var(--color-border-tertiary,#ebebee); border-radius:var(--border-radius-lg,12px); background:var(--surface-2,#fff); padding:14px; text-align:center; }
+.qz-pic{ font-size:3.2rem; line-height:1.1; }
+.qz-pic .qz-act{ font-size:2rem; margin-left:.3em; vertical-align:middle; }
+.qz-q{ font-size:1.2rem; font-weight:600; margin:.4rem 0 .8rem; cursor:pointer; }
+.qz-opts{ display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+.qz-opts button{ font-family:inherit; font-size:1rem; font-weight:500; padding:8px 16px; border-radius:999px; border:1.5px solid var(--color-border-secondary,#e3e3e6); background:var(--surface-2,#fff); color:var(--text-primary,#1a1a1a); cursor:pointer; min-width:9rem; }
+.qz-opts button.ok{ border-color:var(--good,#2f7d3a); background:var(--good-bg,#e8f4ea); color:var(--good,#2f7d3a); font-weight:700; }
+.qz-opts button.no{ border-color:var(--bad,#b0392f); background:var(--bad-bg,#fbebe9); color:var(--bad,#b0392f); text-decoration:line-through; }
+.qz-fb{ min-height:1.6em; margin-top:.7rem; font-size:.9333rem; }
+.qz-next{ margin-top:.6rem; }
+.qz-streak{ font-size:.8667rem; color:var(--text-secondary,#5b5b60); margin-top:.5rem; }
+
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a1">A1 · Beginner</span>
+  <h1>Animal Lab: can? has got?</h1>
+  <p class="subtitle">What can animals do? What have they got? Make a new table with different animals every time — there are 81 animals!</p>
+
+  <details class="lab-how">
+    <summary>💡 How to say it</summary>
+    <p><strong>can</strong> ✅ / <strong>can’t</strong> 🚫 + verb: <i>A duck <b>can</b> fly. A penguin <b>can’t</b> fly.</i></p>
+    <p><strong>has got</strong> ✅ / <strong>hasn’t got</strong> 🚫: <i>A duck <b>has got</b> wings. A cow <b>hasn’t got</b> wings.</i> (Many animals: <i>Ducks <b>have got</b> wings.</i>)</p>
+    <p><strong>Questions:</strong> <i><b>Can</b> a penguin fly? — No, it <b>can’t</b>.</i> · <i><b>Has</b> a frog <b>got</b> a tail? — No, it <b>hasn’t</b>.</i></p>
+  </details>
+
+  <div class="sec-div">Can or can’t? Has got or hasn’t got?</div>
+  <p class="subtitle">Tap ✓ (yes) or ✗ (no) in every box. — = we don’t ask. When a row is done, its sentence appears: tap it to hear it.</p>
+  <div class="lab-ctrl">
+    <div class="lab-row" role="group" aria-label="Table"><span class="lab-lab">Table</span>
+      <button type="button" class="lab-chip" data-t="can" aria-pressed="false">✅ can · can’t</button>
+      <button type="button" class="lab-chip" data-t="has" aria-pressed="false">🪽 has got</button>
+      <button type="button" class="lab-chip" data-t="both" aria-pressed="true">Both</button></div>
+    <div class="lab-row" role="group" aria-label="Animals"><span class="lab-lab">Animals</span>
+      <button type="button" class="lab-chip" data-g="all" aria-pressed="true">🌍 All</button>
+      <button type="button" class="lab-chip" data-g="pet farm" aria-pressed="false">🏡 Pets &amp; farm</button>
+      <button type="button" class="lab-chip" data-g="wild" aria-pressed="false">🌳 Wild</button>
+      <button type="button" class="lab-chip" data-g="water" aria-pressed="false">🌊 In the water</button>
+      <button type="button" class="lab-chip" data-g="bird" aria-pressed="false">🐦 Birds</button>
+      <button type="button" class="lab-chip" data-g="bug" aria-pressed="false">🐞 Bugs</button></div>
+    <div class="lab-row" role="group" aria-label="Rows"><span class="lab-lab">Animals in a table</span>
+      <button type="button" class="lab-chip" data-n="5" aria-pressed="false">5</button>
+      <button type="button" class="lab-chip" data-n="7" aria-pressed="true">7</button>
+      <button type="button" class="lab-chip" data-n="9" aria-pressed="false">9</button></div>
+    <button type="button" class="lab-go" id="newBtn">🎲 New table</button>
+  </div>
+  <div class="score-bar lab-score"><span>Done: <strong id="grScore">0</strong> / <span id="grTotal">0</span></span><span>Tables finished: <strong id="tabsDone">0</strong></span></div>
+  <div id="grids"></div>
+
+  <div class="sec-div">Yes or no?</div>
+  <p class="subtitle">Read the question. Tap the right short answer.</p>
+  <div id="quiz"></div>
+
+  <footer>Animal Lab — can / can’t · has got / hasn’t got (A1 · self-study)</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="house-vocab.js"></script>
+<script>
+const DATA = {"animals":[{"id":"dog","e":"🐕","name":"dog","art":"a","kind":"mammal","g":["pet","farm"]},{"id":"cat","e":"🐈","name":"cat","art":"a","kind":"mammal","g":["pet","farm"]},{"id":"mouse","e":"🐁","name":"mouse","art":"a","kind":"mammal","g":["pet","wild"]},{"id":"rat","e":"🐀","name":"rat","art":"a","kind":"mammal","g":["wild"]},{"id":"hamster","e":"🐹","name":"hamster","art":"a","kind":"mammal","g":["pet"]},{"id":"rabbit","e":"🐇","name":"rabbit","art":"a","kind":"mammal","g":["pet","farm"]},{"id":"fox","e":"🦊","name":"fox","art":"a","kind":"mammal","g":["wild"]},{"id":"wolf","e":"🐺","name":"wolf","art":"a","kind":"mammal","g":["wild"]},{"id":"bear","e":"🐻","name":"bear","art":"a","kind":"mammal","g":["wild"]},{"id":"panda","e":"🐼","name":"panda","art":"a","kind":"mammal","g":["wild"]},{"id":"koala","e":"🐨","name":"koala","art":"a","kind":"mammal","g":["wild"]},{"id":"tiger","e":"🐅","name":"tiger","art":"a","kind":"mammal","g":["wild"]},{"id":"lion","e":"🦁","name":"lion","art":"a","kind":"mammal","g":["wild"]},{"id":"cheetah","e":"🐆","name":"cheetah","art":"a","kind":"mammal","g":["wild"]},{"id":"cow","e":"🐄","name":"cow","art":"a","kind":"mammal","g":["farm"]},{"id":"pig","e":"🐖","name":"pig","art":"a","kind":"mammal","g":["farm"]},{"id":"sheep","e":"🐑","name":"sheep","art":"a","kind":"mammal","g":["farm"]},{"id":"goat","e":"🐐","name":"goat","art":"a","kind":"mammal","g":["farm"]},{"id":"horse","e":"🐎","name":"horse","art":"a","kind":"mammal","g":["farm"]},{"id":"donkey","e":"🫏","name":"donkey","art":"a","kind":"mammal","g":["farm"]},{"id":"monkey","e":"🐒","name":"monkey","art":"a","kind":"mammal","g":["wild"]},{"id":"gorilla","e":"🦍","name":"gorilla","art":"a","kind":"mammal","g":["wild"]},{"id":"orangutan","e":"🦧","name":"orangutan","art":"an","kind":"mammal","g":["wild"]},{"id":"elephant","e":"🐘","name":"elephant","art":"an","kind":"mammal","g":["wild"]},{"id":"hippo","e":"🦛","name":"hippo","art":"a","kind":"mammal","g":["wild","water"]},{"id":"rhino","e":"🦏","name":"rhino","art":"a","kind":"mammal","g":["wild"]},{"id":"camel","e":"🐪","name":"camel","art":"a","kind":"mammal","g":["wild","farm"]},{"id":"giraffe","e":"🦒","name":"giraffe","art":"a","kind":"mammal","g":["wild"]},{"id":"zebra","e":"🦓","name":"zebra","art":"a","kind":"mammal","g":["wild"]},{"id":"kangaroo","e":"🦘","name":"kangaroo","art":"a","kind":"mammal","g":["wild"]},{"id":"deer","e":"🦌","name":"deer","art":"a","kind":"mammal","g":["wild"]},{"id":"moose","e":"🫎","name":"moose","art":"a","kind":"mammal","g":["wild"]},{"id":"bison","e":"🦬","name":"bison","art":"a","kind":"mammal","g":["wild"]},{"id":"raccoon","e":"🦝","name":"raccoon","art":"a","kind":"mammal","g":["wild"]},{"id":"skunk","e":"🦨","name":"skunk","art":"a","kind":"mammal","g":["wild"]},{"id":"beaver","e":"🦫","name":"beaver","art":"a","kind":"mammal","g":["wild","water"]},{"id":"otter","e":"🦦","name":"otter","art":"an","kind":"mammal","g":["wild","water"]},{"id":"sloth","e":"🦥","name":"sloth","art":"a","kind":"mammal","g":["wild"]},{"id":"squirrel","e":"🐿️","name":"squirrel","art":"a","kind":"mammal","g":["wild"]},{"id":"hedgehog","e":"🦔","name":"hedgehog","art":"a","kind":"mammal","g":["wild"]},{"id":"bat","e":"🦇","name":"bat","art":"a","kind":"mammal","g":["wild"]},{"id":"whale","e":"🐋","name":"whale","art":"a","kind":"mammal","g":["water"]},{"id":"dolphin","e":"🐬","name":"dolphin","art":"a","kind":"mammal","g":["water"]},{"id":"seal","e":"🦭","name":"seal","art":"a","kind":"mammal","g":["water"]},{"id":"chicken","e":"🐔","name":"chicken","art":"a","kind":"bird","g":["farm","bird"]},{"id":"duck","e":"🦆","name":"duck","art":"a","kind":"bird","g":["farm","bird","water"]},{"id":"goose","e":"🪿","name":"goose","art":"a","kind":"bird","g":["farm","bird","water"]},{"id":"turkey","e":"🦃","name":"turkey","art":"a","kind":"bird","g":["farm","bird"]},{"id":"penguin","e":"🐧","name":"penguin","art":"a","kind":"bird","g":["bird","water"]},{"id":"eagle","e":"🦅","name":"eagle","art":"an","kind":"bird","g":["bird","wild"]},{"id":"owl","e":"🦉","name":"owl","art":"an","kind":"bird","g":["bird","wild"]},{"id":"parrot","e":"🦜","name":"parrot","art":"a","kind":"bird","g":["pet","bird"]},{"id":"swan","e":"🦢","name":"swan","art":"a","kind":"bird","g":["bird","water"]},{"id":"flamingo","e":"🦩","name":"flamingo","art":"a","kind":"bird","g":["bird","water"]},{"id":"dove","e":"🕊️","name":"dove","art":"a","kind":"bird","g":["bird"]},{"id":"peacock","e":"🦚","name":"peacock","art":"a","kind":"bird","g":["bird"]},{"id":"bee","e":"🐝","name":"bee","art":"a","kind":"insect","g":["bug"]},{"id":"butterfly","e":"🦋","name":"butterfly","art":"a","kind":"insect","g":["bug"]},{"id":"ladybug","e":"🐞","name":"ladybug","art":"a","kind":"insect","g":["bug"]},{"id":"ant","e":"🐜","name":"ant","art":"an","kind":"insect","g":["bug"]},{"id":"fly","e":"🪰","name":"fly","art":"a","kind":"insect","g":["bug"]},{"id":"mosquito","e":"🦟","name":"mosquito","art":"a","kind":"insect","g":["bug"]},{"id":"beetle","e":"🪲","name":"beetle","art":"a","kind":"insect","g":["bug"]},{"id":"cricket","e":"🦗","name":"cricket","art":"a","kind":"insect","g":["bug"]},{"id":"spider","e":"🕷️","name":"spider","art":"a","kind":"arachnid","g":["bug"]},{"id":"scorpion","e":"🦂","name":"scorpion","art":"a","kind":"arachnid","g":["bug"]},{"id":"snail","e":"🐌","name":"snail","art":"a","kind":"mollusc","g":["bug"]},{"id":"worm","e":"🪱","name":"worm","art":"a","kind":"worm","g":["bug"]},{"id":"fish","e":"🐠","name":"fish","art":"a","kind":"fish","g":["pet","water"]},{"id":"shark","e":"🦈","name":"shark","art":"a","kind":"fish","g":["water"]},{"id":"octopus","e":"🐙","name":"octopus","art":"an","kind":"mollusc","g":["water"]},{"id":"squid","e":"🦑","name":"squid","art":"a","kind":"mollusc","g":["water"]},{"id":"jellyfish","e":"🪼","name":"jellyfish","art":"a","kind":"jelly","g":["water"]},{"id":"crab","e":"🦀","name":"crab","art":"a","kind":"crustacean","g":["water"]},{"id":"lobster","e":"🦞","name":"lobster","art":"a","kind":"crustacean","g":["water"]},{"id":"shrimp","e":"🦐","name":"shrimp","art":"a","kind":"crustacean","g":["water"]},{"id":"frog","e":"🐸","name":"frog","art":"a","kind":"amphibian","g":["wild","water"]},{"id":"turtle","e":"🐢","name":"turtle","art":"a","kind":"reptile","g":["pet","water"]},{"id":"snake","e":"🐍","name":"snake","art":"a","kind":"reptile","g":["wild"]},{"id":"chameleon","e":"🦎","name":"chameleon","art":"a","kind":"reptile","g":["wild"]},{"id":"crocodile","e":"🐊","name":"crocodile","art":"a","kind":"reptile","g":["wild","water"]}],"can":[{"k":"fly","icon":"🕊️","label":"fly","v":"00000000000000000000000000000000000000001000.11.01111111111.111.0000.00000000000."},{"k":"swim","icon":"🏊","label":"swim","v":"1111..111..11.11..1..001.....11111.111...111011.1...11..000.......0.11111111111.1"},{"k":"run fast","icon":"💨","label":"run fast","v":"11...1111..111....1......11111111....0...000....0.................0000000...000.."},{"k":"climb trees","icon":"🌳","label":"climb trees","v":".1...0..111...000.00111000000.0001.0.11..000.0..0..1......11..1.1.1000..0....011."},{"k":"jump","icon":"⤴️","label":"jump","v":"1111.11....111..111.1..000...11......01..11.....1..............1..00....0...10..."},{"k":"crawl","icon":"🐛","label":"crawl","v":".........................................00...............11..1.1111001.011..1111"},{"k":"dig","icon":"🕳️","label":"dig","v":"1.1111111.0....1...........0......11.011000......0..000..0.100...1.1.0..01...1..1"},{"k":"sting","icon":"⚡","label":"sting","v":"00000000000000000000000000000000000000000000000000000000100.0.000100.000100000000"},{"k":"see in the dark","icon":"🌙","label":"see in the dark","v":".1....11...11....................1..........0....010..0.........................1"},{"k":"breathe under water","icon":"🫧","label":"breathe under water","v":"0000000000000000000000000000000000000000000000000000000000000000....11111111...00"},{"k":"change color","icon":"🎨","label":"change color","v":"0000...0000000000000000000000000000000000000000000000000000000.0.0.0.011.....0010"},{"k":"walk on two legs","icon":"🚶","label":"walk on two legs","v":".0...000...000000000.11000000.000........000111111111111000000000.00000.00..000.0"}],"has":[{"k":"wings","icon":"🪽","label":"wings","v":"00000000000000000000000000000000000000001000111111111111111.111100000000000000000"},{"k":"feathers","icon":"🪶","label":"feathers","v":"000000000000000000000000000000000000000000001111111111110000000000000000000000000"},{"k":"fur","icon":"🧸","label":"fur","v":"111111111111111.111111100011111111111111100100000000000000000000.0000000000000000"},{"k":"scales","icon":"🐉","label":"scales","v":"00..0000000000000000000000000000000.00000000............0.000000..0011000...01111"},{"k":"a shell","icon":"🐚","label":"a shell","v":"0000000000000000000000000000000000000000000000000000000000.000..0.10000.011101000"},{"k":"a tail","icon":"〰️","label":"a tail","v":"1111.111.1.11111111110011111111111111.11.11.111111111111000000000100110.001101.11"},{"k":"two legs","icon":"🦵","label":"two legs","v":"0000000000.000000000...00000000000000.00100.11111111111100000000000000.0000000000"},{"k":"four legs","icon":"🐾","label":"four legs","v":"1111111111.111111111...11111111111111.11000.00000000000000000000000000.0000011011"},{"k":"six legs","icon":"🐜","label":"six legs","v":"0000000000.000000000...00000000000000.00000.00000000000011111111000000.0000000000"},{"k":"eight legs","icon":"🕷️","label":"eight legs","v":"0000000000.000000000...00000000000000.00000.00000000000000000000110000.0000000000"},{"k":"horns","icon":"🐂","label":"horns","v":"0000000000000010.1000000010.00..100000000000000000000000000000.000.000000000000.0"},{"k":"a long neck","icon":"🦒","label":"a long neck","v":"..0.00..000....0.....00000.1.........0.0.000....0.0.11..000000000.00000.00..0...."},{"k":"a beak","icon":"🐤","label":"a beak","v":"0000000000000000000000000000000000000000000011111111111100000000000000..00000.000"},{"k":"whiskers","icon":"🐱","label":"whiskers","v":"11111111...111...................1.11.1....1000000000000000000000000.0000...00000"},{"k":"long ears","icon":"🐰","label":"long ears","v":".0..01..00.00......100..000..1..00.00000.00000000000000000000000..0000000...00000"},{"k":"fins","icon":"🦈","label":"fins","v":"0000000000000000000000000000000000000000011.0000.0000000000000000000110100000.000"},{"k":"stripes","icon":"🦓","label":"stripes","v":"..0.000000010..0000..000000010000.1000....00.0..0..000..1.0........0..0..0......0"},{"k":"spots","icon":"🐞","label":"spots","v":"..0...00000001..0...0000000100.0000000000....0..00.000..0.10......00......0.....0"},{"k":"a pouch","icon":"👜","label":"a pouch","v":"000000000010000000000000000001000000000000000000000000000000000000000000000000000"},{"k":"a trunk","icon":"🐘","label":"a trunk","v":"000000000000000000000001000000000000000000000000000000000000000000000000000000000"},{"k":"a mane","icon":"🦁","label":"a mane","v":".00..0..00001000001..0.000..100.............00000000000000000000....00......000.."}],"why":{"penguin|fly":"Penguins have got wings, but they <b>can’t</b> fly. They use their wings to swim!","bat|fly":"A bat is a mammal — but it <b>can</b> fly!","fly|fly":"A fly <b>can</b> fly! 😄","whale|breathe under water":"Whales live in the sea, but they <b>can’t</b> breathe under water. They come up for air.","dolphin|breathe under water":"Dolphins come up for air: they <b>can’t</b> breathe under water.","seal|breathe under water":"Seals <b>can’t</b> breathe under water — they come up for air.","crocodile|breathe under water":"Crocodiles stay under water for a long time, but they <b>can’t</b> breathe there.","crab|breathe under water":"Yes — crabs <b>can</b> breathe under water, like fish.","elephant|jump":"Elephants are too heavy — they <b>can’t</b> jump!","hippo|jump":"Hippos are very heavy — they <b>can’t</b> jump.","rhino|jump":"Rhinos are very heavy — they <b>can’t</b> jump.","sloth|swim":"Sloths are very slow on land, but they <b>can</b> swim well!","kangaroo|swim":"Yes! Kangaroos <b>can</b> swim.","cow|swim":"Yes! Cows <b>can</b> swim.","elephant|swim":"Yes! Elephants <b>can</b> swim — they use the trunk to breathe.","gorilla|swim":"Gorillas <b>can’t</b> swim.","orangutan|swim":"Orangutans <b>can’t</b> swim.","chicken|swim":"Chickens <b>can’t</b> swim.","giraffe|run fast":"Giraffes <b>can</b> run fast — 50 km an hour!","bear|run fast":"Bears <b>can</b> run very fast — faster than people!","rhino|run fast":"Rhinos are big, but they <b>can</b> run fast!","camel|run fast":"Yes! Camels <b>can</b> run fast.","cheetah|run fast":"Cheetahs are the fastest animals on land — 100 km an hour!","frog|run fast":"Frogs <b>can’t</b> run — they jump.","snake|run fast":"Snakes haven’t got legs: they <b>can’t</b> run.","penguin|jump":"Yes! Penguins <b>can</b> jump — out of the water and onto the ice.","whale|jump":"Yes! Whales <b>can</b> jump out of the water.","dolphin|jump":"Yes! Dolphins <b>can</b> jump out of the water.","snail|climb trees":"Yes — snails <b>can</b> climb trees, very slowly!","ant|climb trees":"Ants <b>can</b> climb trees — and walls!","gorilla|climb trees":"Gorillas are heavy, but they <b>can</b> climb trees.","rabbit|climb trees":"Rabbits <b>can’t</b> climb trees.","parrot|climb trees":"Yes! Parrots <b>can</b> climb trees — with their feet and their beak.","jellyfish|sting":"Careful! Jellyfish <b>can</b> sting.","scorpion|sting":"A scorpion <b>can</b> sting — with its tail.","spider|sting":"Spiders bite — they <b>can’t</b> sting.","snake|sting":"Snakes bite — they <b>can’t</b> sting.","octopus|change color":"An octopus <b>can</b> change color — in a second!","chameleon|change color":"Yes — a chameleon <b>can</b> change color.","squid|change color":"Yes — a squid <b>can</b> change color.","owl|see in the dark":"Owls <b>can</b> see in the dark — they hunt at night.","chicken|see in the dark":"Chickens <b>can’t</b> see in the dark.","cat|see in the dark":"Cats <b>can</b> see in the dark very well.","gorilla|walk on two legs":"Yes — gorillas <b>can</b> walk on two legs, for a short time.","penguin|walk on two legs":"Penguins walk on two legs — like birds.","bat|wings":"Yes — a bat <b>has got</b> wings, and it has got fur!","bat|fur":"Yes — a bat <b>has got</b> fur. It’s a mammal.","penguin|wings":"Yes! Penguins <b>have got</b> wings — small ones.","penguin|feathers":"Yes! Penguins <b>have got</b> feathers — very short ones.","spider|six legs":"Spiders aren’t insects — they <b>have got</b> eight legs.","spider|eight legs":"Yes — spiders <b>have got</b> eight legs.","scorpion|eight legs":"Yes — scorpions <b>have got</b> eight legs, like spiders.","scorpion|a tail":"Yes — a scorpion <b>has got</b> a tail, and it can sting!","whale|fur":"Whales are mammals, but they <b>haven’t got</b> fur.","dolphin|fur":"Dolphins are mammals, but they <b>haven’t got</b> fur.","elephant|fur":"Elephants <b>haven’t got</b> fur — they have got thick skin.","whale|fins":"Yes — whales <b>have got</b> fins and a big tail.","whale|four legs":"Whales <b>haven’t got</b> legs.","snake|four legs":"Snakes <b>haven’t got</b> legs!","crab|eight legs":"A crab has got <b>ten</b> legs!","crab|six legs":"A crab has got <b>ten</b> legs!","lobster|eight legs":"A lobster has got <b>ten</b> legs!","turtle|a shell":"Yes — a turtle <b>has got</b> a shell. It’s its house!","snail|a shell":"Yes — a snail <b>has got</b> a shell.","kangaroo|a pouch":"Yes — a kangaroo mother <b>has got</b> a pouch for her baby.","koala|a pouch":"Yes — a koala mother <b>has got</b> a pouch for her baby!","rhino|horns":"Yes — a rhino <b>has got</b> horns on its nose.","giraffe|spots":"Yes — giraffes <b>have got</b> big brown spots.","zebra|a mane":"Yes — zebras <b>have got</b> a mane, like horses.","squid|fins":"Yes — a squid <b>has got</b> two small fins.","gorilla|a tail":"Gorillas <b>haven’t got</b> a tail. Monkeys have!","frog|a tail":"Adult frogs <b>haven’t got</b> a tail.","bee|stripes":"Yes — bees <b>have got</b> yellow and black stripes.","skunk|stripes":"Yes — a skunk <b>has got</b> white stripes.","dog|whiskers":"Yes — dogs <b>have got</b> whiskers too.","seal|whiskers":"Yes — seals <b>have got</b> long whiskers."}};
+const AN = DATA.animals, IDX = {};
+AN.forEach((a, i) => { IDX[a.id] = i; });
+const val = (t, a) => { const c = t.v[IDX[a.id]]; return c === '1' ? 1 : c === '0' ? 0 : null; };
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const rnd = n => Math.floor(Math.random() * n);
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const opt = { t: 'both', g: 'all', n: 7 };
+const pool = () => AN.filter(a => opt.g === 'all' || opt.g.split(' ').some(g => a.g.includes(g)));
+
+/* a table: 6 actions (or things it has got), and the animals with the most answers for them.
+   Many tries; the best one has every column with a yes and a no, few —, and different animals */
+function makeTable(kind, rows, avoid) {
+  const cols = DATA[kind], P = pool();
+  let best = null, bestScore = -1e9;
+  for (let t = 0; t < 160; t++) {
+    const cs = shuffle(cols).slice(0, 6);
+    const cand = shuffle(P).map(a => ({ a, d: cs.reduce((n, c) => n + (val(c, a) != null), 0), fresh: avoid.has(a.id) ? 0 : 1 }))
+      .filter(x => x.d >= 4).sort((x, y) => (y.d + y.fresh * 1.5) - (x.d + x.fresh * 1.5)).slice(0, rows);
+    if (!cand.length) continue;
+    let score = cand.length * 10 + cand.reduce((n, x) => n + x.d + x.fresh, 0);
+    cs.forEach(c => { const vs = cand.map(x => val(c, x.a)); if (!vs.includes(1)) score -= 14; if (!vs.includes(0)) score -= 14; });
+    if (score > bestScore) { bestScore = score; best = { cs, rows: cand.map(x => x.a) }; }
+  }
+  if (!best) return null;
+  return {
+    title: kind === 'can' ? 'What can they do?' : 'What have they got?',
+    yes: kind === 'can' ? 'can' : 'has got', no: kind === 'can' ? 'can’t' : 'hasn’t got', pronoun: 'It',
+    cols: best.cs.map(c => ({ icon: c.icon, label: c.label })),
+    rows: best.rows.map(a => {
+      const why = {};
+      best.cs.forEach((c, i) => { const w = DATA.why[a.id + '|' + c.k]; if (w) why[i] = w; });
+      return { icon: a.e, label: a.name, subject: cap(a.art) + ' ' + a.name, cells: best.cs.map(c => val(c, a)), why };
+    }),
+    note: 'Well done! 🎲 New table — different animals.'
+  };
+}
+let seen = new Set(), finished = 0;
+function newTables() {
+  const kinds = opt.t === 'both' ? ['can', 'has'] : [opt.t], items = [];
+  kinds.forEach(k => { const t = makeTable(k, opt.n, seen); if (t) { items.push(t); t.rows.forEach(r => seen.add(AN.find(a => a.name === r.label).id)); } });
+  if (seen.size > AN.length * 0.7) seen = new Set();
+  HouseGrid.build({ container: 'grids', items, scoreEl: 'grScore', totalEl: 'grTotal' });
+}
+/* count the tables finished (HouseGrid marks a finished card hv-complete) */
+new MutationObserver(ms => ms.forEach(m => {
+  if (m.attributeName === 'class' && m.target.classList.contains('hv-gridcard') && m.target.classList.contains('hv-complete') && !m.target._counted) {
+    m.target._counted = true; document.getElementById('tabsDone').textContent = ++finished;
+  }
+})).observe(document.getElementById('grids'), { attributes: true, subtree: true, attributeFilter: ['class'] });
+
+document.querySelector('.lab-ctrl').addEventListener('click', e => {
+  const b = e.target.closest('.lab-chip');
+  if (!b) { if (e.target.closest('#newBtn')) newTables(); return; }
+  const key = b.dataset.t != null ? 't' : b.dataset.g != null ? 'g' : 'n';
+  opt[key] = key === 'n' ? +b.dataset.n : b.dataset[key];
+  b.parentNode.querySelectorAll('.lab-chip').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  newTables(); nextQ();
+});
+
+/* ── Yes or no? A question about one animal and the short answer ── */
+const quiz = document.getElementById('quiz');
+let streak = 0, best = 0, lastQ = '';
+function nextQ() {
+  const P = pool(); let a, kind, c, v, tries = 0;
+  do {
+    a = P[rnd(P.length)]; kind = opt.t === 'both' ? (Math.random() < 0.5 ? 'can' : 'has') : opt.t;
+    c = DATA[kind][rnd(DATA[kind].length)]; v = val(c, a);
+  } while ((v == null || a.id + c.k === lastQ || (v === 1 && Math.random() < 0.15 && tries < 50)) && ++tries < 400);
+  lastQ = a.id + c.k;
+  const subj = a.art + ' ' + a.name;
+  const q = kind === 'can' ? 'Can ' + subj + ' ' + c.label + '?' : 'Has ' + subj + ' got ' + c.label + '?';
+  const ans = kind === 'can' ? ['Yes, it can.', 'No, it can’t.'] : ['Yes, it has.', 'No, it hasn’t.'];
+  const full = cap(subj) + (kind === 'can' ? (v ? ' can ' : ' can’t ') : (v ? ' has got ' : ' hasn’t got ')) + c.label + '.';
+  quiz.innerHTML = '<div class="qz"><div class="qz-pic">' + a.e + '<span class="qz-act">' + c.icon + '</span></div>'
+    + '<div class="qz-q" data-say="' + q + '">' + q + '</div><div class="qz-opts">'
+    + ans.map((t, i) => '<button type="button" data-i="' + i + '">' + t + '</button>').join('') + '</div>'
+    + '<div class="qz-fb" aria-live="polite"></div><div class="qz-streak">In a row: <b>' + streak + '</b> · Best: <b>' + best + '</b></div></div>';
+  let done = false;
+  quiz.querySelector('.qz-opts').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || done || b.classList.contains('no')) return;
+    const right = (+b.dataset.i === 0) === !!v, fb = quiz.querySelector('.qz-fb'), w = DATA.why[a.id + '|' + c.k];
+    if (right) {
+      done = true; b.classList.add('ok'); streak++; best = Math.max(best, streak);
+      fb.innerHTML = '✓ <span data-say="' + full + '">' + full + '</span>' + (w ? '<br><small>' + w + '</small>' : '')
+        + '<div class="qz-next"><button type="button" class="lab-go">Next ➜</button></div>';
+      fb.querySelector('.lab-go').addEventListener('click', nextQ);
+      quiz.querySelector('.qz-streak').innerHTML = 'In a row: <b>' + streak + '</b> · Best: <b>' + best + '</b>';
+    } else {
+      b.classList.add('no'); streak = 0;
+      fb.innerHTML = w || 'Not quite — try the other answer.';
+      quiz.querySelector('.qz-streak').innerHTML = 'In a row: <b>0</b> · Best: <b>' + best + '</b>';
+    }
+  });
+}
+/* tap a question or a sentence to hear it: house.js speaks anything with data-say */
+newTables(); nextQ();
+</script>
+</body>
+</html>

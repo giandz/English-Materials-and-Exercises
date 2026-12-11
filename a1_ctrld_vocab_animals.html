@@ -62,7 +62,7 @@
 const HALVES = [
   ['A penguin has got wings,', 'but it can’t fly.'], ['A cheetah can run', 'faster than a car!'], ['Monkeys can climb', 'trees with their hands and feet.'],
   ['Ants and bees are', 'insects — they’ve got six legs.'], ['A whale lives', 'in the sea.'], ['We get wool', 'from sheep.'],
-  ['A duck can fly', 'and swim.'], ['A frog can’t run,', 'but it can jump very well.']
+  ['A duck can fly', 'and swim.'], ['A frog can’t run,', 'but it can jump very well.'], ['A whale isn’t a fish —', 'it’s a mammal.']
 ];
 const WO_ITEMS = [
   { context: '🐧 Penguins', text: 'A penguin / can’t / fly.', pos: ['subject', 'aux', 'verb'] },
@@ -78,6 +78,7 @@ const GF_ITEMS = [
   { category: 'an', direct: '🐸 A small green animal. It can jump.', template: 'The {0} is in the water.', hints: [{ accepted: ['frog'] }] },
   { category: 'an', direct: '🐋 A very big animal in the sea.', template: 'A {0} is bigger than a bus.', hints: [{ accepted: ['whale'] }] },
   { category: 'an', direct: '🐜 🐝 Small animals with six legs.', template: 'Ants and bees are {0}.', hints: [{ accepted: ['insects'] }] },
+  { category: 'an', direct: '🐄 🐒 🐋 Animals with hair or fur. Their babies drink milk.', template: 'Cows, monkeys and whales are {0}.', hints: [{ accepted: ['mammals'] }] },
   { category: 'can', direct: '✅ Yes, it is possible.', template: 'Ducks {0} swim.', hints: [{ accepted: ['can'] }] },
   { category: 'can', direct: '🚫 No, it isn’t possible.', template: 'A penguin {0} fly.', hints: [{ accepted: ['can’t', "can't", 'cannot'] }] },
   { category: 'got', direct: 'It has them — for flying.', template: 'A bird has got two {0}.', hints: [{ accepted: ['wings'] }] },

@@ -49,7 +49,7 @@
   <div class="rule-box">
     <p><strong>How to play (pairs, or teacher + student):</strong></p>
     <p>1. Student A rolls 🎲. There are two kinds of card:</p>
-    <p>🤫 <b>Guess:</b> only A looks at the animal. B asks <b>yes / no</b> questions: “<b>Can it fly? Has it got four legs? Does it live on a farm?</b>” A answers: “Yes, it can. / No, it hasn’t.” Can B guess in 10 questions?</p>
+    <p>🤫 <b>Guess:</b> only A looks at the animal. B asks <b>yes / no</b> questions: “<b>Is it a mammal? Can it fly? Has it got four legs? Does it live on a farm?</b>” A answers: “Yes, it can. / No, it hasn’t.” Can B guess in 10 questions?</p>
     <p>💬 <b>Talk:</b> answer the question. Then ask your partner.</p>
     <p>2. Press 👀 for help. Then change: B rolls.</p>
   </div>
@@ -108,7 +108,7 @@ HouseRandomGen.build({
   render: it => it.kind === 'g'
     ? card({ topic: '🤫 Guess', secret: '🤫 Student A: tap to look (B: don’t look!)', pic: it.a[0], cue: it.a[1],
         prompt: 'B: ask yes / no questions. A: answer.',
-        checkLabel: '👀 Questions', check: ['Can it fly / swim / climb trees / run fast / jump?', 'Has it got wings / four legs / a long tail / feathers?', 'Does it live on a farm / in the sea / in the wild? · Is it big / small?'] })
+        checkLabel: '👀 Questions', check: ['Can it fly / swim / climb trees / run fast / jump?', 'Has it got wings / four legs / a long tail / feathers?', 'Does it live on a farm / in the sea / in the wild? · Is it big / small?', 'Is it a mammal / a bird / an insect?'] })
     : card({ topic: '💬 Talk', pic: it.t[0], cue: it.t[1], prompt: 'Answer. Then ask your partner.', checkLabel: '👀 Help', check: [it.t[2]] })
 });
 HouseInterview.build({
