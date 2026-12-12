@@ -625,6 +625,14 @@
     this.target = scene.m._center;
     this.radius = scene.m._radius;
     this.w = w; this.h = h;
+    /* a problem: the camera starts closer to the part with the problem (from that part's own side, if it has one) */
+    var fp = scene.m.focusPart, pv = fp && scene.m.parts[fp] && scene.m.parts[fp].view;
+    if (fp && scene.m._partAt[fp]) {
+      this.target = mix(scene.m._center, scene.m._partAt[fp], 0.8);
+      this.zoom *= 1.6;
+      if (pv && pv.yaw != null && !pv.auto) this.yaw = pv.yaw;
+      if (pv && pv.pitch != null) this.pitch = pv.pitch;
+    }
   }
   Camera.prototype.toCam = function (p) {
     var v = sub(p, this.target), y = this.yaw * Math.PI / 180, x = this.pitch * Math.PI / 180;
@@ -1985,10 +1993,10 @@
     el.setAttribute('role', 'img');
     el.setAttribute('aria-label', act ? 'an animation' : 'a picture');
     el.setAttribute('data-dict', 'off');
-    var mini = { amb: !!model.ambient || !!(el.dataset.mark !== 'off' && model.parts[part] && model.parts[part].missing), el: el, sc: sc, part: part, act: act, visible: true, t0: performance.now(), phase: -1, mark: el.dataset.mark !== 'off' ? part : null };
+    var mini = { amb: !!model.ambient || !!(el.dataset.mark !== 'off' && model.parts[part] && model.parts[part].missing), el: el, sc: sc, part: part, act: act, visible: true, t0: performance.now(), phase: -1, mark: el.dataset.mark !== 'off' && !(model.problem && (model.problem.nomark || /^(screen|bulb)/.test(part || ''))) ? part : null };   /* a screen or a bulb with a problem: not marked (the colours would hide it) */
     var p = model.parts[part] || {};
     mini.whole = el.dataset.view === 'whole';   /* the whole thing, not zoomed on the part (the part still marked) */
-    mini.view = mini.whole ? (model.view || {}) : p.view || model.view || {};
+    mini.view = mini.whole ? {} : p.view || model.view || {};
     if (p.pose) { Object.keys(p.pose).forEach(function (k) { sc.val[k] = p.pose[k]; }); sc.settle(); }   /* e.g. the door open to show a shelf */
     if (act && act.m && (act.to === 0 || act.to === 1)) { sc.val[act.m] = 1 - act.to; sc.settle(); }   /* start from the other state */
     if (act && act.seq && act.undo && act.undo.m) { sc.val[act.undo.m] = act.undo.to; sc.settle(); }      /* "close": start open; "pull out": start in */
@@ -3424,7 +3432,7 @@
   function problem(id, base, o) {
     var b = MODELS[base], m = {};
     Object.keys(b).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'id') m[k] = b[k]; });
-    m.problem = o; m.caption = o.text; m.label = o.label || String(o.text || '').replace(/^The /, 'the ').replace(/\.$/, '');
+    m.problem = o; m.caption = o.text; if (o.focus) m.focusPart = o.focus; m.label = o.label || String(o.text || '').replace(/^The /, 'the ').replace(/\.$/, '');
     m.shapes = b.shapes.map(function (s) {
       var c = Object.assign({}, s);
       if (o.missing && o.missing.indexOf(s.part) >= 0) c.ghost = true;
@@ -3491,7 +3499,7 @@
     { id: 'fridge-beep', base: 'fridge', part: 'screen', form: 'keeps', text: 'The fridge keeps beeping.', spec: { beep: { at: [-6.5, 53.8, 16.5], g: 'fscrg' }, blink: { id: 'fdisp', text: 'Er' } } },
     { id: 'tv-off', base: 'tv', part: 'screen', form: 'keeps', text: 'The TV keeps turning off.', spec: { flicker: { groups: ['tvs', 'pic0', 'pic1', 'pic2', 'pic3'], mode: 'cut' } } },
     { id: 'dryer-shake', base: 'dryer', part: 'door', form: 'keeps', text: 'The dryer keeps shaking.', spec: { shake: { g: 'db', wobble: [0.4, 0.05, 0.3], hz: 10 } } },
-    { id: 'fridge-light', base: 'fridge', part: 'door', form: 'keeps', text: 'The fridge light keeps flickering.', spec: { flicker: { groups: ['flight'] }, pose: { fdoor: 1 } } },
+    { id: 'fridge-light', base: 'fridge', part: 'door', form: 'keeps', text: 'The fridge light keeps flickering.', spec: { nomark: true, flicker: { groups: ['flight'] }, pose: { fdoor: 1 } } },
     { id: 'microwave-beep', base: 'microwave', part: 'screen', form: 'keeps', text: 'The microwave keeps beeping.', spec: { beep: { at: [17, 23.75, 19.2], g: 'mscr' }, blink: { id: 'mdisp', text: 'Er' } } },
     { id: 'phone-crack', base: 'phone', part: 'screen', form: 'needs', text: 'The screen needs to be replaced.', spec: {
       decals: [
@@ -3530,7 +3538,7 @@
     { id: 'lamp-shade', base: 'lamp', part: 'shade', form: 'missing', text: 'The lamp is missing its shade.', spec: { missing: ['shade'], pose: { lsw: 1 } } },
     { id: 'tv-remote', base: 'tv', part: 'remote', form: 'missing', text: 'The TV is missing its remote control.', spec: { missing: ['remote'] } }
   ];
-  PROBLEMS.forEach(function (p) { problem(p.id, p.base, Object.assign({ text: p.text }, p.spec)); });
+  PROBLEMS.forEach(function (p) { problem(p.id, p.base, Object.assign({ text: p.text, focus: p.part }, p.spec)); });
 
   /* three.js (the default): load it from the jsDelivr CDN (a fixed version, so an update can never change the page), then
      draw everything again with it. Another copy: <html data-h3d-three="https://…/three.module.min.js">.
