@@ -92,10 +92,13 @@
 <script src="house-3d.js"></script>
 <script>
 /* a small 3D picture of an appliance with a problem (house-3d.js) */
-const mini = (id, part, h) => '<span class="h3d-mini" data-model="' + id + '"' + (part ? ' data-part="' + part + '"' : '') + ' data-mark="off" data-height="' + (h || 120) + '"></span>';
+/* with a part: zoomed on it. Without: the whole appliance, with the part that has the problem marked (the rainbow outline);
+   a "won't" problem tries, again and again, what doesn't work */
+const probPart = id => (House3D.PROBLEMS.find(p => p.id === id) || {}).part;
+const mini = (id, part, h) => '<span class="h3d-mini" data-model="' + id + '" data-part="' + (part || probPart(id)) + '"' + (part ? '' : ' data-view="whole"') + ' data-height="' + (h || 120) + '"></span>';
 const LOOK = [
   ['The fridge <span class="hl">keeps beeping</span>.', mini('fridge-beep', 'screen', 150), '<b>keep + -ing</b>: it happens again and again (or doesn’t stop) — and it’s annoying.'],
-  ['The washing machine <span class="hl">won’t start</span>.', mini('washer-wont', 'screen', 150), '<b>won’t + verb</b>: you try, but it doesn’t do it — like it says “no”.'],
+  ['The washing machine <span class="hl">won’t start</span>.', mini('washer-wont', 'button', 150), '<b>won’t + verb</b>: you try, but it doesn’t do it — like it says “no”.'],
   ['The door seal <span class="hl">needs to be replaced</span>. · The light bulb <span class="hl">needs changing</span>.', mini('lamp-bulb', 'bulb', 150), '<b>needs to be + past participle</b> or <b>needs + -ing</b>: someone has to do this to it. The two mean the same.'],
   ['The microwave <span class="hl">is missing a knob</span>.', mini('microwave-knob', 'knob', 150), '<b>be missing + a thing</b>: a part isn’t there. (Look at the dotted outline.)']
 ];

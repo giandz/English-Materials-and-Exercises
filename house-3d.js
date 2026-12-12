@@ -237,7 +237,7 @@
           var sg = s.seg || 20, r2 = s.r2 == null ? s.r : s.r2, cmap = { x: function (a, b, h) { return [s.c[0] + h, s.c[1] + a, s.c[2] + b]; }, y: function (a, b, h) { return [s.c[0] + a, s.c[1] + h, s.c[2] + b]; }, z: function (a, b, h) { return [s.c[0] + a, s.c[1] + b, s.c[2] + h]; } }[s.ax];
           for (var gi = 0; gi < 8; gi++) { var gt = gi / 8 * Math.PI * 2; gE.push([cmap(s.r * Math.cos(gt), s.r * Math.sin(gt), -s.len / 2), cmap(r2 * Math.cos(gt), r2 * Math.sin(gt), s.len / 2)]); }
         }
-        gE.forEach(function (e) { ghosts.push({ a: e[0], b: e[1], group: s.group || s.part || null }); });
+        gE.forEach(function (e) { ghosts.push({ a: e[0], b: e[1], group: s.group || s.part || null, part: s.part || null }); });
       }
       fs.forEach(function (f) { faces.push({ ghost: !!s.ghost, pts: f, col: rgb(s.col), part: s.part || null, group: s.group || s.part || null, id: s.id || null, on: s.on || null, layer: s.layer || 1, bias: (s.bias || 0) + (ext(s) < big * 0.3 ? 2.5 : 0), clipY: s.clipY, clipZ: s.clipZ, seamless: s.seamless, alpha: s.alpha, key: s.key, shape: si }); });
     });
@@ -427,7 +427,7 @@
       this.fx.push({ act: act, t0: now, seq: seq, dur: (act.count || 6) * gap + 220 });
       return;
     }
-    if (act.fx) { this.fx.push({ act: act, t0: now, dur: act.fx === 'swipe' ? 900 : 750 }); return; }
+    if (act.fx) { this.fx.push({ act: act, t0: now, dur: act.fx === 'swipe' ? 900 : act.fx === 'q' ? 1500 : 750 }); return; }
     var k = act.m, mo = this.m.motions[k];
     if (!mo) return;
     var v = this.value(k, now), dur = act.dur || mo.dur || 650, to = act.to;
@@ -730,7 +730,7 @@
     /* a missing part: its outline, dotted (sorted in with the faces, so what is in front of it hides it) */
     (scene.m._ghosts || []).forEach(function (e) {
       var ops = e.group ? scene.ops(e.group) : [], a = cam.toCam(ops.length ? scene.place(e.a, ops) : e.a), b = cam.toCam(ops.length ? scene.place(e.b, ops) : e.b);
-      list.push({ z: (a[2] + b[2]) / 2 + 3, seg: [cam.toScreen(a), cam.toScreen(b)] });
+      list.push({ z: (a[2] + b[2]) / 2 + 3, seg: [cam.toScreen(a), cam.toScreen(b)], mark: !!(mark && e.part === mark) });
     });
     /* steam puffs: soft round clouds that rise, grow and fade */
     var tnow = now || performance.now();
@@ -767,7 +767,7 @@
         return '<g pointer-events="none" opacity="' + f1(S.lv) + '">' + out + '</g>';
       }
       if (x.puff) return '<g pointer-events="none" opacity="' + f1(x.puff.op * 100) / 100 + '">' + x.puff.cs.map(function (c) { return '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(c[2]) + '" fill="url(#' + (x.puff.drop ? 'h3dDrop' : 'h3dSteam') + ')"/>'; }).join('') + '</g>';
-      if (x.seg) return '<path d="M' + f1(x.seg[0][0]) + ',' + f1(x.seg[0][1]) + 'L' + f1(x.seg[1][0]) + ',' + f1(x.seg[1][1]) + '" fill="none" stroke="' + GHOST + '" stroke-width="1.5" stroke-dasharray="2.5 2.5" stroke-linecap="round" pointer-events="none"/>';
+      if (x.seg) return '<path d="M' + f1(x.seg[0][0]) + ',' + f1(x.seg[0][1]) + 'L' + f1(x.seg[1][0]) + ',' + f1(x.seg[1][1]) + '" fill="none" stroke="' + GHOST + '" stroke-width="' + (x.mark ? 2.2 : 1.5) + '" stroke-dasharray="2.5 2.5" stroke-linecap="round" pointer-events="none"' + (x.mark ? ' class="h3d-mark"' : '') + '/>';
       if (x.glow) return '<circle cx="' + f1(x.glow.x) + '" cy="' + f1(x.glow.y) + '" r="' + f1(x.glow.r) + '" fill="url(#h3dGlow' + (x.glow.white ? 'W' : '') + ')" opacity="' + f1(x.glow.lv) + '" pointer-events="none"/>';
       x.d = pathD(x.sp);
       return '<path d="' + x.d + '" fill="' + x.fill + '" stroke="' + x.stroke + '" stroke-width="' + x.sw + '" stroke-linejoin="round"' + (x.cls ? ' class="' + x.cls + '"' : '') + (x.alpha != null ? ' fill-opacity="' + x.alpha + '" stroke-opacity="' + f1(Math.min(1, x.alpha + 0.3)) + '"' : '') + (x.part ? ' data-part="' + x.part + '"' : '') + '/>'
@@ -819,7 +819,7 @@
         return;
       }
       if (x.seg) {
-        ctx.save(); ctx.setLineDash([2.5, 2.5]); ctx.lineCap = 'round'; ctx.strokeStyle = GHOST; ctx.lineWidth = 1.5;
+        ctx.save(); ctx.setLineDash([2.5, 2.5]); ctx.lineCap = 'round'; ctx.strokeStyle = x.mark && rainbow ? rainbow : GHOST; ctx.lineWidth = x.mark && rainbow ? 2.2 : 1.5;
         ctx.beginPath(); ctx.moveTo(x.seg[0][0], x.seg[0][1]); ctx.lineTo(x.seg[1][0], x.seg[1][1]); ctx.stroke(); ctx.restore();
         return;
       }
@@ -983,7 +983,7 @@
       var sprites = [];
       /* missing parts: dotted outlines, one set for each group */
       var gmap = {}, ghostList = [];
-      (model._ghosts || []).forEach(function (e) { var k = e.group || ''; if (!gmap[k]) { gmap[k] = { group: e.group, pos: [] }; ghostList.push(gmap[k]); } gmap[k].pos.push(e.a[0], e.a[1], e.a[2], e.b[0], e.b[1], e.b[2]); });
+      (model._ghosts || []).forEach(function (e) { var k = (e.group || '') + '|' + (e.part || ''); if (!gmap[k]) { gmap[k] = { group: e.group, part: e.part, pos: [] }; ghostList.push(gmap[k]); } gmap[k].pos.push(e.a[0], e.a[1], e.a[2], e.b[0], e.b[1], e.b[2]); });
       ghostList.forEach(function (G) {
         var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(G.pos, 3));
         G.lines = new T.LineSegments(g, new T.LineDashedMaterial({ color: GHOST, dashSize: 0.55, gapSize: 0.45 }));
@@ -1091,6 +1091,7 @@
       R.ghosts.forEach(function (G) {
         var M = matOf(G.group); if (M) G.lines.matrix.copy(M); else G.lines.matrix.identity(); G.lines.matrixWorldNeedsUpdate = true;
         G.lines.visible = !o.mask;
+        G.lines.material.color.set(o.rainbow && mark && G.part === mark ? o.rainbow : GHOST);
       });
       /* screens */
       R.screens.forEach(function (S) {
@@ -1202,6 +1203,12 @@
     }
     return out;
   }
+  /* a ❓ that pops up over a part (it didn't work!): it grows quickly with a little bounce, floats up and fades */
+  function qPop(scene, cam, f, now) {
+    var t = Math.min(1, (now - f.t0) / f.dur), p = cam.project(scene.partPoint(f.act.part));
+    var u = Math.min(1, t / 0.18), k = u < 1 ? Math.sin(u * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) * (1 + 0.18 * Math.sin(u * Math.PI)) : 1;
+    return { x: p[0] + 6, y: p[1] - 16 - 10 * t, s: 28 * k, op: t > 0.7 ? (1 - t) / 0.3 : 1 };
+  }
   function drawFx(scene, cam, now) {
     var out = '', m = scene.m, arcs = beepArcs(scene, cam, now || performance.now());
     if (arcs) arcs.forEach(function (a) {
@@ -1212,6 +1219,7 @@
     });
     scene.fx.forEach(function (f) {
       var t = Math.min(1, (now - f.t0) / f.dur), a = f.act;
+      if (a.fx === 'q') { var Q = qPop(scene, cam, f, now); out += '<text x="' + f1(Q.x) + '" y="' + f1(Q.y) + '" font-size="' + f1(Math.max(1, Q.s)) + '" text-anchor="middle" dominant-baseline="central" opacity="' + f1(Q.op) + '" pointer-events="none" style="font-family:Apple Color Emoji,Segoe UI Emoji,Noto Color Emoji,sans-serif">❓</text>'; return; }
       if (a.fx === 'tap') {
         var p = cam.project(scene.groupPoint(a.at, a.g));
         out += '<circle class="h3d-ring" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="' + f1(4 + 18 * t) + '" opacity="' + f1(1 - t) + '"/>'
@@ -1968,14 +1976,19 @@
     var part = el.dataset.part, verb = el.dataset.act;
     var sc = new Scene(model), act = null;
     if (verb && part && model.parts[part]) act = actionsOf(model, part).filter(function (a) { return a.v === verb; })[0] || null;
+    if (!act && !verb && model.attempt && el.dataset.try !== 'off') {   /* a problem: it tries what doesn't work */
+      act = actionsOf(model, model.attempt.part).filter(function (a) { return a.v === model.attempt.v; })[0] || null;
+      if (act) act = Object.assign({}, act, { period: act.period || 4400 });
+    }
     if (act && !act.m && !act.fx && !act.seq) act = null;   /* "put the clothes in": nothing to play — a still picture */
     if (el.dataset.height) el.style.setProperty('--h3d-h', el.dataset.height + 'px');
     el.setAttribute('role', 'img');
     el.setAttribute('aria-label', act ? 'an animation' : 'a picture');
     el.setAttribute('data-dict', 'off');
-    var mini = { amb: !!model.ambient, el: el, sc: sc, part: part, act: act, visible: true, t0: performance.now(), phase: -1, mark: el.dataset.mark !== 'off' ? part : null };
+    var mini = { amb: !!model.ambient || !!(el.dataset.mark !== 'off' && model.parts[part] && model.parts[part].missing), el: el, sc: sc, part: part, act: act, visible: true, t0: performance.now(), phase: -1, mark: el.dataset.mark !== 'off' ? part : null };
     var p = model.parts[part] || {};
-    mini.view = p.view || model.view || {};
+    mini.whole = el.dataset.view === 'whole';   /* the whole thing, not zoomed on the part (the part still marked) */
+    mini.view = mini.whole ? (model.view || {}) : p.view || model.view || {};
     if (p.pose) { Object.keys(p.pose).forEach(function (k) { sc.val[k] = p.pose[k]; }); sc.settle(); }   /* e.g. the door open to show a shelf */
     if (act && act.m && (act.to === 0 || act.to === 1)) { sc.val[act.m] = 1 - act.to; sc.settle(); }   /* start from the other state */
     if (act && act.seq && act.undo && act.undo.m) { sc.val[act.undo.m] = act.undo.to; sc.settle(); }      /* "close": start open; "pull out": start in */
@@ -1995,7 +2008,7 @@
       cam.yaw = Math.atan2(-d[0], d[2]) * 180 / Math.PI + 25;
     }
     if (mini.view.pitch != null) cam.pitch = mini.view.pitch;
-    if (mini.part && sc.m.parts[mini.part]) {
+    if (mini.part && sc.m.parts[mini.part] && !mini.whole) {
       var p = sc.m._partAt[mini.part];
       cam.target = mix(sc.m._center, p, mini.view.focus != null ? mini.view.focus : 0.65);
       cam.zoom = mini.view.zoom || sc.m.parts[mini.part].zoom || 1.7;
@@ -2044,6 +2057,12 @@
     var acc = css(accent());
     scene.fx.forEach(function (f) {
       var t = Math.min(1, (now - f.t0) / f.dur), a = f.act, P, op;
+      if (a.fx === 'q') {
+        var Q = qPop(scene, cam, f, now);
+        ctx.save(); ctx.globalAlpha = Math.max(0, Q.op); ctx.font = Math.max(1, Q.s).toFixed(1) + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('❓', Q.x, Q.y); ctx.restore();
+        return;
+      }
       if (a.fx === 'tap') {
         P = cam.project(scene.groupPoint(a.at, a.g));
         ctx.globalAlpha = 1 - t; ctx.strokeStyle = acc; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(P[0], P[1], 4 + 18 * t, 0, 2 * Math.PI); ctx.stroke();
@@ -3438,18 +3457,31 @@
       return { id: 'decal' + i, g: d.g, on: d.on, layer: 6, part: d.part, at: d.at, u: d.u || [1, 0, 0], v: d.v || [0, 1, 0], polys: decalPolys(d), col: col, bg: col, when: function () { return true; } };
     }));
     if (o.flicker || o.shake || o.leak || o.beep || o.blink) { m.ambient = true; m.alive = function () { return true; }; }
+    /* the action that doesn't work (a small picture tries it again and again); q: a ❓ pops up a second later */
+    if (o.attempt) {
+      m.attempt = o.attempt;
+      var ap = m.parts[o.attempt.part];
+      if (ap && o.attempt.q !== false) {
+        var qv = o.attempt.q || [o.attempt.v];
+        var Q = { fx: 'q', part: o.attempt.qpart || o.attempt.part, wait: 1000 };
+        m.parts[o.attempt.part] = Object.assign({}, ap, { can: ap.can.map(function (a) {
+          if (typeof a === 'string' || qv.indexOf(a.v) < 0) return a;
+          return Object.assign({}, a, { seq: function () { return [a, Q]; }, period: 3200 });
+        }) });
+      }
+    }
     return define(id, m);
   }
   /* the ready-made problems: { id, base, part (to look at), form, text } */
   var PROBLEMS = [
-    { id: 'tv-dead', base: 'tv', part: 'screen', form: 'wont', text: 'The TV won’t turn on.', spec: { dead: true } },
-    { id: 'washer-wont', base: 'washer', part: 'button', form: 'wont', text: 'The washing machine won’t start.', spec: { stuck: { run: [0, 0] } } },
-    { id: 'fridge-door', base: 'fridge', part: 'door', form: 'wont', text: 'The fridge door won’t close.', spec: { stuck: { fdoor: [0.3, 1] } } },
-    { id: 'stereo-tray', base: 'stereo', part: 'tray', form: 'wont', text: 'The CD tray won’t open.', spec: { stuck: { tray: [0, 0] } } },
-    { id: 'toaster-lever', base: 'toaster', part: 'lever', form: 'wont', text: 'The toaster lever won’t go down.', spec: { stuck: { lever: [0, 0] } } },
-    { id: 'dryer-door', base: 'dryer', part: 'door', form: 'wont', text: 'The dryer door won’t open.', spec: { stuck: { ddoor: [0, 0] } } },
-    { id: 'kettle-switch', base: 'kettle', part: 'switch', form: 'wont', text: 'The kettle won’t switch on.', spec: { stuck: { ksw: [0, 0] } } },
-    { id: 'fan-wont', base: 'fan', part: 'switch', form: 'wont', text: 'The fan won’t turn on.', spec: { stuck: { speed: [0, 0] } } },
+    { id: 'tv-dead', base: 'tv', part: 'screen', form: 'wont', text: 'The TV won’t turn on.', spec: { dead: true, pose: { tvon: 0 }, attempt: { part: 'button', v: 'switch on', q: ['press', 'switch on'] } } },
+    { id: 'washer-wont', base: 'washer', part: 'button', form: 'wont', text: 'The washing machine won’t start.', spec: { stuck: { run: [0, 0] }, attempt: { part: 'button', v: 'start the machine', q: ['press', 'start the machine'] } } },
+    { id: 'fridge-door', base: 'fridge', part: 'door', form: 'wont', text: 'The fridge door won’t close.', spec: { stuck: { fdoor: [0.3, 1] }, attempt: { part: 'door', v: 'close' } } },
+    { id: 'stereo-tray', base: 'stereo', part: 'button3', form: 'wont', text: 'The CD tray won’t open.', spec: { stuck: { tray: [0, 0] }, attempt: { part: 'button3', v: 'open the CD tray', q: ['press', 'open the CD tray'] } } },
+    { id: 'toaster-lever', base: 'toaster', part: 'lever', form: 'wont', text: 'The toaster lever won’t go down.', spec: { stuck: { lever: [0, 0] }, attempt: { part: 'lever', v: 'push down' } } },
+    { id: 'dryer-door', base: 'dryer', part: 'door', form: 'wont', text: 'The dryer door won’t open.', spec: { stuck: { ddoor: [0, 0] }, attempt: { part: 'door', v: 'open' } } },
+    { id: 'kettle-switch', base: 'kettle', part: 'switch', form: 'wont', text: 'The kettle won’t switch on.', spec: { stuck: { ksw: [0, 0] }, attempt: { part: 'switch', v: 'switch on' } } },
+    { id: 'fan-wont', base: 'fan', part: 'switch', form: 'wont', text: 'The fan won’t turn on.', spec: { stuck: { speed: [0, 0] }, attempt: { part: 'switch', v: 'switch on' } } },
     { id: 'lamp-flicker', base: 'lamp', part: 'bulb', form: 'keeps', text: 'The lamp keeps flickering.', spec: { flicker: { groups: ['bulb'] }, pose: { lsw: 1 } } },
     { id: 'washer-shake', base: 'washer', part: 'lid', form: 'keeps', text: 'The washing machine keeps shaking.', spec: { shake: { g: 'wb', wobble: [0.4, 0, 0.3], hz: 9 } } },
     { id: 'kettle-leak', base: 'kettle', part: 'spout', form: 'keeps', text: 'The kettle keeps leaking.', spec: {

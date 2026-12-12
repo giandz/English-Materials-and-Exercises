@@ -66,7 +66,10 @@
 <script src="house-3d.js"></script>
 <script>
 /* a small 3D picture of an appliance with a problem (house-3d.js) */
-const mini = (id, part, h) => '<span class="h3d-mini" data-model="' + id + '"' + (part ? ' data-part="' + part + '"' : '') + ' data-mark="off" data-height="' + (h || 120) + '"></span>';
+/* with a part: zoomed on it. Without: the whole appliance, with the part that has the problem marked (the rainbow outline);
+   a "won't" problem tries, again and again, what doesn't work */
+const probPart = id => (House3D.PROBLEMS.find(p => p.id === id) || {}).part;
+const mini = (id, part, h) => '<span class="h3d-mini" data-model="' + id + '" data-part="' + (part || probPart(id)) + '"' + (part ? '' : ' data-view="whole"') + ' data-height="' + (h || 120) + '"></span>';
 const HALVES = [
   [mini('tv-dead'), 'It won’t turn on.'],
   [mini('lamp-flicker'), 'It keeps flickering.'],

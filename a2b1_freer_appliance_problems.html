@@ -90,7 +90,9 @@ const card = o =>
   (o.check ? '<details class="check"><summary>' + (o.checkLabel || '👀 Examples') + '</summary><div class="check-body">' +
     o.check.map(l => '<p>' + l + '</p>').join('') + '</div></details>' : '');
 /* a small 3D picture of an appliance with a problem (house-3d.js) */
-const mini = (id, part) => '<span class="h3d-mini" data-model="' + id + '"' + (part ? ' data-part="' + part + '"' : '') + ' data-mark="off" data-height="180" style="max-width:320px;margin:0 auto"></span>';
+/* with a part: zoomed on it. Without: the whole appliance, the part with the problem marked; a "won't" problem tries what doesn't work */
+const probPart = id => (House3D.PROBLEMS.find(p => p.id === id) || {}).part;
+const mini = (id, part) => '<span class="h3d-mini" data-model="' + id + '" data-part="' + (part || probPart(id)) + '"' + (part ? '' : ' data-view="whole"') + ' data-height="180" style="max-width:320px;margin:0 auto"></span>';
 const FORM_HINT = { keeps: '“It <b>keeps</b> …ing.”', wont: '“It <b>won’t</b> …”', needs: '“It <b>needs to be</b> …ed / <b>needs</b> …ing.”', missing: '“It’s <b>missing</b> a …”' };
 const ZOOM = { 'microwave-knob': 'knob', 'stove-knobs': 'knob2', 'fan-cord': 'cord', 'fridge-beep': 'screen' };
 HouseRandomGen.build({
