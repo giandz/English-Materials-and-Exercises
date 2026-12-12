@@ -1777,7 +1777,8 @@ ${pastelCSS()}
   
     // World side that a rotated face looks toward: the +a face and the +b face.
     function worldSide(axis) { return (axis === 'a' ? ['xp', 'ym', 'xm', 'yp'] : ['yp', 'xp', 'ym', 'xm'])[state.rot]; }
-    const W = (x, y, z) => { const [a, b] = rotPt(x, y); const [sx, sy] = P(a, b, z); return sx.toFixed(2) + ' ' + sy.toFixed(2); };
+    let wOver = null;      // (scene3D's helpers: draw in another frame than the screen)
+    const W = (x, y, z) => { if (wOver) return wOver(x, y, z); const [a, b] = rotPt(x, y); const [sx, sy] = P(a, b, z); return sx.toFixed(2) + ' ' + sy.toFixed(2); };
     // a vertical face of a box, addressed by world side, with t running along it (metres)
     /* Surface textures as plain drawing instead of pattern fills. A <pattern> fill makes the
        browser paint the tile into an image and then sample it, sheared, for every pixel of every
@@ -2057,9 +2058,9 @@ ${pastelCSS()}
       } else if (mat === 'burners') {
         // four burner rings: a circle on the top seen in 2:1 dimetric is an axis-aligned ellipse
         let o = '';
-        const rr = 0.085, rx = Math.SQRT2 * rr * HW, ry = Math.SQRT2 * rr * HH;
+        const rr = 0.085, rx = wOver ? rr * TOP_K : Math.SQRT2 * rr * HW, ry = wOver ? rr * TOP_K : Math.SQRT2 * rr * HH;
         [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]].forEach(([fx, fy]) => {
-          const [sx, sy] = scr(bx.x0 + fx * (bx.x1 - bx.x0), bx.y0 + fy * (bx.y1 - bx.y0), bx.z1);
+          const [sx, sy] = wOver ? wOver(bx.x0 + fx * (bx.x1 - bx.x0), bx.y0 + fy * (bx.y1 - bx.y0), bx.z1).split(' ').map(Number) : scr(bx.x0 + fx * (bx.x1 - bx.x0), bx.y0 + fy * (bx.y1 - bx.y0), bx.z1);
           o += `<ellipse class="burner-in" cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" rx="${(rx * 0.55).toFixed(2)}" ry="${(ry * 0.55).toFixed(2)}"/><ellipse class="burner" cx="${sx.toFixed(2)}" cy="${sy.toFixed(2)}" rx="${rx.toFixed(2)}" ry="${ry.toFixed(2)}"/>`;
         });
         return o;
@@ -2222,14 +2223,14 @@ ${pastelCSS()}
        parts would be covered by it; instead, whatever is above that floor
        (split, in this storey's own heights) is handed to the storey above
        (stairUpper) and sorted with its things. */
-    let stairUpper = {};
+    let stairUpper = {}, railCollect = null;
     function stairItems(s, cls, rise, L, box, si) {
       const riser = rise / RISERS, scale = rise / LEVEL_H, F = state.floors[L], lay = stairLayout(s), items = [];
       const split = L < state.level ? LEVEL_H : null, up = stairUpper[L + 1] || (stairUpper[L + 1] = []);
       const zL = baseZ(L);
       // a sloping rail stretch from (x1, y1, za) to (x2, y2, zb), local heights; the part above the split goes upstairs
       const railSeg = (x1, y1, za, x2, y2, zb) => {
-        const seg = (ax, ay, a, bx2, by2, b) => { const [p1x, p1y] = scr(ax, ay, zL + a), [p2x, p2y] = scr(bx2, by2, zL + b); return `<path class="stair-rail" d="M${p1x.toFixed(2)} ${p1y.toFixed(2)}L${p2x.toFixed(2)} ${p2y.toFixed(2)}"/>`; };
+        const seg = (ax, ay, a, bx2, by2, b) => { if (railCollect) railCollect.push([ax, ay, zL + a, bx2, by2, zL + b]); const [p1x, p1y] = scr(ax, ay, zL + a), [p2x, p2y] = scr(bx2, by2, zL + b); return `<path class="stair-rail" d="M${p1x.toFixed(2)} ${p1y.toFixed(2)}L${p2x.toFixed(2)} ${p2y.toFixed(2)}"/>`; };
         const upItem = (ax, ay, a, bx2, by2, b) => {
           const fp = { x0: Math.min(ax, bx2) - 0.01, x1: Math.max(ax, bx2) + 0.01, y0: Math.min(ay, by2) - 0.01, y1: Math.max(ay, by2) + 0.01 };
           const svg = seg(ax, ay, a, bx2, by2, b);
@@ -2775,7 +2776,7 @@ ${pastelCSS()}
           const src = 'roof:' + idx;
           if (src === hooks.selKey(state.selection)) c += ' sel'; else if (src === hooks.selKey(state.hoverTarget)) c += ' hsel';
         }
-        items.push({ fp, cls: c, boxes: [{ ...fp, z0: ze, z1: ze + h }], svg: () => roofSVG(r, ze, cur_ && !cls ? idx : -1, st, L) });
+        items.push({ fp, cls: c, boxes: [{ ...fp, z0: ze, z1: ze + h }], svg: () => roofSVG(r, ze, cur_ && !cls ? idx : -1, st, L), roof: { r, ze, idx, st, L } });
       });
       return items;
     }
@@ -3122,6 +3123,74 @@ ${pastelCSS()}
       return `${defs}<g class="iso-scene">${out.join('')}</g>`;
     }
   
+    /* ═══════════════ THE SAME SCENE, IN THE WORLD (for house-three.js) ═══════════════
+       What renderIso draws, as world-space pieces instead of SVG: for each storey shown,
+       its slabs, its things and the roofs, each piece { L, kind, cls, boxes, roof?, src? }
+       with its boxes in metres (x east, y south, z up) and its material names (m, mt, fm).
+       The painter's order isn't needed: a 3D renderer has a depth buffer. */
+    function scene3D(stBy, rmBy) {
+      const out = [];
+      stairUpper = {};
+      clipSeq = 0;
+      railCollect = [];
+      const bUsed = basementUsed();
+      const drawn = state.level === -1 ? [-1] : LEVELS.filter(L => L <= state.level && (L >= 0 || bUsed));
+      const add = (items, L, kind) => items.forEach(it => out.push({ L, kind, cls: it.cls || '', boxes: it.boxes || [], src: it.src, fp: it.fp,
+        roof: it.roof ? roof3D(it.roof) : null }));
+      // an open roof's walls carried up under it, as faces: { p:[[x,y,z]…], m, side, top }
+      const roof3D = ({ r, ze, idx, st, L }) => {
+        const o = { faces: roofSolid(r, ze).faces, mat: ROOF_MAT[r.mat] || 'clay', rmat: r.mat || 'clay', type: r.type, idx, raise: [] };
+        if (isOpenRoof(r.type) && st) wallRaise(r, ze, st, L).forEach(pc => {
+          const { e, fm, ts, top, fixed, t0, t1, endFm } = pc, half = T / 2;
+          const W3 = (t, off, z) => e.o === 'h' ? [t, fixed + off, z] : [fixed + off, t, z];
+          const side = off => [W3(t0, off, ze), W3(t1, off, ze), ...ts.slice().reverse().map(t => W3(t, off, top(t)))];
+          const sd = e.o === 'h' ? ['ym', 'yp'] : ['xm', 'xp'];
+          o.raise.push({ p: side(-half), m: fm[sd[0]] || 'wall', side: sd[0], axis: e.o, z0: ze },
+                       { p: side(half), m: fm[sd[1]] || 'wall', side: sd[1], axis: e.o, z0: ze },
+                       { p: [W3(t0, -half, ze), W3(t0, half, ze), W3(t0, half, top(t0)), W3(t0, -half, top(t0))], m: endFm[0] || 'wall' },
+                       { p: [W3(t1, -half, ze), W3(t1, half, ze), W3(t1, half, top(t1)), W3(t1, -half, top(t1))], m: endFm[1] || 'wall' });
+          for (let i = 0; i + 1 < ts.length; i++) o.raise.push({ p: [W3(ts[i], -half, top(ts[i])), W3(ts[i + 1], -half, top(ts[i + 1])), W3(ts[i + 1], half, top(ts[i + 1])), W3(ts[i], half, top(ts[i]))], m: 'wall', top: true });
+        });
+        return o;
+      };
+      drawn.forEach(L => {
+        if (L === 0 && bUsed) out.push({ L: 0, kind: 'earth', cls: '', boxes: [{ x0: 0, x1: state.COLS, y0: 0, y1: state.ROWS, z0: -LEVEL_H - SLAB, z1: -FLOOR_T, m: 'earth', sidesOnly: true }] });
+        if (L <= 0 || state.showSlabs) add(slabItems(L, rmBy), L, 'slab');
+        if (L === -1 && state.level !== -1) return;
+        // rugs lie on the floor, under everything
+        (stBy[L].appliances || []).forEach(({ a, cls }) => {
+          if (a.type !== 'rug') return;
+          const R_ = applRect(a), z = baseZ(L);
+          out.push({ L, kind: 'thing', cls: cls || '', fp: R_, boxes: [{ ...R_, z0: z, z1: z + 0.012, m: 'rug', tp: 'rug', topOnly: true }] });
+        });
+        const items = buildDrawables(stBy[L], L);
+        if (stairUpper[L]) items.push(...stairUpper[L]);
+        add(items, L, 'thing');
+        add(roofItems(stBy[L], L), L, 'roof');
+      });
+      if (state.showCeiling && !state.wallsDown && !state.cutout) add(slabItems(state.level + 1, rmBy), state.level + 1, 'slab');
+      if (railCollect.length) out.push({ L: state.level, kind: 'rail', cls: '', boxes: [], rails: railCollect });
+      railCollect = null;
+      return out;
+    }
+    /* The art scene3D's pieces carry, drawn in their own flat frames instead of on the screen
+       (house-three.js turns it into textures):
+         texTile(mat, Pt, Pz)   a wall finish's lines or print over one repeat of it: t across, z up, metres
+         decoArt(kind, bx, len) a face's decoration (bx.deco / bx.fdeco): x = u·len·TOP_K, y = z·TOP_K (screen px at zoom 1)
+         topArt(mat, bx)        a top's pattern (bx.tp): x = (x − x0)·TOP_K, y = (y − y0)·TOP_K */
+    const TOP_K = 37;
+    function texTile(mat, Pt, Pz) {
+      // drawn over three repeats each way, so the lines on the edges of the middle one are whole
+      return texturePrint(mat, { t0: -Pt, t1: 2 * Pt }, -Pz, 2 * Pz);
+    }
+    function decoArt(kind, bx, len) {
+      return decoSVG(kind, { len, pt: (u, z) => (u * len * TOP_K).toFixed(2) + ' ' + (z * TOP_K).toFixed(2) }, bx);
+    }
+    function topArt(mat, bx) {
+      wOver = (x, y) => ((x - bx.x0) * TOP_K).toFixed(2) + ' ' + ((y - bx.y0) * TOP_K).toFixed(2);
+      try { return floorPatternSVG(mat, bx); } finally { wOver = null; }
+    }
+
     /* ═══════════════ FLOOR PLAN (blueprint) ═══════════════ */
     function renderPlan(stBy, rmBy) {
       const s = PX, f = v => (v * s).toFixed(2), f_ = f;
@@ -3721,7 +3790,7 @@ ${pastelCSS()}
 
     return {
       state, hooks,
-      APPL, APPL_ORDER, COL_W, FURN, FURN_ORDER, HH, HW, LEVELS, LEVEL_INFO, MAX_LEVEL, MAX_SIZE, MIN_LEVEL, MIN_SIZE, PIECES, PIECE_ORDER, PX, STAIR_PIECE, STAIR_TYPES, STYLABLE_APPL, STYLABLE_FIX, STYLE_SETS, SWATCH, LAMPS, AUTO_LIGHTS, WALL_LAMP_STYLES, SWITCH_SLOT, isDressing, roomCellsAt, roomLit, setRoomLight, lampLitRoom, switchPt, winSpan, T, WALL_H, ZS, applFrame, applRect, applValid, baseZ, blockedEdges, colKey, colValid, colXY, computeAreas, computeRooms, cur, cutH, defaultSwing, displayState, edgeEnds, emptyLevel, frameRect, furnIndexAt, furnPt, furnRect, furnValid, hung, isGable, isIndoorEdge, isShed, isSofa, itemFrame, key, levelUsed, nearestColSpot, onLine, parseKey, pickRoofScreen, poolIndexAt, poolValid, renderIso, renderPlan, roofAtWorld, roofCorners, sType, scr, serializeHouse, shiftContent, sidesOf, slotFits, slotFree, slotU, holeRails, stairFlights, stairIndexAt, stairTreads, stairValid, styleOf, unrot, validEdge, validateHouse
+      APPL, APPL_ORDER, COL_W, FURN, FURN_ORDER, HH, HW, LEVELS, LEVEL_INFO, MAX_LEVEL, MAX_SIZE, MIN_LEVEL, MIN_SIZE, PIECES, PIECE_ORDER, PX, STAIR_PIECE, STAIR_TYPES, STYLABLE_APPL, STYLABLE_FIX, STYLE_SETS, SWATCH, LAMPS, AUTO_LIGHTS, WALL_LAMP_STYLES, SWITCH_SLOT, isDressing, roomCellsAt, roomLit, setRoomLight, lampLitRoom, switchPt, winSpan, T, WALL_H, ZS, applFrame, applRect, applValid, baseZ, blockedEdges, colKey, colValid, colXY, computeAreas, computeRooms, cur, cutH, defaultSwing, displayState, edgeEnds, emptyLevel, frameRect, furnIndexAt, furnPt, furnRect, furnValid, hung, isGable, isIndoorEdge, isShed, isSofa, itemFrame, key, levelUsed, nearestColSpot, onLine, parseKey, pickRoofScreen, poolIndexAt, poolValid, renderIso, renderPlan, roofAtWorld, roofCorners, sType, scr, scene3D, texTile, decoArt, topArt, TOP_K, WALLPAPERS, PANELLED, LEVEL_H, serializeHouse, shiftContent, sidesOf, slotFits, slotFree, slotU, holeRails, stairFlights, stairIndexAt, stairTreads, stairValid, styleOf, unrot, validEdge, validateHouse
     };
   }
 

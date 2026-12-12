@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en" data-h3d-three="">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Character Poser — Extra</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){}
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+  /* Zero-specificity fallbacks: only apply if house.css is missing. */
+  :where(:root){
+    --color-background-primary:#fff; --color-background-tertiary:#eeeef0;
+    --color-background-info:#e6f1fb; --color-border-primary:#d4d4d8;
+    --text-primary:#1a1a1a; --text-secondary:#5b5b60; --text-muted:#8b8b90; --text-accent:#185fa5;
+    --surface-1:#f7f7f8; --surface-2:#fff; --border:#e3e3e6; --radius:12px;
+    --bad:#b0392f; --good:#2f7d3a;
+    --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    --font-mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  :where(body){ font-family:var(--font-sans); color:var(--text-primary); background:var(--color-background-primary); margin:0; line-height:1.5; }
+  :where(.page){ max-width:1000px; margin:0 auto; padding:28px 20px 80px; }
+
+  /* Page-specific: everything is cp- prefixed. */
+  .page{ max-width:1000px; }
+  .cp-layout{ display:grid; grid-template-columns:minmax(0,1fr); gap:18px; margin-top:14px; }
+  @media (min-width:780px){
+    .cp-layout{ grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); align-items:start; }
+    .cp-stage-col{ position:sticky; top:14px; }
+  }
+  .cp-stage{ background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; color:var(--text-muted); }
+  /* the 3D view fills the stage; the 2D drawing sits in its corner, where its joints can still be dragged */
+  .cp-3d{ position:relative; aspect-ratio:600/640; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+  .cp-3d .cp-inset{ position:absolute; right:8px; bottom:8px; width:34%; z-index:3; border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,.14); background:var(--surface-2); }
+  .cp-3d .cp-inset[hidden]{ display:none; }
+  .cp-3dbar{ position:absolute; right:8px; top:8px; z-index:3; display:flex; gap:2px; padding:3px; border-radius:100px;
+    background:var(--color-background-primary); border:1px solid var(--color-border-secondary,var(--border)); box-shadow:0 2px 8px rgba(0,0,0,.12); }
+  .cp-3dbar button{ height:26px; padding:0 9px; border:0; border-radius:100px; background:transparent; font:600 .7333rem/1 var(--font-sans); cursor:pointer; color:var(--text-primary); }
+  .cp-3dbar button[aria-pressed="true"]{ background:var(--color-background-info); color:var(--color-text-info,var(--text-accent)); }
+  .cp-x3 .cp-joint{ grid-template-columns:9.6rem minmax(0,1fr) 3.6rem; }
+  .cp-stage svg{ display:block; width:100%; height:auto; touch-action:none; -webkit-user-select:none; user-select:none; }
+  .cp-stage [data-joint]{ cursor:grab; }
+  .cp-stage.dragging [data-joint]{ cursor:grabbing; }
+  .cp-caption{ font-size:1.05rem; font-weight:600; text-align:center; margin:10px 0 2px; min-height:1.5em; }
+  .cp-hint{ font-size:0.8rem; color:var(--text-muted); text-align:center; margin:0; }
+
+  .cp-panel{ border:1px solid var(--border); border-radius:var(--radius); background:var(--surface-2); padding:12px 14px; margin-bottom:12px; }
+  .cp-panel h2{ font-size:0.7857rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); margin:0 0 10px; }
+  .cp-row{ display:grid; grid-template-columns:7.2rem minmax(0,1fr); gap:8px; align-items:center; margin:7px 0; }
+  .cp-row > label, .cp-row > .cp-lab{ font-size:0.8571rem; color:var(--text-secondary); }
+  .cp-note{ font-size:0.75rem; color:var(--text-muted); margin:-4px 0 8px; line-height:1.4; }
+  .cp-row small{ display:block; font-size:0.72rem; color:var(--text-muted); }
+  .cp-in, .cp-sel{ box-sizing:border-box; width:100%; font:inherit; font-size:0.9rem; padding:6px 8px; border:1px solid var(--color-border-primary); border-radius:8px; background:var(--color-background-primary); color:var(--text-primary); }
+  .cp-sel:disabled{ opacity:.55; }
+  .cp-swatches{ display:flex; flex-wrap:wrap; gap:5px; }
+  .cp-sw{ width:24px; height:24px; min-width:0; padding:0; border-radius:50%; border:1px solid rgba(0,0,0,.25); cursor:pointer; }
+  .cp-sw[aria-pressed="true"]{ outline:2px solid var(--text-accent); outline-offset:2px; }
+  .cp-checks{ display:flex; flex-wrap:wrap; gap:4px 12px; font-size:0.8571rem; }
+  .cp-checks label{ display:flex; align-items:center; gap:4px; cursor:pointer; }
+  .cp-pick{ display:flex; gap:8px; align-items:center; }
+  .cp-pick .cp-sw{ flex:none; border-radius:6px; }
+  .cp-pick .cp-sw:disabled{ opacity:.3; cursor:default; background:transparent !important; }
+  .cp-pal{ display:grid; grid-template-columns:repeat(16,1fr); gap:3px; margin:2px 0 10px; }
+  .cp-pal[hidden]{ display:none; }
+  .cp-pal button{ aspect-ratio:1; min-width:0; padding:0; border:1px solid rgba(128,128,128,.5); border-radius:4px; cursor:pointer; }
+  .cp-pal button[aria-pressed="true"]{ outline:2px solid var(--text-accent); outline-offset:1px; }
+  .cp-seg{ display:flex; gap:4px; }
+  .cp-seg button{ flex:1; font-size:0.8571rem; padding:6px 4px; }
+  .cp-seg button:disabled{ opacity:.35; cursor:not-allowed; }
+  .cp-seg button[aria-pressed="true"]{ background:var(--color-background-info); border-color:var(--text-accent); color:var(--text-accent); }
+  .cp-btns{ display:flex; flex-wrap:wrap; gap:6px; }
+  .cp-btns button{ font-size:0.8571rem; padding:6px 10px; }
+  .cp-joint{ display:grid; grid-template-columns:7.2rem minmax(0,1fr) 3.6rem; gap:8px; align-items:center; margin:3px 0; font-size:0.8rem; color:var(--text-secondary); }
+  .cp-joint input[type=range]{ width:100%; }
+  .cp-joint input[type=number]{ width:100%; font:inherit; font-size:0.8rem; padding:2px 4px; border:1px solid var(--color-border-primary); border-radius:6px; background:var(--color-background-primary); color:var(--text-primary); }
+  .cp-group{ font-size:0.72rem; font-weight:600; color:var(--text-muted); margin:10px 0 2px; }
+  details.cp-det > summary{ cursor:pointer; font-size:0.8571rem; color:var(--text-secondary); margin-top:8px; }
+  .cp-json{ width:100%; min-height:11rem; font-family:var(--font-mono); font-size:0.75rem; line-height:1.45; padding:8px; border:1px solid var(--color-border-primary); border-radius:8px; background:var(--surface-1); color:var(--text-primary); resize:vertical; box-sizing:border-box; -webkit-user-select:text; user-select:text; }
+  .cp-msg{ font-size:0.8rem; min-height:1.3em; margin:6px 0 0; color:var(--text-muted); }
+  .cp-msg.err{ color:var(--bad); } .cp-msg.ok{ color:var(--good); }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a1a2">A1–A2 · Elementary</span>
+  <h1>Character poser 3D</h1>
+  <p class="subtitle">The character poser with a 3D view: build a person, pose them, look at them from any side, and turn their arms, legs, body and head in 3D. Drag the view to turn round them; drag the joints of the small 2D drawing to bend them.</p>
+
+  <div class="cp-layout">
+    <div class="cp-stage-col">
+      <div class="cp-3d" id="cp3d">
+        <div class="cp-3dbar"><button type="button" id="cpInset" aria-pressed="true" title="Show or hide the 2D drawing in the corner (drag its joints to turn them)">2D</button></div>
+        <div class="cp-stage cp-inset" id="cpStage"></div>
+      </div>
+      <p class="cp-caption" id="cpCaption"></p>
+      <p class="cp-hint">3D view: drag to turn round the character, right-drag or Shift + drag to move, wheel or pinch to zoom. In the small 2D drawing, drag any body part to turn its joint. Left and right are the character's own.</p>
+    </div>
+
+    <div>
+      <div class="cp-panel">
+        <h2>Identity &amp; body</h2>
+        <div class="cp-row"><label for="cpName">Name</label><input class="cp-in" id="cpName" type="text" maxlength="40" autocomplete="off"></div>
+        <div class="cp-row"><span class="cp-lab">Skin<small id="cpSkinLab"></small></span><div class="cp-swatches" id="cpSkin"></div></div>
+        <div class="cp-row"><label for="cpBody">Body type</label><select class="cp-sel" id="cpBody"><option value="male">Male</option><option value="female">Female</option></select></div>
+        <div class="cp-row"><label for="cpHeight">Height</label><select class="cp-sel" id="cpHeight"></select></div>
+        <div class="cp-row"><label for="cpWeight">Weight</label><select class="cp-sel" id="cpWeight"></select></div>
+      </div>
+
+      <div class="cp-panel">
+        <h2>Head</h2>
+        <div class="cp-row"><span class="cp-lab">Facing</span><div class="cp-seg" id="cpHead"></div></div>
+        <div class="cp-row"><label for="cpNod">Head nod<small id="cpNodLab"></small></label><input id="cpNod" type="range" min="-30" max="30" step="1"></div>
+        <div class="cp-row"><span class="cp-lab">Eyes<small id="cpEyeLab"></small></span><div class="cp-swatches" id="cpEye"></div></div>
+        <div class="cp-row"><span class="cp-lab">Hair colour<small id="cpHairLab"></small></span><div class="cp-swatches" id="cpHairCol"></div></div>
+        <div class="cp-row"><label for="cpHairStyle">Hair style</label><select class="cp-sel" id="cpHairStyle"></select></div>
+        <div class="cp-row"><label for="cpFacial">Facial hair</label><select class="cp-sel" id="cpFacial"></select></div>
+        <div class="cp-row"><label for="cpFaceShape">Face shape</label><select class="cp-sel" id="cpFaceShape"></select></div>
+        <div class="cp-row"><label for="cpEyeType">Eye shape</label><select class="cp-sel" id="cpEyeType"></select></div>
+        <div class="cp-row"><label for="cpNoseType">Nose</label><select class="cp-sel" id="cpNoseType"></select></div>
+        <div class="cp-row"><label for="cpEarType">Ears</label><select class="cp-sel" id="cpEarType"></select></div>
+        <div class="cp-row"><label for="cpEmotion">Expression</label><select class="cp-sel" id="cpEmotion"></select></div>
+        <div class="cp-row"><label for="cpBrows">Eyebrows</label><select class="cp-sel" id="cpBrows"></select></div>
+        <div class="cp-row"><label for="cpEyes">Eyes</label><select class="cp-sel" id="cpEyes"></select></div>
+        <div class="cp-row"><label for="cpMouth">Mouth</label><select class="cp-sel" id="cpMouth"></select></div>
+      </div>
+
+      <div class="cp-panel">
+        <h2>Hands &amp; clothing</h2>
+        <div class="cp-row"><label for="cpHeldL">Left hand</label><div class="cp-pick"><select class="cp-sel" id="cpHeldL"></select><button type="button" class="cp-sw cp-col" data-key="heldLeftColor" aria-label="Choose item colour"></button></div></div>
+        <div class="cp-pal" data-key="heldLeftColor" hidden></div>
+        <div class="cp-row"><label for="cpGripL">Left grip</label><select class="cp-sel" id="cpGripL"></select></div>
+        <div class="cp-row"><span class="cp-lab">Left thumb</span><div class="cp-checks"><label><input type="checkbox" id="cpThumbL"> Reverse thumb position</label></div></div>
+        <div class="cp-row"><label for="cpHeldR">Right hand</label><div class="cp-pick"><select class="cp-sel" id="cpHeldR"></select><button type="button" class="cp-sw cp-col" data-key="heldRightColor" aria-label="Choose item colour"></button></div></div>
+        <div class="cp-pal" data-key="heldRightColor" hidden></div>
+        <div class="cp-row"><label for="cpGripR">Right grip</label><select class="cp-sel" id="cpGripR"></select></div>
+        <div class="cp-row"><span class="cp-lab">Right thumb</span><div class="cp-checks"><label><input type="checkbox" id="cpThumbR"> Reverse thumb position</label></div></div>
+        <div class="cp-row"><label for="cpOutfit">Outfit</label><select class="cp-sel" id="cpOutfit"></select></div>
+        <div class="cp-row"><label for="cpUpper">Upper body</label><div class="cp-pick"><select class="cp-sel" id="cpUpper"></select><button type="button" class="cp-sw cp-col" data-key="upperColor" aria-label="Choose colour"></button></div></div>
+        <div class="cp-pal" data-key="upperColor" hidden></div>
+        <div class="cp-row"><label for="cpUpperPat">Upper pattern</label><div class="cp-pick"><select class="cp-sel" id="cpUpperPat"></select><button type="button" class="cp-sw cp-col" data-key="upperColor2" aria-label="Choose second colour"></button></div></div>
+        <div class="cp-pal" data-key="upperColor2" hidden></div>
+        <div class="cp-row"><label for="cpLower">Lower body</label><div class="cp-pick"><select class="cp-sel" id="cpLower"></select><button type="button" class="cp-sw cp-col" data-key="lowerColor" aria-label="Choose colour"></button></div></div>
+        <div class="cp-pal" data-key="lowerColor" hidden></div>
+        <div class="cp-row"><label for="cpLowerPat">Lower pattern</label><div class="cp-pick"><select class="cp-sel" id="cpLowerPat"></select><button type="button" class="cp-sw cp-col" data-key="lowerColor2" aria-label="Choose second colour"></button></div></div>
+        <div class="cp-pal" data-key="lowerColor2" hidden></div>
+        <div class="cp-row"><label for="cpFoot">Footwear</label><div class="cp-pick"><select class="cp-sel" id="cpFoot"></select><button type="button" class="cp-sw cp-col" data-key="footwearColor" aria-label="Choose colour"></button></div></div>
+        <div class="cp-pal" data-key="footwearColor" hidden></div>
+        <div class="cp-row"><label for="cpHat">Headwear</label><div class="cp-pick"><select class="cp-sel" id="cpHat"></select><button type="button" class="cp-sw cp-col" data-key="headwearColor" aria-label="Choose colour"></button></div></div>
+        <div class="cp-pal" data-key="headwearColor" hidden></div>
+        <div class="cp-row"><label for="cpEyewear">Eyewear</label><div class="cp-pick"><select class="cp-sel" id="cpEyewear"></select><button type="button" class="cp-sw cp-col" data-key="eyewearColor" aria-label="Choose lens tint"></button></div></div>
+        <div class="cp-pal" data-key="eyewearColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Accessories</span><div class="cp-checks" id="cpAcc"></div></div>
+        <div class="cp-row"><span class="cp-lab">Sock colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="sockColor" aria-label="Choose sock colour"></button><small id="cpSockLab"></small></div></div>
+        <div class="cp-pal" data-key="sockColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Tie colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="tieColor" aria-label="Choose tie colour"></button><small id="cpTieLab"></small></div></div>
+        <div class="cp-pal" data-key="tieColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Scarf colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="scarfColor" aria-label="Choose scarf colour"></button><small id="cpScarfLab"></small></div></div>
+        <div class="cp-pal" data-key="scarfColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Glove colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="gloveColor" aria-label="Choose glove colour"></button><small id="cpGloveLab"></small></div></div>
+        <div class="cp-pal" data-key="gloveColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Pack colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="packColor" aria-label="Choose pack colour"></button><small id="cpPackLab"></small></div></div>
+        <div class="cp-pal" data-key="packColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Mascara colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="mascaraColor" aria-label="Choose mascara colour"></button><small class="cp-need" data-acc="mascara"></small></div></div>
+        <div class="cp-pal" data-key="mascaraColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Blush colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="blushColor" aria-label="Choose blush colour"></button><small class="cp-need" data-acc="blush"></small></div></div>
+        <div class="cp-pal" data-key="blushColor" hidden></div>
+        <div class="cp-row"><span class="cp-lab">Lipstick colour</span><div class="cp-pick"><button type="button" class="cp-sw cp-col" data-key="lipstickColor" aria-label="Choose lipstick colour"></button><small class="cp-need" data-acc="lipstick"></small></div></div>
+        <div class="cp-pal" data-key="lipstickColor" hidden></div>
+      </div>
+
+      <div class="cp-panel">
+        <h2>Pose</h2>
+        <div class="cp-row"><label for="cpProp">Prop</label><div class="cp-pick"><select class="cp-sel" id="cpProp"></select><button type="button" class="cp-sw cp-col" data-key="propColor" aria-label="Choose prop colour"></button></div></div>
+        <div class="cp-pal" data-key="propColor" hidden></div>
+        <div class="cp-row"><label for="cpPreset">Preset</label><select class="cp-sel" id="cpPreset"></select></div>
+        <div class="cp-row"><span class="cp-lab">View</span><div class="cp-checks"><label><input type="checkbox" id="cpBack"> Back view (seen from behind)</label></div></div>
+        <div class="cp-row"><label for="cpTurn">Torso orientation<small id="cpTurnLab"></small></label><input id="cpTurn" type="range" min="-90" max="90" step="5"></div>
+        <div class="cp-row"><label for="cpPTurn">Pelvis orientation<small id="cpPTurnLab"></small></label><input id="cpPTurn" type="range" min="-90" max="90" step="5"></div>
+        <div class="cp-btns"><button id="cpMirror" type="button">⇄ Mirror pose</button><button id="cpResetPose" type="button">Reset pose</button></div>
+        <details class="cp-det"><summary>Joint angles</summary><div id="cpJoints"></div></details>
+      </div>
+
+      <div class="cp-panel cp-x3">
+        <h2>3D pose</h2>
+        <p class="cp-note">Turns the 2D drawing can’t show. “Out of the picture” moves a limb toward you (+) or away (−), seen as the 2D drawing is seen; “roll” turns it about its own length, so the elbow or knee bends another way. Saved in the JSON as the <code>pose3d</code> block; the 2D pages ignore it.</p>
+        <div id="cpX3"></div>
+        <div class="cp-btns"><button id="cpX3Reset" type="button">Reset 3D pose</button><button id="cpPng" type="button">🖼️ Export 3D picture</button></div>
+      </div>
+
+      <div class="cp-panel">
+        <h2>Scene casting</h2>
+        <p class="cp-note">Used by the people-scene pages that load characters from a folder. Saved in the JSON as the <code>cast</code> block.</p>
+        <div class="cp-row"><label for="cpCastPose">Scene pose<small id="cpCastAuto"></small></label><select class="cp-sel" id="cpCastPose"></select></div>
+        <div class="cp-row"><span class="cp-lab">Scenes<small>None ticked: any scene</small></span><div class="cp-checks" id="cpCastScenes"></div></div>
+        <div class="cp-row"><label for="cpCastMus">Stage place</label><select class="cp-sel" id="cpCastMus"></select></div>
+        <div class="cp-row"><label for="cpCastRole">Role</label><input class="cp-sel" id="cpCastRole" type="text" placeholder="e.g. playing the violin"></div>
+        <div class="cp-row"><span class="cp-lab">Mirroring</span><div class="cp-checks"><label><input type="checkbox" id="cpCastNoMirror"> Never mirror in scenes</label></div></div>
+      </div>
+
+      <div class="cp-panel">
+        <h2>Character data</h2>
+        <div class="cp-btns">
+          <button id="cpSave" type="button">💾 Save JSON</button>
+          <button id="cpLoad" type="button">📂 Load JSON</button>
+          <button id="cpCopy" type="button">Copy</button>
+          <button id="cpSvg" type="button">Export SVG</button>
+          <button id="cpNew" type="button">New character</button>
+        </div>
+        <input id="cpFile" type="file" accept=".json,application/json" hidden>
+        <details class="cp-det"><summary>View / paste JSON</summary>
+          <textarea class="cp-json" id="cpJson" spellcheck="false"></textarea>
+          <div class="cp-btns"><button id="cpApply" type="button">Apply pasted JSON</button></div>
+        </details>
+        <p class="cp-msg" id="cpMsg" role="status"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-character-view3d.js"></script>
+
+<script>
+/* ── Editor ────────────────────────────────────────────────────────────── */
+(function(){
+  const HC=HouseCharacter, $=id=>document.getElementById(id);
+  let ch=HC.defaults();
+  const stage=$('cpStage');
+
+  function opts(sel,list,noneLabel){
+    sel.innerHTML=(noneLabel?`<option value="">${noneLabel}</option>`:'')+list.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+  }
+  function swatches(el,list,key,labEl){
+    el.innerHTML=list.map(o=>`<button type="button" class="cp-sw" data-v="${o.id}" title="${o.label}" aria-label="${o.label}" style="background:${o.hex}"></button>`).join('');
+    el.addEventListener('click',e=>{const b=e.target.closest('.cp-sw'); if(!b) return;
+      ch[key]=typeof list[0].id==='number'?+b.dataset.v:b.dataset.v; update();});
+    el._sync=()=>{el.querySelectorAll('.cp-sw').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===String(ch[key]))));
+      const o=list.find(o=>o.id===ch[key]); labEl.textContent=o?o.label:'';};
+  }
+
+  /* build controls */
+  swatches($('cpSkin'),HC.SKIN,'skin',$('cpSkinLab'));
+  swatches($('cpEye'),HC.EYES,'eyeColor',$('cpEyeLab'));
+  swatches($('cpHairCol'),HC.HAIR,'hairColor',$('cpHairLab'));
+  opts($('cpHeight'),(HC.HEIGHT_OPTIONS||HC.HEIGHTS.map((l,i)=>[i+1,l])).map(([v,l])=>[v,`${v} · ${l}`]));
+  opts($('cpWeight'),HC.WEIGHTS.map((l,i)=>[i+1,`${i+1} · ${l}`]));
+  opts($('cpHairStyle'),HC.HAIR_STYLES); opts($('cpFacial'),HC.FACIAL);
+  const items=Object.entries(HC.ITEMS).map(([k,v])=>[k,v.label]);
+  const reg=r=>Object.entries(r).map(([k,v])=>[k,v.label]);
+  opts($('cpUpper'),reg(HC.UPPER),'Undersuit only'); opts($('cpLower'),reg(HC.LOWER),'Undersuit only'); opts($('cpFoot'),reg(HC.FOOT),'Barefoot');
+  opts($('cpProp'),reg(HC.PROPS),'None'); $('cpProp').addEventListener('change',e=>{ch.prop=e.target.value||null;update();});
+  opts($('cpHat'),reg(HC.HEADWEAR),'None'); opts($('cpEyewear'),reg(HC.EYEWEAR),'None');
+  $('cpAcc').innerHTML=reg(HC.ACCESSORIES).map(([k,l])=>`<label><input type="checkbox" value="${k}"> ${l}</label>`).join('');
+  $('cpAcc').addEventListener('change',()=>{ch.accessories=[...$('cpAcc').querySelectorAll('input:checked')].map(i=>i.value);update();});
+  /* colour pickers: one 64-swatch palette per clothes type */
+  opts($('cpUpperPat'),HC.PATTERNS); opts($('cpLowerPat'),HC.PATTERNS);
+  $('cpUpperPat').addEventListener('change',e=>{ch.upperPattern=e.target.value;update();}); $('cpLowerPat').addEventListener('change',e=>{ch.lowerPattern=e.target.value;update();});
+  const col2=(g,reg,pat,c)=>reg[ch[g]]&&(ch[pat]!=='plain'||reg[ch[g]].stripe)?HC.colour2Default(ch[c]||reg[ch[g]].col):undefined;
+  const hasPack=()=>ch.accessories.includes('backpack')||ch.accessories.includes('fannypack');
+  /* grip angle per hand */
+  const gripLabel=v=>`${v>0?'+':''}${v}°${v===0?' · along the fingers':Math.abs(v)===90?' · across the hand':Math.abs(v)===180?' · reversed':''}`;
+  [['cpGripL','heldLeftGrip'],['cpGripR','heldRightGrip']].forEach(([id,key])=>{
+    $(id).innerHTML='<option value="">Default for the item</option>'+HC.GRIPS.map(v=>`<option value="${v}">${gripLabel(v)}</option>`).join('');
+    $(id).addEventListener('change',e=>{ch[key]=e.target.value===''?null:+e.target.value;update();});
+  });
+  $('cpThumbL').addEventListener('change',e=>{ch.thumbFlipL=e.target.checked;update();}); $('cpThumbR').addEventListener('change',e=>{ch.thumbFlipR=e.target.checked;update();});
+  function syncGrips(){
+    $('cpThumbL').checked=!!ch.thumbFlipL; $('cpThumbR').checked=!!ch.thumbFlipR;
+    [['cpGripL','heldLeftGrip','left'],['cpGripR','heldRightGrip','right']].forEach(([id,key,hand])=>{
+      const it=HC.ITEMS[ch.held[hand]], free=it&&!it.upright&&!it.cane&&!it.hand, sel=$(id);
+      sel.disabled=!free; sel.value=ch[key]===null?'':String(ch[key]);
+      sel.options[0].textContent=free?`Default (${gripLabel(it.grip||0)})`:it?'Hangs upright — no grip angle':'Default for the item';
+    });
+  }
+  const colDefault={mascaraColor:()=>ch.accessories.includes('mascara')?HC.MASCARA_COL:undefined, blushColor:()=>ch.accessories.includes('blush')?HC.BLUSH_COL:undefined, lipstickColor:()=>ch.accessories.includes('lipstick')?HC.LIPSTICK_COL:undefined,
+    propColor:()=>(HC.PROPS[ch.prop]||{}).col,
+    packColor:()=>hasPack()?HC.PACK_COL:undefined,
+    heldLeftColor:()=>(HC.ITEMS[ch.held.left]||{}).col, heldRightColor:()=>(HC.ITEMS[ch.held.right]||{}).col,
+    upperColor2:()=>col2('upperGarment',HC.UPPER,'upperPattern','upperColor'), lowerColor2:()=>col2('lowerGarment',HC.LOWER,'lowerPattern','lowerColor'),
+    upperColor:()=>(HC.UPPER[ch.upperGarment]||{}).col, lowerColor:()=>(HC.LOWER[ch.lowerGarment]||{}).col,
+    footwearColor:()=>(HC.FOOT[ch.footwear]||{}).col, headwearColor:()=>(HC.HEADWEAR[ch.headwear]||{}).col,
+    sockColor:()=>(HC.FOOT[ch.footwear]||{}).kind==='closed'?HC.SOCK_COL:undefined,
+    eyewearColor:()=>(HC.EYEWEAR[ch.eyewear]||{}).lens, gloveColor:()=>ch.accessories.some(a=>a.startsWith('gloves'))?HC.GLOVE_COL:undefined,
+    tieColor:()=>ch.accessories.includes('tie')?HC.TIE_COL:undefined, scarfColor:()=>ch.accessories.includes('scarf')?HC.SCARF_COL:undefined};
+  document.querySelectorAll('.cp-pal').forEach(p=>{
+    p.innerHTML=HC.PALETTE.map(c=>`<button type="button" data-c="${c}" title="${c} · ${HC.colourName(c)}" aria-label="${HC.colourName(c)} ${c}" style="background:${c}"></button>`).join('');
+    p.addEventListener('click',e=>{const b=e.target.closest('button'); if(!b) return; ch[p.dataset.key]=b.dataset.c; p.hidden=true; update();});
+  });
+  document.querySelectorAll('.cp-col').forEach(b=>b.addEventListener('click',()=>{
+    document.querySelectorAll('.cp-pal').forEach(p=>p.hidden=p.dataset.key!==b.dataset.key||!p.hidden);}));
+  function syncColours(){
+    document.querySelectorAll('.cp-col').forEach(b=>{const k=b.dataset.key, def=colDefault[k](), cur=def?(ch[k]||def):null;
+      b.disabled=!def; b.style.background=cur||''; b.title=cur?HC.colourName(cur):'';
+      const pal=document.querySelector(`.cp-pal[data-key="${k}"]`); if(!def) pal.hidden=true;
+      pal.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.c===cur)));});
+    document.querySelectorAll('.cp-need').forEach(n=>n.textContent=ch.accessories.includes(n.dataset.acc)?'':'Tick “'+HC.ACCESSORIES[n.dataset.acc].label+'” first');
+    $('cpPackLab').textContent=hasPack()?'':'Tick a backpack or fanny pack first';
+    $('cpGloveLab').textContent=ch.accessories.some(a=>a.startsWith('gloves'))?'':'Tick a glove first';
+    $('cpSockLab').textContent=(HC.FOOT[ch.footwear]||{}).kind==='closed'?'':'For socks under sneakers, shoes or boots';
+    $('cpTieLab').textContent=ch.accessories.includes('tie')?'':'Tick “Tie” first';
+    $('cpScarfLab').textContent=ch.accessories.includes('scarf')?'The other two stripes are a third of the colour wheel away':'Tick “Scarf” first';
+  }
+  let outfitBody=null;
+  function syncOutfit(){
+    const sel=$('cpOutfit'), list=HC.OUTFITS[ch.bodyType];
+    if(outfitBody!==ch.bodyType){ outfitBody=ch.bodyType;
+      sel.innerHTML='<option value="">Custom mix</option><option value="none">Undersuit only</option>'+list.map(o=>`<option value="${o.id}">${o.label}</option>`).join(''); }
+    const m=list.find(o=>o.upperGarment===ch.upperGarment&&o.lowerGarment===ch.lowerGarment&&o.footwear===ch.footwear);
+    sel.value=m?m.id:(!ch.upperGarment&&!ch.lowerGarment&&!ch.footwear?'none':'');
+  }
+  $('cpOutfit').addEventListener('change',e=>{
+    const o=e.target.value==='none'?{upperGarment:null,lowerGarment:null,footwear:null}:HC.OUTFITS[ch.bodyType].find(x=>x.id===e.target.value);
+    if(o){ch.upperGarment=o.upperGarment;ch.lowerGarment=o.lowerGarment;ch.footwear=o.footwear;ch.upperColor=ch.lowerColor=ch.footwearColor=ch.upperColor2=ch.lowerColor2=null; ch.upperPattern=ch.lowerPattern='plain';
+      ch.accessories=ch.accessories.filter(a=>!['tie','mascara','blush','lipstick'].includes(a)).concat(o.tie?['tie']:[],o.makeup?['mascara','blush','lipstick']:[]);} update();});
+  { /* an empty hand is the resting hand, so that choice sits with the other hand shapes */
+    const grouped=HC.ITEM_CATS.map(([g,ids])=>`<optgroup label="${g}">${g==='Hand shapes'?'<option value="">Hand: resting</option>':''}${ids.map(id=>`<option value="${id}">${HC.ITEMS[id].label}</option>`).join('')}</optgroup>`).join('');
+    $('cpHeldL').innerHTML=grouped; $('cpHeldR').innerHTML=grouped; }
+  opts($('cpPreset'),HC.POSES.map(p=>[p.id,p.label]),'Choose a pose…');
+  $('cpHead').innerHTML=HC.HEADS.map(h=>`<button type="button" data-v="${h}">${h[0].toUpperCase()+h.slice(1)}</button>`).join('');
+  $('cpJoints').innerHTML=HC.JOINTS.map(([k,l],i)=>
+    (i===0?'<div class="cp-group">Body</div>':i===4?'<div class="cp-group">Arms</div>':i===10?'<div class="cp-group">Legs</div>':'')
+    +`<div class="cp-joint"><label for="cpJ_${k}">${l}</label><input id="cpJ_${k}" data-j="${k}" type="range" min="-180" max="180" step="1"><input data-j="${k}" type="number" min="-180" max="180" step="1" aria-label="${l} angle"></div>`).join('');
+
+  const bind=(id,fn)=>$(id).addEventListener('change',e=>{fn(e.target.value);update();});
+  $('cpName').addEventListener('input',e=>{ch.name=e.target.value;update(true);});
+  bind('cpBody',v=>ch.bodyType=v); bind('cpHeight',v=>ch.height=+v); bind('cpWeight',v=>ch.weight=+v);
+  bind('cpHairStyle',v=>ch.hairStyle=v); bind('cpFacial',v=>ch.facialHair=v);
+  [['cpFaceShape','FACE_SHAPES','faceShape'],['cpEyeType','EYE_TYPES','eyeType'],['cpNoseType','NOSE_TYPES','noseType'],['cpEarType','EAR_TYPES','earType']]
+    .forEach(([id,list,k])=>{ $(id).innerHTML=HC[list].map(([v,l])=>`<option value="${v}">${l}</option>`).join(''); bind(id,v=>ch[k]=v); });
+  /* face */
+  const faces=[HC.NEUTRAL_FACE].concat(...HC.EMOTIONS.map(g=>g[1]));
+  $('cpEmotion').innerHTML='<option value="">Custom</option><option value="neutral">Neutral</option>'
+    +HC.EMOTIONS.map(([g,list])=>`<optgroup label="${g}">${list.map(e=>`<option value="${e[0]}">${e[1]}</option>`).join('')}</optgroup>`).join('');
+  opts($('cpBrows'),HC.BROWS); opts($('cpEyes'),HC.EYE_SHAPES);
+  $('cpMouth').innerHTML=`<optgroup label="Expressions">${HC.MOUTHS.slice(0,6).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</optgroup>`
+    +`<optgroup label="Speech sounds">${HC.MOUTHS.slice(6).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</optgroup>`;
+  bind('cpBrows',v=>ch.eyebrows=v); bind('cpEyes',v=>ch.eyes=v); bind('cpMouth',v=>ch.mouth=v);
+  bind('cpEmotion',v=>{const e=faces.find(x=>x[0]===v); if(e){ch.eyebrows=e[2];ch.eyes=e[3];ch.mouth=e[4];}});
+  bind('cpHat',v=>ch.headwear=v||null); bind('cpEyewear',v=>ch.eyewear=v||null);
+  bind('cpUpper',v=>ch.upperGarment=v||null); bind('cpLower',v=>ch.lowerGarment=v||null); bind('cpFoot',v=>ch.footwear=v||null);
+  bind('cpHeldL',v=>ch.held.left=v||null); bind('cpHeldR',v=>ch.held.right=v||null);
+  /* back view: the drawing is a mirror image, so the left/right head buttons and the orientation sliders swap to stay true on screen */
+  const viewSide=v=>ch.back&&v!=='front'?(v==='left'?'right':'left'):v;
+  $('cpHead').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){ch.head=viewSide(b.dataset.v);update();}});
+  $('cpBack').addEventListener('change',e=>{ch.back=e.target.checked;update();});
+  $('cpPreset').addEventListener('change',e=>{ if(e.target.value){HC.applyPose(ch,e.target.value);update();} });
+  $('cpPTurn').addEventListener('input',e=>{const v=(ch.back?-1:1)*e.target.value||0; ch.pelvisOrientation=v;
+    ch.torsoOrientation=Math.max(v-90,Math.min(v+90,ch.torsoOrientation)); $('cpPreset').value=''; update();});
+  $('cpNod').addEventListener('input',e=>{ch.headNod=+e.target.value||0;update();});
+  $('cpTurn').addEventListener('input',e=>{ch.torsoOrientation=(ch.back?-1:1)*e.target.value||0;$('cpPreset').value='';update();});
+  $('cpMirror').addEventListener('click',()=>{HC.mirror(ch);x3=V3.mirrorX3(x3);$('cpPreset').value='';update();});
+  $('cpResetPose').addEventListener('click',()=>{HC.applyPose(ch,'standing');x3={};$('cpPreset').value='standing';update();});
+  $('cpJoints').addEventListener('input',e=>{const k=e.target.dataset.j; if(!k) return;
+    ch.joints[k]=+e.target.value||0; $('cpPreset').value=''; update();});
+
+
+  /* ── 3D pose: the extras on top of the 2D angles (house-character-three.js), kept beside the character
+        like the cast block and saved as "pose3d" ── */
+  const V3=HouseCharacterView3D;
+  let x3={}, view3d=null;
+  { let g='', h='';
+    V3.X3.forEach(([k,l,lo,hi,grp])=>{ if(grp!==g){ g=grp; h+=`<div class="cp-group">${grp}</div>`; }
+      h+=`<div class="cp-joint"><label for="cpX_${k}">${l}</label><input id="cpX_${k}" data-x="${k}" type="range" min="${lo}" max="${hi}" step="1"><input data-x="${k}" type="number" min="${lo}" max="${hi}" step="1" aria-label="${l}"></div>`; });
+    $('cpX3').innerHTML=h; }
+  $('cpX3').addEventListener('input',e=>{ const k=e.target.dataset.x; if(!k) return; const v=+e.target.value||0; if(v) x3[k]=v; else delete x3[k]; x3=V3.cleanX3(x3); update(); });
+  $('cpX3Reset').addEventListener('click',()=>{ x3={}; update(); });
+  function syncX3(){ $('cpX3').querySelectorAll('[data-x]').forEach(i=>{ if(i!==document.activeElement||i.type==='range') i.value=x3[i.dataset.x]||0; }); }
+  $('cpInset').addEventListener('click',()=>{ const on=$('cpStage').hidden; $('cpStage').hidden=!on; $('cpInset').setAttribute('aria-pressed',String(on)); });
+  $('cpPng').addEventListener('click',()=>{ if(!view3d){ msg('The 3D view isn’t ready yet.','err'); return; }
+    const a=document.createElement('a'); a.href=view3d.png(); a.download=slug()+'-3d.png'; document.body.appendChild(a); a.click(); a.remove(); msg('Exported '+slug()+'-3d.png','ok'); });
+  const URL3=document.documentElement.getAttribute('data-h3d-three')||'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+  import(URL3).then(THREE=>{ view3d=V3.create(THREE,$('cp3d')); update(); })
+    .catch(err=>{ console.error(err); const m=document.createElement('div'); m.className='hcv3-msg'; m.textContent='three.js could not load (are you offline?). The 2D drawing still works.'; $('cp3d').appendChild(m); });
+
+  /* ── scene casting: the optional "cast" block read by the folder-based people-scene pages.
+        The engine doesn't keep it, so it lives beside the character and is added back on save. ── */
+  let cast={};
+  const CAST_POSES=[['standing','Standing'],['walking','Walking'],['waving','Waving'],['hips','Hands on hips'],['reaching','Raising a hand'],['pointing','Pointing at something in the scene'],
+    ['pointing-item','Pointing at what they hold'],['mopping','Mopping the floor'],['sweeping','Sweeping the floor'],['seated','Sitting'],['riding','Riding a bicycle'],
+    ['skating','Riding a skateboard'],['skiing','Skiing'],['snowboarding','Snowboarding'],['driving','Driving a car'],['playing','Playing music on a stage']];
+  const CAST_SCENES=[['street','Street'],['party','Party'],['classroom','Classroom'],['beach','Beach'],['restaurant','Restaurant'],['ski','Ski resort']];
+  const CAST_MUS=[['rock_guitarist','Party: rock guitarist','playing the electric guitar'],['rock_bassist','Party: rock bassist','playing the bass guitar'],['drummer','Party: drummer','playing the drums'],
+    ['keyboard_player','Party: keyboard player','playing the keyboard'],['rock_vocalist','Party: rock vocalist','singing'],['hip_hop_vocalist','Party: hip hop vocalist','singing'],
+    ['violinist','Restaurant: violinist','playing the violin'],['cellist','Restaurant: cellist','playing the cello'],['bassist','Restaurant: double bassist','playing the double bass'],
+    ['mandolinist','Restaurant: mandolinist','playing the mandolin'],['singer','Restaurant: singer','singing'],['pianist','Restaurant: pianist','playing the piano'],['piano_singer','Restaurant: singer at the piano','singing']];
+  const poseName=v=>(CAST_POSES.find(p=>p[0]===v)||[v,v])[1];
+  function autoKind(){   /* the same guess the scene pages make when there is no pose in the file */
+    if(cast.musician||cast.role) return 'playing';
+    if(ch.prop==='car') return 'driving'; if(['bmx','roadbike','mtb'].includes(ch.prop)) return 'riding'; if(ch.prop==='skateboard') return 'skating'; if(ch.prop==='skis') return 'skiing'; if(ch.prop==='snowboard') return 'snowboarding';
+    if(['chair','beachchair'].includes(ch.prop)) return 'seated';
+    const h=[ch.held.left,ch.held.right]; return h.includes('mop')?'mopping':h.includes('broom')?'sweeping':'standing';
+  }
+  const withCast=()=>{ const o=JSON.parse(JSON.stringify(ch)); if(Object.keys(cast).length) o.cast=cast; if(Object.keys(x3).length) o.pose3d=x3; return o; };
+  const castJSON=()=>JSON.stringify(withCast(),null,2);
+  function readCast(o){ x3=V3.cleanX3(o&&o.pose3d); cast={}; const c=o&&o.cast; if(!c||typeof c!=='object'||Array.isArray(c)) return;
+    if(typeof c.pose==='string'&&c.pose) cast.pose=c.pose;
+    if(Array.isArray(c.scenes)) { const s=c.scenes.filter(x=>typeof x==='string'); if(s.length) cast.scenes=s; }
+    if(typeof c.musician==='string'&&c.musician) cast.musician=c.musician;
+    if(typeof c.role==='string'&&c.role.trim()) cast.role=c.role.trim();
+    if(c.noMirror) cast.noMirror=true;
+    for(const k in c) if(!(k in cast)&&!['pose','scenes','musician','role','noMirror'].includes(k)) cast[k]=c[k];   /* keep anything else untouched */
+  }
+  { const ps=$('cpCastPose'); ps.innerHTML='<option value="">Automatic</option>'+CAST_POSES.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+    $('cpCastScenes').innerHTML=CAST_SCENES.map(([v,l])=>`<label><input type="checkbox" value="${v}"> ${l}</label>`).join('');
+    $('cpCastMus').innerHTML='<option value="">None</option>'+CAST_MUS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+    const set=(k,v)=>{ if(v===undefined||v===''||v===false||(Array.isArray(v)&&!v.length)) delete cast[k]; else cast[k]=v; update(); };
+    ps.addEventListener('change',e=>set('pose',e.target.value));
+    $('cpCastScenes').addEventListener('change',()=>{ const s=[...$('cpCastScenes').querySelectorAll('input:checked')].map(i=>i.value);
+      set('scenes',s.concat((cast.scenes||[]).filter(x=>!CAST_SCENES.some(c=>c[0]===x)))); });
+    $('cpCastMus').addEventListener('change',e=>{ const v=e.target.value, m=CAST_MUS.find(x=>x[0]===v), old=CAST_MUS.find(x=>x[0]===cast.musician);
+      if(m&&(!cast.role||(old&&cast.role===old[2]))) cast.role=m[2];   /* fill in the role, unless the teacher wrote their own */
+      if(!v&&old&&cast.role===old[2]) delete cast.role;
+      if(['pianist','piano_singer'].includes(v)) cast.noMirror=true;
+      set('musician',v); });
+    $('cpCastRole').addEventListener('input',e=>{ const v=e.target.value.trim(); if(v) cast.role=v; else delete cast.role;
+      if(document.activeElement!==$('cpJson')) $('cpJson').value=castJSON(); });
+    $('cpCastRole').addEventListener('change',()=>update());
+    $('cpCastNoMirror').addEventListener('change',e=>set('noMirror',e.target.checked)); }
+  function syncCast(){
+    $('cpCastPose').value=CAST_POSES.some(p=>p[0]===cast.pose)?cast.pose:'';
+    $('cpCastAuto').textContent=cast.pose?(CAST_POSES.some(p=>p[0]===cast.pose)?'':'Unknown: '+cast.pose):'Now: '+poseName(autoKind());
+    $('cpCastScenes').querySelectorAll('input').forEach(i=>i.checked=(cast.scenes||[]).includes(i.value));
+    $('cpCastMus').value=cast.musician&&CAST_MUS.some(m=>m[0]===cast.musician)?cast.musician:'';
+    if(document.activeElement!==$('cpCastRole')) $('cpCastRole').value=cast.role||'';
+    $('cpCastNoMirror').checked=!!cast.noMirror;
+  }
+  function update(skipName){
+    ch=HC.normalize(ch);
+    stage.innerHTML=HC.render(ch,{ground:true});
+    $('cpCaption').textContent=HC.describe(ch);
+    if(!skipName) $('cpName').value=ch.name;
+    $('cpBody').value=ch.bodyType; $('cpHeight').value=ch.height; $('cpWeight').value=ch.weight;
+    $('cpHairStyle').value=ch.hairStyle; $('cpFacial').value=ch.facialHair; $('cpFaceShape').value=ch.faceShape||'oval'; $('cpEyeType').value=ch.eyeType||'almond'; $('cpNoseType').value=ch.noseType||'greek'; $('cpEarType').value=ch.earType||'oval';
+    syncColours(); syncGrips();
+    $('cpUpperPat').value=ch.upperPattern; $('cpUpperPat').disabled=!ch.upperGarment; $('cpLowerPat').value=ch.lowerPattern; $('cpLowerPat').disabled=!ch.lowerGarment;
+    $('cpBrows').value=ch.eyebrows; $('cpEyes').value=ch.eyes; $('cpMouth').value=ch.mouth;
+    { const m=faces.find(e=>e[2]===ch.eyebrows&&e[3]===ch.eyes&&e[4]===ch.mouth); $('cpEmotion').value=m?m[0]:''; }
+    $('cpProp').value=ch.prop||'';
+    $('cpHat').value=ch.headwear||''; $('cpEyewear').value=ch.eyewear||'';
+    $('cpAcc').querySelectorAll('input').forEach(i=>i.checked=ch.accessories.includes(i.value));
+    $('cpUpper').value=ch.upperGarment||''; $('cpLower').value=ch.lowerGarment||''; $('cpFoot').value=ch.footwear||''; syncOutfit();
+    $('cpHeldL').value=ch.held.left||''; $('cpHeldR').value=ch.held.right||'';
+    const sg=ch.back?-1:1; $('cpBack').checked=!!ch.back;
+    { const n=ch.headNod||0; $('cpNod').value=n; $('cpNod').disabled=ch.head!=='front'; $('cpNodLab').textContent=n===0?'Level':`${Math.abs(n)}° ${n>0?'chin down':'chin up'}`; }
+    $('cpTurn').value=sg*ch.torsoOrientation; const t=sg*ch.torsoOrientation;
+    const turnLab=t=>t===0?(ch.back?'Back':'Front'):Math.abs(t)===90?(t<0?'Profile, facing left':'Profile, facing right'):`${Math.abs(t)}° ${t<0?'left':'right'}`;
+    $('cpTurnLab').textContent=turnLab(t); $('cpPTurn').value=sg*ch.pelvisOrientation; $('cpPTurnLab').textContent=turnLab(sg*ch.pelvisOrientation||0);
+    ['cpSkin','cpEye','cpHairCol'].forEach(i=>$(i)._sync());
+    $('cpHead').querySelectorAll('button').forEach(b=>{const v=viewSide(b.dataset.v); b.setAttribute('aria-pressed',String(v===ch.head));
+      if(b.dataset.v==='front') b.textContent=ch.back?'Back':'Front';
+      b.disabled=(v==='left'&&ch.torsoOrientation>0)||(v==='right'&&ch.torsoOrientation<0);});
+    $('cpJoints').querySelectorAll('[data-j]').forEach(i=>{ if(i!==document.activeElement||i.type==='range') i.value=ch.joints[i.dataset.j]; });
+    syncCast(); syncX3();
+    if(view3d) view3d.set(ch,{x3});
+    if(document.activeElement!==$('cpJson')) $('cpJson').value=castJSON();
+  }
+
+  /* drag a body part to rotate its joint */
+  let drag=null;
+  function pointer(e){
+    const svg=stage.querySelector('svg'), m=svg.getScreenCTM().inverse();
+    return {x:e.clientX*m.a+e.clientY*m.c+m.e, y:e.clientX*m.b+e.clientY*m.d+m.f};
+  }
+  function angleAt(joint,e){
+    const pv=HC.pivots(ch)[joint], p=pointer(e), dx=(pv.mirror?-1:1)*(p.x-pv.x), dy=p.y-pv.y;   /* back view is drawn mirrored */
+    return (pv.up?Math.atan2(dx,-dy):Math.atan2(-dx,dy))*180/Math.PI;
+  }
+  stage.addEventListener('pointerdown',e=>{
+    const g=e.target.closest('[data-joint]'); if(!g) return;
+    const joint=g.dataset.joint;
+    drag={joint,start:ch.joints[joint],a0:angleAt(joint,e),id:e.pointerId};
+    try{stage.setPointerCapture(e.pointerId);}catch(_){}
+    stage.classList.add('dragging'); e.preventDefault();
+  });
+  stage.addEventListener('pointermove',e=>{
+    if(!drag||e.pointerId!==drag.id) return;
+    /* a0 is re-read against the live pivot, so re-grounding can't make the limb jump */
+    const now=angleAt(drag.joint,e);
+    ch.joints[drag.joint]=drag.start+(now-drag.a0);
+    drag.start=ch.joints[drag.joint]; drag.a0=now;
+    $('cpPreset').value=''; update();
+    drag.a0=angleAt(drag.joint,e);
+  });
+  function endDrag(){ if(!drag) return; try{stage.releasePointerCapture(drag.id);}catch(_){ } drag=null; stage.classList.remove('dragging'); }
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>stage.addEventListener(t,endDrag));
+  window.addEventListener('blur',endDrag);
+
+  /* JSON in / out */
+  const msg=(t,cls)=>{const m=$('cpMsg'); m.textContent=t; m.className='cp-msg'+(cls?' '+cls:'');};
+  function download(name,text,type){
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type}));
+    a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }
+  const slug=()=>(ch.name||'character').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'character';
+  function load(text){
+    let o; try{o=JSON.parse(text);}catch(e){msg('That isn’t valid JSON — nothing was changed.','err');return;}
+    if(!o||typeof o!=='object'||Array.isArray(o)){msg('That JSON isn’t a character object — nothing was changed.','err');return;}
+    ch=HC.normalize(o); readCast(o); $('cpPreset').value=''; $('cpJson').blur(); update();
+    msg(`Loaded ${ch.name||'character'}.`+(o.schema&&o.schema!==HC.SCHEMA?' (Different schema version — unknown fields were reset.)':''),'ok');
+  }
+  $('cpSave').addEventListener('click',()=>{download(slug()+'.json',castJSON(),'application/json');msg('Saved '+slug()+'.json','ok');});
+  $('cpSvg').addEventListener('click',()=>{download(slug()+'.svg',HC.render(ch,{fit:true}),'image/svg+xml');msg('Exported '+slug()+'.svg','ok');});
+  $('cpLoad').addEventListener('click',()=>$('cpFile').click());
+  $('cpFile').addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return;
+    const r=new FileReader(); r.onload=()=>load(r.result); r.onerror=()=>msg('Couldn’t read that file.','err'); r.readAsText(f); e.target.value='';});
+  $('cpApply').addEventListener('click',()=>load($('cpJson').value));
+  $('cpCopy').addEventListener('click',()=>{
+    const t=castJSON();
+    (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>msg('JSON copied.','ok'),
+      ()=>msg('Copy isn’t available here — open “View / paste JSON” and copy from there.','err'));
+  });
+  $('cpNew').addEventListener('click',()=>{ch=HC.defaults(); cast={}; x3={};$('cpPreset').value='standing';update();msg('Started a new character.');});
+
+  $('cpPreset').value='standing';
+  update();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>House Builder 3D — sketch</title>
+<script>
+(function(){ try{ var t = localStorage.getItem('theme-preference'); document.documentElement.setAttribute('data-theme', t === 'dark' || t === 'light' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')); }catch(e){} })();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+  .page{ max-width:1100px; padding:16px 14px 40px; }
+  .bar{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 10px; }
+  .bar .grp{ display:flex; gap:4px; align-items:center; padding:4px 6px; border-radius:12px; background:var(--surface-2); border:.5px solid var(--color-border-tertiary); }
+  .bar button{ padding:5px 10px; font-weight:600; }
+  .bar button[aria-pressed="true"]{ background:var(--color-background-info); border-color:var(--text-accent); color:var(--text-accent); }
+  .bar label{ font-size:.85rem; display:flex; gap:6px; align-items:center; }
+  .views{ display:grid; grid-template-columns:1fr; gap:10px; }
+  .views.compare{ grid-template-columns:1fr 1fr; }
+  .frame{ position:relative; height:560px; border-radius:14px; overflow:hidden; background:var(--iso-bg, #f3f4f1); border:.5px solid var(--color-border-tertiary); }
+  .frame .tag{ position:absolute; left:10px; top:8px; z-index:2; font-size:.75rem; font-weight:700; padding:2px 9px; border-radius:999px; background:var(--surface-2); color:var(--text-secondary); }
+  #oldSvg{ width:100%; height:100%; display:block; }
+  #hoverInfo{ position:absolute; right:10px; bottom:8px; z-index:2; font-size:.8rem; padding:3px 10px; border-radius:8px; background:var(--surface-2); color:var(--text-primary); min-height:1em; }
+  #hoverInfo:empty{ display:none; }
+  .note{ font-size:.85rem; color:var(--text-secondary); }
+  @media (max-width:760px){ .views.compare{ grid-template-columns:1fr; } .frame{ height:420px; } }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a1">Sketch · House Builder 3D</span>
+  <h1>🏠 House Builder in three.js — a sketch</h1>
+  <p class="note">The starter house, drawn by three.js from the engine's own model. Drag to turn the house, Shift + drag (or right-drag) to move it, the wheel to zoom. Point at anything to see what it is.</p>
+
+  <div class="bar">
+    <div class="grp" id="levels" role="group" aria-label="Floor"></div>
+    <div class="grp"><button type="button" id="rotL" title="Turn left">⟲</button><button type="button" id="rotR" title="Turn right">⟳</button></div>
+    <div class="grp"><label>📐 Tilt <input type="range" id="tilt" min="10" max="89" value="30"><b id="tiltV">30°</b></label><button type="button" id="tiltReset">Old view</button></div>
+    <div class="grp"><button type="button" id="roofs" aria-pressed="true">🏠 Roofs</button><button type="button" id="walls" aria-pressed="false">🧱 Walls down</button></div>
+    <div class="grp"><button type="button" id="compare" aria-pressed="false">↔️ Compare with the SVG</button></div>
+    <div class="grp"><button type="button" id="theme">🌓 Theme</button></div>
+  </div>
+
+  <div class="views" id="views">
+    <div class="frame" id="frame3d"><span class="tag">three.js</span><div id="hoverInfo"></div></div>
+    <div class="frame" id="frameOld" hidden><span class="tag">SVG (the builder today)</span><svg id="oldSvg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  </div>
+  <p class="note" id="status"></p>
+</div>
+<script src="house.js"></script>
+<script src="house-engine.js"></script>
+<script src="house-three.js"></script>
+<script>
+(async function () {
+  'use strict';
+  const HOUSE = {"app":"house-builder","version":12,"savedAt":"2026-12-12T06:47:56.611Z","cols":12,"rows":10,"floors":[{"level":-1,"edges":[{"o":"h","r":1,"c":1,"type":"wall"},{"o":"h","r":1,"c":2,"type":"wall"},{"o":"h","r":1,"c":3,"type":"wall"},{"o":"h","r":1,"c":4,"type":"wall"},{"o":"h","r":1,"c":5,"type":"wall"},{"o":"h","r":1,"c":6,"type":"wall"},{"o":"h","r":1,"c":7,"type":"wall"},{"o":"h","r":1,"c":8,"type":"wall"},{"o":"h","r":7,"c":1,"type":"wall"},{"o":"h","r":7,"c":2,"type":"wall"},{"o":"h","r":7,"c":3,"type":"wall"},{"o":"h","r":7,"c":4,"type":"wall"},{"o":"h","r":7,"c":5,"type":"wall"},{"o":"h","r":7,"c":6,"type":"wall"},{"o":"h","r":7,"c":7,"type":"wall"},{"o":"h","r":7,"c":8,"type":"wall"},{"o":"v","r":1,"c":1,"type":"wall"},{"o":"v","r":2,"c":1,"type":"wall"},{"o":"v","r":3,"c":1,"type":"wall"},{"o":"v","r":4,"c":1,"type":"wall"},{"o":"v","r":5,"c":1,"type":"wall"},{"o":"v","r":6,"c":1,"type":"wall"},{"o":"v","r":1,"c":9,"type":"wall"},{"o":"v","r":2,"c":9,"type":"wall"},{"o":"v","r":3,"c":9,"type":"wall"},{"o":"v","r":4,"c":9,"type":"wall"},{"o":"v","r":5,"c":9,"type":"wall"},{"o":"v","r":6,"c":9,"type":"wall"},{"o":"v","r":1,"c":6,"type":"wall"},{"o":"v","r":2,"c":6,"type":"door","swing":0,"closed":true},{"o":"v","r":3,"c":6,"type":"wall"},{"o":"v","r":4,"c":6,"type":"wall"},{"o":"v","r":5,"c":6,"type":"wall"},{"o":"v","r":6,"c":6,"type":"wall"},{"o":"h","r":4,"c":6,"type":"wall"},{"o":"h","r":4,"c":7,"type":"door","swing":0,"closed":true},{"o":"h","r":4,"c":8,"type":"wall"}],"stairs":[{"r":1,"c":2,"dir":1,"type":"straight","hand":0,"style":"solid"}],"furniture":[{"type":"waterheater","edge":{"o":"v","r":5,"c":6},"side":"p","items":[]},{"type":"radiator","edge":{"o":"h","r":7,"c":3},"side":"m","items":[]},{"type":"lightswitch","edge":{"o":"v","r":1,"c":6},"side":"m","items":[],"slot":"R"},{"type":"lightswitch","edge":{"o":"v","r":1,"c":6},"side":"p","items":[],"slot":"R"},{"type":"lightswitch","edge":{"o":"h","r":4,"c":6},"side":"p","items":[],"slot":"R"}],"appliances":[{"type":"freezer","x":7.5,"y":2.5,"dir":0},{"type":"watertank","x":6.5,"y":4.5,"dir":0},{"type":"washer","x":7,"y":6,"dir":2},{"type":"dryer","x":8,"y":6,"dir":2}],"lights":[],"pools":[],"floorStyles":[{"r":4,"c":6,"style":"tile"},{"r":4,"c":7,"style":"tile"},{"r":4,"c":8,"style":"tile"},{"r":5,"c":6,"style":"tile"},{"r":5,"c":7,"style":"tile"},{"r":5,"c":8,"style":"tile"},{"r":6,"c":6,"style":"tile"},{"r":6,"c":7,"style":"tile"},{"r":6,"c":8,"style":"tile"}],"roofs":[],"columns":[{"x":1,"y":1},{"x":9,"y":1},{"x":1,"y":7},{"x":9,"y":7}]},{"level":0,"edges":[{"o":"h","r":1,"c":1,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"h","r":1,"c":2,"type":"window","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"h","r":1,"c":3,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"h","r":1,"c":4,"type":"window","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"h","r":1,"c":5,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"h","r":1,"c":6,"type":"wall","sides":{"m":"masonry","p":"tile"}},{"o":"h","r":1,"c":7,"type":"window","style":"round","sides":{"m":"masonry","p":"tile"}},{"o":"h","r":1,"c":8,"type":"wall","sides":{"m":"masonry","p":"tile"}},{"o":"h","r":7,"c":1,"type":"wall","sides":{"m":"pwpstripe","p":"masonry"}},{"o":"h","r":7,"c":2,"type":"wall","sides":{"m":"pwpstripe","p":"masonry"}},{"o":"h","r":7,"c":3,"type":"door","swing":2,"closed":true,"style":"halfglass","sides":{"m":"pwpstripe","p":"masonry"}},{"o":"h","r":7,"c":4,"type":"wall","sides":{"m":"pwpstripe","p":"masonry"}},{"o":"h","r":7,"c":5,"type":"wall","sides":{"m":"pwpstripe","p":"masonry"}},{"o":"h","r":7,"c":6,"type":"wall","sides":{"m":"drywall","p":"masonry"}},{"o":"h","r":7,"c":7,"type":"wall","sides":{"m":"drywall","p":"masonry"}},{"o":"h","r":7,"c":8,"type":"window","sides":{"m":"drywall","p":"masonry"}},{"o":"v","r":1,"c":1,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"v","r":2,"c":1,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"v","r":3,"c":1,"type":"window","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"v","r":4,"c":1,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"v","r":5,"c":1,"type":"window","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"v","r":6,"c":1,"type":"wall","sides":{"m":"masonry","p":"pwpstripe"}},{"o":"v","r":1,"c":9,"type":"wall","sides":{"m":"tile","p":"masonry"}},{"o":"v","r":2,"c":9,"type":"window","sides":{"m":"tile","p":"masonry"}},{"o":"v","r":3,"c":9,"type":"wall","sides":{"m":"tile","p":"masonry"}},{"o":"v","r":4,"c":9,"type":"wall","sides":{"m":"drywall","p":"masonry"}},{"o":"v","r":5,"c":9,"type":"window","sides":{"m":"drywall","p":"masonry"}},{"o":"v","r":6,"c":9,"type":"wall","sides":{"m":"drywall","p":"masonry"}},{"o":"v","r":1,"c":6,"type":"wall","sides":{"m":"pwpstripe","p":"tile"}},{"o":"v","r":2,"c":6,"type":"door","swing":0,"closed":true,"sides":{"m":"pwpstripe","p":"tile"}},{"o":"v","r":3,"c":6,"type":"wall","sides":{"m":"pwpstripe","p":"tile"}},{"o":"v","r":4,"c":6,"type":"wall","sides":{"m":"pwpstripe","p":"drywall"}},{"o":"v","r":5,"c":6,"type":"wall","sides":{"m":"pwpstripe","p":"drywall"}},{"o":"v","r":6,"c":6,"type":"door","swing":0,"closed":true,"sides":{"m":"pwpstripe","p":"drywall"}},{"o":"h","r":4,"c":6,"type":"wall","sides":{"m":"tile","p":"drywall"}},{"o":"h","r":4,"c":7,"type":"wall","sides":{"m":"tile","p":"drywall"}},{"o":"h","r":4,"c":8,"type":"wall","sides":{"m":"tile","p":"drywall"}},{"o":"v","r":7,"c":1,"type":"fence"},{"o":"v","r":8,"c":1,"type":"fence"},{"o":"v","r":7,"c":9,"type":"fence"},{"o":"v","r":8,"c":9,"type":"fence"},{"o":"h","r":9,"c":1,"type":"fence"},{"o":"h","r":9,"c":2,"type":"fence"},{"o":"h","r":9,"c":3,"type":"fence","gate":true,"swing":3,"open":true},{"o":"h","r":9,"c":4,"type":"fence"},{"o":"h","r":9,"c":5,"type":"fence"},{"o":"h","r":9,"c":6,"type":"fence"},{"o":"h","r":9,"c":7,"type":"fence"},{"o":"h","r":9,"c":8,"type":"fence"},{"o":"h","r":2,"c":2,"type":"fence","style":"railing"},{"o":"v","r":1,"c":2,"type":"fence","style":"railing"},{"o":"h","r":2,"c":3,"type":"fence","style":"railing"},{"o":"h","r":2,"c":4,"type":"fence","style":"railing"}],"stairs":[{"r":5,"c":5,"dir":0,"type":"straight","hand":0,"style":"solid"}],"furniture":[{"type":"poolladder","x":null,"y":null},{"type":"table","x":3,"y":4,"dir":0,"items":[{"type":"book","level":1,"slot":"C","dir":0}]},{"type":"chair","x":3,"y":3,"dir":2},{"type":"chair","x":3,"y":5,"dir":0},{"type":"bookshelf","x":1.5,"y":2.5,"dir":1,"items":[{"type":"tv","level":2,"slot":"C","dir":0},{"type":"lamp","level":1,"slot":"L","dir":0},{"type":"books","level":1,"slot":"R","dir":0},{"type":"planter","level":0,"slot":"C","dir":0}]},{"type":"countertop","edge":{"o":"h","r":7,"c":7},"side":"m","insets":[0,0],"items":[{"type":"stove","level":0,"slot":"C","dir":0}]},{"type":"countercorner","x":8.5,"y":6.5,"dir":3,"items":[{"type":"blender","level":0,"slot":"C","dir":0}]},{"type":"countertop","edge":{"o":"v","r":5,"c":9},"side":"m","insets":[0,0],"items":[{"type":"sink","level":0,"slot":"C","dir":0}]},{"type":"wallcabinet","edge":{"o":"h","r":7,"c":7},"side":"m","items":[]},{"type":"loveseat","x":2.5,"y":5.5,"dir":2,"items":[{"type":"cushion","level":0,"slot":"C","dir":0}]},{"type":"acsplit","edge":{"o":"h","r":1,"c":8},"side":"p","items":[]},{"type":"accondenser","edge":{"o":"v","r":2,"c":1},"side":"m","items":[]},{"type":"exhaustfan","edge":{"o":"h","r":1,"c":6},"side":"p","items":[]},{"type":"wallshelf","edge":{"o":"v","r":4,"c":9},"side":"m","items":[{"type":"lamp","level":0,"slot":"C","dir":0}]},{"type":"bathtub","x":7.5,"y":1.5,"dir":1},{"type":"shower","edge":{"o":"h","r":1,"c":8},"side":"p","items":[]},{"type":"toilet","x":6.5,"y":3.5,"dir":0},{"type":"washbasin","x":8.5,"y":3.5,"dir":3},{"type":"mirrorcab","edge":{"o":"v","r":3,"c":9},"side":"m","items":[]},{"type":"lightswitch","edge":{"o":"h","r":7,"c":2},"side":"m","items":[],"slot":"R"},{"type":"lightswitch","edge":{"o":"v","r":1,"c":6},"side":"p","items":[],"slot":"R"},{"type":"lightswitch","edge":{"o":"v","r":5,"c":6},"side":"p","items":[],"slot":"R"},{"type":"curtains","edge":{"o":"h","r":1,"c":2},"side":"p","items":[]},{"type":"curtains","edge":{"o":"h","r":1,"c":4},"side":"p","items":[]},{"type":"blinds","edge":{"o":"h","r":1,"c":7},"side":"p","items":[],"color":"blue"},{"type":"blinds","edge":{"o":"h","r":7,"c":8},"side":"m","items":[],"color":"lemon"},{"type":"curtains","edge":{"o":"v","r":3,"c":1},"side":"p","items":[]},{"type":"curtains","edge":{"o":"v","r":5,"c":1},"side":"p","items":[]},{"type":"blinds","edge":{"o":"v","r":2,"c":9},"side":"m","items":[],"color":"blue"},{"type":"blinds","edge":{"o":"v","r":5,"c":9},"side":"m","items":[],"color":"lemon"},{"type":"walllamp","edge":{"o":"h","r":7,"c":4},"side":"p","items":[],"slot":"L","style":"square","on":true}],"appliances":[{"type":"fridge","x":8,"y":4.5,"dir":2},{"type":"oven","x":7,"y":4.5,"dir":2},{"type":"standlamp","x":3.5,"y":5.5,"dir":0},{"type":"rug","x":3,"y":4,"dir":0},{"type":"lamppost","x":1.5,"y":8.5,"dir":0,"on":true},{"type":"lawnlight","x":3.5,"y":7.5,"dir":0,"on":true},{"type":"lawnlight","x":6.5,"y":7.5,"dir":0,"on":true},{"type":"lawnlight","x":3.5,"y":8.5,"dir":0,"on":true},{"type":"lawnlight","x":6.5,"y":8.5,"dir":0,"on":true}],"lights":[],"pools":[{"x0":9,"y0":6,"x1":11,"y1":9}],"floorStyles":[{"r":1,"c":6,"style":"tile"},{"r":1,"c":7,"style":"tile"},{"r":1,"c":8,"style":"tile"},{"r":2,"c":6,"style":"tile"},{"r":2,"c":7,"style":"tile"},{"r":2,"c":8,"style":"tile"},{"r":3,"c":6,"style":"tile"},{"r":3,"c":7,"style":"tile"},{"r":3,"c":8,"style":"tile"}],"roofs":[],"columns":[{"x":1,"y":1},{"x":9,"y":1},{"x":1,"y":7},{"x":9,"y":7}]},{"level":1,"edges":[{"o":"h","r":1,"c":1,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"h","r":1,"c":2,"type":"window","sides":{"m":"lap","p":"pwpcheck"}},{"o":"h","r":1,"c":3,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"h","r":1,"c":4,"type":"wall","sides":{"m":"lap","p":"pwpfloral"}},{"o":"h","r":1,"c":5,"type":"wall","sides":{"m":"lap","p":"pwpfloral"}},{"o":"h","r":1,"c":6,"type":"window","sides":{"m":"lap","p":"pwpfloral"}},{"o":"h","r":1,"c":7,"type":"wall","sides":{"m":"lap","p":"pwpfloral"}},{"o":"h","r":1,"c":8,"type":"window","sides":{"m":"lap","p":"pwpfloral"}},{"o":"h","r":7,"c":1,"type":"wall","sides":{"m":"pwpcheck","p":"lap"}},{"o":"h","r":7,"c":2,"type":"window","sides":{"m":"pwpcheck","p":"lap"}},{"o":"h","r":7,"c":3,"type":"wall","sides":{"m":"pwpcheck","p":"lap"}},{"o":"h","r":7,"c":4,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"h","r":7,"c":5,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"h","r":7,"c":6,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"h","r":7,"c":7,"type":"window","sides":{"m":"pwpfloral","p":"lap"}},{"o":"h","r":7,"c":8,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"v","r":1,"c":1,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"v","r":2,"c":1,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"v","r":3,"c":1,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"v","r":4,"c":1,"type":"window","sides":{"m":"lap","p":"pwpcheck"}},{"o":"v","r":5,"c":1,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"v","r":6,"c":1,"type":"wall","sides":{"m":"lap","p":"pwpcheck"}},{"o":"v","r":1,"c":9,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"v","r":2,"c":9,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"v","r":4,"c":9,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"v","r":5,"c":9,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"v","r":6,"c":9,"type":"wall","sides":{"m":"pwpfloral","p":"lap"}},{"o":"v","r":1,"c":4,"type":"wall","sides":{"m":"pwpcheck","p":"pwpfloral"}},{"o":"v","r":2,"c":4,"type":"door","swing":0,"closed":true,"sides":{"m":"pwpcheck","p":"pwpfloral"}},{"o":"v","r":3,"c":4,"type":"wall","sides":{"m":"pwpcheck","p":"pwpfloral"}},{"o":"v","r":4,"c":4,"type":"wall","sides":{"m":"pwpcheck","p":"pwpfloral"}},{"o":"v","r":5,"c":4,"type":"wall","sides":{"m":"pwpcheck","p":"pwpfloral"}},{"o":"v","r":6,"c":4,"type":"wall","sides":{"m":"pwpcheck","p":"pwpfloral"}},{"o":"h","r":2,"c":9,"type":"fence"},{"o":"h","r":2,"c":10,"type":"fence"},{"o":"h","r":5,"c":9,"type":"fence"},{"o":"h","r":5,"c":10,"type":"fence"},{"o":"v","r":2,"c":11,"type":"fence"},{"o":"v","r":3,"c":11,"type":"fence"},{"o":"v","r":4,"c":11,"type":"fence"},{"o":"v","r":3,"c":9,"type":"door","swing":2,"closed":true,"sides":{"m":"pwpfloral","p":"lap"}},{"o":"h","r":6,"c":5,"type":"fence","style":"railing"},{"o":"v","r":5,"c":5,"type":"fence","style":"railing"},{"o":"v","r":5,"c":6,"type":"fence","style":"railing"},{"o":"v","r":4,"c":5,"type":"fence","style":"railing"},{"o":"v","r":4,"c":6,"type":"fence","style":"railing"},{"o":"v","r":3,"c":5,"type":"fence","style":"railing"},{"o":"v","r":3,"c":6,"type":"fence","style":"railing"}],"stairs":[],"furniture":[{"type":"bed","x":2.5,"y":2.5,"dir":2},{"type":"nightstand","x":3.5,"y":1.5,"dir":2,"items":[{"type":"lamp","level":0,"slot":"C","dir":0}]},{"type":"wardrobe","x":1.5,"y":5.5,"dir":1},{"type":"dresser","x":2.5,"y":6.5,"dir":0,"items":[{"type":"books","level":0,"slot":"L","dir":0}]},{"type":"table","x":6.5,"y":1.5,"dir":2,"items":[{"type":"monitor","level":0,"slot":"L","dir":0},{"type":"laptop","level":0,"slot":"R","dir":0}]},{"type":"officechair","x":6.5,"y":2.5,"dir":0},{"type":"acwindow","edge":{"o":"h","r":1,"c":5},"side":"p","items":[]},{"type":"lightswitch","edge":{"o":"v","r":1,"c":4},"side":"m","items":[],"slot":"R"},{"type":"lightswitch","edge":{"o":"v","r":1,"c":4},"side":"p","items":[],"slot":"R"},{"type":"curtains","edge":{"o":"h","r":1,"c":2},"side":"p","items":[],"color":"lilac"},{"type":"curtains","edge":{"o":"h","r":1,"c":6},"side":"p","items":[],"color":"pink"},{"type":"curtains","edge":{"o":"h","r":1,"c":8},"side":"p","items":[],"color":"peach"},{"type":"curtains","edge":{"o":"h","r":7,"c":2},"side":"m","items":[],"color":"mint"},{"type":"curtains","edge":{"o":"h","r":7,"c":7},"side":"m","items":[],"color":"mint"},{"type":"curtains","edge":{"o":"v","r":4,"c":1},"side":"p","items":[],"color":"mint"}],"appliances":[{"type":"desktop","x":7.5,"y":1.5,"dir":2}],"lights":[],"pools":[],"floorStyles":[{"r":1,"c":1,"style":"carpet"},{"r":1,"c":2,"style":"carpet"},{"r":1,"c":3,"style":"carpet"},{"r":2,"c":1,"style":"carpet"},{"r":2,"c":2,"style":"carpet"},{"r":2,"c":3,"style":"carpet"},{"r":3,"c":1,"style":"carpet"},{"r":3,"c":2,"style":"carpet"},{"r":3,"c":3,"style":"carpet"},{"r":4,"c":1,"style":"carpet"},{"r":4,"c":2,"style":"carpet"},{"r":4,"c":3,"style":"carpet"},{"r":5,"c":1,"style":"carpet"},{"r":5,"c":2,"style":"carpet"},{"r":5,"c":3,"style":"carpet"},{"r":6,"c":1,"style":"carpet"},{"r":6,"c":2,"style":"carpet"},{"r":6,"c":3,"style":"carpet"}],"roofs":[{"x0":0.5,"y0":0.5,"x1":9.5,"y1":7.5,"type":"gable","material":"clay","dir":0}],"columns":[]},{"level":2,"edges":[],"stairs":[],"furniture":[],"appliances":[],"lights":[],"pools":[],"floorStyles":[],"roofs":[],"columns":[]}]};
+  const oldSvg = document.getElementById('oldSvg');
+  const engine = HouseEngine.create({ setViewBox: (which, b) => { if (b) oldSvg.setAttribute('viewBox', b.join(' ')); } });
+  const S = engine.state, h = engine.validateHouse(HOUSE);
+  S.COLS = h.cols; S.ROWS = h.rows; S.floors = h.floors; S.lights = h.lights; S.level = 1;
+  const status = document.getElementById('status');
+  let view;
+  try { view = await HouseThree.create({ container: document.getElementById('frame3d'), engine }); }
+  catch (e) { status.textContent = 'three.js could not start: ' + e.message; return; }
+  window.view = view;
+
+  function renderOld() {
+    if (document.getElementById('frameOld').hidden) return;
+    const stBy = {}, rmBy = {};
+    engine.LEVELS.forEach(L => { stBy[L] = engine.displayState(L); rmBy[L] = engine.computeAreas(stBy[L].edges); });
+    oldSvg.innerHTML = engine.renderIso(stBy, rmBy);
+  }
+  function rebuild() {
+    const t0 = performance.now();
+    view.build();
+    status.textContent = view.pieces.length + ' pieces · built in ' + (performance.now() - t0).toFixed(0) + ' ms';
+    renderOld();
+  }
+
+  // floors
+  const lv = document.getElementById('levels');
+  engine.LEVELS.forEach(L => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = engine.LEVEL_INFO[L].short; b.title = engine.LEVEL_INFO[L].name; b.dataset.l = L;
+    b.addEventListener('click', () => { S.level = L; syncLevels(); rebuild(); });
+    lv.appendChild(b);
+  });
+  function syncLevels() { lv.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.l === S.level))); }
+  syncLevels();
+
+  // turning (the old view turns too, a quarter at a time)
+  let q = 0;
+  const turn = d => { q += d; view.turn(q); S.rot = ((q % 4) + 4) % 4; renderOld(); };
+  document.getElementById('rotL').addEventListener('click', () => turn(-1));
+  document.getElementById('rotR').addEventListener('click', () => turn(1));
+  const tilt = document.getElementById('tilt'), tiltV = document.getElementById('tiltV');
+  tilt.addEventListener('input', () => { view.tilt(+tilt.value); tiltV.textContent = tilt.value + '°'; });
+  document.getElementById('tiltReset').addEventListener('click', () => { tilt.value = 30; tilt.dispatchEvent(new Event('input')); q = Math.round(q); view.turn(q); view.refit(); });
+  const toggle = (id, fn) => { const b = document.getElementById(id); b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); fn(on); rebuild(); }); };
+  toggle('roofs', on => { S.showRoofs = on; });
+  toggle('walls', on => { S.wallsDown = on; });
+  document.getElementById('compare').addEventListener('click', e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    document.getElementById('frameOld').hidden = !on;
+    document.getElementById('views').classList.toggle('compare', on);
+    renderOld();
+    requestAnimationFrame(() => view.refit());
+  });
+  document.getElementById('theme').addEventListener('click', () => {
+    const r = document.documentElement, t = r.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    r.setAttribute('data-theme', t); try { localStorage.setItem('theme-preference', t); } catch (e) {}
+    view.theme(); renderOld();
+  });
+
+  // pointing, turning, moving, zooming
+  const cv = view.renderer.domElement, info = document.getElementById('hoverInfo');
+  const label = pc => {
+    if (!pc) return '';
+    if (pc.roof) return '🏠 roof (' + pc.roof.type + ')';
+    const m = pc.boxes.map(b => b.m).filter(Boolean);
+    return (pc.kind === 'slab' ? '⬜ floor' : pc.src ? pc.src.split(':')[0] : '📦 ' + (m[0] || 'piece')) + (m.length ? ' · ' + [...new Set(m)].slice(0, 3).join(', ') : '');
+  };
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, q0: q, t0: +tilt.value, pan: e.shiftKey || e.button === 2 }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointermove', e => {
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (drag.pan) { view.pan(dx, dy); drag.x = e.clientX; drag.y = e.clientY; return; }
+      q = drag.q0 - dx / 220; view.turn(q);
+      tilt.value = Math.max(10, Math.min(89, drag.t0 + dy / 4)); view.tilt(+tilt.value); tiltV.textContent = tilt.value + '°';
+      return;
+    }
+    const hit = view.pick(e.clientX, e.clientY);
+    view.highlight(hit ? hit.id : null);
+    info.textContent = hit ? label(hit.piece) : '';
+  });
+  cv.addEventListener('pointerup', () => { if (drag && !drag.pan) { q = Math.round(q); view.turn(q); S.rot = ((q % 4) + 4) % 4; renderOld(); } drag = null; });
+  cv.addEventListener('pointerleave', () => { view.highlight(null); info.textContent = ''; });
+  cv.addEventListener('wheel', e => { e.preventDefault(); view.zoom(view.zoomK * Math.exp(-e.deltaY / 500)); }, { passive: false });
+
+  rebuild();
+})();
+</script>
+</body>
+</html>

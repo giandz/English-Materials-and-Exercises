@@ -3510,7 +3510,7 @@
         { kind: 'lines', col: '#ffffff', on: 'pscr', at: [0, 9.2, 0.509], w: 6.8, h: 14, xs: [-0.44, 0.36], lw: 0.012 },
         { kind: 'crack', on: 'pscr', at: [0, 9.2, 0.51], w: 6.8, h: 14, cx: 0.18, cy: 0.12, seed: 11 }] } },
     { id: 'lamp-bulb', base: 'lamp', part: 'bulb', form: 'needs', text: 'The light bulb needs to be changed.', spec: { recolor: { bulb: '#55554e' }, nolight: ['bulb'], pose: { lsw: 1 } } },
-    { id: 'toaster-dirty', base: 'toaster', part: 'slot', form: 'needs', text: 'The toaster needs cleaning.', spec: {
+    { id: 'toaster-dirty', base: 'toaster', part: 'slot', form: 'needs', text: 'The toaster needs cleaning.', spec: { nomark: true,
       decals: [{ kind: 'dirt', on: 'tbody', at: [-3, 10, 8], w: 18, h: 13, n: 13, seed: 5 }] } },
     { id: 'fan-cord', base: 'fan', part: 'cord', form: 'needs', text: 'The power cord needs to be replaced.', spec: {
       extra: [C([0, 1, -12.9], 'z', 0.78, 1.3, '#8b8f94', 'cord', null, { seg: 10 }),
@@ -3526,7 +3526,7 @@
         { kind: 'lines', col: '#f2f2f2', on: 'tvs', at: [0, 22.5, 1.696], w: 47, h: 26, xs: [-0.31, 0.06], ys: [-0.18], lw: 0.006 },
         { kind: 'lines', col: '#2ee86a', on: 'tvs', at: [0, 22.5, 1.697], w: 47, h: 26, xs: [-0.12, 0.41], lw: 0.008 },
         { kind: 'crack', on: 'tvs', at: [0, 22.5, 1.7], w: 47, h: 26, cx: 0.25, cy: 0.2, seed: 7 }] } },
-    { id: 'fridge-dirty', base: 'fridge', part: 'door', form: 'needs', text: 'The fridge needs cleaning.', spec: {
+    { id: 'fridge-dirty', base: 'fridge', part: 'door', form: 'needs', text: 'The fridge needs cleaning.', spec: { nomark: true,
       decals: [{ kind: 'dirt', on: 'fd', g: 'fdoor', at: [0, 21, 16.02], w: 26, h: 32, n: 15, seed: 3 }] } },
     { id: 'phone-charge', base: 'phone', part: 'screen', form: 'needs', text: 'The phone needs charging.', spec: {
       pose: { pon: 0 }, stuck: { pon: [0, 0] }, decals: [{ kind: 'battery', on: 'pscr', at: [0, 9.2, 0.52], w: 4, h: 4 }] } },

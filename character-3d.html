@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Characters — City and House</title>
+<script>
+(function(){ try{ var s=localStorage.getItem('theme-preference'); document.documentElement.setAttribute('data-theme', s==='light'||s==='dark'?s:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')); }catch(e){} })();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+  .c3-tools{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 10px; }
+  .c3-tools label{ font-size:.8667rem; color:var(--text-secondary); display:inline-flex; gap:6px; align-items:center; }
+  .c3-tools select{ font:inherit; font-size:.8667rem; padding:4px 8px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); }
+  .c3-tools button[aria-pressed="true"]{ border-color:var(--text-accent); background:var(--color-background-info); color:var(--color-text-info); }
+  .c3-stage{ position:relative; height:clamp(340px, 68vh, 640px); border-radius:var(--border-radius-lg,12px); overflow:hidden; background:#cfe6f5; border:.5px solid var(--color-border-tertiary); touch-action:none; }
+  .c3-stage canvas{ display:block; width:100%; height:100%; cursor:grab; }
+  .c3-stats{ position:absolute; left:8px; bottom:8px; font:12px/1.4 var(--font-mono, monospace); background:rgba(0,0,0,.55); color:#fff; padding:4px 8px; border-radius:6px; pointer-events:none; }
+  .c3-msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.9333rem; color:#24323d; }
+  .page{ max-width:1100px; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a1a2">Extra · Tools</span>
+  <h1>3D characters</h1>
+  <p class="subtitle">The people of the character poser in 3D. Drag to turn the camera, right-drag or Shift-drag to move it, wheel or pinch to zoom.</p>
+  <div class="c3-tools">
+    <span id="c3Scenes"><button type="button" data-scene="city" aria-pressed="true">🏙️ City</button> <button type="button" data-scene="house">🏠 House</button> <button type="button" data-scene="beach">🏖️ Beach</button> <button type="button" data-scene="ski">⛷️ Ski resort</button></span>
+    <label>People <select id="c3Count"><option>25</option><option selected>100</option><option>250</option><option>400</option></select></label>
+    <button type="button" id="c3Cam" aria-pressed="false">📐 Isometric</button>
+    <button type="button" id="c3Pause" aria-pressed="false">⏸️ Pause</button>
+  </div>
+  <div class="c3-stage" id="c3Stage"><div class="c3-msg" id="c3Msg">Loading 3D…</div><div class="c3-stats" id="c3Stats" hidden></div></div>
+</div>
+<div id="theme-toggle-wrap"><button id="theme-toggle" aria-label="Toggle light/dark mode"><span id="theme-icon">☀️</span></button></div>
+<script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script>
+(function(){
+'use strict';
+const HC = HouseCharacter, $ = id => document.getElementById(id);
+const URL3 = document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+import(URL3).then(start).catch(e => { $('c3Msg').textContent = 'three.js could not load (are you offline?).'; console.error(e); });
+
+/* ── random people, dressed from the poser's outfits ── */
+let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296, pick = a => a[Math.floor(rnd() * a.length)];
+const COLS = ['#CC0000','#0066CC','#00CC66','#FFCC00','#FF6600','#660066','#006666','#333333','#FFFFFF','#CC6699','#663300','#99CCFF','#666600','#000066'];
+const NAMES = { female: ['Ana','Maya','Sofía','Lucy','Emma','Zoe','Nora','Rosa','Mia','Sara','Julia','Carla'], male: ['Leo','Sam','Tom','Omar','Luis','Ben','Dan','Max','Ivan','Raj','Pablo','Hugo'] };
+/* what people wear in each scene (outfit ids from the poser), as in the people-scenes activity */
+const WEAR = { city: null, house: null, beach: ['swim', 'bikini', 'beach', 'swim', 'summer'], ski: ['winter', 'winter', 'tracksuit', 'hooded', 'winter', 'smart'] };
+const BRIGHT = ['#CC0000','#0066CC','#00CC66','#FFCC00','#FF66CC','#6600CC','#FF6600','#00CCCC'], DARK = ['#000000','#000066','#666666','#663300'];
+function person(where) {
+  const bt = rnd() < 0.5 ? 'female' : 'male', ids = WEAR[where];
+  const o = pick(HC.OUTFITS[bt].filter(x => ids ? ids.includes(x.id) : x.id !== 'swim' && x.id !== 'bikini'));
+  const d = Object.assign(HC.defaults(), { name: pick(NAMES[bt]), bodyType: bt, skin: 1 + Math.floor(rnd() * 6), eyeColor: 1 + Math.floor(rnd() * 16),
+    hairColor: pick(['1-0','3-0','4-0','5-0','6-0','8-0','7-77','grey']), height: rnd() < 0.08 ? 0 : 1 + Math.floor(rnd() * 5), weight: 1 + Math.floor(rnd() * 5),
+    hairStyle: pick(bt === 'female' ? ['long','bob','ponytail','bun','curly','afro','pigtails','braids','ringlets'] : ['short','sidepart','crew','buzz','curly','afro','pompadour','bald','dreadlocks']),
+    upperGarment: o.upperGarment, lowerGarment: o.lowerGarment, footwear: o.footwear, upperColor: pick(COLS), lowerColor: rnd() < 0.5 ? null : pick(COLS),
+    faceShape: pick(['oval','round','square','heart','oblong']), mouth: pick(['smile','rest','smile','grin']) });
+  if (bt === 'male' && rnd() < 0.3 && d.height) d.facialHair = pick(['stubble','beard','moustache','goatee']);
+  if (where === 'beach') {   // barefoot on the sand, sun hats, sunglasses
+    d.footwear = null; d.upperColor = pick(BRIGHT); d.lowerColor = pick(BRIGHT);
+    if (rnd() < 0.35) { d.headwear = pick(['sunhat','cap','headband','sunhat','bow']); d.headwearColor = pick(COLS); }
+    if (rnd() < 0.4) d.eyewear = pick(['sunglasses','aviators','sports']);
+  } else if (where === 'ski') {   // dressed for the snow: warm top and trousers, boots, gloves, beanies and ski masks
+    if (!['coat','hoodie','hoodieup','jacket','jacketopen'].includes(d.upperGarment)) d.upperGarment = pick(['coat','hoodie','jacket','coat']);
+    if (!['trackpants','jeans','cargopants','trousers'].includes(d.lowerGarment)) d.lowerGarment = pick(['trackpants','jeans','cargopants','trousers']);
+    d.upperColor = pick(BRIGHT.concat(DARK)); d.lowerColor = pick(DARK); d.footwear = pick(['boots','hikingboots']); d.footwearColor = pick(['#000000','#663300']);
+    d.accessories = rnd() < 0.55 ? ['glovesL','glovesR'] : []; d.gloveColor = pick(BRIGHT);
+    if (d.upperGarment !== 'hoodieup' && rnd() < 0.75) { d.headwear = pick(['beanie','beanie','skimask','headband','beanie','headphones']); d.headwearColor = pick(BRIGHT); }
+    if (rnd() < 0.3) d.eyewear = d.headwear === 'skimask' ? 'sports' : pick(['sunglasses','sports']);
+  } else {
+    if (rnd() < 0.18) { d.headwear = pick(['cap','beanie','sunhat','fedora']); d.headwearColor = pick(COLS); }
+    if (rnd() < 0.15) d.eyewear = pick(['glasses','sunglasses']);
+  }
+  return d;
+}
+
+function start(THREE) {
+  $('c3Msg').remove(); $('c3Stats').hidden = false;
+  const stage = $('c3Stage'), renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  stage.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(6, 10, 4); scene.add(sun);
+  const persp = new THREE.PerspectiveCamera(42, 1, 0.1, 400), ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, -200, 400);
+  let camera = persp;
+  const crowd = HouseCharacterThree.crowd(THREE, { scene, renderer, max: 420, heads: 420 });
+
+  /* ── the places ── */
+  const env = new THREE.Group(); scene.add(env);
+  const toon = c => new THREE.MeshLambertMaterial({ color: c });
+  const box = (w, h, d, c, x, y, z, ry) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(c)); m.position.set(x, y + h / 2, z); m.rotation.y = ry || 0; env.add(m); return m; };
+  const cyl = (r1, r2, h, c, x, y, z, n) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, n || 12), toon(c)); m.position.set(x, y + h / 2, z); env.add(m); return m; };
+  let bounds = 18, sceneId = 'city', spots = [], floorY = 0;
+  function buildCity() {
+    bounds = 16; floorY = 0.12;   // people stand on the plaza's paving, 12 cm above the road
+    box(80, 0.02, 80, 0x9aa5ae, 0, -0.02, 0);                 // road
+    box(36, 0.12, 36, 0xd9d4c7, 0, 0, 0);                      // the plaza
+    for (let i = -16; i <= 16; i += 2) { box(0.04, 0.005, 36, 0xc9c3b4, i, 0.12, 0); box(36, 0.005, 0.04, 0xc9c3b4, 0, 0.12, i); }
+    cyl(2.2, 2.4, 0.5, 0xbfc8cf, 0, 0.12, 0, 24); cyl(1.9, 1.9, 0.06, 0x6fb6e0, 0, 0.55, 0, 24); cyl(0.25, 0.35, 1.6, 0xbfc8cf, 0, 0.6, 0);   // fountain
+    const wins = [], cols = [0xd9a066, 0xc9d2d9, 0xe2c4a0, 0xb7c4a3, 0xd8b4b4, 0xc4c0de, 0xe8d9a8];
+    for (let k = 0; k < 4; k++) for (let i = -2; i <= 2; i++) {   // buildings round the plaza
+      const h = 6 + ((i + 2) * 37 + k * 11) % 9, a = k * Math.PI / 2, x = Math.cos(a) * 26 - Math.sin(a) * i * 9, z = Math.sin(a) * 26 + Math.cos(a) * i * 9;
+      const b = box(8, h, 8, cols[(i + 2 + k * 2) % cols.length], x, 0, z);
+      for (let f = 1; f < h - 1; f += 2.4) for (let w = -2.6; w <= 2.6; w += 2.6) {   // windows on the side facing the plaza
+        const o = new THREE.Object3D(); o.position.set(x - Math.cos(a) * 4.01 + Math.sin(a) * w, f + 1, z - Math.sin(a) * 4.01 - Math.cos(a) * w); o.rotation.y = -a - Math.PI / 2; o.updateMatrix(); wins.push(o.matrix.clone()); }
+    }
+    const wm = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, 1.3), toon(0xbcdcf0), wins.length); wins.forEach((m, i) => wm.setMatrixAt(i, m)); env.add(wm);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, x = Math.cos(a) * 13.5, z = Math.sin(a) * 13.5;   // trees and benches
+      if (i % 2) { cyl(0.12, 0.16, 1.6, 0x6b4a2f, x, 0.12, z); const t = new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 10), toon(0x5fa45a)); t.position.set(x, 2.6, z); env.add(t); }
+      else box(1.6, 0.45, 0.5, 0x8a5a3a, x, 0.12, z, -a); }
+    spots = [];
+  }
+  function buildHouse() {
+    bounds = 4.2; floorY = 0;
+    box(10, 0.1, 10, 0xc9a77c, 0, -0.1, 0);                     // floor
+    box(10, 2.6, 0.15, 0xe9e4da, 0, 0, -5); box(0.15, 2.6, 10, 0xe2ddd2, -5, 0, 0);   // two walls (the camera side is open)
+    box(3, 0.02, 2, 0xb05050, -1.5, 0, -1.8);                    // rug
+    box(2.2, 0.42, 0.9, 0x4f6d8a, -1.5, 0, -4.4); box(2.2, 0.5, 0.25, 0x48627c, -1.5, 0.42, -4.8); box(0.2, 0.62, 0.9, 0x48627c, -2.7, 0, -4.4); box(0.2, 0.62, 0.9, 0x48627c, -0.3, 0, -4.4);   // sofa
+    box(1.2, 0.45, 0.6, 0x8a5a3a, -1.5, 0, -2.6);                // coffee table
+    box(1.8, 0.75, 0.9, 0xb98a55, 2.6, 0, 1.5);                  // dining table and chairs
+    [[1.9, 0.75], [3.3, 0.75], [1.9, 2.25], [3.3, 2.25]].forEach(([x, z]) => box(0.45, 0.45, 0.45, 0x8a5a3a, x, 0, z));
+    box(1.6, 1.9, 0.4, 0x8a5a3a, 3.6, 0, -4.7); box(0.25, 2, 0.6, 0xffffff, -4.7, 0, 3);   // shelf, fridge
+    // sitting on the sofa: the 'chair' pose puts the hips at a seat's height (sofa seat 0.42 m)
+    spots = [{ x: -2, z: -4.15, facing: 0, action: 'chair' }, { x: -1.1, z: -4.15, facing: 0, action: 'chair' }];
+  }
+
+  /* shared bits for the outdoor scenes */
+  const basic = c => new THREE.MeshBasicMaterial({ color: c });
+  const mesh = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); env.add(m); return m; };
+  /* many copies of one shape: one draw call (InstancedMesh) from a list of [x, y, z, scale, yaw] */
+  function many(geo, mat, list) {
+    const im = new THREE.InstancedMesh(geo, mat, list.length), o = new THREE.Object3D();
+    list.forEach(([x, y, z, k, ry, kx, ky, kz], i) => { o.position.set(x, y, z); o.rotation.set(0, ry || 0, 0); o.scale.set((kx || 1) * k, (ky || 1) * k, (kz || 1) * k); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+    env.add(im); return im;
+  }
+  const clouds = list => { const parts = []; list.forEach(([x, y, z, k]) => [[0, 0, 0, 1], [-1.6, -0.3, 0.3, 0.75], [1.5, -0.2, -0.2, 0.85], [0.6, 0.6, 0.4, 0.8]].forEach(([dx, dy, dz, r]) => parts.push([x + dx * k, y + dy * k, z + dz * k, r * k, 0, 1.3, 0.7, 1]))); many(new THREE.SphereGeometry(1, 14, 10), basic(0xffffff), parts); };
+  let avoid = [], area = null;   // circles people keep out of, and the rectangle they walk in [x0, x1, z0, z1]
+
+  function buildBeach() {
+    bounds = 14; floorY = 0;
+    area = [-16, 16, -6, 14];   // between the sea (north, z < −8) and the top of the beach
+    const SAND = 0xf1dca7;
+    box(140, 0.1, 60, SAND, 0, -0.1, 22);                            // the sand
+    box(400, 0.05, 300, 0x2f9bd6, 0, -0.32, -158);                    // the sea, out to the horizon
+    const shore = new THREE.Mesh(new THREE.PlaneGeometry(140, 9), toon(0x7fc4e8)); shore.rotation.x = -Math.PI / 2; shore.position.set(0, -0.06, -12); env.add(shore);   // shallow water
+    const foam = []; for (let x = -68; x <= 68; x += 3.4) foam.push([x + Math.sin(x) * 0.6, -0.04, -7.6 + Math.sin(x * 0.7) * 0.35, 1, 0, 1.3, 0.12, 0.35]);
+    many(new THREE.SphereGeometry(1, 10, 6), basic(0xffffff), foam);   // a line of foam where the waves break
+    mesh(new THREE.SphereGeometry(9, 24, 16), basic(0xffdd55), 60, 48, -180);   // the sun
+    clouds([[-40, 34, -150, 6], [10, 42, -170, 7], [70, 30, -140, 5], [-90, 40, -120, 6]]);
+    // beach umbrellas with towels and deckchairs under them
+    const umbrellas = [[-9, 2, 0xCC0000], [-3, 6, 0x0066CC], [5, 3, 0xFFCC00], [11, 7, 0x00CC66], [-12, 9, 0xFF66CC]];
+    umbrellas.forEach(([x, z, c], i) => {
+      cyl(0.035, 0.035, 2.3, 0xffffff, x, 0, z, 8);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.55, 16, 1, true), toon(c)); top.position.set(x, 2.3, z); top.material.side = THREE.DoubleSide; env.add(top);
+      const stripes = new THREE.Mesh(new THREE.ConeGeometry(1.36, 0.555, 16, 1, true, 0, Math.PI / 8), toon(0xffffff)); stripes.position.copy(top.position); stripes.material.side = THREE.DoubleSide;
+      for (let k = 0; k < 4; k++) { const s2 = stripes.clone(); s2.rotation.y = k * Math.PI / 2; env.add(s2); }
+      box(0.8, 0.02, 1.8, [0xFF6600, 0x00CCCC, 0xFFFFFF, 0x6600CC, 0xCC0066][i], x + 0.9, 0, z + 0.6, 0.2);   // a towel
+      // a deckchair: a frame and a canvas seat at an angle
+      const ch = new THREE.Group(); ch.position.set(x - 1.1, 0, z + 0.4); ch.rotation.y = 0.3;
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 1.0), toon([0x0066CC, 0xCC0000, 0x00CC66, 0xFFCC00, 0xFF6600][i])); seat.position.set(0, 0.32, 0.1); seat.rotation.x = -0.15; ch.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 0.8), seat.material); back.position.set(0, 0.62, -0.5); back.rotation.x = -1.05; ch.add(back);
+      [[-0.3, 0.45], [0.3, 0.45], [-0.3, -0.35], [0.3, -0.35]].forEach(([lx, lz]) => { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.36), toon(0x8a6534)); l.position.set(lx, 0.17, lz); ch.add(l); });
+      env.add(ch);
+      avoid.push([x, z, 1.4]);
+    });
+    // palm trees: a leaning, curving trunk and a crown of drooping leaves
+    const palms = [[15, 10, 0.3], [-17, 12, -0.4], [18, 1, 0.9], [-15, -1, -1.2]];
+    palms.forEach(([x, z, lean]) => {
+      const dx = Math.cos(lean), dz = Math.sin(lean), H = 5.6;
+      const curve = new THREE.CatmullRomCurve3([0, 0.35, 0.7, 1].map(t => new THREE.Vector3(x + dx * 1.6 * t * t, H * t, z + dz * 1.6 * t * t)));
+      env.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.17, 8), toon(0x8a6534)));
+      const px = x + dx * 1.6, py = H, pz = z + dz * 1.6;
+      for (let k = 0; k < 7; k++) {   // leaves
+        const a = k / 7 * Math.PI * 2, leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), toon(k % 2 ? 0x3f9a4a : 0x2f8a3e));
+        leaf.scale.set(1.5, 0.08, 0.32); leaf.position.set(px + Math.cos(a) * 1.25, py - 0.35, pz + Math.sin(a) * 1.25); leaf.rotation.set(0, -a, -0.45); env.add(leaf);
+      }
+      [[0.25, 0], [-0.2, 0.15], [0, -0.22]].forEach(([dx, dz]) => mesh(new THREE.SphereGeometry(0.16, 10, 8), toon(0x6b4a2f), px + dx, py - 0.25, pz + dz));   // coconuts
+      avoid.push([x, z, 0.8]);
+    });
+    // a sandcastle with a flag
+    const SC = 0xe3c77e, cx = 2, cz = 10;
+    box(1.6, 0.4, 1.6, SC, cx, 0, cz);
+    [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]].forEach(([dx, dz]) => { cyl(0.26, 0.3, 0.7, SC, cx + dx, 0, cz + dz, 12); });
+    cyl(0.4, 0.45, 0.85, SC, cx, 0.4, cz, 12);
+    cyl(0.015, 0.015, 0.5, 0x7a5a3a, cx, 1.25, cz, 6); box(0.28, 0.16, 0.01, 0xCC0000, cx + 0.14, 1.57, cz);
+    avoid.push([cx, cz, 1.6]);
+    // a volleyball net
+    [-3.5, 3.5].forEach(dx => cyl(0.05, 0.05, 2.45, 0xdddddd, 8 + dx, 0, -2, 8));
+    box(7, 0.9, 0.02, 0x333333, 8, 1.5, -2).material.transparent = true; env.children[env.children.length - 1].material.opacity = 0.55;
+    box(7, 0.06, 0.04, 0xffffff, 8, 2.38, -2);
+    avoid.push([8, -2, 0.6], [4.5, -2, 0.5], [11.5, -2, 0.5]);
+    // beach balls lying about
+    [[-6, 4], [7, 8], [-1, 1]].forEach(([x, z], i) => { const b = mesh(new THREE.SphereGeometry(0.2, 16, 12), toon([0xCC0000, 0x0066CC, 0xFFCC00][i]), x, 0.2, z); });
+    // who lies on a towel, who sits on the sand (only when the beach has people)
+    spots = umbrellas.slice(0, 4).flatMap(([x, z], i) => i % 2 ? [{ x: x + 0.9, z: z + 0.6, facing: 0, action: 'lying', y: 0.02 }] : [{ x: x + 1.6, z: z + 1.6, facing: 200, action: 'floor' }]);
+  }
+
+  function buildSki() {
+    bounds = 16; floorY = 0;
+    area = [-16, 16, -8, 16];
+    box(160, 0.1, 160, 0xf6f9fc, 0, -0.1, 0);                         // snow
+    const snowM = toon(0xffffff), rockM = toon(0x8d9bab);
+    // mountains all round the far side: rock cones with snowy peaks
+    const peaks = [[-60, -90, 34, 26], [-15, -110, 42, 34], [30, -95, 30, 24], [75, -80, 38, 30], [-95, -40, 30, 24], [100, -30, 28, 22], [0, -140, 50, 45], [-55, -130, 36, 28], [60, -135, 40, 36]];
+    peaks.forEach(([x, z, r, h]) => {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), rockM); m.position.set(x, h / 2 - 0.1, z); m.rotation.y = x; env.add(m);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.36, h * 0.36, 7), snowM); cap.position.set(x, h - h * 0.18 + 0.05, z); cap.rotation.y = x; cap.scale.setScalar(1.03); env.add(cap);
+    });
+    mesh(new THREE.SphereGeometry(7, 20, 14), basic(0xfff3c0), -70, 60, -200);
+    clouds([[-30, 40, -160, 6], [40, 46, -170, 7]]);
+    // the ski lodge: log walls, a steep roof with snow on it, lit windows, a sign
+    const LX = 0, LZ = -11;
+    box(9, 3.4, 5, 0x8a5a3a, LX, 0, LZ);
+    // the roof: a triangular prism along the lodge, with snow lying on both slopes
+    const gable = new THREE.Shape([new THREE.Vector2(-3.1, 0), new THREE.Vector2(3.1, 0), new THREE.Vector2(0, 2.4)]);
+    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(gable, { depth: 9.8, bevelEnabled: false }), toon(0x6e4628));
+    roof.rotation.y = Math.PI / 2; roof.position.set(LX - 4.9, 3.4, LZ); env.add(roof);
+    const slope = Math.atan2(2.4, 3.1), sl = Math.hypot(2.4, 3.1);
+    [-1, 1].forEach(k => { const sn = new THREE.Mesh(new THREE.BoxGeometry(10, 0.16, sl * 0.9), snowM); sn.position.set(LX, 3.4 + 1.2 + 0.08, LZ + k * 1.55); sn.rotation.x = k * slope; env.add(sn); });
+    const winM = basic(0xffe9a6);
+    [-3, -1, 1.6, 3].forEach(dx => { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.9), winM); w.position.set(LX + dx, 1.9, LZ + 2.51); env.add(w); });
+    box(1.1, 2.1, 0.06, 0x4e321f, LX + 0.2, 0, LZ + 2.5);
+    box(3, 0.6, 0.08, 0xffffff, LX, 2.55, LZ + 2.56);
+    const sign = document.createElement('canvas'); sign.width = 256; sign.height = 52; const sx = sign.getContext('2d'); sx.fillStyle = '#fff'; sx.fillRect(0, 0, 256, 52); sx.fillStyle = '#4e321f'; sx.font = 'bold 34px sans-serif'; sx.textAlign = 'center'; sx.fillText('SKI LODGE', 128, 38);
+    const tex = new THREE.CanvasTexture(sign); tex.colorSpace = THREE.SRGBColorSpace;
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.56), new THREE.MeshBasicMaterial({ map: tex })); sg.position.set(LX, 2.85, LZ + 2.61); env.add(sg);
+    avoid.push([LX - 2.5, LZ + 0.5, 3.4], [LX + 2.5, LZ + 0.5, 3.4]);
+    // pine trees: three stacked cones with snow on the top one (one draw call for each layer)
+    const pines = []; for (let i = 0; i < 46; i++) { const a = i * 2.39996, r = 19 + (i * 7.3 % 14); pines.push([Math.cos(a) * r * 1.2, 0, Math.sin(a) * r - 4, 0.8 + (i * 0.37 % 0.7)]); }
+    [[12, 3, 13], [-13, 13, 9], [15, 14, 1]].forEach(([x, z, k]) => pines.push([x, 0, z, 1.2]));
+    many(new THREE.CylinderGeometry(0.14, 0.18, 0.9, 6).translate(0, 0.45, 0), toon(0x6b4a2f), pines);
+    many(new THREE.ConeGeometry(1.5, 2.2, 8).translate(0, 1.8, 0), toon(0x2f6e45), pines);
+    many(new THREE.ConeGeometry(1.15, 1.9, 8).translate(0, 3.0, 0), toon(0x2a6340), pines);
+    many(new THREE.ConeGeometry(0.75, 1.4, 8).translate(0, 4.1, 0), snowM, pines);
+    pines.filter(p => Math.abs(p[0]) < 17 && p[2] > -9 && p[2] < 17).forEach(p => avoid.push([p[0], p[2], 1.4 * p[3]]));
+    // the chairlift: pylons climbing toward the mountains, a cable, red chairs hanging from it
+    const lift = k => [-14 + k * 6, k * 2.4, -6 - k * 14];   // the base of pylon k
+    const tops = [];
+    const across = -Math.atan2(6, 14);   // the yaw that lines a box up across the lift
+    for (let k = 0; k < 6; k++) { const [x, y, z] = lift(k); cyl(0.18, 0.24, 7 + y, 0x555555, x, -0.1, z, 8); box(2.2, 0.18, 0.18, 0x555555, x, y + 6.9, z, across); tops.push([x, y + 7, z]); }   // taller and taller toward the mountains
+    for (const side of [-0.9, 0.9]) for (let k = 0; k < 5; k++) {
+      const a = tops[k], b = tops[k + 1], nx = 14 / Math.hypot(6, 14), nz = 6 / Math.hypot(6, 14);   // across the line of the lift
+      const p0 = new THREE.Vector3(a[0] + nx * side, a[1], a[2] + nz * side), p1 = new THREE.Vector3(b[0] + nx * side, b[1], b[2] + nz * side);
+      const len = p0.distanceTo(p1), cab = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 4), toon(0x333333));
+      cab.position.copy(p0).lerp(p1, 0.5); cab.lookAt(p1); cab.rotateX(Math.PI / 2); env.add(cab);
+      for (let c = 0.25; c < 1; c += 0.5) {   // chairs
+        const q = p0.clone().lerp(p1, c + (side > 0 ? 0.25 : 0));
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.4, 4), toon(0x333333)); bar.position.set(q.x, q.y - 0.7, q.z); env.add(bar);
+        box(0.9, 0.08, 0.5, 0xCC0000, q.x, q.y - 1.45, q.z, across); box(0.9, 0.5, 0.06, 0xCC0000, q.x + 0.09, q.y - 1.45, q.z - 0.2, across);
+      }
+    }
+    avoid.push([-14, -6, 0.6]);
+    // a snowman with a hat, a scarf and a carrot nose
+    const SX = -8, SZ = 5;
+    mesh(new THREE.SphereGeometry(0.55, 18, 14), snowM, SX, 0.48, SZ); mesh(new THREE.SphereGeometry(0.4, 18, 14), snowM, SX, 1.25, SZ); mesh(new THREE.SphereGeometry(0.29, 18, 14), snowM, SX, 1.83, SZ);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.28, 8), toon(0xFF6600)); nose.rotation.x = Math.PI / 2; nose.position.set(SX, 1.83, SZ + 0.38); env.add(nose);
+    [-0.1, 0.1].forEach(dx => mesh(new THREE.SphereGeometry(0.035, 8, 6), toon(0x222222), SX + dx, 1.92, SZ + 0.26));
+    cyl(0.28, 0.28, 0.04, 0x222222, SX, 2.06, SZ, 16); cyl(0.18, 0.18, 0.32, 0x222222, SX, 2.08, SZ, 16);
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 8, 20), toon(0xCC0000)); scarf.rotation.x = Math.PI / 2; scarf.position.set(SX, 1.58, SZ); env.add(scarf);
+    [-1, 1].forEach(k => { const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.9, 5), toon(0x6b4a2f)); arm.position.set(SX + k * 0.7, 1.45, SZ); arm.rotation.z = -k * 1.0; env.add(arm); });
+    avoid.push([SX, SZ, 1]);
+    // skis and snowboards standing in the snow by the lodge, in a rack
+    box(4, 0.1, 0.12, 0x6b4a2f, LX + 6.5, 1.2, LZ + 3.4);
+    for (let i = 0; i < 7; i++) { const c = [0xCC0000, 0x0066CC, 0xFFCC00, 0x00CC66, 0x333333, 0xFF6600, 0x6600CC][i];
+      if (i % 3 === 2) box(0.28, 1.5, 0.03, c, LX + 4.8 + i * 0.55, 0, LZ + 3.3, 0.1);
+      else { box(0.08, 1.7, 0.02, c, LX + 4.75 + i * 0.55, 0, LZ + 3.3, 0.1); box(0.08, 1.7, 0.02, c, LX + 4.9 + i * 0.55, 0, LZ + 3.3, 0.1); } }
+    avoid.push([LX + 6.5, LZ + 3.4, 2.4]);
+    spots = [];
+  }
+
+  /* people and where they are going */
+  let walkers = [];
+  function populate(n) {
+    crowd.people.slice().forEach(p => crowd.remove(p)); walkers = []; seed = 7;
+    for (let i = 0; i < n; i++) {
+      const spot = spots[i];
+      const p = crowd.add(person(sceneId), Object.assign({ y: floorY }, spot || Object.assign(freeSpot(), { facing: rnd() * 360 })));
+      if (spot) continue;
+      const r = rnd(), still = sceneId === 'beach' ? ['stand', 'stand', 'wave', 'hips', 'em_joy', 'floor'] : ['stand', 'stand', 'wave', 'pointing', 'em_joy', 'hips'];
+      if (r < 0.6) { p.action = rnd() < (sceneId === 'ski' ? 0.05 : 0.15) ? 'run' : 'walk'; walkers.push({ p, tx: 0, tz: 0, v: p.action === 'run' ? 2.8 : (sceneId === 'ski' ? 0.9 : 1.15) + rnd() * 0.3 }); newTarget(walkers[walkers.length - 1]); }
+      else p.action = pick(still);
+    }
+  }
+  const blocked = (x, z, m) => avoid.some(([ax, az, r]) => Math.hypot(x - ax, z - az) < r + (m || 0.35));
+  /* somewhere to stand: in the scene's walking area (or ±bounds), clear of things */
+  function freeSpot() {
+    for (let k = 0; k < 40; k++) {
+      const x = area ? area[0] + rnd() * (area[1] - area[0]) : (rnd() * 2 - 1) * bounds, z = area ? area[2] + rnd() * (area[3] - area[2]) : (rnd() * 2 - 1) * bounds;
+      if (!blocked(x, z) && !(sceneId === 'city' && Math.hypot(x, z) < 2.8)) return { x, z };
+    }
+    return { x: 0, z: area ? area[3] - 1 : 0 };
+  }
+  function newTarget(w) { const s = freeSpot(); w.tx = s.x; w.tz = s.z; if (sceneId === 'city' && Math.hypot(w.tx, w.tz) < 3) w.tx += 5; }
+  function step(dt) {
+    for (const w of walkers) {
+      const p = w.p, dx = w.tx - p.x, dz = w.tz - p.z, d = Math.hypot(dx, dz);
+      if (d < 0.3) { newTarget(w); continue; }
+      let want = Math.atan2(dx, dz) * 180 / Math.PI, turn = ((want - p.facing + 540) % 360) - 180;
+      p.facing += Math.max(-200 * dt, Math.min(200 * dt, turn));
+      const a = p.facing * Math.PI / 180;
+      p.x += Math.sin(a) * w.v * dt; p.z += Math.cos(a) * w.v * dt;
+      if (sceneId === 'city' && Math.hypot(p.x, p.z) < 2.6) { p.x *= 2.6 / Math.hypot(p.x, p.z); p.z *= 2.6 / Math.hypot(p.x, p.z); newTarget(w); }
+      for (const [ax, az, r] of avoid) {   // walk round things: pushed out to their edge, then a new place to go
+        const ex = p.x - ax, ez = p.z - az, e = Math.hypot(ex, ez), R = r + 0.3;
+        if (e < R) { p.x = ax + ex / (e || 1) * R; p.z = az + ez / (e || 1) * R; newTarget(w); }
+      }
+    }
+  }
+
+  function setScene(id) {
+    sceneId = id; env.clear(); avoid = []; area = null;
+    ({ city: buildCity, house: buildHouse, beach: buildBeach, ski: buildSki })[id]();
+    view = { city: { yaw: 0.7, pitch: 0.55, dist: 30, tx: 0, tz: 0 }, house: { yaw: 0.6, pitch: 0.62, dist: 11, tx: 0, tz: -1 },
+      beach: { yaw: 0.35, pitch: 0.32, dist: 26, tx: 0, tz: 4 }, ski: { yaw: 0.3, pitch: 0.3, dist: 28, tx: 0, tz: 2 } }[id];
+    stage.style.background = { city: '#cfe6f5', house: '#e9e4da', beach: '#bfe8fb', ski: '#cfe9fb' }[id];
+    populate(id === 'house' ? Math.min(+$('c3Count').value, 8) : +$('c3Count').value);
+  }
+
+  /* ── camera: orbit, pan, zoom ── */
+  let view = {};
+  function placeCamera() {
+    const cx = view.tx, cz = view.tz, cy = view.ty != null ? view.ty : 1, p = [cx + view.dist * Math.cos(view.pitch) * Math.sin(view.yaw), cy + view.dist * Math.sin(view.pitch), cz + view.dist * Math.cos(view.pitch) * Math.cos(view.yaw)];
+    persp.position.set(...p); persp.lookAt(cx, cy, cz);
+    ortho.position.set(cx + 60 * Math.sin(view.yaw) * 0.7071, cy + 60 * 0.5774, cz + 60 * Math.cos(view.yaw) * 0.7071); ortho.lookAt(cx, cy, cz);
+    const w = stage.clientWidth, h = stage.clientHeight, hh = view.dist * 0.42; ortho.left = -hh * w / h; ortho.right = hh * w / h; ortho.top = hh; ortho.bottom = -hh; ortho.updateProjectionMatrix();
+  }
+  const cv = renderer.domElement; let drag = null; const pts = new Map();
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); drag = { pan: e.button === 2 || e.shiftKey, x: e.clientX, y: e.clientY }; });
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const [a, b] = [...pts.values()], [a0] = [prev]; const dNow = Math.hypot(a[0] - b[0], a[1] - b[1]); if (drag.pinch) view.dist = Math.max(3, Math.min(80, view.dist * drag.pinch / dNow)); drag.pinch = dNow; return; }
+    const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+    if (drag.pan) { const s = view.dist * 0.0016, c = Math.cos(view.yaw), si = Math.sin(view.yaw); view.tx -= (dx * c - dy * si) * s; view.tz -= (-dx * si - dy * c) * s; }
+    else { view.yaw -= dx * 0.008; view.pitch = Math.max(0.12, Math.min(1.45, view.pitch + dy * 0.006)); }
+  });
+  const up = e => { pts.delete(e.pointerId); if (!pts.size) drag = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('wheel', e => { e.preventDefault(); view.dist = Math.max(3, Math.min(80, view.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+
+  /* ── controls ── */
+  $('c3Scenes').addEventListener('click', e => { const b = e.target.closest('[data-scene]'); if (!b) return; $('c3Scenes').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); setScene(b.dataset.scene); });
+  $('c3Count').addEventListener('change', () => populate(sceneId === 'house' ? Math.min(+$('c3Count').value, 8) : +$('c3Count').value));
+  window.C3_scene = () => sceneId;
+  $('c3Cam').addEventListener('click', () => { const on = camera === persp; camera = on ? ortho : persp; $('c3Cam').setAttribute('aria-pressed', String(on)); });
+  let paused = false; $('c3Pause').addEventListener('click', () => { paused = !paused; $('c3Pause').setAttribute('aria-pressed', String(paused)); $('c3Pause').textContent = paused ? '▶️ Play' : '⏸️ Pause'; });
+
+  function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); persp.aspect = w / h; persp.updateProjectionMatrix(); }
+  new ResizeObserver(resize).observe(stage); resize();
+
+  setScene('city');
+  let t = 0, last = performance.now(), fps = 60, cpu = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!paused) { t += dt; step(dt); }
+    const c0 = performance.now();
+    placeCamera(); crowd.update(camera, t);
+    cpu = cpu * 0.9 + (performance.now() - c0) * 0.1;
+    renderer.render(scene, camera);
+    fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    const s = crowd.stats();
+    $('c3Stats').textContent = `${Math.round(fps)} fps · ${s.people} people · ${s.parts} body parts · ${renderer.info.render.calls} draw calls (people: 6) · posing ${cpu.toFixed(1)} ms` + (s.pending ? ` · drawing ${s.pending} heads` : '');
+    if (!window.C3_MANUAL) requestAnimationFrame(frame);
+  }
+  window.C3 = { THREE, crowd, renderer, frame: n => frame(n), setScene, populate, view: () => view, setView: v => Object.assign(view, v), cam: on => { camera = on ? ortho : persp; } };
+  requestAnimationFrame(frame);
+}
+})();
+</script>
+<script>if(window.HouseGrammar) HouseGrammar.init();</script>
+</body>
+</html>

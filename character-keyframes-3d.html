@@ -1,0 +1,2469 @@
+<!DOCTYPE html>
+<html lang="en" data-h3d-three="">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Character Keyframes 3D</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+/* ── page-specific: the keyframe editor ─────────────────────────────────── */
+.ke-page{ max-width:1120px; margin:0 auto; padding:20px 14px 40px; }
+.ke-layout{ display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:16px; align-items:start; }
+/* wide screens: the page fills the window and each column scrolls on its own */
+@media (min-width:861px){
+  html, body{ height:100%; overflow:hidden; }
+  .ke-page{ box-sizing:border-box; height:100vh; height:100dvh; display:flex; flex-direction:column; padding-bottom:12px; }
+  .ke-page > h1, .ke-page > .subtitle, .ke-page > footer{ flex:0 0 auto; }
+  .ke-page > footer{ margin-top:8px; }
+  .ke-layout{ flex:1 1 auto; min-height:0; align-items:stretch; }
+  .ke-main, .ke-side{ min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding-right:6px; }
+  .ke-side{ padding-top:44px; }   /* clear of the fixed 🔎 text-size button above it */
+  /* the left column doesn't scroll: its controls keep their size and the stage fills what is left
+     (the figure keeps its proportions inside it). A tall timeline scrolls inside its own box. */
+  .ke-main{ display:flex; flex-direction:column; overflow-y:auto; }
+  .ke-main > *{ flex:0 0 auto; }
+  .ke-main > .ke-stage3{ flex:1 1 0; min-height:220px; aspect-ratio:auto; max-width:none; width:100%; }
+  .ke-main .ke-timeline{ max-height:30vh; overflow-y:auto; overscroll-behavior:contain; }
+  .ke-page{ padding-top:8px; padding-bottom:8px; }
+  .ke-page > h1{ font-size:1.05rem; margin:0 0 6px; padding-right:110px; }
+  .ke-page > .subtitle{ display:none; }
+  .ke-page > footer{ display:none; }
+  .ke-main .ke-keybar{ margin-top:5px; padding:4px 10px; gap:6px 12px; }
+  .ke-main .ke-transport{ margin:6px 0 4px; }
+  .ke-main .ke-transport .tb{ padding:3px 6px 2px; }
+  .ke-main .ke-tlbar{ margin-bottom:4px; }
+}
+@media (max-width:860px){ .ke-layout{ grid-template-columns:minmax(0,1fr); } }
+
+.ke-stage{
+  position:relative; width:100%; max-width:560px; margin:0 auto; aspect-ratio:600/590;
+  background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius);
+  overflow:hidden; color:var(--text-muted); touch-action:none;
+}
+.ke-stage > #figure, .ke-stage > #handles, .ke-stage > #onion{ position:absolute; inset:0; width:100%; height:100%; }
+/* onion skin: tinted ghosts of nearby frames, behind the character */
+#onion{ pointer-events:none; }
+/* zoom: − 100% + in the bottom-left corner of the stage, as in the House Builder */
+.ke-stage .zoom-tools{
+  position:absolute; left:10px; bottom:10px; z-index:3;
+  display:flex; align-items:center; gap:2px; padding:3px;
+  border-radius:100px; background:var(--color-background-primary);
+  border:1px solid var(--color-border-secondary); box-shadow:0 2px 8px rgba(0,0,0,.12);
+}
+.zoom-btn{
+  min-width:30px; height:28px; padding:0 6px; border:0; border-radius:100px;
+  background:transparent; color:var(--text-primary); cursor:pointer;
+  font:600 16px/1 var(--font-sans);
+}
+.zoom-btn.zoom-reset{ font-size:12px; min-width:46px; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+.zoom-btn:hover{ background:var(--surface-1); }
+.zoom-btn:focus-visible{ outline:2px solid var(--text-accent); outline-offset:1px; }
+.ke-stage{ cursor:grab; }
+.ke-stage.panning, .ke-stage.panning *{ cursor:grabbing !important; }
+.ke-stage .zoom-tools, .ke-stage .ctransport, .ke-stage .onion-pop{ cursor:default; }
+/* compact transport: emoji-only buttons in one line, on the stage */
+.ctransport{
+  position:absolute; right:10px; bottom:10px; z-index:3; max-width:calc(100% - 150px);
+  display:flex; align-items:center; gap:1px; padding:3px; overflow-x:auto;
+  border-radius:100px; background:var(--color-background-primary);
+  border:1px solid var(--color-border-secondary); box-shadow:0 2px 8px rgba(0,0,0,.12);
+}
+.ctransport[hidden]{ display:none; }
+.ct-btn{ min-width:32px; height:28px; padding:0 4px; border:0; border-radius:100px; background:transparent; font-size:16px; line-height:1; cursor:pointer; }
+.ct-btn:hover{ background:var(--surface-1); }
+.ct-btn[aria-pressed="true"]{ background:var(--color-background-info); }
+.ke-transport.compact .grp{ display:none; }
+/* compact: the whole row goes; FPS and frames move up beside the view switch, and 🗜️ on the stage switches back */
+.ke-transport.compact{ display:none; }
+.ke-tlbar .ke-num{ order:8; }
+.ct-sep{ width:1px; align-self:stretch; margin:4px 3px; background:var(--color-border-secondary); }
+#onion svg{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+.ke-stage.playing:not(.onion-play) #onion{ display:none; }
+/* the onion skin settings open from 🧅, just above the zoom pill */
+.onion-pop{ position:absolute; left:10px; bottom:52px; z-index:4; max-width:calc(100% - 20px); flex-direction:column; align-items:flex-start !important;
+  box-shadow:0 6px 20px rgba(0,0,0,.18); cursor:default; }
+.onion-pop[hidden]{ display:none !important; }
+#bOnion[aria-pressed="true"]{ background:var(--color-background-info); }
+.ke-onion{ display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin:8px 0 2px; padding:8px 12px;
+  background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); font-size:.8rem; color:var(--text-secondary); }
+.ke-onion .ttl{ font-weight:600; color:var(--text-primary); }
+.ke-onion .side{ display:inline-flex; align-items:center; gap:5px; }
+.ke-onion label{ display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+.ke-onion input[type=checkbox]{ accent-color:var(--text-accent); margin:0; }
+.ke-onion select{ font-family:inherit; font-size:.8rem; padding:2px 4px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.ke-onion input[type=range]{ width:3.8rem; accent-color:var(--text-accent); margin:0; }
+.ke-onion input[type=color]{ width:1.9rem; height:1.5rem; padding:0; border:1px solid var(--color-border-primary); border-radius:5px; background:none; cursor:pointer; }
+.ke-onion .pct{ font-family:var(--font-mono); font-size:.7333rem; min-width:2.6em; color:var(--text-muted); }
+.ke-onion .side.off > :not(label:first-child){ opacity:.45; }
+.ke-stage > #figure svg{ width:100%; height:100%; display:block; }
+#handles{ pointer-events:none; }
+#handles .h{ pointer-events:all; cursor:grab; }
+#handles .h circle, #handles .h path{ fill:var(--text-accent); fill-opacity:.28; stroke:var(--text-accent); stroke-width:1.6; vector-effect:non-scaling-stroke; }
+#handles .h:hover circle, #handles .h:hover path{ fill-opacity:.55; }
+#handles .h.on circle, #handles .h.on path{ fill:var(--pos-verb); fill-opacity:.85; stroke:var(--pos-verb); }
+#handles .ring{ fill:none; stroke:var(--pos-verb); stroke-width:1.4; stroke-dasharray:4 4; pointer-events:none; vector-effect:non-scaling-stroke; }
+.ke-stage.playing #handles{ display:none; }
+.ke-badge{
+  position:absolute; left:10px; top:10px; font-size:.7333rem; font-weight:600; padding:2px 9px;
+  border-radius:20px; background:var(--surface-2); border:1px solid var(--border); color:var(--text-secondary);
+}
+.ke-badge.key{ color:var(--pos-verb); border-color:var(--pos-verb); }
+.ke-hint{ font-size:.7667rem; color:var(--text-muted); text-align:center; margin:6px 0 0; }
+
+/* transport */
+.ke-transport{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:12px 0 8px; }
+.ke-transport .grp{ display:inline-flex; gap:4px; align-items:center; }
+/* transport buttons: an emoji with a short word under it, like the chips on the phonics posters */
+.ke-transport .tb{ display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+  min-width:3.9rem; padding:5px 6px 4px; border-radius:var(--border-radius-md); line-height:1; }
+.ke-transport .tb-ic{ font-size:1.35rem; line-height:1.1; }
+.ke-transport .tb-lb{ font-size:.6667rem; font-weight:600; color:var(--text-secondary); white-space:nowrap; }
+.ke-transport .tb[aria-pressed="true"] .tb-lb{ color:inherit; }
+.ke-transport .tb.play{ min-width:4.4rem; }
+button[aria-pressed="true"]{ background:var(--color-background-info); color:var(--color-text-info); border-color:var(--color-border-info); }
+.ke-readout{ font-family:var(--font-mono); font-size:.8rem; color:var(--text-secondary); white-space:nowrap; order:9; margin-left:auto; }
+.ke-num{ display:inline-flex; align-items:center; gap:4px; font-size:.7667rem; color:var(--text-secondary); }
+.ke-num input{
+  width:4.2em; font-family:var(--font-mono); font-size:.8rem; padding:3px 6px;
+  border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md);
+  background:var(--color-background-primary); color:var(--text-primary);
+}
+
+#len{ width:6.6em; }
+/* the 3D view is the stage; the 2D stage, with its joint dots, sits in its corner */
+.ke-stage3{ position:relative; width:100%; margin:0 auto; aspect-ratio:600/560; background:var(--surface-1);
+  border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+.ke-stage3 > #stage{ position:absolute; right:8px; bottom:8px; width:34%; min-width:170px; max-width:300px; z-index:3; margin:0;
+  box-shadow:0 2px 10px rgba(0,0,0,.16); background:var(--surface-2); }
+.ke-stage3 > #stage[hidden]{ display:none; }
+.ke-stage3 > #stage .zoom-tools{ left:6px; bottom:6px; transform:scale(.85); transform-origin:left bottom; }
+.ke-stage3 .ke-badge{ left:auto; right:8px; top:44px; z-index:3; }
+.ke-stage3 .ke-caption{ top:auto; bottom:8px; left:8px; right:auto; max-width:calc(66% - 30px); text-align:left; z-index:3; }
+.ke-stage3 .ctransport{ right:auto; left:50%; transform:translateX(-50%); bottom:auto; top:44px; max-width:calc(100% - 20px); }
+.ke-3dbar{ position:absolute; right:8px; top:8px; z-index:3; display:flex; gap:2px; padding:3px; border-radius:100px;
+  background:var(--color-background-primary); border:1px solid var(--color-border-secondary); box-shadow:0 2px 8px rgba(0,0,0,.12); }
+.ke-3dbar button{ height:26px; padding:0 9px; border:0; border-radius:100px; background:transparent; font:600 .7333rem/1 var(--font-sans); cursor:pointer; }
+/* area selection */
+#tl .band{ fill:var(--text-accent); fill-opacity:.1; stroke:var(--text-accent); stroke-width:1.2; stroke-dasharray:4 3; pointer-events:none; }
+/* timeline */
+.ke-timeline{
+  background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius);
+  padding:4px 0; user-select:none; touch-action:none;
+}
+#tl{ display:block; width:100%; height:78px; cursor:pointer; }
+#tl .tbtn, #tl .tlab{ user-select:none; }
+#tl .tick{ stroke:var(--color-border-primary); }
+#tl .tick.big{ stroke:var(--text-muted); }
+#tl .lbl{ fill:var(--text-muted); font-family:var(--font-mono); font-size:10px; }
+#tl .track{ fill:var(--surface-1); }
+#tl .span{ fill:var(--color-background-info); }
+#tl .dia{ cursor:grab; }
+#tl .dia path{ fill:var(--surface-2); stroke:var(--text-secondary); stroke-width:1.4; }
+#tl .dia .na{ fill:none; stroke:var(--text-muted); stroke-dasharray:2 2; stroke-opacity:.6; }
+#tl .dia.cur path{ fill:var(--pos-verb); stroke:var(--pos-verb); }
+/* selected keyframes: filled in their timeline's colour, with a dashed ring */
+#tl .dia.sel path:not(.na), #tl .dia.sel rect.sq, #tl .gstep.sel path, #tl .gkey.sel{ fill:var(--c, var(--text-accent)); fill-opacity:.6; }
+#tl .selring{ fill:none; stroke:var(--text-accent); stroke-width:1.6; stroke-dasharray:3 2; pointer-events:none; }
+.tlsel button[aria-pressed="true"]{ background:var(--color-background-info); color:var(--color-text-info); border-color:var(--color-border-info); }
+#tl .dia.cur .na{ fill:none; stroke:var(--pos-verb); }
+#tl .ph{ stroke:var(--bad); stroke-width:1.6; pointer-events:none; }
+#tl .phk{ fill:var(--bad); cursor:ew-resize; }
+/* loop range: dimmed outside, a dashed line and a bracket at each end */
+#tl .loopdim{ fill:var(--text-primary); fill-opacity:.07; pointer-events:none; }
+#tl .loopln{ stroke:var(--good); stroke-width:1.6; stroke-dasharray:5 3; pointer-events:none; }
+#tl .lmk{ cursor:ew-resize; }
+#tl .lmk path{ fill:none; stroke:var(--good); stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+#tl .lmk:hover path{ stroke-width:3.4; }
+.tlz, .tlloop, .tlsel{ display:inline-flex; align-items:center; gap:2px; }
+.tlz button, .tlloop button, .tlsel button{ padding:2px 8px; font-size:.7667rem; min-width:2em; }
+.tlloop button[aria-pressed="true"]{ background:var(--color-background-success, var(--color-background-info)); }
+/* timeline toolbar: dope sheet / graph */
+.ke-tlbar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:6px; font-size:.8rem; color:var(--text-secondary); }
+.ke-tlbar select{ font-family:inherit; font-size:.8rem; padding:3px 6px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.ke-tlbar .gonly{ display:none; align-items:center; gap:6px; }
+.ke-tlbar.graph .gonly{ display:inline-flex; }
+.ke-tlbar.graph .donly{ display:none; }
+.ke-tlbar #trackSel{ max-width:13rem; }
+.ke-tlbar #gAdd{ max-width:11rem; }
+.ke-tlbar .muted{ color:var(--text-muted); font-size:.7667rem; }
+/* graph view */
+#tl .gbg{ fill:var(--surface-1); }
+#tl .grid{ stroke:var(--color-border-secondary); }
+#tl .grid.zero{ stroke:var(--color-border-primary); }
+#tl .glbl{ fill:var(--text-muted); font-family:var(--font-mono); font-size:9.5px; }
+#tl .gflat{ fill:none; stroke:var(--text-muted); stroke-width:1.4; stroke-dasharray:3 3; }
+#tl .gser{ opacity:.55; }
+#tl .gser.act{ opacity:1; }
+#tl .gser .gflat{ stroke:var(--c); }
+#tl .gcurve{ fill:none; stroke:var(--c, var(--text-accent)); stroke-width:1.8; pointer-events:none; }
+#tl .gser.act .gcurve{ stroke-width:2.6; }
+#tl .gline{ stroke:var(--c); stroke-width:2; opacity:.55; }
+#tl .grow.act .gline{ opacity:1; stroke-width:2.6; }
+#tl .growname{ fill:var(--c); font-size:10px; font-weight:600; }
+#tl .gstep{ cursor:ew-resize; }
+#tl .gstep path{ fill:var(--surface-2); stroke:var(--c); stroke-width:2; }
+#tl .gstep.cur path{ fill:var(--c); }
+#tl .gsl{ fill:var(--text-primary); font-size:10px; pointer-events:none; }
+.glegend{ flex-wrap:wrap; gap:6px !important; }
+.gchip{ display:inline-flex; align-items:center; border:1px solid var(--border); border-radius:999px; background:var(--surface-2); overflow:hidden; }
+.gchip button{ border:none; border-radius:0; background:none; padding:3px 7px; font-size:.7667rem; }
+.gchip .gname-b{ display:inline-flex; align-items:center; gap:5px; padding-left:8px; }
+.gchip .gname-b i{ width:.75rem; height:.75rem; border-radius:3px; background:var(--c); flex:0 0 auto; }
+.gchip.act{ border-color:var(--c); box-shadow:inset 0 0 0 1px var(--c); }
+.gchip.act .gname-b{ font-weight:600; }
+.gchip.off .gname-b{ opacity:.45; text-decoration:line-through; }
+.gchip .geye, .gchip .gx, .gchip .gclr{ padding:3px 6px; color:var(--text-muted); }
+.gchip .gclr{ font-size:.7rem; }
+#ezpop .ezhd{ flex:1 1 100%; font-size:.7667rem; font-weight:700; color:var(--text-primary); }
+#tl .gseg{ fill:none; stroke:transparent; stroke-width:14; cursor:pointer; }
+#tl .gseg:hover + .gsegc, #tl .gsegc.on{ stroke:var(--c); stroke-opacity:.35; stroke-width:7; }
+#tl .gsegc{ fill:none; stroke:transparent; stroke-width:3.4; pointer-events:none; }
+#tl .gname{ fill:var(--text-muted); font-size:9.5px; pointer-events:none; }
+#tl .gkey{ fill:var(--surface-2); stroke:var(--c, var(--text-accent)); stroke-width:2; cursor:grab; }
+#tl .gkey.cur{ fill:var(--c, var(--pos-verb)); }
+#tl .gread{ fill:var(--bad); font-family:var(--font-mono); font-size:10px; font-weight:600; pointer-events:none;
+  stroke:var(--surface-2); stroke-width:3.5px; stroke-linejoin:round; paint-order:stroke; }   /* a halo, so it reads over curves and labels */
+/* easing picker for one stretch of the curve */
+#ezpop{ position:fixed; z-index:1100; display:none; padding:10px; background:var(--surface-2); border:1px solid var(--border);
+  border-radius:var(--border-radius-md); box-shadow:0 6px 20px rgba(0,0,0,.18); max-width:calc(100vw - 16px); }
+#ezpop.open{ display:flex; gap:14px; flex-wrap:wrap; }
+#ezpop .col{ display:flex; flex-direction:column; gap:4px; }
+#ezpop .hd{ font-size:.7333rem; font-weight:600; color:var(--text-secondary); margin-bottom:2px; }
+#ezpop .grid{ display:grid; grid-template-columns:repeat(4, auto); gap:4px; }
+#ezpop button{ display:flex; flex-direction:column; align-items:center; gap:1px; padding:3px 4px; border-radius:6px; font-size:.6333rem; min-width:4.4em; }
+#ezpop button svg{ width:40px; height:28px; }
+#ezpop button path{ fill:none; stroke:var(--text-secondary); stroke-width:1.8; }
+#ezpop button[aria-pressed="true"]{ background:var(--color-background-info); border-color:var(--color-border-info); color:var(--color-text-info); }
+#ezpop button[aria-pressed="true"] path{ stroke:var(--text-accent); }
+
+/* keyframe bar */
+.ke-keybar{
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-top:10px;
+  padding:10px 12px; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius);
+}
+.ke-keybar .title{ font-size:.8667rem; font-weight:600; }
+.ke-keybar .muted{ font-size:.8rem; color:var(--text-muted); }
+.ease{ display:inline-flex; align-items:center; gap:6px; font-size:.8rem; color:var(--text-secondary); }
+.ezsel{ font-family:inherit; font-size:.8rem; padding:4px 6px; width:8.4em;
+  border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md);
+  background:var(--color-background-primary); color:var(--text-primary); }
+.ezsel:disabled{ opacity:.45; }
+.ke-keybar .title{ width:15em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ke-keybar #kAdd, .ke-keybar #kDel{ min-width:6.8em; }
+.seg{ display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; }
+.seg button{ border:none; border-radius:0; padding:4px 11px; font-size:.8rem; background:var(--surface-2); }
+.seg button + button{ border-left:1px solid var(--border); }
+.seg button[aria-pressed="true"]{ background:var(--text-accent); color:#fff; }
+.seg button:disabled{ opacity:.4; cursor:not-allowed; }
+
+/* side panel */
+.ke-side details{ margin-top:0; margin-bottom:10px; background:var(--surface-2); }
+.ke-side summary{ font-size:.8667rem; }
+.ke-body{ padding:8px 12px 10px; }
+.jrow{ display:grid; grid-template-columns:6.6em minmax(0,1fr) 3.6em 1.7em; align-items:center; gap:6px; padding:2px 4px; border-radius:6px; }
+.jrow label{ font-size:.7667rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.jrow input[type=range]{ width:100%; accent-color:var(--text-accent); margin:0; }
+.jrow input[type=number]{
+  width:100%; font-family:var(--font-mono); font-size:.7667rem; padding:2px 4px; text-align:right;
+  border:1px solid var(--color-border-secondary); border-radius:6px;
+  background:var(--color-background-primary); color:var(--text-primary);
+}
+.jrow.on{ background:var(--pos-verb-bg); }
+.jrow.on label{ color:var(--text-primary); font-weight:600; }
+.jgroup{ font-size:.6667rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--text-muted); margin:8px 4px 2px; }
+.jgroup:first-child{ margin-top:0; }
+.frow{ display:grid; grid-template-columns:6.6em minmax(0,1fr) 1.7em; align-items:center; gap:6px; margin-bottom:6px; }
+.frow label{ font-size:.7667rem; color:var(--text-secondary); }
+.ke-side select{
+  font-family:inherit; font-size:.8rem; padding:4px 6px; width:100%;
+  border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md);
+  background:var(--color-background-primary); color:var(--text-primary);
+}
+.btnrow{ display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.note{ font-size:.7333rem; color:var(--text-muted); margin:6px 0 0; line-height:1.45; }
+.kbd{ font-family:var(--font-mono); font-size:.7rem; padding:0 4px; border:1px solid var(--border); border-radius:4px; background:var(--surface-1); }
+.ke-caption{ position:absolute; right:10px; top:10px; max-width:calc(100% - 130px); margin:0;
+  font-size:.7667rem; color:var(--text-secondary); text-align:right; pointer-events:none;
+  background:var(--surface-2); border:1px solid var(--border); border-radius:20px; padding:1px 10px; }
+.ke-caption:empty{ display:none; }
+.scope{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:9px 12px; margin-bottom:10px;
+  background:var(--color-background-info); color:var(--color-text-info); border:1px solid var(--color-border-info); border-radius:var(--border-radius-md); font-size:.8rem; }
+.scope .note{ flex:1 1 100%; margin:0; color:inherit; opacity:.85; }
+.ke-side [hidden]{ display:none !important; }
+.frow input[type=text]{ width:100%; font-size:.8rem; padding:4px 6px; }
+.frow.chk{ grid-template-columns:6.6em minmax(0,1fr) 1.7em; }
+/* ⧉ moves a setting onto a timeline of its own */
+.tk{ width:1.7em; height:1.7em; padding:0; min-width:0; font-size:.8rem; line-height:1; border-radius:6px; color:var(--text-muted); background:transparent; border:1px solid transparent; }
+.tk:hover{ border-color:var(--border); background:var(--surface-1); color:var(--text-primary); }
+.tracked .tk{ color:#fff; background:var(--c, var(--text-accent)); border-color:var(--c, var(--text-accent)); }
+.tracked > label{ color:var(--c, var(--text-accent)) !important; font-weight:600; }
+.poff > label, .acc-head.poff span{ text-decoration:line-through; opacity:.55; }
+.poff .tk{ color:var(--bad); }
+.acc-head{ display:flex; justify-content:space-between; align-items:center; font-size:.7667rem; color:var(--text-secondary); margin-bottom:4px; }
+.graphed .tk{ color:#fff; background:var(--c); border-color:var(--c); }
+.graphed > label, .acc-head.graphed span{ color:var(--c) !important; font-weight:600; }
+.acc-head.tracked span{ color:var(--c, var(--text-accent)); font-weight:600; }
+.tl-tools[hidden]{ display:none; }
+.tl-tools{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 0; font-size:.8rem; color:var(--text-secondary); }
+.tl-tools select{ font-family:inherit; font-size:.8rem; padding:4px 6px; max-width:16rem;
+  border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+#tl .lane{ fill:var(--surface-1); }
+#tl .lane.act{ stroke:var(--text-accent); stroke-width:1.4; }
+#tl .tlab{ fill:var(--text-secondary); font-family:var(--font-sans); font-size:11px; }
+#tl .tlab.act{ fill:var(--text-accent); font-weight:700; }
+#tl .tbtn{ fill:var(--text-muted); font-size:12px; cursor:pointer; }
+#tl .tbtn:hover{ fill:var(--bad); }
+#tl .tbtn.clr{ font-size:10.5px; opacity:.65; }
+#tl .tbtn.clr:hover{ opacity:1; }
+#tl .dia rect.sq{ fill:var(--surface-2); stroke:var(--text-secondary); stroke-width:1.4; }
+#tl .dia.cur rect.sq{ fill:var(--pos-verb); stroke:var(--pos-verb); }
+/* own timelines in the dope sheet: each in its colour, the same one it has on the graph */
+#tl .lane.tr{ fill:var(--c); fill-opacity:.07; }
+#tl .lane.tr.act{ stroke:var(--c); stroke-width:1.6; }
+#tl .span.tr{ fill:var(--c); fill-opacity:.16; }
+#tl .tlab.tr{ fill:var(--c); font-weight:600; }
+#tl .tlab.tr.act{ font-weight:800; }
+#tl .dia.tr path, #tl .dia.tr rect.sq{ stroke:var(--c); stroke-width:1.8; }
+#tl .dia.tr .na{ stroke:var(--c); }
+#tl .dia.tr.cur path, #tl .dia.tr.cur rect.sq{ fill:var(--c); stroke:var(--c); }
+#tl .dia.tr.cur .na{ fill:none; }
+.frow.chk input{ justify-self:start; accent-color:var(--text-accent); width:1.05rem; height:1.05rem; margin:0; }
+.sub{ font-size:.6667rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--text-muted); margin:10px 0 4px; }
+.sub:first-child{ margin-top:0; }
+.accs{ display:grid; grid-template-columns:1fr 1fr; gap:2px 8px; margin-bottom:6px; }
+.accs label{ display:flex; align-items:center; gap:5px; font-size:.7667rem; color:var(--text-secondary); cursor:pointer; }
+.accs input{ accent-color:var(--text-accent); margin:0; }
+.sw{ display:inline-flex; align-items:center; gap:7px; width:100%; justify-content:flex-start; padding:3px 8px 3px 4px; border-radius:var(--border-radius-md); font-size:.7667rem; font-weight:400; }
+.sw i{ width:1.4em; height:1.4em; border-radius:4px; border:1px solid var(--color-border-primary); flex:0 0 auto; }
+.sw i.auto{ background:linear-gradient(135deg,transparent 46%,var(--bad) 46%,var(--bad) 54%,transparent 54%),var(--surface-2); }
+#pal{ position:fixed; z-index:1100; display:none; padding:8px; width:15.5rem; background:var(--surface-2); border:1px solid var(--border); border-radius:var(--border-radius-md); box-shadow:0 6px 20px rgba(0,0,0,.18); }
+#pal.open{ display:block; }
+#pal .grid{ display:grid; grid-template-columns:repeat(8,1fr); gap:3px; }
+#pal .grid button{ padding:0; aspect-ratio:1; border-radius:4px; border:1px solid rgba(0,0,0,.18); min-width:0; }
+#pal .grid button.cur{ outline:2px solid var(--text-accent); outline-offset:1px; }
+#pal .def{ width:100%; margin-top:6px; font-size:.7667rem; padding:3px 8px; }
+#tl .lk{ fill:var(--text-accent); }
+/* speech: text in, mouth keyframes out */
+.sp-check{ display:flex; align-items:center; gap:6px; margin:6px 0 2px; font-size:.8rem; cursor:pointer; }
+.sp-text{ width:100%; box-sizing:border-box; min-height:4.6em; resize:vertical; font-family:inherit; font-size:.8rem; line-height:1.4; padding:6px 8px;
+  border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.sp-row{ display:grid; grid-template-columns:4.2em minmax(0,1fr) 3.9em 2.4em; align-items:center; gap:6px; margin-top:8px; }
+.sp-row.sp-lang{ grid-template-columns:4.2em minmax(0,1fr); }
+.sp-row select{ font-family:inherit; font-size:.8rem; padding:3px 6px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.sp-row label, .sp-row .unit{ font-size:.7667rem; color:var(--text-secondary); }
+.sp-row input[type=range]{ width:100%; accent-color:var(--text-accent); margin:0; }
+.sp-row input[type=number]{ width:100%; font-family:var(--font-mono); font-size:.7667rem; padding:2px 4px; text-align:right;
+  border:1px solid var(--color-border-secondary); border-radius:6px; background:var(--color-background-primary); color:var(--text-primary); }
+.sp-est{ font-family:var(--font-mono); font-size:.7333rem; color:var(--text-muted); margin-left:auto; align-self:center; }
+.ke-msg{ font-size:.7667rem; color:var(--good); min-height:1.2em; margin-top:4px; }
+</style>
+</head>
+<body>
+<div class="ke-page" id="page">
+  <h1>Character Keyframes 3D</h1>
+  <p class="subtitle">Pose the house character in 3D, set keyframes on the timeline, and play the animation. Drag the 3D view to look round; drag the dots on the small 2D stage to turn joints.</p>
+
+  <div class="ke-layout">
+    <div class="ke-main" id="keMain">
+      <div class="ke-stage3" id="stage3">
+      <div class="ke-3dbar"><button type="button" id="b2d" aria-pressed="true" title="Show or hide the 2D stage in the corner (drag its dots to turn joints)">2D</button></div>
+      <div class="ke-stage" id="stage" title="Drag around a dot to turn that joint. Changing anything on a frame without a keyframe adds one.">
+        <div id="onion" aria-hidden="true"></div>
+        <div id="figure"></div>
+        <svg id="handles" viewBox="0 0 600 590"></svg>
+        <div class="zoom-tools" role="group" aria-label="Zoom">
+          <button type="button" class="zoom-btn" id="bOnion" aria-pressed="false" aria-expanded="false" title="Onion skin: ghosts of the frames before and after this one" aria-label="Onion skin">🧅</button>
+          <span class="ct-sep" aria-hidden="true"></span>
+          <button type="button" class="zoom-btn" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+          <button type="button" class="zoom-btn zoom-reset" data-zoom="reset" title="Fit the whole view (0). Mouse wheel zooms; drag the background, right-drag, middle-drag or Space + drag pans; on a trackpad pinch to zoom and scroll to move; on a touch screen pinch and drag with two fingers." aria-label="Reset zoom and pan">100%</button>
+          <button type="button" class="zoom-btn" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        </div>
+
+        <div class="ke-onion onion-pop" id="onionBar" role="dialog" aria-label="Onion skin" hidden>
+          <span class="ttl" title="Ghosts of the frames before and after this one: tick a side, choose how many frames, the opacity of the nearest one and a colour">🧅 Onion skin</span>
+          <span class="side" id="on_pre"><label><input type="checkbox" id="on_pre_on"> Before</label>
+            <select id="on_pre_n" aria-label="Frames before"><option value="1">1 fr</option><option value="2">2 fr</option><option value="3">3 fr</option><option value="4">4 fr</option><option value="5">5 fr</option><option value="6">6 fr</option><option value="7">7 fr</option><option value="8">8 fr</option><option value="9">9 fr</option><option value="10">10 fr</option><option value="11">11 fr</option><option value="12">12 fr</option></select>
+            <input type="range" id="on_pre_op" min="5" max="90" step="5" aria-label="Opacity of the nearest before frame" title="Opacity of the nearest frame; farther frames fade from this"><span class="pct" id="on_pre_pct"></span>
+            <input type="color" id="on_pre_col" aria-label="Colour for frames before" title="Colour"></span>
+          <span class="side" id="on_post"><label><input type="checkbox" id="on_post_on"> After</label>
+            <select id="on_post_n" aria-label="Frames after"><option value="1">1 fr</option><option value="2">2 fr</option><option value="3">3 fr</option><option value="4">4 fr</option><option value="5">5 fr</option><option value="6">6 fr</option><option value="7">7 fr</option><option value="8">8 fr</option><option value="9">9 fr</option><option value="10">10 fr</option><option value="11">11 fr</option><option value="12">12 fr</option></select>
+            <input type="range" id="on_post_op" min="5" max="90" step="5" aria-label="Opacity of the nearest after frame" title="Opacity of the nearest frame; farther frames fade from this"><span class="pct" id="on_post_pct"></span>
+            <input type="color" id="on_post_col" aria-label="Colour for frames after" title="Colour"></span>
+          <span class="side"><label title="Keep drawing the ghosts while the animation plays (slower on long ones)"><input type="checkbox" id="on_play"> While playing</label></span>
+        </div>
+      </div>
+<div class="ctransport" id="ctransport" role="group" aria-label="Playback" hidden>
+          <button type="button" class="ct-btn" data-for="bStart" title="Start (Home)" aria-label="Start (Home)">⏳</button><button type="button" class="ct-btn" data-for="bPrevKey" title="Previous keyframe (Shift + ←)" aria-label="Previous keyframe (Shift + ←)">⏮️</button><button type="button" class="ct-btn" data-for="bPrev" title="Back one frame (←)" aria-label="Back one frame (←)">⏪</button><button type="button" class="ct-btn" data-for="bPlay" title="Play / pause (Space)" aria-label="Play / pause (Space)">▶️</button><button type="button" class="ct-btn" data-for="bNext" title="Forward one frame (→)" aria-label="Forward one frame (→)">⏩</button><button type="button" class="ct-btn" data-for="bNextKey" title="Next keyframe (Shift + →)" aria-label="Next keyframe (Shift + →)">⏭️</button><button type="button" class="ct-btn" data-for="bEnd" title="End (End)" aria-label="End (End)">⌛</button><button type="button" class="ct-btn" data-for="bLoop" title="Loop" aria-label="Loop">🔁</button><button type="button" class="ct-btn" data-for="bPing" title="Ping-pong (P): forward, then backward" aria-label="Ping-pong">🏓</button><span class="ct-sep" aria-hidden="true"></span><button type="button" class="ct-btn" data-for="bCompact" title="Back to the full controls" aria-label="Back to the full controls">🗜️</button>
+        </div>
+      <span class="ke-badge" id="badge"></span>
+      <p class="ke-caption" id="caption"></p>
+      </div>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+        <!-- grey version of the drawing, lightened, multiplied by the colour, kept inside the figure's shape -->
+        <filter id="onionTint_pre" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".3 .59 .11 0 0  .3 .59 .11 0 0  .3 .59 .11 0 0  0 0 0 1 0" result="g"/><feComponentTransfer in="g" result="l"><feFuncR type="linear" slope=".55" intercept=".45"/><feFuncG type="linear" slope=".55" intercept=".45"/><feFuncB type="linear" slope=".55" intercept=".45"/></feComponentTransfer><feFlood id="onionFlood_pre" flood-color="#e11d48" result="c"/><feBlend in="c" in2="l" mode="multiply" result="m"/><feComposite in="m" in2="SourceAlpha" operator="in"/></filter>
+        <filter id="onionTint_post" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".3 .59 .11 0 0  .3 .59 .11 0 0  .3 .59 .11 0 0  0 0 0 1 0" result="g"/><feComponentTransfer in="g" result="l"><feFuncR type="linear" slope=".55" intercept=".45"/><feFuncG type="linear" slope=".55" intercept=".45"/><feFuncB type="linear" slope=".55" intercept=".45"/></feComponentTransfer><feFlood id="onionFlood_post" flood-color="#10b981" result="c"/><feBlend in="c" in2="l" mode="multiply" result="m"/><feComposite in="m" in2="SourceAlpha" operator="in"/></filter>
+      </defs></svg>
+
+
+      <div class="ke-transport">
+        <span class="grp">
+          <button id="bStart" class="tb" title="First frame (Home)"><span class="tb-ic" aria-hidden="true">⏳</span><span class="tb-lb">Start</span></button>
+          <button id="bPrevKey" class="tb" title="Previous keyframe (Shift + ←)"><span class="tb-ic" aria-hidden="true">⏮️</span><span class="tb-lb">Prev key</span></button>
+          <button id="bPrev" class="tb" title="Previous frame (←)"><span class="tb-ic" aria-hidden="true">⏪</span><span class="tb-lb">Back</span></button>
+          <button id="bPlay" class="tb play" title="Play / pause (Space)"><span class="tb-ic" aria-hidden="true">▶️</span><span class="tb-lb">Play</span></button>
+          <button id="bNext" class="tb" title="Next frame (→)"><span class="tb-ic" aria-hidden="true">⏩</span><span class="tb-lb">Forward</span></button>
+          <button id="bNextKey" class="tb" title="Next keyframe (Shift + →)"><span class="tb-ic" aria-hidden="true">⏭️</span><span class="tb-lb">Next key</span></button>
+          <button id="bEnd" class="tb" title="Last frame (End)"><span class="tb-ic" aria-hidden="true">⌛</span><span class="tb-lb">End</span></button>
+          <button id="bLoop" class="tb" aria-pressed="true" title="Play the animation again and again"><span class="tb-ic" aria-hidden="true">🔁</span><span class="tb-lb">Loop</span></button>
+          <button id="bPing" class="tb" aria-pressed="false" title="Ping-pong (P): play forward, then backward. With 🔁 Loop it keeps going back and forth"><span class="tb-ic" aria-hidden="true">🏓</span><span class="tb-lb">Ping-pong</span></button>
+        </span>
+        <button type="button" id="bCompact" class="tb" aria-pressed="false" title="Compact controls: small buttons on the stage, in one line, so the stage gets more room"><span class="tb-ic" aria-hidden="true">🗜️</span><span class="tb-lb">Compact</span></button>
+        <label class="ke-num" id="lblFps">FPS <input type="number" id="fps" min="1" max="60" step="1"></label>
+        <label class="ke-num" id="lblLen">Frames <input type="number" id="len" min="1" max="100000" step="1" inputmode="numeric" title="Length of the animation in frames: type a number (it applies as you type, or press Enter)"></label>
+      </div>
+
+      <div class="ke-tlbar" id="tlbar">
+        <span class="seg" id="viewSeg"><button data-v="dope" aria-pressed="true">◆ Dope Sheet</button><button data-v="graph" aria-pressed="false" title="Drag a point to change its value or frame · click a curve between two points to pick its easing · double-click to add a point to the selected curve">📈 Graph</button></span>
+        <span class="donly"><select id="trackSel" aria-label="Add a timeline" title="Give a setting a timeline, or bring back one that was switched off. Changing a setting also gives it one, and so does ⧉ next to it. On a timeline, ✕ switches it off."></select></span>
+        <span class="tlz" role="group" aria-label="Time zoom">
+          <button type="button" id="tzOut" title="Zoom out in time (Ctrl + mouse wheel on the timeline)" aria-label="Zoom out in time">−</button>
+          <button type="button" id="tzFit" title="Show the whole animation">⤢ Fit</button>
+          <button type="button" id="tzIn" title="Zoom in in time (Ctrl + mouse wheel on the timeline). Shift + wheel or a sideways scroll moves along it." aria-label="Zoom in in time">+</button>
+        </span>
+        <span class="tlloop" role="group" aria-label="Loop range">
+          <button type="button" id="bIn" aria-pressed="false" title="Loop in marker at the playhead (I). Press on its frame again to remove it.">⟦ In</button>
+          <button type="button" id="bOut" aria-pressed="false" title="Loop out marker at the playhead (O). Press on its frame again to remove it.">Out ⟧</button>
+          <button type="button" id="bLoopClr" title="Remove both loop markers" aria-label="Remove both loop markers">✕</button>
+        </span>
+        <span class="tlsel" role="group" aria-label="Selection">
+          <button type="button" id="bSel" aria-pressed="false" title="Select mode: a click adds a keyframe to the selection or takes it out, and a drag across empty timeline selects everything in the box. Shift + click and Shift + drag do the same at any time. Ctrl + A selects them all.">☑ Select</button>
+          <button type="button" id="bSelClr" disabled title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>
+        </span>
+        <span class="ke-readout" id="readout"></span>
+        <span class="gonly"><select id="gAdd" aria-label="Add a setting to the graph"></select></span>
+        <span class="gonly glegend" id="gLegend"></span>
+      </div>
+      <div class="ke-timeline" id="tlWrap"><svg id="tl"></svg></div>
+
+      <div class="ke-keybar" id="keybar"></div>
+    </div>
+
+    <aside class="ke-side">
+      <details open>
+        <summary>🦴 Pose, rotation and facing</summary>
+        <div class="ke-body" id="joints"></div>
+      </details>
+      <details open>
+        <summary>🙂 Face</summary>
+        <div class="ke-body" id="face"></div>
+      </details>
+      <details open>
+        <summary>🗣️ Speech</summary>
+        <div class="ke-body">
+          <textarea id="spText" class="sp-text" rows="3" placeholder="Type what the character says…" aria-label="What the character says"></textarea>
+          <div class="sp-row sp-lang">
+            <label for="spLang">Language</label>
+            <select id="spLang" aria-label="Language of the text"></select>
+          </div>
+          <div class="sp-row">
+            <label for="spWpm">Speed</label>
+            <input type="range" id="spWpm" min="60" max="300" step="5" aria-label="Speaking speed">
+            <input type="number" id="spWpmN" min="60" max="300" step="5" aria-label="Words per minute">
+            <span class="unit">wpm</span>
+          </div>
+          <label class="sp-check"><input type="checkbox" id="spPros"> Head &amp; brows (prosody)</label>
+          <div class="btnrow"><button id="bSpeech" title="Fill the Mouth timeline from the playhead with lip-sync shapes for this text">🗣️ Create speech</button><span class="sp-est" id="spEst"></span></div>
+          <p class="note">Mouth shapes start at the playhead, on the Mouth timeline, and replace what was there for that stretch. Choose the language of the text first. About 120 wpm is slow and clear, 150 natural, 180 or more fast. Pauses rest on the mouth the character has at the playhead (a smile stays a smile). With <b>Head &amp; brows</b> on, the same stretch also gets head nods on stressed words, a raised brow and a head cock on yes/no questions, a slight frown on wh-questions, and a blink as each sentence ends — keyed on the Head nod, Neck, Eyebrows and Eyes timelines, on top of what they already do. Brows only move where they are neutral, and blinks only where the eyes are open.</p>
+        </div>
+      </details>
+      <div class="scope">Look changes go on
+        <span class="seg" id="scope"><button data-v="this" aria-pressed="true">This keyframe</button><button data-v="all" aria-pressed="false">Every keyframe</button></span>
+        <p class="note">Clothes, colours, items and props are keyframed: a change holds until the next keyframe, with no in-between. Choose “Every keyframe” to change the whole animation at once.</p>
+      </div>
+      <div id="look"></div>
+      <details>
+        <summary>🧍 Pose presets</summary>
+        <div class="ke-body">
+          <select id="preset"></select>
+          <div class="btnrow">
+            <button id="bPreset">Use on this frame</button>
+            <button id="bMirror" title="Swap left and right">↔️ Mirror pose</button>
+          </div>
+          <p class="note">Joint angles and turns move smoothly between keyframes. Everything else (face, clothes, items…) changes at the keyframe.</p>
+        </div>
+      </details>
+      <details open>
+        <summary>💾 Files</summary>
+        <div class="ke-body">
+          <div class="btnrow">
+            <button id="bSave">Save animation</button>
+            <button id="bLoad">Open…</button>
+            <button id="bChar" title="A character file saved from the poser">Load character…</button>
+          </div>
+          <div class="btnrow">
+            <button id="bUndo" title="Undo (Ctrl + Z)">↶ Undo</button>
+            <button id="bRedo" title="Redo (Ctrl + Shift + Z)">↷ Redo</button>
+            <button id="bNew" title="Remove every keyframe">🗑️ New</button>
+          </div>
+          <div class="btnrow"><select id="exSel" aria-label="Open an example animation" title="Ready-made animations: open one, then change it as you like"></select></div>
+          <input type="file" id="fileAnim" accept=".json,application/json" hidden>
+          <input type="file" id="fileChar" accept=".json,application/json" hidden>
+          <div class="ke-msg" id="msg"></div>
+          <p class="note">
+            <span class="kbd">Space</span> play/pause · <span class="kbd">←</span><span class="kbd">→</span> frame ·
+            <span class="kbd">Shift</span>+<span class="kbd">←</span><span class="kbd">→</span> keyframe ·
+            <span class="kbd">K</span> add keyframe · <span class="kbd">P</span> ping-pong · <span class="kbd">I</span><span class="kbd">O</span> loop in / out · <span class="kbd">Del</span> delete keyframe ·
+            <span class="kbd">Shift</span>+click / drag select several · <span class="kbd">Ctrl</span>+<span class="kbd">A</span> select all · <span class="kbd">Esc</span> clear ·
+            <span class="kbd">+</span><span class="kbd">−</span><span class="kbd">0</span> zoom · <span class="kbd">Space</span>+drag pan
+          </p>
+          <p class="note">On the stage, drag around a dot to turn that joint. Changing anything on a frame without a keyframe adds one.</p>
+        </div>
+      </details>
+    </aside>
+  </div>
+
+  <div id="ezpop" role="dialog" aria-label="Easing"></div>
+  <div id="pal" role="dialog" aria-label="Colours"><div class="grid"></div><button class="def">Default colour</button></div>
+  <footer>Character Keyframes 3D — house character animation editor</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-character-view3d.js"></script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   Keyframe editor for HouseCharacter.
+
+   Animation file (schema 'house-animation/1'):
+     { schema, fps, length,            length = last frame number (frames run 0…length)
+       loop,                           play again and again
+       pingpong,                       play forward, then backward (with loop: back and forth for ever)
+       loopIn, loopOut,                optional frames: playback (and looping) stays between them
+       character,                      a house-character/1 object (appearance; its pose is ignored)
+       keys: [{ frame, easeIn, easeOut, pose }] }
+   pose = every house-character field except schema and name: joints, turns, face,
+          body, hair, clothes, colours, accessories, held items, grips, prop, view
+          plus the editor's own fields: lift (cm above the floor) and shift (cm sideways, + to the right)
+
+   Between two keyframes A → B every number moves along a cubic curve whose
+   start follows A.easeOut and whose end follows B.easeIn:
+     linear  handle at 1/3 or 2/3 of the way (straight line when both are linear)
+     cubic   flat handle: the motion starts (or arrives) slowly
+   Joint angles turn the natural way (HouseCharacter.jointDelta): elbows, knees, wrists and ankles never
+   bend back through ±180°; shoulders and hips cross ±180° only for moves up to 90°, otherwise they go
+   round through their resting position; the body tilt takes the short way. Every other field holds
+   until the next keyframe.
+
+   Switched-off settings (kept for undo and the autosave, never in a saved file):
+     track.off = 'dope' | 'graph'   a timeline taken off the dope sheet (the setting then follows Main)
+                                    or with its setting taken off the graph
+     S.off = [param, …]             settings taken off the graph: Main's keyframes for them are ignored
+                                    and the character's own value is used
+   Every setting that changes has a timeline of its own; the dope sheet shows only those. keys (Main) keeps a
+   single keyframe on frame 0 with the resting values of everything that doesn't change. Older files with
+   several Main keyframes are converted on opening: each setting that changes between them gets a timeline.
+   tracks: [{ param, keys:[{ frame, easeIn, easeOut, value }] }]
+     A setting's own timeline. Its keyframes are independent of
+     the main ones and override that setting everywhere; numbers ease the same way,
+     everything else holds. param is a joint id, a field name, or 'held.left' / 'held.right'.
+   ══════════════════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+const HC = HouseCharacter;
+const SCHEMA = 'house-animation/1';
+const JOINT_IDS = HC.JOINTS.map(j => j[0]);
+/* numbers that ease between keyframes besides the joint angles */
+const TURNS = [['torsoOrientation','Torso rotation'],['pelvisOrientation','Pelvis rotation'],['lift','Lift (cm)'],['shift','Sideways (cm)'],['headNod','Head nod']];
+const RANGE = {torsoOrientation:[-90,90], pelvisOrientation:[-90,90], lift:[0,60], shift:[-120,120], headNod:[-30,30]};   /* more would push the head off the top of the stage */
+const PX_PER_CM = 2.27;   /* the engine draws about 227 px to the metre */
+const cap = h => h[0].toUpperCase() + h.slice(1);
+/* stepped (held) settings shown with the turns */
+const FACING = [['head','Head facing',HC.HEADS.map(h => [h, cap(h)])],
+                ['back','Body facing',[['false','Toward the viewer'],['true','Away (back view)']]],
+                ['flipped','Mirror image',[['false','No'],['true','Yes']]]];
+const STEPS = [['eyebrows','Eyebrows',HC.BROWS],['eyes','Eyes',HC.EYE_SHAPES],['mouth','Mouth',HC.MOUTHS]];
+/* the 3D extras (house-character-three.js), each a number with its own timeline: 'x3.turn', 'x3.torsoTwist' …
+   kept in pose.x3. The 2D editor ignores them, so a 3D animation still opens there. */
+const V3 = HouseCharacterView3D;
+const X3P = V3.X3.map(([k, l, lo, hi]) => ['x3.' + k, '3D · ' + l, lo, hi]);
+for(const [k, , lo, hi] of X3P) RANGE[k] = [lo, hi];
+const isX3 = k => typeof k === 'string' && k.startsWith('x3.');
+const GROUPS = [['Rotation and lift',['torsoOrientation','pelvisOrientation','lift','shift']],
+  ['3D: body and head',['x3.turn','x3.torsoTwist','x3.pelvisTwist','x3.headYaw','x3.headTilt']],
+  ['3D: arms',['x3.shoulderLSwing','x3.armLRoll','x3.shoulderRSwing','x3.armRRoll']],
+  ['3D: legs',['x3.hipLSwing','x3.legLRoll','x3.hipRSwing','x3.legRRoll']],
+  ['Lean and tilt',['root','torso','pelvis','neck','headNod']],
+  ['Left arm',['shoulderL','elbowL','wristL']],['Right arm',['shoulderR','elbowR','wristR']],
+  ['Left leg',['hipL','kneeL','ankleL']],['Right leg',['hipR','kneeR','ankleR']]];
+const LABEL = {...Object.fromEntries([...HC.JOINTS, ...TURNS, ...X3P.map(([k, l]) => [k, l.replace('3D · ', '')])]), root:'Whole body tilt', torso:'Torso lean', pelvis:'Pelvis lean'};
+const STORE = 'house-keyframes3d-autosave', STORE_2D = 'house-keyframes-autosave';   /* its own autosave; the first time, it starts from the 2D editor's */
+const $ = id => document.getElementById(id);
+
+/* ── state ─────────────────────────────────────────────────────────────── */
+let S = null;                 /* {character, fps, length, loop, keys} — everything that is saved */
+let frame = 0, playing = false, selJoint = null;
+let undo = [], redo = [], lastPush = 0, lastTag = null;
+let sel = new Set(), selMode = false, grp = null;   /* selected keyframes (see “selecting several keyframes”) */
+
+function starterCharacter(){
+  const c = HC.defaults();
+  Object.assign(c, {name:'Sam', upperGarment:'tshirt', upperColor:'#0066CC', lowerGarment:'jeans', footwear:'sneakers'});
+  return c;
+}
+/* a keyframe holds every field of the character except its name */
+const FIELDS = Object.keys(HC.defaults()).filter(k => k !== 'schema' && k !== 'name');
+const POSE_FIELDS = ['joints','torsoOrientation','pelvisOrientation','lift','shift','headNod','head','back','flipped','eyebrows','eyes','mouth'];
+const LOOK_FIELDS = FIELDS.filter(k => !POSE_FIELDS.includes(k));
+function poseOf(c){
+  const n = HC.normalize(c), p = {};
+  for(const k of FIELDS) p[k] = n[k];
+  p.lift = Math.max(0, Math.min(60, Number(c && c.lift) || 0));   /* the editor's own field: height above the floor */
+  p.shift = Math.max(-120, Math.min(120, Math.round(Number(c && c.shift) || 0)));   /* and how far it stands left (−) or right (+) of the middle */
+  p.x3 = V3.cleanX3(c && (c.x3 || c.pose3d));   /* the 3D extras (a poser file keeps them as pose3d) */
+  return clonePose(p);
+}
+function clonePose(p){ return {...p, joints:{...p.joints}, held:{...(p.held || {})}, accessories:[...(p.accessories || [])], x3:{...(p.x3 || {})}}; }
+function fresh(){
+  const c = starterCharacter();
+  const wave = clonePose(poseOf(c));
+  const p1 = clonePose(wave); Object.assign(p1.joints, {shoulderR:125, elbowR:40, wristR:10}); p1.mouth = 'grin'; p1.eyebrows = 'raised';
+  const p2 = clonePose(p1); Object.assign(p2.joints, {elbowR:85});
+  return {character:c, fps:24, length:48, loop:true, pingpong:false, keys:[
+    {frame:0, easeIn:'linear', easeOut:'cubic', pose:wave},
+    {frame:12, easeIn:'cubic', easeOut:'cubic', pose:p1},
+    {frame:24, easeIn:'cubic', easeOut:'cubic', pose:p2},
+    {frame:36, easeIn:'cubic', easeOut:'cubic', pose:clonePose(p1)},
+    {frame:48, easeIn:'cubic', easeOut:'linear', pose:clonePose(wave)}], tracks:[], off:[]};
+}
+/* validates a loaded or stored animation */
+function sanitize(a){
+  if(!a || typeof a !== 'object') return null;
+  if(a.schema === HC.SCHEMA || (a.joints && !a.keys)){   /* a plain character file */
+    const c = HC.normalize(a);
+    return {character:c, fps:24, length:48, loop:true, pingpong:false, keys:[{frame:0, easeIn:'linear', easeOut:'linear', pose:poseOf(c)}], tracks:[]};
+  }
+  const c = HC.normalize(a.character || starterCharacter());
+  const int = (v, lo, hi, d) => { v = Math.round(Number(v)); return v >= lo && v <= hi ? v : d; };
+  const ez = easeId;
+  const base = poseOf(c);
+  const keys = [];
+  for(const k of Array.isArray(a.keys) ? a.keys : []){
+    const f = int(k && k.frame, 0, 100000, null); if(f === null || keys.some(x => x.frame === f)) continue;
+    const p = poseOf({...c, ...(k.pose || {}), joints:{...(k.pose && k.pose.joints || {})}});
+    /* normalize may fold a head that faces against the torso; keep what the file says if it is valid */
+    if(k.pose && HC.HEADS.includes(k.pose.head)) p.head = k.pose.head;
+    keys.push({frame:f, easeIn:ez(k.easeIn), easeOut:ez(k.easeOut), pose:p});
+  }
+  keys.sort((x, y) => x.frame - y.frame);
+  if(!keys.length) keys.push({frame:0, easeIn:'linear', easeOut:'linear', pose:base});
+  const last = keys[keys.length - 1].frame;
+  /* own timelines: each value is checked by passing it through the engine */
+  const tracks = [];
+  for(const t of Array.isArray(a.tracks) ? a.tracks : []){
+    const k = t && t.param;
+    if(typeof k !== 'string' || tracks.some(x => x.param === k)) continue;
+    if(!(isJoint(k) || RANGE[k] || k === 'held.left' || k === 'held.right' || (FIELDS.includes(k) && k !== 'joints' && k !== 'held'))) continue;
+    const tk = [];
+    for(const x of Array.isArray(t.keys) ? t.keys : []){
+      const f = int(x && x.frame, 0, 100000, null); if(f === null || tk.some(y => y.frame === f)) continue;
+      const tmp = poseOf(c); setP(tmp, k, x.value);
+      let v = getP(poseOf(tmp), k);
+      if(k === 'head' && HC.HEADS.includes(x.value)) v = x.value;
+      if(k === 'lift') v = Math.max(0, Math.min(60, Number(x.value) || 0));
+      tk.push({frame:f, easeIn:ez(x.easeIn), easeOut:ez(x.easeOut), value:v});
+    }
+    if(tk.length){ tk.sort((x, y) => x.frame - y.frame); const nt = {param:k, keys:tk}; if(t.off === 'dope' || t.off === 'graph') nt.off = t.off; tracks.push(nt); }
+  }
+  const lastT = Math.max(last, ...tracks.map(t => t.keys[t.keys.length-1].frame));
+  const okParam = k => typeof k === 'string' && (isJoint(k) || RANGE[k] || k === 'held.left' || k === 'held.right' || (FIELDS.includes(k) && k !== 'joints' && k !== 'held'));
+  const off = Array.isArray(a.off) ? [...new Set(a.off.filter(okParam))] : [];
+  const length = Math.max(int(a.length, 1, 100000, 48), lastT, 1), mark = v => v === null || v === undefined || v === '' ? null : int(v, 0, length, null);
+  let loopIn = mark(a.loopIn), loopOut = mark(a.loopOut);
+  if(loopIn !== null && loopOut !== null && loopIn >= loopOut) loopOut = null;
+  return liftMain({character:c, fps:int(a.fps, 1, 60, 24), length, loop:a.loop !== false, pingpong:a.pingpong === true, loopIn, loopOut, keys, tracks, off});
+}
+/* Main is not shown any more: each setting that changes between its keyframes moves to a timeline of its own
+   (same frames and easings, so nothing moves), and Main keeps one keyframe with the resting values */
+function liftMain(a){
+  if(a.keys.length > 1){
+    for(const k of allParams(a.keys[0].pose)){
+      if(a.tracks.some(t => t.param === k)) continue;
+      const vals = a.keys.map(mk => getP(mk.pose, k));
+      if(vals.every(v => sameV(v, vals[0]))) continue;
+      const tk = [];
+      for(const mk of a.keys){
+        const v = getP(mk.pose, k);
+        if(!isNum(k) && tk.length && sameV(v, tk[tk.length-1].value)) continue;
+        tk.push({frame:mk.frame, easeIn:mk.easeIn, easeOut:mk.easeOut, value:cloneV(v)});
+      }
+      const t = {param:k, keys:tk}; if(a.off.includes(k)) t.off = 'graph';
+      a.tracks.push(t);
+    }
+  }
+  a.keys = [{frame:0, easeIn:'linear', easeOut:'linear', pose:a.keys[0].pose}];
+  return a;
+}
+
+/* ── interpolation ─────────────────────────────────────────────────────── */
+/* The easings (easings.net's set) and how one stretch between two keyframes is eased live in the engine
+   (HouseCharacter.EASES / HouseCharacter.ease), so every page that animates house characters moves the same way. */
+const EASES = HC.EASES;
+const EASE_IN = Object.fromEntries(EASES.map(e => [e[0], e[2]]));
+const easeId = HC.easeId, ease = HC.ease;
+const wrap = v => ((v + 180) % 360 + 360) % 360 - 180;
+/* parameter access: joints live in pose.joints, held items in pose.held */
+const isJoint = k => JOINT_IDS.includes(k);
+const isNum = k => isJoint(k) || !!RANGE[k];
+const cloneV = v => Array.isArray(v) ? [...v] : (v && typeof v === 'object') ? {...v} : v;
+function getP(p, k){ if(isJoint(k)) return p.joints[k]; if(k.startsWith('held.')) return (p.held || {})[k.slice(5)] ?? null; if(isX3(k)) return (p.x3 || {})[k.slice(3)] || 0; return p[k]; }
+function setP(p, k, v){ if(isJoint(k)) p.joints[k] = v; else if(k.startsWith('held.')) p.held = {...(p.held || {}), [k.slice(5)]: v}; else if(isX3(k)) p.x3 = {...(p.x3 || {}), [k.slice(3)]: v}; else p[k] = cloneV(v); }
+const trackOf = k => (S.tracks || []).find(t => t.param === k && !t.off);        /* the setting's timeline, if it is switched on */
+const anyTrackOf = k => (S.tracks || []).find(t => t.param === k);
+const liveTracks = () => (S.tracks || []).filter(t => !t.off);
+const isOff = k => (S.off || []).includes(k);
+let baseCache = null;   /* the character's own values, used for switched-off settings */
+const baseVal = k => { if(!baseCache || baseCache.c !== S.character) baseCache = {c:S.character, p:poseOf(S.character)}; return cloneV(getP(baseCache.p, k)); };
+function trackValue(t, f){
+  const K = t.keys;
+  if(f <= K[0].frame) return cloneV(K[0].value);
+  if(f >= K[K.length-1].frame) return cloneV(K[K.length-1].value);
+  let i = 0; while(K[i+1].frame <= f) i++;
+  const A = K[i], B = K[i+1];
+  if(f === A.frame || !isNum(t.param)) return cloneV(A.value);
+  const e = ease((f - A.frame) / (B.frame - A.frame), A.easeOut, B.easeIn);
+  return isJoint(t.param) ? wrap(A.value) + HC.jointDelta(t.param, A.value, B.value) * e : A.value + (B.value - A.value) * e;
+}
+function poseAt(f){
+  const p = mainPoseAt(f);
+  for(const k of S.off || []) setP(p, k, baseVal(k));
+  for(const t of liveTracks()) setP(p, t.param, trackValue(t, f));
+  return p;
+}
+function mainPoseAt(f){
+  const K = S.keys;
+  if(f <= K[0].frame) return clonePose(K[0].pose);
+  if(f >= K[K.length-1].frame) return clonePose(K[K.length-1].pose);
+  let i = 0; while(K[i+1].frame <= f) i++;
+  const A = K[i], B = K[i+1];
+  if(f === A.frame) return clonePose(A.pose);
+  const e = ease((f - A.frame) / (B.frame - A.frame), A.easeOut, B.easeIn);
+  const p = clonePose(A.pose);   /* face and head hold */
+  for(const j of JOINT_IDS) p.joints[j] = wrap(A.pose.joints[j]) + HC.jointDelta(j, A.pose.joints[j], B.pose.joints[j]) * e;
+  for(const [t] of TURNS) p[t] = A.pose[t] + (B.pose[t] - A.pose[t]) * e;
+  return p;
+}
+const keyIndexAt = f => S.keys.findIndex(k => k.frame === f);
+let lane = null;   /* null = the main timeline, otherwise a track's param */
+const laneKeys = () => { const t = lane && trackOf(lane); return t ? t.keys : []; };
+const allTrackKeys = () => liveTracks().flatMap(t => t.keys);
+const sameV = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function dataAt(f){ return {...poseAt(f), schema:HC.SCHEMA, name:S.character.name}; }
+const lookKey = p => JSON.stringify(LOOK_FIELDS.map(k => p[k]));
+
+/* ── undo / autosave ───────────────────────────────────────────────────── */
+const snap = () => JSON.stringify(S);
+/* one undo step per gesture: quick repeated edits of the same thing (a slider drag, a joint drag) merge */
+function pushUndo(tag){
+  const now = performance.now();
+  if(!tag || tag !== lastTag || now - lastPush > 600){ undo.push(snap()); if(undo.length > 200) undo.shift(); redo = []; }
+  lastPush = now; lastTag = tag || null;
+}
+function restore(json){ S = sanitize(JSON.parse(json)); frame = Math.min(frame, S.length); refreshAll(); }
+function doUndo(){ if(!undo.length) return; redo.push(snap()); restore(undo.pop()); lastTag = null; }
+function doRedo(){ if(!redo.length) return; undo.push(snap()); restore(redo.pop()); lastTag = null; }
+let saveTimer = 0;
+function autosave(){ clearTimeout(saveTimer); saveTimer = setTimeout(() => { try{ localStorage.setItem(STORE, snap()); }catch(e){} }, 300); }
+
+/* ── editing ───────────────────────────────────────────────────────────── */
+function clean(k, v){
+  if(isJoint(k)) return wrap(Math.round(v));
+  if(RANGE[k]) return Math.max(RANGE[k][0], Math.min(RANGE[k][1], Math.round(v)));
+  if(k === 'back' || k === 'flipped') return v === true || v === 'true';
+  return cloneV(v);
+}
+function ensureTrackKey(t){
+  let k = t.keys.find(x => x.frame === frame);
+  if(!k){
+    let v = trackValue(t, frame); if(isNum(t.param)) v = Math.round(v);
+    k = {frame, easeIn:'linear', easeOut:'linear', value:v};
+    t.keys.push(k); t.keys.sort((a, b) => a.frame - b.frame);
+  }
+  return k;
+}
+/* the one place a setting is written at the playhead */
+function switchOn(k){
+  if(!isOff(k)) return;
+  S.off = S.off.filter(x => x !== k);
+  for(const t of S.tracks) if(t.param === k && t.off === 'graph') delete t.off;
+  flash(`${plabel(k)} is switched back on.`);
+}
+/* a setting's own timeline: switched back on if it was off, or made from its resting value */
+function ownTrack(k){
+  let t = trackOf(k); if(t) return t;
+  t = anyTrackOf(k); if(t){ delete t.off; return t; }
+  const keys = [];
+  for(const mk of S.keys){
+    const v = getP(mk.pose, k);
+    if(!isNum(k) && keys.length && sameV(v, keys[keys.length-1].value)) continue;
+    keys.push({frame:mk.frame, easeIn:mk.easeIn, easeOut:mk.easeOut, value:cloneV(v)});
+  }
+  t = {param:k, keys}; S.tracks.push(t); return t;
+}
+function writeParam(k, v, force){
+  switchOn(k);
+  const c = clean(k, v);
+  /* writing the value it already has makes no timeline, unless asked to (pose presets key everything they involve) */
+  if(!force && !anyTrackOf(k)){ const cur = getP(poseAt(frame), k); if(sameV(c, isNum(k) ? Math.round(cur) : cur)) return; }
+  ensureTrackKey(ownTrack(k)).value = c; lane = k;
+}
+function setParam(k, v){ pushUndo('set:' + k); writeParam(k, v); changed(); }
+/* several settings in one step (an emotion sets brows, eyes and mouth) */
+function setPose(obj){ pushUndo(); for(const k in obj) writeParam(k, obj[k]); changed(); }
+
+/* look fields: on every keyframe, or only on the one at the playhead (made if needed).
+   path is a field name, 'held.left' / 'held.right', or 'acc:<id>' to switch an accessory on or off */
+let scope = 'this';
+function applyLook(t, path, v){
+  if(path.startsWith('acc:')){ const id = path.slice(4); t.accessories = (t.accessories || []).filter(a => a !== id); if(v) t.accessories.push(id); }
+  else if(path.startsWith('held.')){ t.held = {...(t.held || {}), [path.slice(5)]: v}; }
+  else t[path] = v;
+}
+const baseParam = path => path.startsWith('acc:') ? 'accessories' : path;
+function writeLook(path, v){
+  const k = baseParam(path);
+  switchOn(k);
+  if(!anyTrackOf(k)){
+    /* no timeline: "every keyframe" changes the resting value; "this keyframe" makes a timeline, if the value changes */
+    if(scope === 'all'){ for(const mk of S.keys) applyLook(mk.pose, path, v); applyLook(S.character, path, v); return; }
+    const tmp = poseAt(frame), before = cloneV(getP(tmp, k)); applyLook(tmp, path, v);
+    if(sameV(before, getP(tmp, k))) return;
+  }
+  const t = ownTrack(k);
+  const on = key => { const tmp = poseOf(S.character); setP(tmp, t.param, key.value); applyLook(tmp, path, v); key.value = cloneV(getP(tmp, t.param)); };
+  if(scope === 'all') t.keys.forEach(on); else on(ensureTrackKey(t));
+  lane = t.param;
+}
+function setLook(path, v){
+  pushUndo('look:' + path + ':' + scope);
+  if(path === 'name'){ S.character.name = String(v).slice(0, 40); autosave(); drawStage(); return; }
+  writeLook(path, v); changed();
+}
+function setLooks(obj){ pushUndo(); for(const k in obj) writeLook(k, obj[k]); changed(); }   /* an outfit: several fields at once */
+$('scope').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return; scope = b.dataset.v;
+  for(const x of $('scope').children) x.setAttribute('aria-pressed', String(x === b));
+});
+function addKey(){
+  const t = lane && trackOf(lane);
+  if(!t){ flash('Pick a timeline first, or change a setting to give it one.'); return; }
+  pushUndo(); ensureTrackKey(t); changed();
+}
+function deleteKey(){
+  const K = laneKeys(), i = K.findIndex(k => k.frame === frame); if(i < 0) return;
+  if(K.length === 1){ flash('A timeline needs at least one keyframe.'); return; }
+  pushUndo(); K.splice(i, 1); changed();
+}
+function setEase(which, v){
+  const k = laneKeys().find(k => k.frame === frame); if(!k) return;
+  pushUndo(); k[which] = v; changed();
+}
+/* every setting a whole pose can carry, as parameters */
+const allParams = p => [...JOINT_IDS.filter(j => p.joints && j in p.joints), ...Object.keys(p).filter(k => k !== 'joints' && k !== 'held' && k !== 'x3'),
+  ...(p.held ? Object.keys(p.held).map(h => 'held.' + h) : []), ...Object.keys(p.x3 || {}).map(k => 'x3.' + k)];
+/* force: key every setting the pose involves, even where it already has that value, so each one gets a
+   timeline (and, in the graph view, a place on the graph) */
+function applyWholePose(p, force){
+  pushUndo();
+  const ks = allParams(p);
+  for(const k of ks) writeParam(k, getP(p, k), force);
+  if(force && view === 'graph'){ for(const k of ks) addSeries(k, false); syncGraphBar(); }
+  changed();
+}
+function mirrorPose(){   /* the engine's mirror: joints, turns, head, and whatever is held or worn on one side */
+  const d = dataAt(frame), m = poseOf(HC.mirror(HC.normalize(d))); m.lift = d.lift; m.shift = d.shift; m.x3 = V3.mirrorX3(d.x3);
+  pushUndo(); for(const k of allParams(m)) if(!isX3(k)) writeParam(k, getP(m, k));
+  for(const [k] of X3P) if(getP(d, k) || getP(m, k)) writeParam(k, getP(m, k));   /* the 3D extras swap sides too */
+  changed();
+}
+
+/* ── own timelines ─────────────────────────────────────────────────────── */
+function paramList(){   /* [param, label] for everything that can have a timeline of its own */
+  const out = [...TURNS.map(([k]) => [k, LABEL[k]]), ...X3P.map(([k, l]) => [k, l]), ...FACING.map(([k, l]) => [k, l]),
+    ...JOINT_IDS.map(j => [j, LABEL[j]]), ...STEPS.map(([k, l]) => [k, l])];
+  for(const r of ROWS) if(r.k && r.k !== 'name') out.push([r.k, r.full]);
+  out.push(['accessories', 'Accessories']);
+  return out;
+}
+const plabel = k => (paramList().find(x => x[0] === k) || [k, k])[1];
+function splitTrack(k){
+  if(trackOf(k)){ lane = k; changed(); return; }
+  const old = anyTrackOf(k);
+  if(old){ pushUndo(); delete old.off; switchOn(k); lane = k; changed(); flash(`${plabel(k)}'s timeline is back, with its keyframes.`); return; }
+  pushUndo();
+  const keys = [];
+  for(const mk of S.keys){   /* start from the main keyframes, so nothing moves */
+    const v = getP(mk.pose, k);
+    if(!isNum(k) && keys.length && JSON.stringify(v) === JSON.stringify(keys[keys.length-1].value)) continue;
+    keys.push({frame:mk.frame, easeIn:mk.easeIn, easeOut:mk.easeOut, value:cloneV(v)});
+  }
+  S.tracks.push({param:k, keys}); lane = k; changed();
+  flash(`${plabel(k)} has its own timeline now.`);
+}
+function dropTrack(k){   /* switched off, not deleted: its keyframes are kept but not used or saved */
+  const t = trackOf(k); if(!t) return; pushUndo();
+  t.off = 'dope'; if(lane === k) lane = null; changed();
+  flash(`${plabel(k)}'s timeline is switched off. Pick it again in “＋ Add timeline…” to bring it back.`);
+}
+/* clearing a setting deletes all its keyframes: its own timeline goes (even a switched-off one), and on Main
+   every keyframe takes the character's own value, so the setting no longer changes anywhere */
+function clearParam(k){
+  pause(); pushUndo();
+  S.tracks = S.tracks.filter(t => t.param !== k);
+  S.off = (S.off || []).filter(x => x !== k);
+  const v = baseVal(k);
+  for(const mk of S.keys) setP(mk.pose, k, cloneV(v));
+  if(lane === k) lane = null;
+  gRange = null; closeEz();
+  syncGraphBar(); syncTransport(); changed();
+  flash(`${plabel(k)} is cleared: it stays ${isNum(k) ? Math.round(v) : vlabel(k, v)} for the whole animation. Undo brings its keyframes back.`);
+}
+/* taking a setting off the graph switches off all its keyframes: its own timeline and its values on Main */
+function switchOff(k){
+  pushUndo();
+  if(!isOff(k)) S.off = [...(S.off || []), k];
+  const t = trackOf(k); if(t) t.off = 'graph';
+  if(lane === k) lane = null;
+  changed();
+  flash(`${plabel(k)} is switched off: its keyframes are kept but not used or saved. Add it to the graph again to switch it back on.`);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.tk'); if(!b) return;
+  e.preventDefault(); pause();
+  if(isOff(b.dataset.param)){ pushUndo(); switchOn(b.dataset.param); if(view === 'graph') addSeries(b.dataset.param, true); syncGraphBar(); changed(); return; }
+  /* ⧉ follows the timeline view: a timeline of its own in the dope sheet, a series in the graph */
+  if(view === 'graph'){
+    const k = b.dataset.param, had = seriesOf(k) && seriesOf(k).on;
+    addSeries(k, true); activate(k); closeEz();
+    syncGraphBar(); syncPanel(); syncTracksUI(); drawTimeline(); drawKeybar();
+    if(!had) flash(`${plabel(k)} is on the graph now.`);
+  } else splitTrack(b.dataset.param);
+});
+$('trackSel').addEventListener('change', () => { const k = $('trackSel').value; if(k){ pause(); splitTrack(k); } $('trackSel').value = ''; });
+function syncTracksUI(){
+  const sel = $('trackSel'), cur = sel.value;
+  const offT = (S.tracks || []).filter(t => t.off);
+  sel.innerHTML = '<option value="">＋ Add timeline…</option>'
+    + (offT.length ? '<optgroup label="Switched off (keyframes kept)">' + offT.map(t => `<option value="${t.param}">↺ ${esc(plabel(t.param))}</option>`).join('') + '</optgroup>' : '')
+    + '<optgroup label="New timeline">' + paramList().filter(([k]) => !anyTrackOf(k)).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('') + '</optgroup>';
+  sel.value = '';
+  const graph = typeof view !== 'undefined' && view === 'graph';
+  for(const b of document.querySelectorAll('.tk')){
+    const k = b.dataset.param, x = graph && seriesOf(k);
+    const tracked = !graph && !!trackOf(k), graphed = !!(x && x.on), off = isOff(k);
+    b.parentNode.classList.toggle('tracked', tracked);
+    b.parentNode.classList.toggle('poff', off);
+    b.parentNode.classList.toggle('graphed', graphed);
+    if(graphed || tracked) b.parentNode.style.setProperty('--c', gColor(colorOf(k))); else b.parentNode.style.removeProperty('--c');
+    b.title = off ? 'Switched off: its keyframes are kept but not used. Press to switch it back on.'
+      : graph ? (graphed ? 'On the graph (select it)' : 'Add to the graph')
+              : (tracked ? 'Has its own timeline (select it)' : 'Move to a timeline of its own');
+    b.textContent = off ? '↺' : '⧉';
+  }
+}
+/* the dope sheet always has a timeline selected while there are any */
+function fixLane(){ if(view === 'dope' && !(lane && trackOf(lane))){ const T = liveTracks(); lane = T.length ? T[0].param : null; } }
+function changed(){ fixLane(); syncSelUI(); autosave(); drawStage(); drawTimeline(); drawKeybar(); syncPanel(); syncTracksUI(); }
+
+/* ── stage ─────────────────────────────────────────────────────────────── */
+const fig = $('figure'), hsv = $('handles'), stage = $('stage');
+function drawStage(){
+  const d = dataAt(frame);
+  fig.innerHTML = lifted(HC.render(d, {ground:true}), d);
+  applyCam();
+  $('caption').textContent = HC.describe(d);
+  if(view3d) view3d.set(d, {x3:d.x3, lift:d.lift, shift:d.shift});
+  const k = (lane ? laneKeys() : allTrackKeys()).some(x => x.frame === frame);
+  $('badge').textContent = k ? '◆ Keyframe' : 'In-between';
+  $('badge').className = 'ke-badge' + (k ? ' key' : '');
+  if(!playing) drawHandles(d);
+  if(!playing || ON.play) drawOnion();
+}
+/* ── onion skin ──────────────────────────────────────────────────────────
+   Ghosts of the frames before and after this one, behind the character. The nearest
+   frame has the slider's opacity; each one farther away fades in equal steps:
+   with 3 frames at 60 %, they are 60 %, 40 % and 20 %. Hidden while playing, unless "While playing" is ticked. */
+const ONION_DEF = {pre:{on:false, n:3, op:40, col:'#e11d48'}, post:{on:false, n:3, op:40, col:'#10b981'}};   /* the grammar palette's complement and subject colours */
+let ON = {...JSON.parse(JSON.stringify(ONION_DEF)), play:false};
+try{ const o = JSON.parse(localStorage.getItem('house-keyframes-onion') || 'null');
+  if(o) ON.play = o.play === true;
+  if(o) for(const w of ['pre','post']) if(o[w]) ON[w] = {on:!!o[w].on, n:Math.max(1, Math.min(12, +o[w].n || 3)), op:Math.max(5, Math.min(90, +o[w].op || 40)), col:/^#[0-9a-f]{6}$/i.test(o[w].col) ? o[w].col : ONION_DEF[w].col}; }catch(e){}
+function drawOnion(){
+  const box = $('onion'); if(!box || !S) return;
+  let h = '';
+  /* farthest first, so nearer ghosts sit on top of farther ones */
+  for(const w of ['pre','post']){
+    const o = ON[w]; if(!o.on) continue;
+    for(let k = o.n; k >= 1; k--){
+      const f = frame + (w === 'pre' ? -k : k); if(f < 0 || f > S.length) continue;
+      const d = dataAt(f), op = o.op / 100 * (o.n - k + 1) / o.n;
+      h += `<div style="position:absolute;inset:0;opacity:${op.toFixed(3)};filter:url(#onionTint_${w})">${lifted(HC.render(d), d)}</div>`;
+    }
+  }
+  box.innerHTML = h;
+  applyCam();
+}
+function syncOnionUI(){
+  $('bOnion').setAttribute('aria-pressed', String(ON.pre.on || ON.post.on));
+  $('on_play').checked = ON.play; stage.classList.toggle('onion-play', ON.play);
+  for(const w of ['pre','post']){
+    const o = ON[w];
+    $(`on_${w}_on`).checked = o.on; $(`on_${w}_n`).value = o.n; $(`on_${w}_op`).value = o.op;
+    $(`on_${w}_pct`).textContent = o.op + '%'; $(`on_${w}_col`).value = o.col;
+    $(`on_${w}`).classList.toggle('off', !o.on);
+    $(`onionFlood_${w}`).setAttribute('flood-color', o.col);
+  }
+}
+$('onionBar').addEventListener('input', e => {
+  if(e.target.id === 'on_play'){ ON.play = e.target.checked; try{ localStorage.setItem('house-keyframes-onion', JSON.stringify(ON)); }catch(_){} syncOnionUI(); drawOnion(); return; }
+  const m = e.target.id.match(/^on_(pre|post)_(on|n|op|col)$/); if(!m) return;
+  const o = ON[m[1]], v = e.target;
+  if(m[2] === 'on') o.on = v.checked; else if(m[2] === 'n') o.n = +v.value; else if(m[2] === 'op') o.op = +v.value; else o.col = v.value;
+  try{ localStorage.setItem('house-keyframes-onion', JSON.stringify(ON)); }catch(_){}
+  syncOnionUI(); drawOnion();
+});
+syncOnionUI();
+$('bOnion').addEventListener('click', e => {
+  e.stopPropagation();
+  const open = $('onionBar').hidden; $('onionBar').hidden = !open; $('bOnion').setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('pointerdown', e => {
+  if(!$('onionBar').hidden && !e.composedPath().some(n => n === $('onionBar') || n === $('bOnion'))){ $('onionBar').hidden = true; $('bOnion').setAttribute('aria-expanded', 'false'); }
+});
+/* lift: the engine stands the figure on the floor, so raise its main group and leave a shadow behind */
+function lifted(svg, d){
+  const px = (d.lift || 0) * PX_PER_CM, sx = (d.shift || 0) * PX_PER_CM; if(!px && !sx) return svg;
+  const k = 1 / (1 + px / 160);
+  /* no shadow on the floor when the character is up on a chair or a bed */
+  const shadow = px && d.prop !== 'chair' && d.prop !== 'bed' ? `<ellipse cx="${(300 + sx).toFixed(1)}" cy="550" rx="${(70 * k).toFixed(1)}" ry="${(9 * k).toFixed(1)}" fill="currentColor" fill-opacity="${(0.35 * k).toFixed(2)}"/>` : '';
+  return svg.replace(/<g transform="translate\(([-\d.]+) ([-\d.]+)\)"/, (m, x, y) => shadow + `<g transform="translate(${(+x + sx).toFixed(2)} ${(+y - px).toFixed(2)})"`);
+}
+let piv = {};
+function drawHandles(d){
+  d = d || dataAt(frame);
+  piv = HC.pivots(d);
+  const up = (d.lift || 0) * PX_PER_CM, sx = (d.shift || 0) * PX_PER_CM;
+  if(up || sx) for(const k in piv) piv[k] = {...piv[k], x:piv[k].x + sx, y:piv[k].y - up};
+  let s = '';
+  for(const j of JOINT_IDS){
+    const p = piv[j]; if(!p) continue;
+    const on = selJoint === j ? ' on' : '';
+    let shape;
+    /* pelvis and torso turn about the same point: bottom half and top half of one dot */
+    const R = 8 / cam.z;   /* dots keep their size on screen at any zoom */
+    if(j === 'torso') shape = `<path d="M${p.x-R},${p.y}A${R},${R} 0 0 1 ${p.x+R},${p.y}Z"/>`;
+    else if(j === 'pelvis') shape = `<path d="M${p.x+R},${p.y}A${R},${R} 0 0 1 ${p.x-R},${p.y}Z"/>`;
+    else shape = `<circle cx="${p.x}" cy="${p.y}" r="${((j === 'root' ? 9 : 7) / cam.z).toFixed(2)}"/>`;
+    s += `<g class="h${on}" data-j="${j}"><title>${LABEL[j]}</title>${shape}</g>`;
+  }
+  if(selJoint && piv[selJoint]) s += `<circle class="ring" cx="${piv[selJoint].x}" cy="${piv[selJoint].y}" r="${(34 / cam.z).toFixed(1)}"/>`;
+  hsv.innerHTML = s;
+  applyCam();
+}
+function svgPoint(e){
+  const m = hsv.getScreenCTM(); if(!m) return {x:0, y:0};
+  const pt = hsv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const r = pt.matrixTransform(m.inverse()); return {x:r.x, y:r.y};
+}
+let drag = null;
+stage.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.h'); if(!g || playing) return;
+  e.preventDefault();
+  selJoint = g.dataset.j; drawHandles(); syncPanel();
+  if(view === 'graph' && gParam !== selJoint){ addSeries(selJoint, true); activate(selJoint); syncGraphBar(); syncTracksUI(); drawTimeline(); drawKeybar(); }
+  drag = {j:selJoint, last:null};
+  try{ stage.setPointerCapture(e.pointerId); }catch(_){}
+});
+stage.addEventListener('pointermove', e => {
+  if(!drag) return;
+  const p = piv[drag.j]; if(!p) return;
+  const q = svgPoint(e), dx = q.x - p.x, dy = q.y - p.y;
+  if(Math.hypot(dx, dy) < 14 / cam.z){ drag.last = null; return; }   /* too close to the pivot to read an angle */
+  const a = Math.atan2(dy, dx) * 180 / Math.PI;
+  if(drag.last !== null){
+    let da = wrap(a - drag.last); if(p.mirror) da = -da;
+    if(Math.abs(da) >= 0.5){
+      const cur = Math.round(poseAt(frame).joints[drag.j]);
+      setParam(drag.j, cur + da); drag.last = a;
+    }
+  } else drag.last = a;
+});
+const endDrag = () => { drag = null; };
+stage.addEventListener('pointerup', endDrag);
+stage.addEventListener('pointercancel', endDrag);
+stage.addEventListener('lostpointercapture', endDrag);
+window.addEventListener('blur', endDrag);
+
+/* ── zoom and pan ────────────────────────────────────────────────────────
+   As in the House Builder: a camera { z, ox, oy } over the stage's own 600 × 590 frame. Only the
+   viewBox of the stage's pictures changes, so hit testing (through getScreenCTM) keeps working.
+     mouse wheel / trackpad pinch            zoom at the pointer
+     trackpad two-finger scroll              pan
+     drag the background, right- or middle-drag, Space + drag   pan
+     two fingers on a touch screen           pinch to zoom, move together to pan
+     − 100% + buttons, and the + − 0 keys */
+const BASE_VB = [0, 0, 600, 590], ZMIN = 0.4, ZMAX = 8;
+const cam = {z:1, ox:0, oy:0};
+function camVB(){
+  const w = BASE_VB[2] / cam.z, h = BASE_VB[3] / cam.z, cx = BASE_VB[0] + BASE_VB[2] / 2 + cam.ox, cy = BASE_VB[1] + BASE_VB[3] / 2 + cam.oy;
+  return [cx - w / 2, cy - h / 2, w, h].map(n => n.toFixed(2)).join(' ');
+}
+function applyCam(){
+  const vb = camVB();
+  for(const svg of stage.querySelectorAll('#figure > svg, #onion svg, #handles')) svg.setAttribute('viewBox', vb);
+  stage.querySelector('.zoom-reset').textContent = Math.round(cam.z * 100) + '%';
+}
+function zoomAt(f, p){   /* f > 1 zooms in, keeping p (stage units) where it is on screen */
+  const z1 = Math.max(ZMIN, Math.min(ZMAX, cam.z * f)), k = cam.z / z1;
+  const cx = BASE_VB[0] + BASE_VB[2] / 2 + cam.ox, cy = BASE_VB[1] + BASE_VB[3] / 2 + cam.oy;
+  const [px, py] = p ? [p.x, p.y] : [cx, cy];
+  cam.ox = px - (px - cx) * k - (BASE_VB[0] + BASE_VB[2] / 2);
+  cam.oy = py - (py - cy) * k - (BASE_VB[1] + BASE_VB[3] / 2);
+  cam.z = z1; camChanged();
+}
+function panPx(dx, dy){   /* move the picture by (dx, dy) screen pixels */
+  const m = hsv.getScreenCTM(); if(!m) return;
+  cam.ox -= dx / m.a; cam.oy -= dy / m.d; camChanged();
+}
+function resetCam(){ cam.z = 1; cam.ox = 0; cam.oy = 0; camChanged(); }
+function camChanged(){ if(playing) applyCam(); else drawHandles(); }   /* handles are redrawn so they keep their size on screen */
+stage.querySelector('.zoom-tools').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.dataset.zoom === 'in') zoomAt(1.25); else if(b.dataset.zoom === 'out') zoomAt(0.8); else resetCam();
+});
+let spaceDown = false, spaceUsed = false;
+{
+  const touches = new Map(); let pan = null, pinch = null;
+  const onUI = e => e.target.closest('.zoom-tools, .ctransport, .onion-pop');
+  stage.addEventListener('contextmenu', e => e.preventDefault());
+  stage.addEventListener('wheel', e => {
+    if(onUI(e)) return;
+    e.preventDefault();
+    const lineMode = e.deltaMode === 1, mouseLike = lineMode || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+    if(e.ctrlKey || e.metaKey || mouseLike){ const dy = lineMode ? e.deltaY * 33 : e.deltaY; zoomAt(Math.exp(-dy * 0.0015), svgPoint(e)); }
+    else panPx(-e.deltaX, -e.deltaY);
+  }, {passive:false});
+  /* capture phase, so a camera gesture is taken before the joint handlers see it */
+  stage.addEventListener('pointerdown', e => {
+    if(onUI(e)) return;
+    if(e.pointerType === 'touch'){
+      touches.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if(touches.size === 2){
+        drag = null;   /* the first finger had started turning a joint: drop it */
+        const [a, b] = [...touches.values()];
+        pinch = {d:Math.hypot(a.x - b.x, a.y - b.y), mx:(a.x + b.x) / 2, my:(a.y + b.y) / 2};
+        try{ stage.setPointerCapture(e.pointerId); }catch(_){}
+      }
+      if(touches.size >= 2){ e.stopImmediatePropagation(); e.preventDefault(); return; }
+    }
+    const onJoint = e.target.closest('#handles .h') && !playing;
+    const camButton = e.pointerType === 'mouse' && (e.button === 1 || e.button === 2 || (e.button === 0 && spaceDown));
+    if(camButton || (!onJoint && e.button === 0 && touches.size < 2)){
+      if(spaceDown) spaceUsed = true;
+      e.stopImmediatePropagation(); e.preventDefault();
+      pan = {id:e.pointerId, x:e.clientX, y:e.clientY}; stage.classList.add('panning');
+      try{ stage.setPointerCapture(e.pointerId); }catch(_){}
+    }
+  }, true);
+  stage.addEventListener('pointermove', e => {
+    if(pan && e.pointerId === pan.id){ e.stopImmediatePropagation(); panPx(e.clientX - pan.x, e.clientY - pan.y); pan.x = e.clientX; pan.y = e.clientY; return; }
+    if(touches.has(e.pointerId)){
+      touches.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if(pinch && touches.size >= 2){
+        e.stopImmediatePropagation();
+        const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if(pinch.d > 0) zoomAt(d / pinch.d, svgPoint({clientX:pinch.mx, clientY:pinch.my}));
+        panPx(mx - pinch.mx, my - pinch.my);
+        pinch = {d, mx, my};
+      }
+    }
+  }, true);
+  const end = e => {
+    if(pan && e.pointerId === pan.id){ pan = null; stage.classList.remove('panning'); }
+    if(touches.has(e.pointerId)){ touches.delete(e.pointerId); if(touches.size < 2) pinch = null; }
+  };
+  stage.addEventListener('pointerup', end, true);
+  stage.addEventListener('pointercancel', end, true);
+  stage.addEventListener('lostpointercapture', end, true);
+  window.addEventListener('blur', () => { pan = null; pinch = null; touches.clear(); stage.classList.remove('panning'); spaceDown = false; });
+}
+
+/* ── compact transport: the same buttons, emoji only, in one line on the stage ── */
+let compact = false;
+try{ compact = localStorage.getItem('house-keyframes-compact') === '1'; }catch(e){}
+function setCompact(on){
+  compact = on;
+  /* FPS and frames live in the transport row, or beside the view switch when that row is hidden */
+  const home = on ? $('tlbar') : document.querySelector('.ke-transport');
+  for(const id of ['lblFps', 'lblLen']) home.appendChild($(id));
+  $('ctransport').hidden = !on;
+  document.querySelector('.ke-transport').classList.toggle('compact', on);
+  $('bCompact').setAttribute('aria-pressed', String(on));
+  $('bCompact').querySelector('.tb-lb').textContent = on ? 'Full' : 'Compact';
+  $('bCompact').title = on ? 'Back to the full controls, with words under the buttons' : 'Compact controls: small buttons on the stage, in one line, so the stage gets more room';
+  try{ localStorage.setItem('house-keyframes-compact', on ? '1' : '0'); }catch(e){}
+}
+$('bCompact').onclick = () => setCompact(!compact);
+$('ctransport').addEventListener('click', e => { const b = e.target.closest('.ct-btn'); if(b) $(b.dataset.for).click(); });
+/* ── timeline ──────────────────────────────────────────────────────────── */
+const tl = $('tl'), PAD = 16, RULER = 26, KEYY = 54, LANE = 30;
+let TW = 600, TH = 78, GUT = PAD;   /* GUT: room on the left for lane names, when there are tracks */
+let RP = 16;   /* right margin: wider in the graph when slanted labels need room past the last frame */
+/* time zoom: tz = [first, last] frame shown (fractions allowed), null = the whole animation. Only time zooms;
+   the graph keeps fitting its values. Ctrl + wheel zooms at the pointer, Shift + wheel or a sideways scroll pans. */
+let tz = null;
+const MINSPAN = 4;
+function vw(){
+  if(!tz) return [0, S.length];
+  const span = Math.min(S.length, Math.max(MINSPAN, tz[1] - tz[0])), a = Math.max(0, Math.min(S.length - span, tz[0]));
+  return [a, a + span];
+}
+const fx = f => { const [a, b] = vw(); return GUT + (f - a) / (b - a) * (TW - GUT - RP); };
+const xf = x => { const [a, b] = vw(); return Math.max(Math.ceil(a), Math.min(Math.floor(b), Math.round(a + (x - GUT) / (TW - GUT - RP) * (b - a)))); };
+const inView = f => { const [a, b] = vw(); return f >= a - 1e-6 && f <= b + 1e-6; };
+function zoomTime(k, at){
+  const [a, b] = vw(), c = at === undefined ? (a + b) / 2 : at, span = Math.max(MINSPAN, Math.min(S.length, (b - a) / k));
+  const na = c - (c - a) * span / (b - a);
+  tz = span >= S.length - 1e-6 ? null : [na, na + span]; if(tz) tz = vw();
+  closeEz(); drawTimeline(); syncTimeUI();
+}
+function panTime(df){ if(!tz) return; tz = [tz[0] + df, tz[1] + df]; tz = vw(); closeEz(); drawTimeline(); }
+function follow(f){   /* keep the playhead in view: a frame off screen brings it to the middle */
+  if(!tz || inView(f)) return;
+  const [a, b] = vw(), sp = b - a; tz = [f - sp / 2, f + sp / 2]; tz = vw();
+}
+/* the frame ruler, from the first to the last frame in view */
+function rulerSVG(){
+  const [a, b] = vw(), px = (TW - GUT - RP) / (b - a), steps = [1,2,4,5,6,10,12,24,48,60,120,240,480,600,1200];
+  const lab = steps.find(t => t * px >= 46) || 1200, minor = steps.find(t => t * px >= 6) || lab;
+  let s = '';
+  for(let f = Math.ceil(a / minor) * minor; f <= b + 1e-6; f += minor){
+    const big = f % lab === 0, x = fx(f);
+    s += `<line class="tick${big ? ' big' : ''}" x1="${x}" x2="${x}" y1="${big ? 12 : 17}" y2="${RULER}"/>` + (big ? `<text class="lbl" x="${x}" y="9" text-anchor="middle">${f}</text>` : '');
+  }
+  if(b >= S.length && S.length % lab) s += `<text class="lbl" x="${fx(S.length)}" y="9" text-anchor="end">${S.length}</text><line class="tick big" x1="${fx(S.length)}" x2="${fx(S.length)}" y1="12" y2="${RULER}"/>`;
+  return s;
+}
+/* what is drawn along time is cut off at the edges of the view */
+const clipDef = (x, w, h, id) => `<defs><clipPath id="${id || 'tlclip'}"><rect x="${x}" y="0" width="${w}" height="${h}"/></clipPath></defs>`;
+/* loop range: dimmed outside, then a dashed line and a draggable bracket at each marker */
+function playRange(){
+  const lo = S.loopIn ?? 0, hi = Math.min(S.length, S.loopOut ?? S.length);
+  return lo < hi ? [lo, hi] : [0, S.length];
+}
+function loopSVG(H){
+  if(S.loopIn === null && S.loopOut === null) return '';
+  const [a, b] = vw(), [lo, hi] = playRange(), x0 = fx(a), x1 = fx(b);
+  let s = '';
+  if(lo > a) s += `<rect class="loopdim" x="${x0}" y="${RULER}" width="${Math.min(fx(lo), x1) - x0}" height="${H - RULER}"/>`;
+  if(hi < b) s += `<rect class="loopdim" x="${Math.max(fx(hi), x0)}" y="${RULER}" width="${x1 - Math.max(fx(hi), x0)}" height="${H - RULER}"/>`;
+  for(const [m, f, d] of [['in', S.loopIn, 1], ['out', S.loopOut, -1]]){
+    if(f === null || f > S.length || !inView(f)) continue;
+    const x = fx(f);
+    s += `<line class="loopln" x1="${x}" x2="${x}" y1="${RULER}" y2="${H - 2}"/>`
+      + `<g class="lmk" data-m="${m}"><title>Loop ${m}: frame ${f}. Drag to move it; ${m === 'in' ? 'I' : 'O'} puts it at the playhead.</title>`
+      + `<rect x="${x - (d > 0 ? 4 : 10)}" y="9" width="14" height="${H - 11}" fill="transparent" stroke="none"/>`
+      + `<path d="M${x + d * 7},11H${x}V${RULER + 1}H${x + d * 7}"/></g>`;
+  }
+  return s;
+}
+const laneY = i => KEYY + LANE * i;
+const short = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+function laneDiamonds(K, y, laneId, numeric, main){
+  let s = '';
+  K.forEach((k, i) => {
+    const x = fx(k.frame), cur = k.frame === frame && lane === laneId ? ' cur' : '', on = sel.has(k);
+    const inK = i === 0 ? null : k.easeIn, outK = i === K.length - 1 ? null : k.easeOut;
+    const tip = main ? `Keyframe ${k.frame}` : `${k.frame}: ${typeof k.value === 'object' ? JSON.stringify(k.value) : k.value}`;
+    s += `<g class="dia${cur}${on ? ' sel' : ''}${laneId ? ' tr' : ''}"${laneId ? ` style="--c:${gColor(colorOf(laneId))}"` : ''} data-lane="${laneId || ''}" data-i="${i}"><title>${esc(tip)}</title>`
+      + `<rect x="${x-9}" y="${y-11}" width="18" height="22" fill="transparent" stroke="none"/>`
+      + (on ? `<circle class="selring" cx="${x}" cy="${y}" r="11.5"/>` : '')
+      + (numeric
+        ? `<path${inK ? '' : ' class="na"'} d="${diamondPath(x, y, 8, 'in', inK || 'linear')}"/>`
+          + `<path${outK ? '' : ' class="na"'} d="${diamondPath(x, y, 8, 'out', outK || 'linear')}"/>`
+        : `<rect class="sq" x="${x-6}" y="${y-6}" width="12" height="12" rx="1.5"/>`)   /* square: holds, no easing */
+      + (main && i > 0 && lookKey(k.pose) !== lookKey(K[i-1].pose) ? `<circle class="lk" cx="${x}" cy="${y-15}" r="2.6"><title>The look changes here</title></circle>` : '')
+      + `</g>`;
+  });
+  return s;
+}
+/* a diamond: left half shows the ease into the key, right half the ease out of it (pointed = linear, round = cubic) */
+function diamondPath(x, y, r, side, kind){
+  const s = side === 'in' ? -1 : 1;
+  /* left open, so the outline has no seam down the middle */
+  if(kind !== 'linear') return `M${x},${y-r}A${r},${r} 0 0 ${s > 0 ? 1 : 0} ${x},${y+r}`;
+  return `M${x},${y-r}L${x + s*r},${y}L${x},${y+r}`;
+}
+function drawTimeline(){
+  if(view === 'graph') return drawGraph();
+  TW = Math.max(240, tl.clientWidth || 600);
+  const T = liveTracks();
+  GUT = T.length ? 118 : PAD;
+  const H = TH = 78 + LANE * Math.max(0, T.length - 1);
+  tl.style.height = H + 'px'; tl.setAttribute('viewBox', `0 0 ${TW} ${H}`);
+  RP = PAD;
+  const lanes = T.map(t => ({id:t.param, name:plabel(t.param), K:t.keys}));
+  let s = clipDef(GUT - 11, TW - GUT - PAD + 22, H), cl = '';
+  if(!T.length) s += `<text class="gname" x="${TW / 2}" y="${KEYY + 4}" text-anchor="middle">Nothing moves yet: change a setting on the stage or in the panel, or pick one in “＋ Add timeline…”.</text>`;
+  lanes.forEach((L, i) => {
+    const y = laneY(i), act = lane === L.id ? ' act' : '', tr = ' tr', cs = ` style="--c:${gColor(colorOf(L.id))}"`;
+    s += `<rect class="lane${act}${tr}"${cs} data-li="${i}" x="${GUT}" y="${y-12}" width="${TW - GUT - PAD}" height="24" rx="5"/>`;
+    if(L.K.length > 1) cl += `<rect class="span${tr}"${cs} x="${fx(L.K[0].frame)}" y="${y-12}" width="${fx(L.K[L.K.length-1].frame) - fx(L.K[0].frame)}" height="24" pointer-events="none"/>`;
+    s += `<text class="tlab${act}${tr}"${cs} x="8" y="${y+4}"><title>${esc(L.name)}</title>${esc(short(L.name, 13))}</text>`
+        + `<text class="tbtn clr" data-act="clear" data-param="${L.id}" x="${GUT-34}" y="${y+5}"><title>Clear: delete all of its keyframes, so it keeps the character’s own value for the whole animation (Undo brings them back)</title>🗑️</text>`
+        + `<text class="tbtn" data-act="drop" data-param="${L.id}" x="${GUT-15}" y="${y+5}"><title>Switch this timeline off (its keyframes are kept, but not used or saved)</title>✕</text>`;
+  });
+  s += rulerSVG();
+  lanes.forEach((L, i) => { cl += laneDiamonds(L.K, laneY(i), L.id, isNum(L.id), false); });
+  s += `<g clip-path="url(#tlclip)">${cl}</g>` + loopSVG(H);
+  const x = fx(frame);
+  s += bandSVG();
+  if(inView(frame)) s += `<line class="ph" x1="${x}" x2="${x}" y1="14" y2="${H-2}"/><path class="phk" d="M${x-6},12H${x+6}V20L${x},26L${x-6},20Z"/>`;
+  tl.innerHTML = s;
+  $('readout').textContent = `Frame ${frame} / ${S.length} · ${(frame / S.fps).toFixed(2)} s`;
+}
+let tdrag = null;
+function tlX(e){ const r = tl.getBoundingClientRect(); return (e.clientX - r.left) / r.width * TW; }
+function tlY(e){ const r = tl.getBoundingClientRect(); return (e.clientY - r.top) / r.height * TH; }
+tl.addEventListener('pointerdown', e => {
+  const mk = e.target.closest('.lmk');
+  if(mk){ e.preventDefault(); pause(); closeEz(); mdrag = {m:mk.dataset.m, pushed:false}; try{ tl.setPointerCapture(e.pointerId); }catch(_){} return; }
+  if(e.button === 1){   /* middle-drag pans along time */
+    e.preventDefault(); if(tz){ tpan = {x:e.clientX}; try{ tl.setPointerCapture(e.pointerId); }catch(_){} } return; }
+  if(view === 'graph') return gDown(e);
+  e.preventDefault();
+  const btn = e.target.closest('.tbtn');
+  if(btn){ pause(); btn.dataset.act === 'clear' ? clearParam(btn.dataset.param) : dropTrack(btn.dataset.param); return; }
+  const g = e.target.closest('.dia');
+  if(g){
+    const t = trackOf(g.dataset.lane), k = t && t.keys[+g.dataset.i]; if(!k) return;
+    if(e.shiftKey || selMode){ toggleSel(k, selMode ? null : curKey()); return; }
+    lane = g.dataset.lane;
+    if(sel.has(k) && sel.size > 1){ startGroupDrag(k); goto(k.frame); }
+    else { if(sel.size){ sel = new Set(); syncSelUI(); } const K = laneKeys(); tdrag = {key:k, K, from:k.frame, moved:false, undoPushed:false}; goto(k.frame); }
+  } else {
+    const y = tlY(e);
+    if(y > RULER && (selMode || e.shiftKey)){ startBand(e); try{ tl.setPointerCapture(e.pointerId); }catch(_){} return; }
+    if(y > RULER && !selMode && !e.shiftKey && sel.size){ sel = new Set(); syncSelUI(); drawKeybar(); }   /* a click in the lanes clears it; the ruler keeps it */
+    if(y > RULER){ const LT = liveTracks(); if(LT.length) lane = LT[Math.max(0, Math.min(LT.length - 1, Math.round((y - KEYY) / LANE)))].param; }
+    tdrag = {scrub:true}; pause(); goto(xf(tlX(e)));
+  }
+  try{ tl.setPointerCapture(e.pointerId); }catch(_){}
+});
+tl.addEventListener('pointermove', e => {
+  if(band){ moveBand(e); return; }
+  if(grp){ groupMove(xf(tlX(e))); return; }
+  if(mdrag){ dragMarker(xf(tlX(e))); return; }
+  if(tpan){ const r = tl.getBoundingClientRect(), [a, b] = vw(); panTime(-(e.clientX - tpan.x) / r.width * TW / (TW - GUT - RP) * (b - a)); tpan.x = e.clientX; return; }
+  if(view === 'graph') return gMove(e);
+  if(!tdrag) return;
+  const f = xf(tlX(e));
+  if(tdrag.scrub){ if(f !== frame) goto(f); return; }
+  if(f === tdrag.key.frame || tdrag.K.some(k => k !== tdrag.key && k.frame === f)) return;   /* one keyframe per frame */
+  if(!tdrag.undoPushed){ pushUndo(); tdrag.undoPushed = true; }
+  pause(); tdrag.key.frame = f; tdrag.moved = true;
+  tdrag.K.sort((a, b) => a.frame - b.frame);
+  frame = f; changed();
+});
+const endT = () => { if(band) endBand(); tdrag = null; gdrag = null; mdrag = null; tpan = null; grp = null; };
+let mdrag = null, tpan = null;
+/* moving a marker keeps the in before the out */
+function dragMarker(f){
+  const m = mdrag.m;
+  if(m === 'in' && S.loopOut !== null) f = Math.min(f, S.loopOut - 1);
+  if(m === 'out' && S.loopIn !== null) f = Math.max(f, S.loopIn + 1);
+  f = Math.max(0, Math.min(S.length, f));
+  const key = m === 'in' ? 'loopIn' : 'loopOut'; if(S[key] === f) return;
+  if(!mdrag.pushed){ pushUndo(); mdrag.pushed = true; }
+  S[key] = f; autosave(); drawTimeline(); syncTimeUI();
+}
+/* I / O and the buttons: a marker at the playhead, or off if it is already there */
+function setMarker(m){
+  const key = m === 'in' ? 'loopIn' : 'loopOut', other = m === 'in' ? 'loopOut' : 'loopIn';
+  pushUndo();
+  if(S[key] === frame){ S[key] = null; flash(`Loop ${m} removed.`); }
+  else {
+    S[key] = frame;
+    const bad = S[other] !== null && (m === 'in' ? S[other] <= frame : S[other] >= frame);
+    if(bad) S[other] = null;
+    flash(`Loop ${m} on frame ${frame}.${bad ? ` The loop ${m === 'in' ? 'out' : 'in'} marker was on the wrong side, so it was removed.` : ''}`);
+  }
+  autosave(); drawTimeline(); syncTimeUI();
+}
+function clearMarkers(){
+  if(S.loopIn === null && S.loopOut === null) return;
+  pushUndo(); S.loopIn = S.loopOut = null; autosave(); drawTimeline(); syncTimeUI(); flash('Loop markers removed: the whole animation plays.');
+}
+function syncTimeUI(){
+  if(!S) return;
+  $('tzFit').disabled = !tz; $('tzOut').disabled = !tz;
+  const [a, b] = vw(); $('tzIn').disabled = b - a <= MINSPAN + 1e-6;
+  $('bIn').setAttribute('aria-pressed', String(S.loopIn !== null)); $('bOut').setAttribute('aria-pressed', String(S.loopOut !== null));
+  $('bIn').textContent = S.loopIn !== null ? `⟦ ${S.loopIn}` : '⟦ In'; $('bOut').textContent = S.loopOut !== null ? `${S.loopOut} ⟧` : 'Out ⟧';
+  $('bLoopClr').disabled = S.loopIn === null && S.loopOut === null;
+}
+$('tzIn').onclick = () => zoomTime(2, inView(frame) ? frame : undefined);
+$('tzOut').onclick = () => zoomTime(0.5, inView(frame) ? frame : undefined);
+$('tzFit').onclick = () => { tz = null; drawTimeline(); syncTimeUI(); };
+$('bIn').onclick = () => setMarker('in');
+$('bOut').onclick = () => setMarker('out');
+$('bLoopClr').onclick = clearMarkers;
+tl.addEventListener('wheel', e => {
+  const [a, b] = vw(), w = TW - GUT - RP;
+  if(e.ctrlKey || e.metaKey){   /* Ctrl + wheel, or a trackpad pinch: zoom in time at the pointer */
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY, at = a + (tlX(e) - GUT) / w * (b - a);
+    zoomTime(Math.exp(-dy * 0.002), Math.max(a, Math.min(b, at))); return;
+  }
+  const dx = e.shiftKey ? (e.deltaX || e.deltaY) : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0);
+  if(dx && tz){ e.preventDefault(); panTime((e.deltaMode === 1 ? dx * 33 : dx) / w * (b - a)); }
+}, {passive:false});
+/* ── area selection: with ☑ Select on, or holding Shift, drag across empty timeline to select every
+   keyframe inside the box, across timelines (dope sheet) or curves and label rows (graph).
+   Shift adds to the selection; without it the box replaces it. A click without dragging moves the playhead. */
+let band = null;
+function startBand(e){ pause(); closeEz(); const x = tlX(e), y = tlY(e); band = {x0:x, y0:y, x1:x, y1:y, add:e.shiftKey, moved:false}; }
+function moveBand(e){
+  band.x1 = tlX(e); band.y1 = tlY(e);
+  if(Math.hypot(band.x1 - band.x0, band.y1 - band.y0) > 4) band.moved = true;
+  drawTimeline();
+}
+function bandSVG(){
+  if(!band || !band.moved) return '';
+  return `<rect class="band" x="${Math.min(band.x0, band.x1)}" y="${Math.min(band.y0, band.y1)}" width="${Math.abs(band.x1 - band.x0)}" height="${Math.abs(band.y1 - band.y0)}"/>`;
+}
+function endBand(){
+  const b = band; band = null;
+  if(!b.moved){ goto(xf(b.x0)); return; }
+  const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+  const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1, hit = [];
+  const keyOf = (param, i) => { const t = trackOf(param); return t ? t.keys[i] : null; };
+  for(const g of tl.querySelectorAll('.dia')){ const r = g.querySelector('rect'); if(inside(+r.getAttribute('x') + 9, +r.getAttribute('y') + 11)) hit.push(keyOf(g.dataset.lane, +g.dataset.i)); }
+  for(const c of tl.querySelectorAll('.gkey')) if(inside(+c.getAttribute('cx'), +c.getAttribute('cy'))) hit.push(keyOf(c.dataset.p, +c.dataset.ki));
+  for(const g of tl.querySelectorAll('.gstep')){ const r = g.querySelector('rect'); if(inside(+r.getAttribute('x') + 8, +r.getAttribute('y') + 8)) hit.push(keyOf(g.dataset.p, +g.dataset.ki)); }
+  if(!b.add) sel = new Set();
+  const n = sel.size; for(const k of hit) if(k) sel.add(k);
+  selChanged();
+  const added = sel.size - n;
+  flash(added ? `${added} keyframe${added === 1 ? '' : 's'} selected${b.add ? ', added to the selection' : ''}.` : 'No keyframes with a timeline in that area.');
+}
+tl.addEventListener('pointerup', endT);
+tl.addEventListener('pointercancel', endT);
+tl.addEventListener('lostpointercapture', endT);
+window.addEventListener('blur', endT);
+if(window.ResizeObserver) new ResizeObserver(() => drawTimeline()).observe($('tlWrap'));
+else window.addEventListener('resize', drawTimeline);
+
+/* ── graph editor: several settings over time, sharing one graph ──────
+   Numbers are curves with their easings on one shared value scale. Other settings (held items,
+   clothes, face…) are flat lines below it, one row each, with a diamond and a slanted label
+   wherever the value changes. Colours follow the grammar (part-of-speech) palette. */
+let view = 'dope', gdrag = null, gRange = null, gParam = 'shoulderR';
+const GTOP = 34, GNUM = 190, GROW = 74, GBOT = 18;
+const POS_COLS = ['wh','aux','verb','part','subject','object','complement','noun','adj','adverb','prep','det','conj','time','neg'];
+const gColor = i => `var(--pos-${POS_COLS[i % POS_COLS.length]})`;
+let gSeries = [{p:'shoulderR', c:0, on:true}];   /* what the graph shows, in legend order */
+try{ const g = JSON.parse(localStorage.getItem('house-keyframes-graph') || 'null'); if(Array.isArray(g) && g.length) gSeries = g.filter(x => x && typeof x.p === 'string'); }catch(e){}
+/* one colour per setting, shared by the graph and the dope sheet, so a setting looks the same in both.
+   A new setting takes the first colour nobody on screen is using. */
+let COLS = {};
+try{ COLS = JSON.parse(localStorage.getItem('house-keyframes-colours') || '{}') || {}; }catch(e){}
+for(const x of gSeries) if(!(x.p in COLS)) COLS[x.p] = x.c;
+function colorOf(p){
+  if(!(p in COLS)){
+    const used = new Set([...gSeries.map(x => COLS[x.p]), ...(S && S.tracks || []).map(t => COLS[t.param])].filter(v => v !== undefined));
+    let c = 0; while(used.has(c)) c++;
+    COLS[p] = c; try{ localStorage.setItem('house-keyframes-colours', JSON.stringify(COLS)); }catch(e){}
+  }
+  return COLS[p];
+}
+for(const x of gSeries) x.c = colorOf(x.p);
+const saveSeries = () => { try{ localStorage.setItem('house-keyframes-graph', JSON.stringify(gSeries)); }catch(e){} };
+const seriesOf = p => gSeries.find(x => x.p === p);
+function addSeries(p, active){
+  let x = seriesOf(p);
+  if(!x){ x = {p, c:colorOf(p), on:true}; gSeries.push(x); }
+  x.on = true; if(active) gParam = p; gRange = null; saveSeries();
+}
+/* the keyframes a setting is drawn from: its own timeline, or Main */
+const gKeysP = p => { const t = trackOf(p); return t ? t.keys : S.keys; };
+const gRawP = (p, k) => trackOf(p) ? k.value : getP(k.pose, p);
+/* values made continuous, the way the joint actually turns (HouseCharacter.jointDelta): a shoulder going
+   170 → −170 is plotted as 170 → 190 (over the top), an elbow going 150 → −150 as 150 → −150 (through straight) */
+function gValuesP(p){
+  const K = gKeysP(p), u = [];
+  K.forEach((k, i) => { const r = gRawP(p, k); u.push(i && isJoint(p) ? u[i-1] + HC.jointDelta(p, gRawP(p, K[i-1]), r) : r); });
+  return u;
+}
+function gValueAtP(p, f){
+  const K = gKeysP(p), u = gValuesP(p);
+  if(f <= K[0].frame) return u[0]; if(f >= K[K.length-1].frame) return u[u.length-1];
+  let i = 0; while(K[i+1].frame <= f) i++;
+  return u[i] + (u[i+1] - u[i]) * ease((f - K[i].frame) / (K[i+1].frame - K[i].frame), K[i].easeOut, K[i+1].easeIn);
+}
+/* a setting's value in words, for the slanted labels */
+function vlabel(p, v){
+  const sameV = (a, b) => String(a) === String(b);
+  if(p === 'accessories') return v && v.length ? v.map(a => (HC.ACCESSORIES[a] || {label:a}).label).join(', ') : 'None';
+  const list = [...FACING, ...STEPS].find(x => x[0] === p);
+  if(list){ const o = list[2].find(x => sameV(x[0], v)); return o ? o[1] : String(v); }
+  const r = ROWS.find(x => x.k === p);
+  if(r){
+    if(r.t === 'item') return v && HC.ITEMS[v] ? HC.ITEMS[v].label : 'Empty hand';
+    if(r.t === 'col') return v ? HC.colourName(v) : 'Default';
+    if(r.t === 'chk') return v ? 'Yes' : 'No';
+    if(v === null || v === undefined || v === '') return r.none || 'None';
+    if(r.o){ const o = r.o.find(x => sameV(x[0], v)); if(o) return o[1]; }
+  }
+  return v === null || v === undefined ? 'None' : String(v);
+}
+/* the keyframes where a held setting actually changes (on Main every keyframe carries every setting) */
+function gStepsP(p){
+  const K = gKeysP(p), out = [];
+  K.forEach((k, i) => { const v = gRawP(p, k); if(!out.length || JSON.stringify(v) !== JSON.stringify(out[out.length-1].v)) out.push({i, k, v}); });
+  return out;
+}
+function syncGraphBar(){
+  $('tlbar').classList.toggle('graph', view === 'graph');
+  for(const b of $('viewSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === view));
+  if(!S) return;
+  const all = paramList();
+  $('gLegend').innerHTML = gSeries.map(x => {
+    const nm = plabel(x.p);
+    return `<span class="gchip${x.p === gParam ? ' act' : ''}${x.on ? '' : ' off'}" data-p="${esc(x.p)}" style="--c:${gColor(x.c)}">`
+      + `<button type="button" class="gname-b" title="${esc(nm)}${isNum(x.p) ? ' — click to edit this curve' : ''}"><i></i>${esc(short(nm, 34))}</button>`
+      + `<button type="button" class="geye" aria-pressed="${x.on}" title="${x.on ? 'Hide' : 'Show'}">${x.on ? '👁' : '◌'}</button>`
+      + `<button type="button" class="gclr" title="Clear: delete all of its keyframes, so it keeps the character’s own value for the whole animation (Undo brings them back)">🗑️</button>`
+      + `<button type="button" class="gx" title="Take off the graph and switch its keyframes off (they are kept, not deleted; 👁 only hides it)">✕</button></span>`;
+  }).join('');
+  $('gAdd').innerHTML = `<option value="">＋ Add to the graph…</option>`
+    + `<optgroup label="Numbers (curves)">` + all.filter(([k]) => isNum(k) && !seriesOf(k)).map(([k, l]) => `<option value="${esc(k)}">${isOff(k) ? '↺ ' : ''}${esc(l)}${isOff(k) ? ' (switched off)' : ''}</option>`).join('') + '</optgroup>'
+    + `<optgroup label="Other settings (labels)">` + all.filter(([k]) => !isNum(k) && !seriesOf(k)).map(([k, l]) => `<option value="${esc(k)}">${isOff(k) ? '↺ ' : ''}${esc(l)}${isOff(k) ? ' (switched off)' : ''}</option>`).join('') + '</optgroup>';
+}
+function activate(p){
+  gParam = p; lane = trackOf(p) ? p : null;
+  if(isJoint(p)){ selJoint = p; if(!playing) drawHandles(); }
+}
+function setView(v){
+  view = v; closeEz();
+  if(v === 'graph'){
+    if(selJoint) addSeries(selJoint, true); else if(lane) addSeries(lane, true);
+    if(!seriesOf(gParam)) gParam = (gSeries.find(x => x.on) || gSeries[0] || {}).p || gParam;
+    lane = trackOf(gParam) ? gParam : null;
+  }
+  syncGraphBar(); syncTracksUI(); drawTimeline(); drawKeybar();
+}
+$('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if(b) setView(b.dataset.v); });
+$('gAdd').addEventListener('change', () => {
+  const p = $('gAdd').value; if(!p) return;
+  const wasOff = isOff(p);
+  if(wasOff){ pushUndo(); switchOn(p); }
+  addSeries(p, true); activate(p); closeEz();
+  if(wasOff){ syncGraphBar(); changed(); return; }   /* the character moves again, and the autosave keeps it */
+  syncPanel(); syncGraphBar(); syncTracksUI(); drawTimeline(); drawKeybar();
+});
+$('gLegend').addEventListener('click', e => {
+  const chip = e.target.closest('.gchip'); if(!chip) return;
+  const x = seriesOf(chip.dataset.p); if(!x) return;
+  closeEz();
+  if(e.target.closest('.geye')) x.on = !x.on;
+  else if(e.target.closest('.gclr')){ clearParam(x.p); return; }
+  else if(e.target.closest('.gx')){ gSeries = gSeries.filter(y => y !== x); if(gParam === x.p && gSeries[0]) activate(gSeries[0].p); switchOff(x.p); }
+  else { x.on = true; activate(x.p); }
+  gRange = null; saveSeries(); syncPanel(); syncGraphBar(); syncTracksUI(); drawTimeline(); drawKeybar();
+});
+const niceStep = span => { const r = span / 5, p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
+let gy = null;   /* value → y on the shared scale, kept for the pointer handlers */
+const pathOf = pts => pts.map((q, j) => (j ? 'L' : 'M') + fx(q[0]).toFixed(1) + ',' + gy(q[1]).toFixed(1)).join('');
+function drawGraph(){
+  TW = Math.max(240, tl.clientWidth || 600); GUT = 70;
+  const vis = gSeries.filter(x => x.on), NV = vis.filter(x => isNum(x.p)), SV = vis.filter(x => !isNum(x.p));
+  RP = SV.length ? 96 : PAD;
+  const numH = NV.length ? GNUM : 0, H = TH = GTOP + numH + SV.length * GROW + (NV.length ? GBOT : 0) + (vis.length ? 0 : 60);
+  tl.style.height = H + 'px'; tl.setAttribute('viewBox', `0 0 ${TW} ${H}`);
+  const x0 = GUT, x1 = TW - RP, yTop = GTOP, yBot = GTOP + numH;
+  /* cl: curves and points, cut off at the edges of the view; rows: the label rows, whose slanted labels may run into the right margin */
+  let s = clipDef(x0, x1 - x0, H) + clipDef(x0, TW - x0, H, 'tlclipw') + rulerSVG(), cl = '', rows = '';
+  if(!vis.length) s += `<text class="gname" x="${(x0 + x1) / 2}" y="${GTOP + 30}" text-anchor="middle">Nothing shown. Add a setting with “＋ Add to the graph”, or press 👁 in the legend.</text>`;
+
+  /* ── numbers: curves on one shared scale ── */
+  if(NV.length){
+    const series = NV.map(x => {
+      const K = gKeysP(x.p), u = gValuesP(x.p), pts = [];
+      for(let i = 0; i < K.length - 1; i++){   /* sampled finely, so Back, Elastic and Bounce show their real shape */
+        const A = K[i], B = K[i+1], n = Math.max(12, Math.round((fx(B.frame) - fx(A.frame)) / 2));
+        for(let j = 0; j <= n; j++){ const t = j / n; pts.push([A.frame + (B.frame - A.frame) * t, u[i] + (u[i+1] - u[i]) * ease(t, A.easeOut, B.easeIn), i]); }
+      }
+      return {x, K, u, pts};
+    });
+    if(!gdrag || !gRange){   /* the scale stays put while a point is dragged */
+      const vals = series.flatMap(q => [...q.u, ...q.pts.map(t => t[1])]);
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      const minSpan = NV.some(x => isJoint(x.p)) ? 30 : 10; if(hi - lo < minSpan){ const m = (hi + lo) / 2; lo = m - minSpan/2; hi = m + minSpan/2; }
+      const pad = (hi - lo) * 0.12; gRange = [lo - pad, hi + pad];
+    }
+    const [lo, hi] = gRange;
+    gy = v => yBot - (v - lo) / (hi - lo) * (yBot - yTop);
+    gy.inv = y => lo + (yBot - y) / (yBot - yTop) * (hi - lo);
+    s += `<rect class="gbg" x="${x0}" y="${yTop}" width="${x1 - x0}" height="${yBot - yTop}" rx="5"/>`;
+    const st = niceStep(hi - lo);
+    for(let v = Math.ceil(lo / st) * st; v <= hi; v += st){ const y = gy(v).toFixed(1);
+      s += `<line class="grid${Math.abs(v) < 1e-9 ? ' zero' : ''}" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/><text class="glbl" x="${x0 - 5}" y="${(+y + 3).toFixed(1)}" text-anchor="end">${+v.toFixed(2)}</text>`; }
+    /* the active curve is drawn last, on top */
+    series.sort((a, b) => (a.x.p === gParam) - (b.x.p === gParam));
+    for(const {x, K, u, pts} of series){
+      const act = x.p === gParam, col = gColor(x.c);
+      let s = '';   /* this series, clipped */
+      s += `<g class="gser${act ? ' act' : ''}" style="--c:${col}">`
+        + `<path class="gflat" d="M${x0},${gy(u[0]).toFixed(1)}H${fx(K[0].frame)}M${fx(K[K.length-1].frame)},${gy(u[u.length-1]).toFixed(1)}H${x1}"/>`
+        + (pts.length ? `<path class="gcurve" d="${pathOf(pts)}"/>` : '');
+      for(let i = 0; i < K.length - 1; i++){   /* each stretch: a wide invisible stroke to click, and a highlight */
+        const d = pathOf(pts.filter(q => q[2] === i)), on = ezFor && ezFor.p === x.p && ezFor.i === i ? ' on' : '';
+        s += `<path class="gseg" data-p="${esc(x.p)}" data-seg="${i}" d="${d}"><title>${esc(plabel(x.p))}: click to choose the easing</title></path><path class="gsegc${on}" d="${d}"/>`;
+        const w = fx(K[i+1].frame) - fx(K[i].frame);
+        if(act && w > 90){ const nm = e => EASES.find(y => y[0] === easeId(e))[1];
+          s += `<text class="gname" x="${((fx(K[i].frame) + fx(K[i+1].frame)) / 2).toFixed(1)}" y="${yBot + 12}" text-anchor="middle">${nm(K[i].easeOut)} → ${nm(K[i+1].easeIn)}</text>`; }
+      }
+      K.forEach((k, i) => { if(sel.has(k)) s += `<circle class="selring" cx="${fx(k.frame).toFixed(1)}" cy="${gy(u[i]).toFixed(1)}" r="9"/>`;
+        s += `<circle class="gkey${act && k.frame === frame ? ' cur' : ''}${sel.has(k) ? ' sel' : ''}" data-p="${esc(x.p)}" data-ki="${i}" cx="${fx(k.frame).toFixed(1)}" cy="${gy(u[i]).toFixed(1)}" r="${act ? 5.5 : 4.2}"><title>${esc(plabel(x.p))} · frame ${k.frame}: ${Math.round(gRawP(x.p, k))}</title></circle>`; });
+      cl += s + '</g>';
+    }
+  }
+
+  /* ── other settings: one flat row each, a diamond and a slanted label where the value changes ── */
+  SV.forEach((x, r) => {
+    const base = yBot + (NV.length ? GBOT : 0) + r * GROW + GROW - 14, col = gColor(x.c), act = x.p === gParam;
+    const nm = plabel(x.p).split(' · ').pop();
+    s += `<g class="grow${act ? ' act' : ''}" style="--c:${col}"><text class="growname" x="${x0 - 6}" y="${base + 4}" text-anchor="end"><title>${esc(plabel(x.p))}</title>${esc(short(nm, 11))}</text></g>`;
+    rows += `<g class="grow${act ? ' act' : ''}" style="--c:${col}">`
+      + `<line class="gline" x1="${x0}" x2="${x1}" y1="${base}" y2="${base}"/>`
+      + `<line class="gline" x1="${x1}" x2="${TW - PAD}" y1="${base}" y2="${base}" stroke-dasharray="3 3"/>`;
+    for(const st of gStepsP(x.p)){
+      const X = fx(st.k.frame), cur = act && st.k.frame === frame ? ' cur' : '', t = vlabel(x.p, st.v);
+      rows += `<g class="gstep${cur}${sel.has(st.k) ? ' sel' : ''}" data-p="${esc(x.p)}" data-ki="${st.i}"><title>${esc(plabel(x.p))} · frame ${st.k.frame}: ${esc(t)}</title>`
+        + `<rect x="${X - 8}" y="${base - 8}" width="16" height="16" fill="transparent" stroke="none"/>`
+        + `<path d="M${X},${base - 6}L${X + 6},${base}L${X},${base + 6}L${X - 6},${base}Z"/>`
+        + (sel.has(st.k) ? `<circle class="selring" cx="${X}" cy="${base}" r="9.5"/>` : '')
+        + `<text class="gsl" x="${X + 5}" y="${base - 9}" transform="rotate(-45 ${X + 5} ${base - 9})">${esc(short(t, 20))}</text></g>`;
+    }
+    rows += '</g>';
+  });
+  s += `<g clip-path="url(#tlclip)">${cl}</g><g clip-path="url(#tlclipw)">${rows}</g>` + loopSVG(H);
+
+  const x = fx(frame);
+  s += bandSVG();
+  if(inView(frame)) s += `<line class="ph" x1="${x}" x2="${x}" y1="14" y2="${H - 2}"/><path class="phk" d="M${x-6},12H${x+6}V20L${x},26L${x-6},20Z"/>`;
+  /* the selected setting's value at the playhead, written beside it: a number for a curve, the label for any other setting */
+  const selS = seriesOf(gParam);
+  if(selS && selS.on && inView(frame)){
+    const txt = isNum(gParam) ? String(Math.round(gValueAtP(gParam, frame))) : short(vlabel(gParam, getP(poseAt(frame), gParam)), 26);
+    const left = x > x1 - (isNum(gParam) ? 50 : 150);
+    s += `<text class="gread" x="${x + (left ? -6 : 6)}" y="${yTop + 11}" text-anchor="${left ? 'end' : 'start'}">${esc(txt)}</text>`;
+  }
+  tl.innerHTML = s;
+  $('readout').textContent = `Frame ${frame} / ${S.length} · ${(frame / S.fps).toFixed(2)} s`;
+}
+function gDown(e){
+  e.preventDefault();
+  const key = e.target.closest('.gkey, .gstep'), seg = e.target.closest('.gseg');
+  if(key){
+    closeEz(); pause();
+    const p = key.dataset.p, K = gKeysP(p), i = +key.dataset.ki, k = K[i], own = !!trackOf(p);
+    if(e.shiftKey || selMode){
+      if(own) toggleSel(k, selMode ? null : curKey()); else flash(`${plabel(p)} has no timeline yet: change it on a frame to give it keyframes you can select.`);
+      return;
+    }
+    activate(p); syncGraphBar(); syncPanel();
+    if(own && sel.has(k) && sel.size > 1){ startGroupDrag(k); goto(k.frame); try{ tl.setPointerCapture(e.pointerId); }catch(_){} return; }
+    if(sel.size){ sel = new Set(); syncSelUI(); }
+    gdrag = {p, key:k, K, y0:tlY(e), v0:isNum(p) ? gValuesP(p)[i] : null, pushed:false, stepped:!isNum(p)};
+    goto(k.frame);
+  } else if(seg){
+    pause(); activate(seg.dataset.p); syncGraphBar(); openEz(seg.dataset.p, +seg.dataset.seg, e);
+    return;
+  } else if((selMode || e.shiftKey) && tlY(e) > RULER){
+    startBand(e);
+  } else {
+    /* two quick presses in the same place add a point (the graph redraws in between, so dblclick never arrives) */
+    const now = performance.now(), last = gLastDown;
+    gLastDown = {t:now, x:e.clientX, y:e.clientY};
+    if(last && now - last.t < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8){ gLastDown = null; addGraphPoint(xf(tlX(e))); return; }
+    closeEz(); tdrag = {scrub:true}; pause(); goto(xf(tlX(e)));
+  }
+  try{ tl.setPointerCapture(e.pointerId); }catch(_){}
+}
+let gLastDown = null;
+function addGraphPoint(f){   /* a point on the active curve at that frame, keeping its value, so nothing jumps */
+  if(!isNum(gParam) || !seriesOf(gParam) || !seriesOf(gParam).on){ goto(f); return; }
+  pause(); frame = f;
+  const v = gValueAtP(gParam, f);
+  pushUndo(); writeParam(gParam, isJoint(gParam) ? wrap(v) : v); lane = trackOf(gParam) ? gParam : null; changed();
+}
+function gMove(e){
+  if(tdrag && tdrag.scrub){ const f = xf(tlX(e)); if(f !== frame) goto(f); return; }
+  if(!gdrag) return;
+  const d = gdrag, f = xf(tlX(e));
+  const frameFree = f !== d.key.frame && !d.K.some(k => k !== d.key && k.frame === f);   /* one keyframe per frame */
+  if(d.stepped && !frameFree) return;
+  if(!d.pushed){ pushUndo(); d.pushed = true; }
+  if(!d.stepped){   /* value: written back as the stored setting (angles wrapped, others kept in range) */
+    const val = clean(d.p, gy.inv(gy(d.v0) + (tlY(e) - d.y0)));
+    if(trackOf(d.p)) d.key.value = val; else setP(d.key.pose, d.p, val);
+  }
+  if(frameFree){ d.key.frame = f; d.K.sort((a, b) => a.frame - b.frame); frame = f; }
+  changed();
+}
+/* easing picker for one stretch: keyframes i and i+1 of setting p */
+let ezFor = null;
+const ezpop = $('ezpop');
+function openEz(p, i, e){
+  const K = gKeysP(p); if(!K[i+1]) return;
+  ezFor = {p, i};
+  const col = (which, k, form, head) => `<div class="col" data-which="${which}"><div class="hd">${head}</div><div class="grid">`
+    + EASES.map(([id, l]) => `<button type="button" data-v="${id}" aria-pressed="${easeId(k[which]) === id}" title="${l}">${easeIcon(id, form)}${l}</button>`).join('') + '</div></div>';
+  ezpop.innerHTML = `<div class="ezhd">${esc(plabel(p))}</div>` + col('easeOut', K[i], 'in', `Leaving ◆ ${K[i].frame}`) + col('easeIn', K[i+1], 'out', `Arriving at ◆ ${K[i+1].frame}`);
+  ezpop.classList.add('open');
+  const w = ezpop.offsetWidth, h = ezpop.offsetHeight;
+  ezpop.style.left = Math.max(8, Math.min(innerWidth - w - 8, e.clientX - w / 2)) + 'px';
+  ezpop.style.top = (e.clientY + 14 + h > innerHeight ? Math.max(8, e.clientY - h - 14) : e.clientY + 14) + 'px';
+  drawTimeline();
+}
+function closeEz(){ if(ezFor === null && !ezpop.classList.contains('open')) return; ezFor = null; ezpop.classList.remove('open'); if(view === 'graph') drawTimeline(); }
+ezpop.addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b || !ezFor) return;
+  const which = b.closest('.col').dataset.which, K = gKeysP(ezFor.p), k = which === 'easeOut' ? K[ezFor.i] : K[ezFor.i + 1];
+  pushUndo(); k[which] = b.dataset.v;
+  for(const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b));
+  changed();
+});
+/* outside clicks close it; composedPath, because the graph redraws (and detaches the clicked shape) before this runs */
+document.addEventListener('pointerdown', e => { const path = e.composedPath(); if(ezFor !== null && !path.includes(ezpop) && !path.includes(tl)) closeEz(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape') closeEz(); });
+/* ── keyframe bar: add / delete, easing in and out ─────────────────────── */
+/* a small picture of one easing, for the graph's easing picker: In form (slow start) or Out form */
+function easeIcon(id, form){
+  let d = ''; for(let i = 0; i <= 32; i++){ const x = i/32, e = form === 'in' ? ease(x, id, 'linear') : ease(x, 'linear', id);
+    d += (i ? 'L' : 'M') + (2 + x*36).toFixed(1) + ',' + (22 - e*16).toFixed(1); }
+  return `<svg viewBox="0 0 40 28"><path d="${d}"/></svg>`;
+}
+function easeSelect(which, val, state){   /* state: '' (editable), 'none' (no easing on this side), 'hold' */
+  const opts = state === 'hold' ? '<option>Hold</option>' : state === 'none' ? '<option>—</option>'
+    : EASES.map(([id, label]) => `<option value="${id}"${id === val ? ' selected' : ''}>${label}</option>`).join('');
+  return `<select class="ezsel" data-ease="${which}"${state ? ' disabled' : ''} aria-label="${which === 'easeIn' ? 'Ease in' : 'Ease out'}">${opts}</select>`;
+}
+/* ── selecting several keyframes ─────────────────────────────────────────────
+   Shift + click (or any click while ☑ Select is on) adds a keyframe to the selection or takes it out.
+   Dragging a selected keyframe moves the whole selection in time; the bar under the timeline sets the
+   easing of all of them at once, or deletes them. Esc clears the selection, Ctrl + A selects every keyframe.
+   Only keyframes on timelines can be selected; the selection is not saved. */
+function selItems(){   /* [{t, k}]: the selected keyframes that are still on a timeline that is on */
+  const out = [];
+  for(const t of liveTracks()) for(const k of t.keys) if(sel.has(k)) out.push({t, k});
+  return out;
+}
+function curKey(){   /* the keyframe at the playhead on the timeline being worked on */
+  const t = trackOf(view === 'graph' ? gParam : lane);
+  return t ? t.keys.find(k => k.frame === frame) || null : null;
+}
+function syncSelUI(){
+  sel = new Set(selItems().map(x => x.k));   /* forget keyframes deleted, undone or switched off */
+  $('bSel').setAttribute('aria-pressed', String(selMode));
+  $('bSelClr').disabled = !sel.size; $('bSelClr').textContent = sel.size ? `✕ ${sel.size}` : '✕';
+}
+function selChanged(){ syncSelUI(); drawTimeline(); drawKeybar(); }
+function toggleSel(k, cur){
+  if(!sel.size && cur && cur !== k) sel.add(cur);   /* the first Shift + click keeps the keyframe you were on */
+  if(sel.has(k)) sel.delete(k); else sel.add(k);
+  selChanged();
+}
+function clearSel(){ if(!sel.size) return; sel = new Set(); selChanged(); }
+function selectAll(){
+  sel = new Set(liveTracks().flatMap(t => t.keys)); selChanged();
+  flash(sel.size ? `${sel.size} keyframes selected.` : 'There are no keyframes to select.');
+}
+function startGroupDrag(k){
+  pause(); closeEz();
+  grp = {anchor:k, f0:k.frame, df:0, pushed:false, items:selItems().map(x => ({...x, from:x.k.frame}))};
+}
+function groupMove(f){   /* the whole selection moves by the same number of frames, if every keyframe has room */
+  const df = f - grp.f0; if(df === grp.df) return;
+  const ok = grp.items.every(({t, from}) => { const nf = from + df; return nf >= 0 && nf <= S.length && !t.keys.some(o => !sel.has(o) && o.frame === nf); });
+  if(!ok) return;
+  if(!grp.pushed){ pushUndo(); grp.pushed = true; }
+  for(const it of grp.items) it.k.frame = it.from + df;
+  for(const t of new Set(grp.items.map(x => x.t))) t.keys.sort((a, b) => a.frame - b.frame);
+  grp.df = df; frame = grp.anchor.frame; follow(frame); changed();
+}
+function deleteSel(){
+  const items = selItems(); if(!items.length) return;
+  pause(); pushUndo();
+  let gone = 0;
+  for(const t of new Set(items.map(x => x.t))){
+    t.keys = t.keys.filter(k => !sel.has(k));
+    if(!t.keys.length){ S.tracks = S.tracks.filter(x => x !== t); gone++; }   /* nothing left: the setting keeps its resting value */
+  }
+  sel = new Set(); changed();
+  flash(`${items.length} keyframe${items.length === 1 ? '' : 's'} deleted.` + (gone ? ` ${gone} timeline${gone === 1 ? ' was' : 's were'} left empty and removed.` : ''));
+}
+function setEaseSel(which, v){
+  const items = selItems().filter(x => isNum(x.t.param)); if(!items.length || !v) return;
+  pushUndo(); for(const x of items) x.k[which] = v; changed();
+}
+$('bSel').onclick = () => { selMode = !selMode; syncSelUI(); flash(selMode ? 'Select mode: click keyframes to add them to the selection or take them out.' : 'Select mode off.'); };
+$('bSelClr').onclick = clearSel;
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && sel.size){ const t = e.target && e.target.tagName; if(t !== 'INPUT' && t !== 'TEXTAREA') clearSel(); } });
+function drawKeybar(){
+  const items = selItems();
+  if(items.length){   /* several keyframes: their easing at once, or delete them all */
+    const nums = items.filter(x => isNum(x.t.param)), nT = new Set(items.map(x => x.t)).size;
+    const multi = which => {
+      if(!nums.length) return `<select class="ezsel" disabled aria-label="${which === 'easeIn' ? 'Ease in' : 'Ease out'}"><option>Hold</option></select>`;
+      const v = nums.map(x => easeId(x.k[which])), same = v.every(y => y === v[0]) ? v[0] : '';
+      return `<select class="ezsel" data-ease="${which}" data-multi="1" aria-label="${which === 'easeIn' ? 'Ease in' : 'Ease out'} for the selection">`
+        + (same ? '' : '<option value="" selected>Mixed</option>')
+        + EASES.map(([id, label]) => `<option value="${id}"${id === same ? ' selected' : ''}>${label}</option>`).join('') + '</select>';
+    };
+    $('keybar').innerHTML = `<span class="title" title="Drag one of them to move them all. Shift + click adds or takes out keyframes; Esc clears the selection.">☑ ${items.length} keyframe${items.length === 1 ? '' : 's'} · ${nT} timeline${nT === 1 ? '' : 's'}</span>`
+      + `<span class="ease">Ease in ${multi('easeIn')}</span><span class="ease">Ease out ${multi('easeOut')}</span>`
+      + `<button id="kDelSel">🗑️ Delete ${items.length}</button>`;
+    return;
+  }
+  const K = laneKeys(), i = K.findIndex(k => k.frame === frame), bar = $('keybar');
+  const name = lane && trackOf(lane) ? plabel(lane) : null, num = !name || isNum(lane);
+  const where = name ? `<b>${esc(name)}</b> ` : '';
+  /* the same row of controls every time, so the bar never changes height: what doesn't apply is disabled or blank */
+  const k = i < 0 ? null : K[i], first = i === 0, last = i === K.length - 1;
+  const title = !name ? 'No timeline selected' : !k ? `No ${where}keyframe on frame ${frame}` : `${num ? '◆' : '■'} ${where}${name ? 'keyframe' : 'Keyframe'} ${k.frame}`;
+  const tip = !name ? 'Change a setting, or pick one in “＋ Add timeline…”, to give it a timeline.' : !k ? 'No keyframe here: the setting moves (or holds) between the keyframes on each side.'
+    : num ? 'Ease in shapes the arrival at this keyframe, ease out the departure from it.' : 'Holds until the next keyframe on this timeline (no easing).';
+  const st = (side) => !k ? 'none' : !num ? 'hold' : (side === 'in' ? first : last) ? 'none' : '';
+  bar.innerHTML = `<span class="title" title="${esc(tip)}">${title}</span>`
+    + `<span class="ease">Ease in ${easeSelect('easeIn', k && k.easeIn, st('in'))}</span>`
+    + `<span class="ease">Ease out ${easeSelect('easeOut', k && k.easeOut, st('out'))}</span>`
+    + (k ? `<button id="kDel">${num ? '◆' : '■'} Delete</button>` : `<button id="kAdd"${name ? '' : ' disabled'}>${num ? '◆' : '■'} Add</button>`);
+}
+$('keybar').addEventListener('change', e => {
+  const es = e.target.closest('.ezsel'); if(!es || es.disabled) return;
+  if(es.dataset.multi) setEaseSel(es.dataset.ease, es.value); else setEase(es.dataset.ease, es.value);
+});
+$('keybar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b || b.disabled) return;
+  if(b.id === 'kAdd') addKey();
+  else if(b.id === 'kDel') deleteKey();
+  else if(b.id === 'kDelSel') deleteSel();
+});
+
+/* ── side panel ────────────────────────────────────────────────────────── */
+const tkBtn = k => `<button type="button" class="tk" data-param="${k}" title="Move to a timeline of its own">⧉</button>`;
+function buildPanel(){
+  let h = '';
+  for(const [g, ids] of GROUPS){
+    h += `<div class="jgroup">${g}</div>`;
+    for(const id of ids){
+      const [lo, hi] = RANGE[id] || [-180, 180];
+      h += `<div class="jrow" data-k="${id}"><label for="r_${id}" title="${LABEL[id]}">${LABEL[id]}</label>`
+        + `<input type="range" id="r_${id}" min="${lo}" max="${hi}" step="1">`
+        + `<input type="number" id="n_${id}" min="${lo}" max="${hi}" step="1" aria-label="${LABEL[id]}">${tkBtn(id)}</div>`;
+    }
+    if(g === 'Rotation and lift') h += FACING.map(([k, label, list]) =>
+      `<div class="frow"><label for="s_${k}">${label}</label><select id="s_${k}">`
+      + list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') + `</select>${tkBtn(k)}</div>`).join('')
+      + `<p class="note" id="facingNote" hidden>The head can’t face away from the way the torso is turned, so it shows facing front.</p>`;
+  }
+  $('joints').innerHTML = h;
+  $('face').innerHTML = STEPS.map(([k, label, list]) =>
+    `<div class="frow"><label for="s_${k}">${label}</label><select id="s_${k}">`
+    + list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') + `</select>${tkBtn(k)}</div>`).join('')
+    + `<div class="frow"><label for="s_emotion">Emotion</label><select id="s_emotion"><option value="">Choose…</option>`
+    + `<option value="neutral">${HC.NEUTRAL_FACE[1]}</option>`
+    + HC.EMOTIONS.map(([g, list]) => `<optgroup label="${g}">` + list.map(e => `<option value="${e[0]}">${e[1]}</option>`).join('') + '</optgroup>').join('')
+    + `</select></div>`
+    + `<p class="note">These change at keyframes, with no easing — the last ten mouths are lip-sync shapes. 🗣️ Speech makes them from text.</p>`;
+  buildLook();
+  /* body poses, then one group per Plutchik petal: each emotion's body language with its face */
+  $('preset').innerHTML = `<optgroup label="Poses">` + HC.POSES.map(p => `<option value="${p.id}">${p.label}</option>`).join('') + '</optgroup>'
+    + HC.EMOTIONS.map(([g]) => `<optgroup label="Emotion · ${g}">`
+      + (HC.EMOTION_POSES || []).filter(p => p.group === g).map(p => `<option value="${p.id}">${p.label}</option>`).join('') + '</optgroup>').join('');
+}
+function syncPanel(){
+  const p = poseAt(frame);
+  for(const [, ids] of GROUPS) for(const id of ids){
+    const v = Math.round(getP(p, id) || 0);
+    const r = $('r_'+id), n = $('n_'+id);
+    if(document.activeElement !== r) r.value = v;
+    if(document.activeElement !== n) n.value = v;
+    r.parentNode.classList.toggle('on', selJoint === id);
+  }
+  for(const [k] of STEPS) $('s_'+k).value = p[k];
+  for(const [k] of FACING) $('s_'+k).value = String(p[k]);
+  $('facingNote').hidden = HC.normalize(p).head === p.head;
+  syncLook(p);
+}
+$('joints').addEventListener('change', e => {
+  const id = e.target.id; if(!id || !id.startsWith('s_')) return;
+  pause(); setParam(id.slice(2), e.target.value);
+});
+$('joints').addEventListener('input', e => {
+  const row = e.target.closest('.jrow'); if(!row || e.target.value === '' || isNaN(+e.target.value)) return;
+  pause(); setParam(row.dataset.k, +e.target.value);
+});
+$('joints').addEventListener('focusin', e => {
+  const row = e.target.closest('.jrow'); if(!row) return;
+  const k = row.dataset.k; if(JOINT_IDS.includes(k) && selJoint !== k){ selJoint = k; if(!playing) drawHandles(); syncPanel(); }
+});
+$('face').addEventListener('change', e => {
+  const id = e.target.id; if(!id.startsWith('s_')) return; pause();
+  if(id === 's_emotion'){
+    const all = [HC.NEUTRAL_FACE, ...HC.EMOTIONS.flatMap(g => g[1])], em = all.find(x => x[0] === e.target.value);
+    if(em) setPose({eyebrows:em[2], eyes:em[3], mouth:em[4]});
+    e.target.value = ''; return;
+  }
+  setParam(id.slice(2), e.target.value);
+});
+$('bPreset').onclick = () => {
+  const id = $('preset').value, c = HC.applyPose(HC.normalize(dataAt(frame)), id);
+  const pr = [...HC.POSES, ...(HC.EMOTION_POSES || [])].find(x => x.id === id) || {};
+  const p = {joints:c.joints, torsoOrientation:c.torsoOrientation, pelvisOrientation:c.pelvisOrientation, headNod:c.headNod, head:c.head};
+  if(pr.held) p.held = Object.fromEntries(Object.keys(pr.held).map(h => [h, c.held[h]]));   /* only the hands the preset sets */
+  if(pr.face) Object.assign(p, pr.face);
+  if(pr.extra) Object.assign(p, pr.extra);
+  pause(); applyWholePose(p, true);
+  flash(`${pr.label || 'Pose'}: ${allParams(p).length} settings keyed on frame ${frame}.`);
+};
+$('bMirror').onclick = () => { pause(); mirrorPose(); };
+
+/* ── look: everything else the poser can set ───────────────────────────── */
+const objOpts = o => Object.keys(o).map(k => [k, o[k].label]);
+const itemOn = (p, side) => { const it = HC.ITEMS[(p.held || {})[side]]; return it && !it.hand ? it : null; };
+const hasAcc = (p, ...ids) => ids.some(a => (p.accessories || []).includes(a));
+function hand(side, L){
+  return [{sub:side === 'left' ? 'Left hand' : 'Right hand'},
+    {k:'held.'+side, t:'item', l:'Holding'},
+    {k:'held'+L+'Color', t:'col', l:'Colour', show:p => itemOn(p, side), def:p => itemOn(p, side).col},
+    {k:'held'+L+'Grip', l:'Grip', grip:1, none:'Default', o:HC.GRIPS.map(g => [g, g + '°']),
+      show:p => { const it = itemOn(p, side); return it && !it.upright && !it.cane; }},
+    {k:'thumbFlip'+L[0], t:'chk', l:'Thumb on other side'}];
+}
+const LOOK = [
+  ['🧑 Body', [
+    {k:'name', t:'text', l:'Name'},
+    {k:'bodyType', l:'Body type', o:[['male','Male'],['female','Female']]},
+    {k:'skin', l:'Skin', num:1, o:HC.SKIN.map(x => [x.id, x.label])},
+    {k:'eyeColor', l:'Eye colour', num:1, o:HC.EYES.map(x => [x.id, x.label])},
+    {k:'height', l:'Height', num:1, o:HC.HEIGHT_OPTIONS || HC.HEIGHTS.map((x, i) => [i+1, x])},
+    {k:'weight', l:'Build', num:1, o:HC.WEIGHTS.map((x, i) => [i+1, x])}]],
+  ['💇 Hair', [
+    {k:'hairStyle', l:'Style', o:HC.HAIR_STYLES},
+    {k:'hairColor', l:'Colour', o:HC.HAIR.map(x => [x.id, x.label])},
+    {k:'facialHair', l:'Facial hair', o:HC.FACIAL, show:p => p.height !== 0}]],   /* a child has none */
+  ['👕 Clothes', [
+    {t:'outfit', l:'Outfit'},
+    {sub:'Top'},
+    {k:'upperGarment', l:'Garment', none:'None', o:objOpts(HC.UPPER)},
+    {k:'upperColor', t:'col', l:'Colour', show:p => p.upperGarment, def:p => HC.UPPER[p.upperGarment].col},
+    {k:'upperPattern', l:'Pattern', o:HC.PATTERNS, show:p => p.upperGarment},
+    {k:'upperColor2', t:'col', l:'2nd colour', show:p => p.upperGarment && p.upperPattern !== 'plain',
+      def:p => HC.colour2Default(p.upperColor || HC.UPPER[p.upperGarment].col)},
+    {sub:'Bottom'},
+    {k:'lowerGarment', l:'Garment', none:'None', o:objOpts(HC.LOWER)},
+    {k:'lowerColor', t:'col', l:'Colour', show:p => p.lowerGarment, def:p => HC.LOWER[p.lowerGarment].col},
+    {k:'lowerPattern', l:'Pattern', o:HC.PATTERNS, show:p => p.lowerGarment},
+    {k:'lowerColor2', t:'col', l:'2nd colour', show:p => p.lowerGarment && p.lowerPattern !== 'plain',
+      def:p => HC.colour2Default(p.lowerColor || HC.LOWER[p.lowerGarment].col)},
+    {sub:'Feet'},
+    {k:'footwear', l:'Footwear', none:'Barefoot', o:objOpts(HC.FOOT)},
+    {k:'footwearColor', t:'col', l:'Colour', show:p => p.footwear, def:p => HC.FOOT[p.footwear].col},
+    {k:'sockColor', t:'col', l:'Socks', show:p => p.footwear && HC.FOOT[p.footwear].kind === 'closed', def:() => HC.SOCK_COL}]],
+  ['🧢 Headwear and eyewear', [
+    {k:'headwear', l:'Headwear', none:'None', o:objOpts(HC.HEADWEAR)},
+    {k:'headwearColor', t:'col', l:'Colour', show:p => p.headwear, def:p => HC.HEADWEAR[p.headwear].col},
+    {k:'eyewear', l:'Eyewear', none:'None', o:objOpts(HC.EYEWEAR)},
+    {k:'eyewearColor', t:'col', l:'Lens colour', show:p => p.eyewear, def:p => HC.EYEWEAR[p.eyewear].lens}]],
+  ['💍 Accessories', [
+    {t:'acc'},
+    {k:'tieColor', t:'col', l:'Tie', show:p => hasAcc(p, 'tie'), def:() => HC.TIE_COL},
+    {k:'scarfColor', t:'col', l:'Scarf', show:p => hasAcc(p, 'scarf'), def:() => HC.SCARF_COL},
+    {k:'gloveColor', t:'col', l:'Gloves', show:p => hasAcc(p, 'glovesL', 'glovesR'), def:() => HC.GLOVE_COL},
+    {k:'packColor', t:'col', l:'Bag', show:p => hasAcc(p, 'backpack', 'fannypack'), def:() => HC.PACK_COL},
+    {k:'mascaraColor', t:'col', l:'Mascara', show:p => hasAcc(p, 'mascara'), def:() => HC.MASCARA_COL},
+    {k:'blushColor', t:'col', l:'Blush', show:p => hasAcc(p, 'blush'), def:() => HC.BLUSH_COL},
+    {k:'lipstickColor', t:'col', l:'Lipstick', show:p => hasAcc(p, 'lipstick'), def:() => HC.LIPSTICK_COL}]],
+  ['✋ Hands', [...hand('left', 'Left'), ...hand('right', 'Right')]],
+  ['🪑 Prop', [
+    {k:'prop', l:'Prop', none:'None', o:objOpts(HC.PROPS)},
+    {k:'propColor', t:'col', l:'Colour', show:p => p.prop, def:p => HC.PROPS[p.prop].col}]]];
+const ROWS = [];
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const getPath = (p, k) => k.startsWith('held.') ? (p.held || {})[k.slice(5)] : p[k];
+function itemOptions(){
+  return `<option value="">Empty hand</option>` + HC.ITEM_CATS.map(([cat, ids]) => `<optgroup label="${esc(cat)}">`
+    + ids.filter(id => HC.ITEMS[id]).map(id => `<option value="${id}">${esc(HC.ITEMS[id].label)}</option>`).join('') + '</optgroup>').join('');
+}
+function buildLook(){
+  let h = '';
+  LOOK.forEach(([title, rows], gi) => {
+    h += `<details><summary>${title}</summary><div class="ke-body">`;
+    const gname = title.replace(/^\S+\s/, ''); let sub = '';
+    rows.forEach((r, ri) => {
+      const id = `L${gi}_${ri}`;
+      if(r.sub) sub = r.sub;
+      ROWS.push({...r, id, full:[gname, sub, r.l].filter(Boolean).join(' · ')});
+      if(r.sub){ h += `<div class="sub" id="${id}">${r.sub}</div>`; return; }
+      if(r.t === 'acc'){ h += `<div class="acc-head"><span>Accessories</span>${tkBtn('accessories')}</div><div class="accs" id="${id}">` + Object.keys(HC.ACCESSORIES).map(a =>
+        `<label><input type="checkbox" data-acc="${a}">${esc(HC.ACCESSORIES[a].label)}</label>`).join('') + '</div>'; return; }
+      let ctl;
+      if(r.t === 'text') ctl = `<input type="text" id="c_${id}" maxlength="40">`;
+      else if(r.t === 'chk') ctl = `<input type="checkbox" id="c_${id}">`;
+      else if(r.t === 'col') ctl = `<button class="sw" id="c_${id}" type="button"><i></i><span></span></button>`;
+      else if(r.t === 'item') ctl = `<select id="c_${id}">${itemOptions()}</select>`;
+      else if(r.t === 'outfit') ctl = `<select id="c_${id}"></select>`;
+      else ctl = `<select id="c_${id}">${r.none ? `<option value="">${r.none}</option>` : ''}${r.o.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>`;
+      h += `<div class="frow${r.t === 'chk' ? ' chk' : ''}" id="${id}"><label for="c_${id}">${r.l}</label>${ctl}${r.k && r.k !== 'name' ? tkBtn(r.k) : ''}</div>`;
+    });
+    h += '</div></details>';
+  });
+  $('look').innerHTML = h;
+}
+let outfitFor = null;
+function syncLook(p){
+  for(const r of ROWS){
+    const row = $(r.id); if(!row) continue;
+    row.hidden = !!(r.show && !r.show(p));
+    if(r.sub || row.hidden) continue;
+    if(r.t === 'acc'){ for(const c of row.querySelectorAll('input')) c.checked = hasAcc(p, c.dataset.acc); continue; }
+    const c = $('c_' + r.id);
+    if(r.t === 'text'){ if(document.activeElement !== c) c.value = S.character.name || ''; }
+    else if(r.t === 'chk') c.checked = !!p[r.k];
+    else if(r.t === 'col'){
+      const v = p[r.k], shown = v || r.def(p);
+      c.querySelector('i').className = v ? '' : 'auto'; c.querySelector('i').style.background = v ? v : '';
+      if(!v) c.querySelector('i').style.backgroundColor = shown;
+      c.querySelector('span').textContent = v ? HC.colourName(v) : `Default (${HC.colourName(shown)})`;
+    }
+    else if(r.t === 'outfit'){
+      if(outfitFor !== p.bodyType){ outfitFor = p.bodyType;
+        c.innerHTML = `<option value="">Choose…</option>` + HC.OUTFITS[p.bodyType].map(o => `<option value="${o.id}">${esc(o.label)}</option>`).join(''); }
+      c.value = '';
+    }
+    else { const v = getPath(p, r.k); c.value = v === null || v === undefined ? '' : String(v); }
+  }
+}
+$('look').addEventListener('change', e => {
+  const t = e.target, row = t.closest('.frow, .accs'); if(!row) return;
+  pause();
+  if(t.dataset.acc){ setLook('acc:' + t.dataset.acc, t.checked); return; }
+  const r = ROWS.find(x => x.id === row.id); if(!r || r.t === 'text') return;
+  if(r.t === 'chk') return setLook(r.k, t.checked);
+  if(r.t === 'outfit'){
+    const o = HC.OUTFITS[outfitFor].find(x => x.id === t.value); if(!o) return;
+    const ch = {upperGarment:o.upperGarment, lowerGarment:o.lowerGarment, footwear:o.footwear,
+      upperColor:null, lowerColor:null, footwearColor:null, upperPattern:'plain', lowerPattern:'plain', upperColor2:null, lowerColor2:null, 'acc:tie':!!o.tie};
+    if(o.makeup){ ch['acc:mascara'] = true; ch['acc:lipstick'] = true; }
+    return setLooks(ch);
+  }
+  let v = t.value === '' ? null : t.value;
+  if(v !== null && (r.num || r.grip)) v = Number(v);
+  setLook(r.k, v);
+});
+$('look').addEventListener('input', e => { if(e.target.type === 'text'){ setLook('name', e.target.value); } });
+
+/* colour picker: the 64 web-safe colours, plus the garment's own default */
+const pal = $('pal'); let palFor = null;
+pal.querySelector('.grid').innerHTML = HC.PALETTE.map(c => `<button type="button" data-c="${c}" style="background:${c}" title="${HC.colourName(c)} ${c}"></button>`).join('');
+$('look').addEventListener('click', e => {
+  const b = e.target.closest('.sw'); if(!b) return;
+  e.stopPropagation();
+  const r = ROWS.find(x => 'c_' + x.id === b.id); if(!r) return;
+  if(palFor === r && pal.classList.contains('open')){ pal.classList.remove('open'); return; }
+  palFor = r;
+  const cur = poseAt(frame)[r.k];
+  for(const x of pal.querySelectorAll('.grid button')) x.classList.toggle('cur', x.dataset.c === cur);
+  pal.classList.add('open'); palAnchor = b; placePal();
+});
+let palAnchor = null;
+function placePal(){   /* under its button, or above it near the bottom of the window */
+  if(!palAnchor || !pal.classList.contains('open')) return;
+  const rc = palAnchor.getBoundingClientRect(), w = pal.offsetWidth, hgt = pal.offsetHeight;
+  pal.style.left = Math.max(8, Math.min(innerWidth - w - 8, rc.right - w)) + 'px';
+  pal.style.top = (rc.bottom + hgt + 8 > innerHeight ? Math.max(8, rc.top - hgt - 6) : rc.bottom + 6) + 'px';
+}
+pal.addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b || !palFor) return;
+  pause(); setLook(palFor.k, b.dataset.c || null); pal.classList.remove('open');
+});
+document.addEventListener('click', e => { if(!pal.contains(e.target)) pal.classList.remove('open'); });
+window.addEventListener('scroll', placePal, true);
+$('keMain').addEventListener('scroll', () => closeEz());
+$('tlWrap').addEventListener('scroll', () => closeEz());
+window.addEventListener('resize', placePal);
+document.addEventListener('keydown', e => { if(e.key === 'Escape') pal.classList.remove('open'); });
+
+/* ── playback ──────────────────────────────────────────────────────────── */
+let raf = 0, t0 = 0, f0 = 0, lastTick = 0;   /* lastTick: when the playback loop last ran */
+function goto(f){ frame = Math.max(0, Math.min(S.length, f)); follow(frame); drawStage(); drawTimeline(); drawKeybar(); syncPanel(); }
+let dir = 1;   /* 1 forward, −1 backward (ping-pong) */
+/* playback runs between the loop markers when it starts between them; started outside them (or with no
+   markers) it runs over the whole animation, so the playhead never jumps away from where you put it */
+let inRange = true;
+const activeRange = () => inRange ? playRange() : [0, S.length];
+function tick(now){
+  const [lo, hi] = activeRange(), n = hi - lo;
+  /* requestAnimationFrame's time is when the frame began, which can be a little before play() read the clock:
+     never let that count as time running backwards (from frame 0 it made playback stop at once) */
+  const f = f0 + dir * Math.floor(Math.max(0, now - t0) / 1000 * S.fps);
+  if(f > hi){
+    /* ping-pong: bounce off the last frame (shown once) and come back */
+    if(S.pingpong && n > 0){ const over = Math.min(f - hi, n); dir = -1; f0 = hi; t0 = now - over * 1000 / S.fps; return tick(now); }
+    if(S.loop){ const over = (f - hi - 1) % (n + 1); f0 = lo; t0 = now - over * 1000 / S.fps; return tick(now); }
+    pause(); goto(hi); return;
+  }
+  if(f < lo){   /* going backward in ping-pong, or a marker moved past the playhead */
+    if(S.loop && n > 0){ const over = Math.min(lo - f, n); dir = 1; f0 = lo; t0 = now - over * 1000 / S.fps; return tick(now); }
+    pause(); goto(lo); return;
+  }
+  lastTick = now;
+  if(f !== frame){
+    /* a drawing error must not stop the playback loop and leave it marked as playing */
+    try{ frame = f; follow(frame); drawStage(); drawTimeline(); drawKeybar(); syncPanel(); }catch(err){ console.error(err); }
+  }
+  raf = requestAnimationFrame(tick);
+}
+function play(){
+  if(playing) return;
+  dir = 1;
+  const [rlo, rhi] = playRange();
+  inRange = frame >= rlo && frame <= rhi;
+  const [lo, hi] = activeRange();
+  if(frame >= hi){ if(S.pingpong) dir = -1; else if(!S.loop) frame = lo; }   /* at the end, ping-pong starts on the way back */
+  playing = true; t0 = lastTick = performance.now(); f0 = frame;
+  stage.classList.add('playing'); setPlayBtn(true);
+  raf = requestAnimationFrame(tick);
+}
+function pause(){
+  if(!playing) return;
+  playing = false; cancelAnimationFrame(raf);
+  stage.classList.remove('playing'); setPlayBtn(false);
+  drawHandles(); drawOnion(); drawKeybar(); syncPanel();
+}
+/* if the loop has not run for a while it is not really playing (it was stopped some other way): start afresh */
+function stale(){ return playing && performance.now() - lastTick > 500; }
+function resetPlay(){ playing = false; cancelAnimationFrame(raf); stage.classList.remove('playing'); setPlayBtn(false); }
+const toggle = () => { if(stale()) resetPlay(); playing ? pause() : play(); };
+function setPlayBtn(on){
+  const b = $('bPlay'); b.querySelector('.tb-ic').textContent = on ? '⏸️' : '▶️'; b.querySelector('.tb-lb').textContent = on ? 'Pause' : 'Play';
+  b.setAttribute('aria-pressed', String(on));
+  const c = document.querySelector('.ct-btn[data-for="bPlay"]'); c.textContent = on ? '⏸️' : '▶️'; c.setAttribute('aria-pressed', String(on));
+}
+function keyStep(dir){
+  const ks = [...new Set((lane && trackOf(lane) ? laneKeys() : allTrackKeys()).map(k => k.frame))].sort((a, b) => a - b), t = dir < 0 ? ks.filter(f => f < frame).pop() : ks.find(f => f > frame);
+  if(t !== undefined){ pause(); goto(t); }
+}
+$('bPlay').onclick = toggle;
+$('bStart').onclick = () => { pause(); goto(0); };
+$('bEnd').onclick = () => { pause(); goto(S.length); };
+$('bPrev').onclick = () => { pause(); goto(frame - 1); };
+$('bNext').onclick = () => { pause(); goto(frame + 1); };
+$('bPrevKey').onclick = () => keyStep(-1);
+$('bNextKey').onclick = () => keyStep(1);
+$('bLoop').onclick = () => { S.loop = !S.loop; syncTransport(); autosave(); };
+$('bPing').onclick = () => { S.pingpong = !S.pingpong; if(!S.pingpong && playing && dir < 0){ dir = 1; t0 = performance.now(); f0 = frame; } syncTransport(); autosave(); };
+const lastFrame = () => Math.max(1, S.keys[S.keys.length-1].frame, ...liveTracks().map(t => t.keys[t.keys.length-1].frame));
+function syncTransport(){
+  $('bLoop').setAttribute('aria-pressed', String(S.loop));
+  document.querySelector('.ct-btn[data-for="bLoop"]').setAttribute('aria-pressed', String(S.loop));
+  $('bPing').setAttribute('aria-pressed', String(!!S.pingpong));
+  document.querySelector('.ct-btn[data-for="bPing"]').setAttribute('aria-pressed', String(!!S.pingpong));
+  $('fps').value = S.fps; $('len').value = S.length;
+  $('len').min = lastFrame();
+}
+$('fps').addEventListener('change', () => {
+  const v = Math.round(+$('fps').value); if(v >= 1 && v <= 60){ S.fps = v; if(playing){ t0 = performance.now(); f0 = frame; } autosave(); drawTimeline(); speechEstimate(); }
+  syncTransport();
+});
+/* the length applies as you type (once the number is valid), and is checked when you press Enter or leave the box */
+const LEN_MAX = 100000;
+function setLength(v, tag){
+  if(v === S.length) return;
+  pushUndo(tag); S.length = v; frame = Math.min(frame, v); if(tz) tz = vw(); changed(); syncTimeUI();
+}
+let lenTimer = 0;
+$('len').addEventListener('input', () => {
+  clearTimeout(lenTimer);
+  lenTimer = setTimeout(() => {
+    const raw = $('len').value.trim(), v = Math.round(+raw);
+    if(raw !== '' && Number.isFinite(v) && v >= lastFrame() && v <= LEN_MAX) setLength(v, 'length');
+  }, 450);
+});
+$('len').addEventListener('change', () => {
+  clearTimeout(lenTimer);
+  const raw = $('len').value.trim(), v = Math.round(+raw), min = lastFrame();
+  if(raw !== '' && Number.isFinite(v) && v >= min && v <= LEN_MAX) setLength(v, 'length');
+  else flash(raw === '' || !Number.isFinite(v) ? 'Type a number of frames.' : v < min ? `The last keyframe is on frame ${min}.` : `Up to ${LEN_MAX} frames.`);
+  syncTransport();
+});
+
+/* ── files ─────────────────────────────────────────────────────────────── */
+let msgT = 0;
+function flash(t){ $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => $('msg').textContent = '', 3000); }
+function download(name, text){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type:'application/json'}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const fileName = () => (String(S.character.name || 'character').replace(/[^\w-]+/g, '_') || 'character') + '-animation.json';
+$('bSave').onclick = () => {
+  /* switched-off settings stay out of the file: no switched-off timelines, and no values for settings taken off the graph */
+  const strip = pose => { const q = clonePose(pose); for(const k of S.off || []){ if(isJoint(k)) delete q.joints[k]; else if(k.startsWith('held.')) delete q.held[k.slice(5)]; else if(isX3(k)) delete q.x3[k.slice(3)]; else delete q[k]; } return q; };
+  download(fileName(), JSON.stringify({schema:SCHEMA, fps:S.fps, length:S.length, loop:S.loop, pingpong:S.pingpong,
+    ...(S.loopIn !== null ? {loopIn:S.loopIn} : {}), ...(S.loopOut !== null ? {loopOut:S.loopOut} : {}), character:S.character,
+    keys:S.keys.map(k => ({...k, pose:strip(k.pose)})), tracks:liveTracks()}, null, 1));
+  flash('Saved.');
+};
+function readJSON(input, cb){
+  const f = input.files && input.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => { try{ cb(JSON.parse(r.result)); }catch(e){ flash('That file is not a valid JSON file.'); } input.value = ''; };
+  r.readAsText(f);
+}
+$('bLoad').onclick = () => $('fileAnim').click();
+$('bChar').onclick = () => $('fileChar').click();
+function openAnim(j, what){
+  const a = sanitize(j); if(!a){ flash('Nothing to open in that file.'); return; }
+  pause(); pushUndo(); S = a; lane = null; frame = 0; tz = null; refreshAll();
+  flash(j.keys ? `Opened ${what ? what + ': ' : ''}${a.tracks.length} timeline${a.tracks.length === 1 ? '' : 's'}.` : 'Opened a character, with nothing moving yet.');
+}
+$('fileAnim').addEventListener('change', e => readJSON(e.target, j => openAnim(j)));
+/* ready-made animations: built into the page (the preview version carries them in #ke-examples), or else read from
+   the animations folder next to it */
+const EXAMPLES = [['walking','🚶 Walking (loop)'],['running','🏃 Running (loop)'],['sitting-down','🪑 Sitting down'],['standing-up','🧍 Standing up from a chair'],
+  ['entering-bed','🛏️ Getting into bed'],['exiting-bed','🌅 Getting out of bed']];
+$('exSel').innerHTML = '<option value="">📂 Examples…</option>' + EXAMPLES.map(([id, l]) => `<option value="${id}">${l}</option>`).join('');
+$('exSel').addEventListener('change', async () => {
+  const id = $('exSel').value; $('exSel').value = ''; if(!id) return;
+  const label = EXAMPLES.find(x => x[0] === id)[1].replace(/^\S+\s/, '');
+  let j = null;
+  try{ const emb = document.getElementById('ke-examples'); if(emb) j = JSON.parse(emb.textContent)[id] || null; }catch(e){}
+  if(!j){ try{ const r = await fetch(`animations/${id}.json`); if(r.ok) j = await r.json(); }catch(e){} }
+  if(!j){ flash(`Couldn’t find animations/${id}.json next to this page.`); return; }
+  openAnim(j, label);
+});
+$('fileChar').addEventListener('change', e => readJSON(e.target, j => {
+  pause(); pushUndo();
+  const c = HC.normalize(j.character || j);   /* its look goes on every keyframe; the poses stay */
+  S.character = c;
+  for(const k of S.keys) for(const f of LOOK_FIELDS) k.pose[f] = cloneV(c[f]);
+  for(const t of S.tracks) if(!POSE_FIELDS.includes(t.param) && !isJoint(t.param)) for(const k of t.keys) k.value = cloneV(getP(poseOf(c), t.param));
+  refreshAll(); flash(`Loaded ${S.character.name || 'the character'}.`);
+}));
+$('bUndo').onclick = doUndo;
+$('bRedo').onclick = doRedo;
+$('bNew').onclick = () => {
+  pause(); pushUndo();
+  const p = poseOf(HC.applyPose(HC.normalize(dataAt(0)), 'standing'));
+  S.keys = [{frame:0, easeIn:'linear', easeOut:'linear', pose:p}]; S.tracks = []; S.off = []; lane = null; frame = 0; refreshAll(); flash('Started again. Undo brings the old keyframes back.');
+};
+
+/* ── keyboard ──────────────────────────────────────────────────────────── */
+document.addEventListener('keydown', e => {
+  const t = e.target, tag = t && t.tagName;
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ if(tag === 'TEXTAREA' || (tag === 'INPUT' && (t.type === 'number' || t.type === 'text'))) return; e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT'){ e.preventDefault(); selectAll(); return; }
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y'){ if(tag === 'TEXTAREA' || (tag === 'INPUT' && t.type === 'text')) return; e.preventDefault(); doRedo(); return; }
+  if(tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+  switch(e.key){
+    case ' ': e.preventDefault(); if(tag === 'BUTTON') t.blur(); if(!spaceDown){ spaceDown = true; spaceUsed = false; } break;   /* played on release, unless it was used to pan */
+    case '+': case '=': zoomAt(1.25); break;
+    case '-': case '_': zoomAt(0.8); break;
+    case '0': resetCam(); break;
+    case 'ArrowLeft': e.preventDefault(); e.shiftKey ? keyStep(-1) : (pause(), goto(frame - 1)); break;
+    case 'ArrowRight': e.preventDefault(); e.shiftKey ? keyStep(1) : (pause(), goto(frame + 1)); break;
+    case 'Home': e.preventDefault(); pause(); goto(0); break;
+    case 'End': e.preventDefault(); pause(); goto(S.length); break;
+    case 'k': case 'K': pause(); addKey(); break;
+    case 'p': case 'P': $('bPing').click(); break;
+    case 'i': case 'I': pause(); setMarker('in'); break;
+    case 'o': case 'O': pause(); setMarker('out'); break;
+    case 'Delete': case 'Backspace': pause(); sel.size ? deleteSel() : deleteKey(); break;
+  }
+});
+
+document.addEventListener('keyup', e => {
+  if(e.key !== ' ' || !spaceDown) return;
+  spaceDown = false;
+  const tag = e.target && e.target.tagName;
+  if(!spaceUsed && tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA') toggle();
+});
+
+/* ── speech: text → lip-sync keys on the Mouth timeline ─────────────────────
+   HC.speech reads the text from its spelling and times it from the words per minute and the animation's FPS.
+   Its keys go on the Mouth timeline (made, or switched back on, if needed) from the playhead on; Mouth keys
+   already in that stretch are replaced, those before and after stay. The animation grows if the speech runs past its end. */
+const LIP_MOUTHS = ['rest','mbp','ai','e','o','u','cdg','fv','l','wq'];
+const SPEECH_STORE = 'house-keyframes-speech';
+let spWpm = 150, spLang = 'en', spPros = true;
+const SP_LANGS = HC.speech.LANGS || [['en','English']];
+$('spLang').innerHTML = SP_LANGS.map(([id, name]) => `<option value="${id}">${name}</option>`).join('');
+try{ const sp = JSON.parse(localStorage.getItem(SPEECH_STORE) || 'null');
+  if(sp){ if(typeof sp.text === 'string') $('spText').value = sp.text; if(sp.wpm >= 60 && sp.wpm <= 300) spWpm = sp.wpm;
+    if(SP_LANGS.some(l => l[0] === sp.lang)) spLang = sp.lang; if(typeof sp.pros === 'boolean') spPros = sp.pros; } }catch(e){}
+function saveSpeech(){ try{ localStorage.setItem(SPEECH_STORE, JSON.stringify({text:$('spText').value, wpm:spWpm, lang:spLang, pros:spPros})); }catch(e){} }
+const SP_HINT = {en:'Type what the character says…', es:'Escribe lo que dice el personaje…'};
+$('spLang').addEventListener('change', () => { spLang = $('spLang').value; saveSpeech(); syncSpeechUI(); });
+function speechEstimate(){
+  const text = $('spText').value.trim();
+  if(!text || !S){ $('spEst').textContent = ''; return; }
+  const sp = HC.speech(text, {fps:S.fps, wpm:spWpm, lang:spLang});
+  $('spEst').textContent = sp.keys.length ? `≈ ${sp.seconds.toFixed(1)} s · ${sp.frames} fr` : '';
+}
+function syncSpeechUI(){
+  $('spWpm').value = spWpm; $('spWpmN').value = spWpm; $('spLang').value = spLang; $('spPros').checked = spPros;
+  $('spText').lang = spLang; $('spText').placeholder = SP_HINT[spLang] || SP_HINT.en;   /* the browser's spell checker follows the language */
+  speechEstimate();
+}
+$('spText').addEventListener('input', () => { saveSpeech(); speechEstimate(); });
+$('spPros').addEventListener('change', () => { spPros = $('spPros').checked; saveSpeech(); });
+$('spWpm').addEventListener('input', () => { spWpm = +$('spWpm').value; $('spWpmN').value = spWpm; saveSpeech(); speechEstimate(); });
+$('spWpmN').addEventListener('change', () => {
+  const v = Math.round(+$('spWpmN').value);
+  if(v >= 60 && v <= 300){ spWpm = v; saveSpeech(); }
+  syncSpeechUI();
+});
+function createSpeech(){
+  const text = $('spText').value.trim();
+  if(!text){ flash('Type what the character says first.'); $('spText').focus(); return; }
+  pause();
+  /* pauses rest on the character's own expression at the playhead, or on Rest if it is already a lip-sync shape */
+  const before = poseAt(frame).mouth, restMouth = LIP_MOUTHS.includes(before) ? 'rest' : before;
+  const sp = HC.speech(text, {fps:S.fps, wpm:spWpm, restMouth, lang:spLang});
+  if(!sp.keys.length){ flash('There are no words to say in that text.'); return; }
+  pushUndo();
+  switchOn('mouth');
+  let t = trackOf('mouth');
+  if(!t){
+    const old = anyTrackOf('mouth');
+    if(old) delete old.off;
+    else {   /* a new Mouth timeline, starting from Main's mouth keys so nothing else changes */
+      const keys = [];
+      for(const mk of S.keys){ const v = mk.pose.mouth; if(keys.length && keys[keys.length-1].value === v) continue; keys.push({frame:mk.frame, easeIn:'linear', easeOut:'linear', value:v}); }
+      S.tracks.push({param:'mouth', keys});
+    }
+    t = trackOf('mouth');
+  }
+  const a = frame, b = frame + sp.frames;
+  t.keys = t.keys.filter(k => k.frame < a || k.frame > b);
+  for(const k of sp.keys) t.keys.push({frame:a + k.frame, easeIn:'linear', easeOut:'linear', value:k.mouth});
+  t.keys.sort((x, y) => x.frame - y.frame);
+  const grew = b > S.length; if(grew) S.length = b;
+  const baked = spPros ? bakeProsody(text, sp, a, b) : [];
+  lane = 'mouth';
+  addSeries('mouth', view === 'graph'); for(const k of baked) addSeries(k, false); if(view === 'graph') activate('mouth');
+  syncGraphBar(); syncTransport(); changed(); speechEstimate(); syncTimeUI();
+  /* the text box (or, in some browsers, the button) would otherwise keep the keyboard, and Space would type instead of playing */
+  if(document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const [lo, hi] = playRange(), cut = (S.loopIn !== null || S.loopOut !== null) && a >= lo && a <= hi && b > hi;
+  flash(`Speech: ${sp.words.length} word${sp.words.length === 1 ? '' : 's'}, ${sp.seconds.toFixed(1)} s, frames ${a}–${b}${grew ? ' (the animation now ends there)' : ''}.`
+    + (baked.length ? ` Prosody keyed on ${baked.map(plabel).join(', ')}.` : '')
+    + (cut ? ` Playing from here loops at the out marker (${hi}), before the speech ends.` : ''));
+}
+$('bSpeech').onclick = createSpeech;
+
+/* ── prosody: head nods, head cocks, brows and blinks baked from the same text ──
+   HC.prosody reads the sentence types and stresses; HC.prosodyAt says what to add at each frame. The curves
+   are sampled frame by frame over [a, b] on top of what each timeline already does there, then thinned out
+   (Ramer–Douglas–Peucker, ½° tolerance) so only the keys that shape the movement are left. Brows and eyes are
+   stepped: a key wherever the shown shape changes. Brows move only where they are neutral, eyes only where open. */
+function rdp(pts, tol){
+  if(pts.length < 3) return pts;
+  const [A, B] = [pts[0], pts[pts.length-1]]; let dmax = 0, idx = 0;
+  for(let i = 1; i < pts.length - 1; i++){
+    const t = (pts[i][0] - A[0]) / (B[0] - A[0]), d = Math.abs(pts[i][1] - (A[1] + (B[1] - A[1]) * t));
+    if(d > dmax){ dmax = d; idx = i; }
+  }
+  if(dmax <= tol) return [A, B];
+  return [...rdp(pts.slice(0, idx + 1), tol).slice(0, -1), ...rdp(pts.slice(idx), tol)];
+}
+function bakeProsody(text, sp, a, b){
+  const head = poseAt(a).head, view = head === 'front' ? 'front' : 'side';
+  const ev = HC.prosody(text, sp, {fps:S.fps, lang:spLang, view}).events;
+  if(!ev.length) return [];
+  const end = Math.min(S.length, b + Math.round(S.fps * 0.5));   /* holds can run a little past the last word */
+  const base = []; for(let f = a; f <= end; f++) base.push(poseAt(f));
+  const fx = []; for(let f = a; f <= end; f++) fx.push(HC.prosodyAt(ev, f - a));
+  const out = [];
+  const numeric = (k, add) => {
+    if(!fx.some(o => o[add])) return;
+    const pts = base.map((p, i) => [a + i, getP(p, k) + fx[i][add]]);
+    const keep = rdp(pts, 0.5);
+    const t = ownTrack(k);
+    t.keys = t.keys.filter(x => x.frame < a || x.frame > end);
+    for(const [f, v] of keep) t.keys.push({frame:f, easeIn:'linear', easeOut:'linear', value:clean(k, v)});
+    t.keys.sort((x, y) => x.frame - y.frame); switchOn(k); out.push(k);
+  };
+  numeric('headNod', 'nod');
+  numeric('neck', 'tilt');
+  const stepped = (k, pick) => {
+    const vals = base.map((p, i) => pick(getP(p, k), fx[i]));
+    if(vals.every((v, i) => v === getP(base[i], k))) return;
+    const t = ownTrack(k);
+    t.keys = t.keys.filter(x => x.frame < a || x.frame > end);
+    vals.forEach((v, i) => { if(i === 0 || v !== vals[i-1]) t.keys.push({frame:a + i, easeIn:'linear', easeOut:'linear', value:v}); });
+    if(end < S.length){ const after = getP(poseAt(end + 1), k); if(after !== vals[vals.length-1] && !t.keys.some(x => x.frame === end + 1)) t.keys.push({frame:end + 1, easeIn:'linear', easeOut:'linear', value:after}); }
+    t.keys.sort((x, y) => x.frame - y.frame); switchOn(k); out.push(k);
+  };
+  stepped('eyebrows', (v, o) => o.brows && v === 'neutral' ? o.brows : v);
+  stepped('eyes', (v, o) => o.blink && (v === 'open' || v === 'wide') ? 'closed' : v);
+  return out;
+}
+
+/* ── the 3D view (house-character-view3d.js) ───────────────────────────── */
+let view3d = null;
+$('b2d').onclick = () => { const on = stage.hidden; stage.hidden = !on; $('b2d').setAttribute('aria-pressed', String(on)); if(on) drawStage(); };
+import(document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js')
+  .then(THREE => { view3d = V3.create(THREE, $('stage3')); drawStage(); })
+  .catch(err => { console.error(err); const m = document.createElement('div'); m.className = 'hcv3-msg'; m.textContent = 'three.js could not load (are you offline?). The 2D stage still works.'; $('stage3').appendChild(m); });
+
+/* ── start ─────────────────────────────────────────────────────────────── */
+function refreshAll(){ syncGraphBar(); syncTransport(); changed(); syncTimeUI(); }
+buildPanel();
+try{ S = sanitize(JSON.parse(localStorage.getItem(STORE) || localStorage.getItem(STORE_2D) || 'null')); }catch(e){ S = null; }
+if(!S) S = sanitize(fresh());
+setCompact(compact);
+refreshAll();
+syncSpeechUI();
+})();
+</script>
+</body>
+</html>
