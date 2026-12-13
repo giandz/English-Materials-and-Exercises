@@ -545,11 +545,11 @@
       }
       // but no wider than a long skirt can swing: running in a gown, the legs come out of it
       rx = Math.min(rx, Math.max(top + sk.flare, 0.5 * len)); rz = Math.min(rz, Math.max(topz + sk.flare * 0.6, 0.6 * len));
-      parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at, len, r: top, t1: rx / top, t2: rz / topz, dr: DR, col: sk.col });
+      parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at, len, r: top, t1: rx / top, t2: rz / topz, dr: DR * (S.td || 1), col: sk.col });   // as deep as the hips it covers (heavier people are deeper)
       // the join: a short tube from inside the trunk down to the hem's top, so seen from above there is no
       // open ring between the body and the skirt (where trousers under a coat would show)
       const yTop = tails ? S.WA + 16 : S.WA, rIn = S.ww + Math.min(S.ao, S.lo) - 0.8;
-      parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at, len: yTop - startY, r: top, t1: rIn / top, t2: rIn / top, dr: DR, col: sk.col });
+      parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at, len: yTop - startY, r: top, t1: rIn / top, t2: rIn / top, dr: DR * (S.td || 1), col: sk.col });
     }
     function limb(R, at, len, ra, rb, cov, off, cc, skc) {
       if (cov <= 0) return tube(R, at, len, ra, rb, skc, true);
@@ -655,7 +655,9 @@
     if (S.fem) {   // the bust stands out in front of the chest
       const bump = 8.5 * S.W * (S.td || 1);
       const base = y => (rMid + (S.cw - rMid) * Math.max(0, Math.min(1, (y - CH * 0.55) / (CH - 12 - CH * 0.55)))) * TD;
-      tfP.splice(3, 2, [bustY - 17, base(bustY - 17)], [bustY - 6, base(bustY - 6) + bump * 0.72], [bustY + 1, base(bustY + 1) + bump], [bustY + 9, base(bustY + 9) + bump * 0.7], [CH - 6, S.cw * TD + bump * 0.15]);
+      tfP.splice(3, 2, [bustY - 17, base(bustY - 17)], [bustY - 6, base(bustY - 6) + bump * 0.72], [bustY + 1, base(bustY + 1) + bump], [bustY + 9, base(bustY + 9) + bump * 0.62]);
+      // above the bust the chest slopes back to the collarbone, as in 2D: however heavy, no deeper there than an average woman's
+      tfP.splice(tfP.length - 2, 2, [CH - 7, S.cw * DR * 1.02 + bump * 0.08], [CH + 1, S.cw * DR * 0.78], [CH + 4, S.cw * DR * 0.5]);
     }
     const tf = curve(tfP.map(([y, v]) => [y, v + ao * TD])), tb = curve([[-8, wJ * TD], [FW, S.ww * TD], [CH * 0.5, rMid * TD], [CH - 12, S.cw * TD], [CH + 1, S.cw * TD * 0.85], [CH + 4, S.cw * TD * 0.55]].map(([y, v]) => [y, v + ao * TD]));
     const split = CH * 0.55, tys = steps(-8, CH + 4, 40);
@@ -679,7 +681,15 @@
       const v = pv(y), k = Math.min(1, Math.max(0, (y - WA) / 5));
       return k ? v + (Math.min(v, tv(y - WA) - 1) - v) * k * k * (3 - 2 * k) : v;
     };
-    const pelvis = [loft(steps(-18, WA + 8, 26), tuck(pw, tw), tuck(pf, tf), tuck(pbk, tb), () => S.pelvis, false, true)];
+    // under a skirt, dress or coat tails it stays inside them (their tubes have flat sides, a little inside their round size)
+    let pW = tuck(pw, tw), pF = tuck(pf, tf), pB = tuck(pbk, tb);
+    for (const sk of S.skirts || []) {
+      const startY = sk.tails ? WA + 2 : WA * 0.35;
+      const top = Math.max(S.hw + sk.off, sk.tails ? S.ww + ao + 1 : 0, sk.tails ? S.hw + lo + 1.5 : 0) + 2, topz = top * TD;
+      const inside = (v, lim) => y => y <= startY ? Math.min(v(y), lim * 0.92) : v(y);
+      pW = inside(pW, top); pF = inside(pF, topz); pB = inside(pB, topz);
+    }
+    const pelvis = [loft(steps(-18, WA + 8, 26), pW, pF, pB, () => S.pelvis, false, true)];
     return { torso, pelvis };
   }
 
