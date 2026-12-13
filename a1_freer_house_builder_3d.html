@@ -648,6 +648,9 @@
 <script src="house-character.js"></script>
 <script src="house-character-3d.js"></script>
 <script src="house-walk.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-three-people.js"></script>
 <script>
 (function(){
   'use strict';
@@ -769,6 +772,10 @@
      or three.js not loading) keeps the SVG drawing. 👀 Look around leaves the locked view: drag
      to turn and tilt, the wheel to zoom, right-drag (or Shift-drag) to move; 👀 again goes back. */
   let view3d = null;
+  /* the people in 3D (house-three-people.js, with house-character-three.js's figures): the same people the
+     SVG would draw (shownPeople / toPicture), put in the three.js scene instead, where the house's own depth
+     hides them behind walls and furniture. Without those files (or WebGL) the SVG people are drawn over it. */
+  let people3d = null;
   const iso3d = document.getElementById('iso3d'), lookBtn = document.getElementById('lookBtn');
   function placeIso3d() {
     // the canvas covers the SVG exactly (the SVG keeps its own size and place in the frame)
@@ -784,6 +791,10 @@
       if (window.ResizeObserver) new ResizeObserver(placeIso3d).observe(isoSvg);
       view3d.link(isoSvg);
       isoSvg.classList.add('three-on');
+      if (window.HouseThreePeople && window.HouseCharacterThree && window.HouseHead3D && HC) {
+        try { people3d = HouseThreePeople.create(view3d, engine); }
+        catch (err) { console.warn('3D people could not start: the people stay SVG.', err); people3d = null; }
+      }
       lookBtn.hidden = false;
       render();
       nightRefresh(); nightTime();
@@ -834,7 +845,7 @@
     if (state.viewMode !== 'iso') planSvg.innerHTML = renderPlan(stBy, rmBy) + `<g class="hb-plan-people">${planPeople()}</g>`;
     if (state.viewMode !== 'plan') {
       isoSvg.innerHTML = isoWithPeople(stBy, rmBy);
-      if (view3d) view3d.build();                              // three.js draws the house (the SVG keeps only what goes over it)
+      if (view3d) { view3d.build(); if (people3d) syncPeople3d(); }   // three.js draws the house and the people (the SVG keeps only what goes over them)
       else if (window.HouseGL && !threeWanted) HouseGL.apply(isoSvg);   // (while three.js starts, the plain SVG)
     }
     if (typeof nightRefresh === 'function') nightRefresh();
@@ -859,7 +870,19 @@
     });
     return out.join('|') + '#' + people.filter(p => (p.swim || isWet(p.id)) && !walkers.has(p.id)).map(p => p.id).join(',');
   }
+  // the people to show in the three.js view: those on the floor shown and below it (nobody in the basement from above it)
+  function syncPeople3d() {
+    const list = HC ? shownPeople().filter(p => !(p.L < 0 && state.level >= 0) && p.L <= state.level) : [];
+    people3d.sync(list.map(p => toPicture(p, list)));
+  }
   function renderLive() {
+    if (people3d) {
+      // in 3D the depth buffer keeps everyone in their place: the people just move, whatever square they are in
+      if (!liveBase || houseDirty || !HC) return false;
+      if (state.viewMode !== 'plan') { syncPeople3d(); const marks = isoSvg.querySelector('.hb-iso-marks'); if (marks) marks.innerHTML = walkMarks(true); }
+      if (state.viewMode !== 'iso') { const g = planSvg.querySelector('.hb-plan-people'); if (!g) return false; g.innerHTML = planPeople(); }
+      return true;
+    }
     if (!liveBase || houseDirty || !HC || !HC3D || liveSig() !== liveBase.sig) return false;
     const list = shownPeople().filter(p => !(p.L < 0 && state.level >= 0));
     const moving = list.filter(p => !p.ghost && !p.fade && (walkers.has(p.id) || p.swim || isWet(p.id)));
@@ -2879,7 +2902,7 @@
   }
   function isoWithPeople(stBy, rmBy) {
     // the basement is underground: nobody down there shows from the ground floor or above
-    const list = HC && HC3D ? shownPeople().filter(p => !(p.L < 0 && state.level >= 0)) : [];
+    const list = HC && HC3D && !people3d ? shownPeople().filter(p => !(p.L < 0 && state.level >= 0)) : [];   // (in 3D: house-three-people.js)
     if (!list.length) return renderIso(stBy, rmBy) + `<g class="hb-iso-marks">${walkMarks(true)}</g>`;
     const layer = HC3D.layer(engine, stBy, list.map(p => toPicture(p, list)), { quiet: true });
     return layer.finish(renderIso(stBy, rmBy), 'hbp-') + layer.overs.join('') + `<g class="hb-iso-marks">${walkMarks(true)}</g>`;

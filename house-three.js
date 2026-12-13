@@ -38,6 +38,8 @@
      view.pick(clientX, clientY) → the piece under a point, or null
      view.sky({ night, dusk })   how dark (0–1, as the SVG overlay's opacity) and how much sunset colour
      view.theme()            re-read the colours (after a theme change)
+     view.onRender(fn)       fn(camera) just before each frame (house-three-people.js puts the people in this way)
+     view.scene, view.THREE, view.renderer, view.skyNow
      view.dispose()
 
    three.js: jsDelivr, pinned; <html data-house-three="url"> or ?three=url to load it
@@ -790,6 +792,9 @@
          'free'  turned, tilted, zoomed and moved freely (look around). */
     const svgCam = new T.Camera();
     svgCam.matrixAutoUpdate = false;
+    // a parallel projection, as an orthographic camera is: lit materials (the people) take a constant view
+    // direction, and top / bottom / zoom say how many metres a pixel is (for outlines a fixed number of pixels wide)
+    svgCam.isOrthographicCamera = true; svgCam.zoom = 1;
     let mode = 'free', linked = null;
     function svgMatrix() {
       const vb = linked && linked.viewBox && linked.viewBox.baseVal;
@@ -809,6 +814,8 @@
       svgCam.projectionMatrixInverse.copy(m).invert();
       faceU.aDir.value.set(ax, 0, az).normalize(); faceU.bDir.value.set(bx, 0, bz).normalize();
       linked._scale = s;
+      const mpp = 1 / (s * ZS);                        // metres per screen pixel, up the screen
+      svgCam.top = H / 2 * mpp; svgCam.bottom = -svgCam.top; svgCam.right = W / 2 * mpp; svgCam.left = -svgCam.right;
       return true;
     }
     function placeCamera() {
@@ -831,6 +838,7 @@
       draw();
     }
     let raf = 0;
+    const hooks = [];                                // things drawn with the house (the people): told the camera each frame
     function draw() {
       if (raf) return;
       raf = requestAnimationFrame(() => {
@@ -838,9 +846,11 @@
         if (Math.abs(view.turnTo - view.turn) > 1e-3) { view.turn += (view.turnTo - view.turn) * 0.18; draw(); }
         else view.turn = view.turnTo;
         const pr = renderer.getPixelRatio();
-        if (mode === 'svg' && svgMatrix()) { haloMat.uniforms.pxm.value = linked._scale * PPM * pr; renderer.render(scene, svgCam); return; }
+        if (mode === 'svg' && svgMatrix()) { haloMat.uniforms.pxm.value = linked._scale * PPM * pr; hooks.forEach(h => h(svgCam)); renderer.render(scene, svgCam); return; }
         haloMat.uniforms.pxm.value = view.zoom * PPM * pr;
         placeCamera();
+        camera.updateMatrixWorld();
+        hooks.forEach(h => h(camera));
         renderer.render(scene, camera);
       });
     }
@@ -880,7 +890,10 @@
 
     build();
     return {
-      build, pick, draw, camera, renderer, fit, sky, get lights() { return view3dLights; }, get halos() { return halos; },
+      build, pick, draw, camera, renderer, fit, sky, scene, THREE: T,
+      // fn(camera) is called just before each frame is drawn (and can ask for another with draw()); → a function that stops it
+      onRender(fn) { hooks.push(fn); draw(); return () => { const i = hooks.indexOf(fn); if (i >= 0) hooks.splice(i, 1); }; },
+      get skyNow() { return { night: nightU.uNight.value, dusk: nightU.uDusk.value }; }, get lights() { return view3dLights; }, get halos() { return halos; },
       get pieces() { return pieces; },
       turn(q) { view.turnTo = q; draw(); },
       turnBy(d) { view.turnTo = Math.round(view.turnTo) + d; draw(); },
