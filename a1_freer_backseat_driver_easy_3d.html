@@ -222,6 +222,7 @@
   body.city-3d .map-wrap{ overflow:hidden; background:#cfe6f5; }
   html[data-theme="dark"] body.city-3d .map-wrap{ background:#1d2733; }
   body:not(.city-3d) .map-tools .only-3d{ display:none !important; }
+  #panBtn[aria-pressed="true"]{ background:#1f5f8b; color:#fff; }
   #view3dBtn{ font-size:12px; font-weight:700; }
   #city3dMsg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:0 60px; text-align:center; color:#24323d; font-size:.95rem; pointer-events:none; }
   #city3dMsg[hidden]{ display:none; }
@@ -261,7 +262,7 @@
       <p class="bd-step">How to play</p>
       <ol class="how">
         <li>The car starts at home 🏡. There are 6 stops.</li>
-        <li><b>Passenger:</b> look at the map (drag it to turn it, or press ↺ ↻). Tell the driver the way: <i>“Go straight. Turn left at the bank. Turn right onto Oak Street.”</i></li>
+        <li><b>Passenger:</b> look at the map (drag it to turn it, or press ↺ ↻; press ✥ and drag to move it). Tell the driver the way: <i>“Go straight. Turn left at the bank. Turn right onto Oak Street.”</i></li>
         <li><b>Driver:</b> listen and drive. Ask questions: <i>“Left or right?”</i></li>
         <li><b>Driver:</b> park at the place. Press the place’s <b>🅿️</b> button (between the wheel and the pedals) and the car parks itself (or, in free driving, park it yourself). The passenger presses <b>✅ We’re here!</b> Then press <b>↩️ Back out</b>.</li>
         <li><b>Driver:</b> want more? Open <b>⚙️ Options</b> and choose <b>🎮 Free driving</b>: you steer the car yourself. You can choose your car and its colour there too.</li>
@@ -321,6 +322,7 @@
         <button type="button" id="zoomFitBtn" aria-label="Show the whole map" title="Show the whole map (0)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16" stroke-width="1.2"/></svg>
         </button>
+        <button type="button" class="only-3d" id="panBtn" aria-pressed="false" aria-label="Move the map by dragging" title="Move the map: drag it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"/></svg></button>
         <button type="button" class="only-3d" id="turnLBtn" aria-label="Turn the map left" title="Turn the map left">↺</button>
         <button type="button" class="only-3d" id="turnRBtn" aria-label="Turn the map right" title="Turn the map right">↻</button>
         <button type="button" class="only-3d" id="tiltBtn" aria-label="Tilt the map: low, high, from above" title="Tilt: low, high, from above">
@@ -598,6 +600,7 @@ window.DriveFull = function (cfg) {
   document.body.classList.add('city-3d');
   HouseCityThree.start().then(view => {
     msg.hidden = true;
+    $('panBtn').addEventListener('click', () => { view.panning = !view.panning; $('panBtn').setAttribute('aria-pressed', view.panning); });
     $('turnLBtn').addEventListener('click', () => view.turn(Math.PI / 4));
     $('turnRBtn').addEventListener('click', () => view.turn(-Math.PI / 4));
     $('tiltBtn').addEventListener('click', () => view.tilt());

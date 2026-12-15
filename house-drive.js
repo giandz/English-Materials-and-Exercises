@@ -1471,8 +1471,13 @@
     return [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => groundAt(x + a, y + b) === 'wall');
   }
   function walkStep(dt) {
-    const v = walkVector(), p = P();
-    const target = v ? p.vmax * v.m * (walk.run ? RUN : 1) : 0;
+    let v = walkVector(), go = 0; const p = P();
+    if (HouseCity.firstPerson && v) {                           // 👁 through the walker's eyes (3D): left and right turn, up and down walk
+      free.th = wrapA(free.th + v.x * v.m * dt * 2.4);
+      const m = Math.abs(v.y) < 0.2 ? 0 : -v.y * v.m; v = null;
+      if (m) { walk.dir = { x: Math.cos(free.th) * Math.sign(m), y: Math.sin(free.th) * Math.sign(m) }; go = Math.abs(m) * (m < 0 ? 0.6 : 1); }
+    }
+    const target = (v ? v.m : go) * p.vmax * (walk.run ? RUN : 1);
     walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
     if (v) {                                                    // turn to face the way (quickly), but walk that way at once
       const want = Math.atan2(v.y, v.x), d = wrapA(want - free.th);

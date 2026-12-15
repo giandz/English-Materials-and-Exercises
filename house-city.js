@@ -590,11 +590,20 @@
     }
   }
 
+  // a square's elements, looked up once (they are asked for all the time, and a big map has many)
+  const cellEls = { hit: new Map(), group: new Map() };
+  function cellEl(map, sel, r, c) {
+    const k = r * 1000 + c, el = map.get(k);
+    if (el && el.isConnected) return el;
+    const now = qsMain(sel);
+    if (now) map.set(k, now); else map.delete(k);
+    return now;
+  }
   function cellHit(r, c) {
-    return qsMain(`.cell-hit[data-row="${r}"][data-col="${c}"]`);
+    return cellEl(cellEls.hit, `.cell-hit[data-row="${r}"][data-col="${c}"]`, r, c);
   }
   function cellGroup(r, c) {
-    return qsMain(`g[data-row="${r}"][data-col="${c}"]`);
+    return cellEl(cellEls.group, `g[data-row="${r}"][data-col="${c}"]`, r, c);
   }
   function cellRoadArt(r, c) {
     return cellGroup(r, c).querySelector('.road-art');
@@ -2151,6 +2160,8 @@
       cellRoadArt(r, c).innerHTML = "";
       refreshTileAndNeighbors(r, c);
     }
+    // an overpass next door may now be an interchange, or not any more: the roads beyond it are drawn for that
+    ['N', 'S', 'E', 'W'].forEach(d => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; if (inGrid(a, b) && isOverpass(grid[a][b])) refreshTileAndNeighbors(a, b); });
     if (wasTunnel || tunnelSide(r, c)) refreshTunnelsInLine(r, c);
     scheduleStreetNames();
   }
@@ -7998,6 +8009,107 @@
     });
     colsSelect.value = COLS; rowsSelect.value = ROWS;
     updatePathStatus();
+    noteStep();
+  }
+
+  /* ═══════════════ UNDO / REDO (the editor) ═══════════════
+     A step is everything one gesture changed: a whole stroke of road, a place dragged
+     to another square, a cleared map, an opened file, a new grid size. After each
+     gesture the city is written down as it would be saved; if it is not what it was,
+     that is a step. Going back changes only the squares, labels and routes that are
+     different, so the traffic goes on and the rest of the map is not drawn again.
+     Buttons ↶ ↷ beside the map's tools (made here), Ctrl/⌘ + Z, Ctrl/⌘ + Shift + Z, Ctrl + Y. */
+  const STEPS = 200;
+  const steps = { undo: [], redo: [], now: null, used: false, down: new Set(), timer: 0, busy: false, btns: null };
+  function cityNow() {
+    const s = serializeCity(); delete s.savedAt;
+    s.off = [...streetLabelsOff];                       // the street names taken away
+    return { text: JSON.stringify(s), namer: streetNamer, ways: activePaths.slice() };      // (the routes as they are drawn: later roads do not change them)
+  }
+  const stepsShut = () => document.body.classList.contains('is-driving') || !!document.querySelector('dialog[open]');
+  function noteStep() {                                 // soon, when the gesture is over
+    if (!CITY_CFG.editor || steps.busy || !steps.now) return;
+    clearTimeout(steps.timer); steps.timer = setTimeout(keepStep, 0);
+  }
+  function keepStep() {
+    clearTimeout(steps.timer);
+    if (steps.down.size || !steps.now || steps.busy) return;
+    const now = cityNow();
+    if (now.text === steps.now.text) return;
+    if (steps.used) { steps.undo.push(steps.now); if (steps.undo.length > STEPS) steps.undo.shift(); steps.redo.length = 0; }      // (a city the page itself opens at the start is not a step)
+    steps.now = now; showSteps();
+  }
+  function goStep(from, to) {
+    if (!CITY_CFG.editor || stepsShut() || steps.down.size) return false;
+    keepStep(); const s = from.pop(); if (!s) return false;
+    to.push(steps.now); steps.busy = true;
+    try { restoreCity(s); } finally { steps.busy = false; }
+    steps.now = cityNow(); showSteps(); return true;
+  }
+  const undoStep = () => goStep(steps.undo, steps.redo), redoStep = () => goStep(steps.redo, steps.undo);
+  function restoreCity(step) {
+    const s = JSON.parse(step.text), was = JSON.parse(cityNow().text), same = k => JSON.stringify(s[k]) === JSON.stringify(was[k]);
+    streetNamer = step.namer;
+    if (pendingStart) { const p = pendingStart; pendingStart = null; resetChipStyle(p.r, p.c); updatePathStatus(); }
+    if (s.cols !== COLS || s.rows !== ROWS) {
+      streetLabelsOff.clear(); s.off.forEach(n => streetLabelsOff.add(n));
+      loadCity(Object.assign({}, s, { cells: s.cells.filter(x => x.kind), terrain: s.cells.filter(x => x.terrain) }));
+      restoreWays(step); drawStreetNames(); return;
+    }
+    const at = {}; s.cells.forEach(x => { at[x.r + ',' + x.c] = x; });
+    const changed = []; let ground = false;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const a = grid[r][c], b = at[r + ',' + c] || {};
+      if ((a.terrain || '') !== (b.terrain || '')) { if (b.terrain) a.terrain = b.terrain; else delete a.terrain; ground = true; }
+      if ((a.kind || null) !== (b.kind || null) || (a.kind === 'building' && a.symbol !== b.symbol) || (a.kind === 'special' && a.special !== b.special)) changed.push([r, c, b]);
+    }
+    changed.forEach(([r, c]) => { if (grid[r][c].kind) clearCell(r, c); });
+    changed.sort((a, b) => (a[2].kind === 'building' ? 0 : 1) - (b[2].kind === 'building' ? 0 : 1)).forEach(([r, c, b]) => { if (b.kind) setKind(r, c, b.kind, { symbol: b.symbol, special: b.special }); });
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const p = (at[r + ',' + c] || {}).pin || null; if ((grid[r][c].pin || null) !== p) setPin(r, c, p); }
+    if (ground) renderTerrain();
+    restoreWays(step);
+    if (!same('labels')) {
+      for (let i = activeLabels.length - 1; i >= 0; i--) if (!activeLabels[i].street) { activeLabels[i].group.remove(); activeLabels.splice(i, 1); }
+      s.labels.forEach(l => createLabel(l.x, l.y, l.text, l.orientation));
+    }
+    streetLabelsOff.clear(); s.off.forEach(n => streetLabelsOff.add(n));
+    drawStreetNames();
+  }
+  function restoreWays(step) {
+    [...activePaths].forEach(p => { if (!step.ways.includes(p)) removePath(p); });
+    step.ways.forEach(p => { if (!activePaths.includes(p)) activePaths.push(p); if (!p.group.isConnected) getPathLayer().appendChild(p.group); });
+    activePaths.sort((a, b) => step.ways.indexOf(a) - step.ways.indexOf(b));
+    activePaths.forEach(p => [p.startCell, p.endCell].forEach(q => { if (q && grid[q.r][q.c].kind === 'building') styleChipForPath(q.r, q.c, p.hex); }));
+  }
+  function showSteps() {
+    const b = steps.btns; if (!b) return;
+    b.undo.disabled = !steps.undo.length; b.redo.disabled = !steps.redo.length;
+  }
+  function wireSteps() {
+    const tools = document.querySelector('.map-tools'); if (!CITY_CFG.editor || !tools) return;
+    const css = document.createElement('style');
+    css.textContent = '#mapSteps.map-tools{ flex-direction:row; left:52px; } body.map-full #mapSteps.map-tools{ left:calc(54px + env(safe-area-inset-left, 0px)); }' +
+      ' @media (max-width:520px){ #mapSteps.map-tools{ left:40px; } body.map-full #mapSteps.map-tools{ left:calc(45px + env(safe-area-inset-left, 0px)); } } body.is-driving #mapSteps{ display:none; }';
+    document.head.appendChild(css);
+    const box = document.createElement('div'), mac = /Mac|iPhone|iPad/.test(navigator.platform || ''), key = mac ? '⌘' : 'Ctrl+';
+    box.className = 'map-tools'; box.id = 'mapSteps'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Undo and redo');
+    const make = (name, d, keys, run) => {
+      const b = document.createElement('button'); b.type = 'button'; b.id = name.toLowerCase() + 'Btn'; b.setAttribute('aria-label', name); b.title = name + ' (' + keys + ')';
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>'; b.addEventListener('click', run); box.appendChild(b); return b;
+    };
+    steps.btns = { undo: make('Undo', 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', key + 'Z', undoStep), redo: make('Redo', 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3', mac ? '⇧⌘Z' : 'Ctrl+Y', redoStep) };
+    tools.parentNode.insertBefore(box, tools.nextSibling);
+    const W = window, down = e => { steps.used = true; if (e.type === 'pointerdown') steps.down.add(e.pointerId); }, up = e => { steps.down.delete(e.pointerId); noteStep(); };
+    W.addEventListener('pointerdown', down, true); W.addEventListener('pointerup', up, true); W.addEventListener('pointercancel', up, true);
+    W.addEventListener('blur', () => { steps.down.clear(); });
+    ['click', 'change', 'keyup', 'drop'].forEach(t => W.addEventListener(t, noteStep, true));
+    W.addEventListener('keydown', e => {
+      steps.used = true; const t = e.target, k = (e.key || '').toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || (k !== 'z' && k !== 'y')) return;
+      if (t && ((t.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(t.type)) || t.tagName === 'TEXTAREA' || t.isContentEditable) || stepsShut()) return;       // (typing has its own undo)
+      e.preventDefault(); if (k === 'y' || e.shiftKey) redoStep(); else undoStep();
+    });
+    steps.now = cityNow(); showSteps();
   }
 
   const loadInput = UI('loadInput');
@@ -8060,7 +8172,10 @@
     streetNamesToggle.addEventListener('change', () => setStreetNames(streetNamesToggle.checked));
   }
 
+  wireSteps();
+
   window.HouseCity = {
+    undo: undoStep, redo: redoStep,
     config: CITY_CFG, loadCity, validateCity, serializeCity: typeof serializeCity === 'function' ? serializeCity : null,
     setTraffic, applyMapView, resetMapView, clearAllPaths, drawPathVisual, setRenderStyle, getRenderStyle,
     setStreetNamer(fn) { streetNamer = fn || defaultStreetNamer; drawStreetNames(); },

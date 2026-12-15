@@ -379,6 +379,7 @@
   body.city-3d #mapCamera, body.city-3d #mapRotor{ position:absolute !important; left:0; top:0; width:100%; pointer-events:none; }
   body.city-3d.is-dropping #city3d{ cursor:crosshair; }
   body:not(.city-3d) .map-tools .only-3d{ display:none !important; }
+  #panBtn[aria-pressed="true"]{ background:#1f5f8b; color:#fff; }
   #view3dBtn{ font-size:12px; font-weight:700; }
   #city3dMsg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:0 60px; text-align:center; color:#24323d; font-size:.95rem; pointer-events:none; }
   #city3dMsg[hidden]{ display:none; }
@@ -536,6 +537,7 @@
       <button type="button" id="zoomFitBtn" aria-label="Show the whole map" title="Show the whole map (0)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16" stroke-width="1.2"/></svg>
       </button>
+      <button type="button" class="only-3d" id="panBtn" aria-pressed="false" aria-label="Move the map by dragging" title="Move the map: drag it (P, or the arrow keys)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"/></svg></button>
       <button type="button" class="only-3d" id="turnLBtn" aria-label="Turn the map left" title="Turn the map (Q)">↺</button>
       <button type="button" class="only-3d" id="turnRBtn" aria-label="Turn the map right" title="Turn the map (E)">↻</button>
       <button type="button" class="only-3d" id="tiltBtn" aria-label="Tilt the map: low, high, from above" title="Tilt: low, high, from above">
@@ -665,6 +667,8 @@
     <ul class="help-list">
       <li>Pick a tool in the toolbar at the bottom, or press a number key: <kbd>1</kbd> 🏗️ Build · <kbd>2</kbd> 🛣️ Road · <kbd>3</kbd> 🌊 Water · <kbd>4</kbd> 🧭 Path · <kbd>5</kbd> 🏷️ Label · <kbd>6</kbd> 📍 Pin · <kbd>7</kbd> 🚘 Car · <kbd>8</kbd> ⚙️ Options.</li>
       <li>Most tools open a <strong>drawer</strong> above the toolbar. Tap the tool again to hide or show it, or press <kbd>Esc</kbd>.</li>
+      <li><strong>Undo and redo</strong>: the two arrows at the top of the map, or <kbd>Ctrl</kbd> + <kbd>Z</kbd> and <kbd>Ctrl</kbd> + <kbd>Y</kbd> (on a Mac, <kbd>⌘</kbd> + <kbd>Z</kbd> and <kbd>⇧</kbd> + <kbd>⌘</kbd> + <kbd>Z</kbd>). One step takes back a whole stroke, a moved place, a cleared map or an opened city.</li>
+      <li><strong>🌗 Time of day</strong> (<kbd>N</kbd>): a clock opens in the corner of the 3D map. Drag its long hand for the minutes and its short hand for the hours (am / pm switches morning and afternoon), or press ▶ to let a whole day go by in 4 minutes. In the evening the street lamps and the headlights come on. Press 🌗 again to put the clock away: the time stays as it is.</li>
     </ul>
   </section>
 
@@ -673,7 +677,7 @@
     <ul class="help-list">
       <li><strong>Zoom</strong> with <strong>+</strong> and <strong>−</strong> at the top left of the map, the mouse wheel, or two fingers.</li>
       <li><strong>Turn the map</strong>: <strong>↺ ↻</strong> (<kbd>Q</kbd> <kbd>E</kbd>), drag outside the map, hold the middle mouse button (or <kbd>Shift</kbd> and the right button) and drag, or twist two fingers. The button under ↻ tilts it: low, high, from above.</li>
-      <li><strong>Move the map</strong>: drag with two fingers, with the right mouse button, or hold <kbd>Space</kbd> and drag.</li>
+      <li><strong>Move the map</strong>: press <strong>✥</strong> (<kbd>P</kbd>) and drag; press it again to go back to building. Or use the arrow keys, drag with two fingers, with the right mouse button or with <kbd>Shift</kbd> and the middle button, or hold <kbd>Space</kbd> and drag. It works while you drive too, with the button: the map comes back to the car when you press it again and drive on.</li>
       <li>The square button shows the whole map again. <strong>2D</strong> shows the flat map, and <strong>3D</strong> brings this one back. The corner button makes the map full screen (<kbd>F</kbd>).</li>
     </ul>
   </section>
@@ -743,6 +747,7 @@
       <li><strong>👣 My way</strong> (<kbd>M</kbd>) shows lines over the next squares. <kbd>F</kbd> switches free driving on and off. <strong>⚙️ Options</strong> on the dashboard (<kbd>O</kbd>) changes the car while you drive.</li>
       <li><strong>🚶 On foot</strong>: choose <strong>🚶 Pedestrian</strong> as the vehicle (in ⚙️ Options) to walk instead. There is no wheel, no pedals and no indicators: hold an arrow on the walking pad (➡️⬅️⬇️⬆️↗️↘️↙️↖️), or drag from the pad to walk any way. On a keyboard: <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> (two at once walk diagonally). <strong>🏃 Run</strong> (<kbd>R</kbd>) switches between running and walking. Choose the walker’s hair and clothes colours in the same place as the car’s colour. Walk on the sidewalks, the grass and across the streets; buildings and water are in the way.</li>
       <li><strong>🧭 View</strong> (in ⚙️ Options, or <kbd>V</kbd>): <em>North up</em> (the map stays still) or <em>Car up</em> (your car always points up the screen and the map turns round it). <strong>🔍 Zoom out a little when going fast</strong> shows more of the road ahead the faster you go. <strong>🎢 Camera inertia</strong>: the camera follows the car on a soft spring, so you feel it speed up (the car pulls ahead), brake (it slides back) and take corners (it swings out). With <em>Car up</em>, the map also turns a moment after the car does. Sliders under each choice set how much: 🔍 zoom, ↔️ pan and 🌀 rotation.</li>
+      <li><strong>👁 Through the driver’s eyes</strong>: zoom in on your car as far as it goes, then once more. Drag, or press <strong>↺ ↻</strong>, to look to the side or behind you. Street signs stand at the crossings. Zoom out to see the car from outside again. On foot, left and right turn you and up and down walk.</li>
       <li><strong>✕ Stop driving</strong> (<kbd>Esc</kbd>) takes you back to building. The traffic sees your car when 🚗 Traffic is on.</li>
     </ul>
   </section>
@@ -1210,6 +1215,7 @@ window.DriveFull = function (cfg) {
   document.body.classList.add('city-3d');
   HouseCityThree.start().then(view => {
     msg.hidden = true;
+    $('panBtn').addEventListener('click', () => { view.panning = !view.panning; $('panBtn').setAttribute('aria-pressed', view.panning); });
     $('turnLBtn').addEventListener('click', () => view.turn(Math.PI / 4));
     $('turnRBtn').addEventListener('click', () => view.turn(-Math.PI / 4));
     $('tiltBtn').addEventListener('click', () => view.tilt());

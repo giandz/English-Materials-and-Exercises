@@ -31,18 +31,22 @@
      rail signals, pins — and the places, which are their emoji, standing up and
      turning to face you.
    · The tunnels are under the ground: the road goes down to each mouth, and a real
-     tube joins the two. While the driver's car is in one, it shows through the
+     tube joins the two, deeper where there is water above it. While the driver's car is in one, it shows through the
      ground. A tunnel with no other end is shut with a barrier.
    · Street names, labels and routes are laid on the ground by themselves, so that
      they can change without painting the ground again.
    · The vehicles and the people are put where the engine says they are, every frame.
+   · Day and night: view.setHour(0 … 24) (view.hour), as in the House Builder: the same dark and the same
+     sunrise and sunset colours at the same times. The sun goes round, the street lamps and the headlights
+     come on, and they light what is round them (see DAY AND NIGHT below). On the playground a clock sets it.
    · The camera follows the driver's car as house-drive.js asks (HouseCity.driveCam):
      its zoom, north up or car up, and the 🎢 camera inertia of ⚙️ Options.
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
   const CDN = 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
-  const RIVER_DROP = 5.5;                        // how far the rivers lie below the land
+  const RIVER_DROP = 5.5;                        // how far the surface of the water lies below the land
+  const TUN_CLEAR = 1 / 8;                       // the least ground between a river's bed and the roof of a tunnel under it, in river widths
   const KERB = 0.7;                              // how high the sidewalks stand: as much as the post of a pedestrian light is thick
   const TUN_ROOF = -2, TUN_H = 12.6, TUN_FLOOR = TUN_ROOF - TUN_H;      // a tunnel: its ceiling, its height, its road (the land is 0)
   const CH = 4;                                  // tiles across one painted square of ground
@@ -107,12 +111,67 @@
     canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;border-radius:inherit;';
     stage.insertBefore(canvas, stage.firstChild);
 
+    /* ═══════════════ DAY AND NIGHT ═══════════════
+       The dark is the House Builder's: every colour goes toward a dark blue (and toward orange at sunrise
+       and sunset), but less where a lamp shines. The lamps are not three.js lights, as there can be
+       hundreds: what they light is drawn from above into a small picture of the map, the light map (red:
+       the light on the land, green: the light up on the bridges, blue: the red of the tail lamps), and
+       every material looks up there how much light falls on it.
+       material.userData.night: how much of the dark it takes. 1: all of it (if not set); 0: it shines by
+       itself; less than 0: it is light added to the picture, and fades. (Set before it is first drawn.) */
+    const NIGHT_DARK = 0.64, DUSK_TINT = 0.24;
+    const lightMap = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false });
+    const nU = { uNight: { value: 0 }, uDusk: { value: 0 }, uLightMap: { value: lightMap.texture }, uMapSize: { value: new THREE.Vector2(1, 1) } };
+    const NIGHT = `
+      uniform float uNight; uniform float uDusk; uniform sampler2D uLightMap; uniform vec2 uMapSize; varying vec3 vNight;
+      vec3 nightfall(vec3 c, float k){
+        if (uNight < 0.002 && uDusk < 0.002) return c;
+        if (k < 0.0) return c * (1.0 - uNight * 1.1);
+        vec2 at = vNight.xz / uMapSize; vec3 l = vec3(0.0);
+        if (at.x > 0.0 && at.y > 0.0 && at.x < 1.0 && at.y < 1.0) l = texture2D(uLightMap, at).rgb;
+        float y = vNight.y, low = 1.0 - smoothstep(5.0, 15.0, y), g = y < -7.0 ? 0.0 : clamp(l.r * low + l.g * smoothstep(4.0, 9.0, y), 0.0, 1.0);
+        c = mix(c, vec3(0.031, 0.082, 0.212), uNight * k * (1.0 - g));
+        c = mix(c, vec3(1.0, 0.824, 0.478), uNight * k * g * 0.2);
+        c = mix(c, vec3(0.85, 0.1, 0.06), uNight * k * l.b * low * 0.6);
+        return mix(c, vec3(1.0, 0.478, 0.18), uDusk * min(1.0, k + 0.2));
+      }`;
+    const atNight = (m, sh) => {
+      const k = m.userData.night == null ? 1 : m.userData.night; Object.assign(sh.uniforms, nU);
+      sh.vertexShader = 'varying vec3 vNight;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 nightAt = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          nightAt = instanceMatrix * nightAt;
+        #endif
+        vNight = (modelMatrix * nightAt).xyz;`);
+      /* (the lamps on a vehicle are in its own colours: that yellow is not darkened) */
+      sh.fragmentShader = NIGHT + '\n' + sh.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+        float takes = ${k.toFixed(2)};
+        ${m.vertexColors && !m.map ? 'if (distance(vColor.rgb, vec3(1.0, 0.896, 0.392)) < 0.02) takes = 0.0;' : ''}
+        gl_FragColor.rgb = nightfall(gl_FragColor.rgb, takes);`);
+    };
+    const keyOf = m => '|night' + (m.userData.night == null ? 1 : m.userData.night) + (m.vertexColors ? 'v' : '');
+    [THREE.MeshLambertMaterial, THREE.MeshBasicMaterial, THREE.MeshToonMaterial].forEach(T => {
+      T.prototype.onBeforeCompile = function (sh) { atNight(this, sh); }; T.prototype.customProgramCacheKey = function () { return keyOf(this); };
+    });
+    /* a material that already changes its own shader: the night after that */
+    function nightly(m) {
+      if (m.userData.nightly || !Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile')) return m; m.userData.nightly = true;
+      const own = m.onBeforeCompile, key = m.customProgramCacheKey; m.onBeforeCompile = (sh, r) => { own.call(m, sh, r); atNight(m, sh); };
+      const k = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? key.call(m) : own.toString(); m.customProgramCacheKey = () => k + keyOf(m); return m;
+    }
+    const shines = (m, k) => { m.userData.night = k || 0; return m; };
+
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 4, 6000);
     const sky = { light: new THREE.Color('#cfe6f5'), dark: new THREE.Color('#1d2733') };
     scene.background = sky.light.clone();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb9b4a6, 1.75));
+    const air = new THREE.HemisphereLight(0xffffff, 0xb9b4a6, 1.75); scene.add(air);
     const sun = new THREE.DirectionalLight(0xffffff, 1.75); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.35;
     scene.add(sun, sun.target);
+
+    let hour = 12, dark = 0;                                 // the time of day, 0 … 24; how dark it is, 0 … 1
+    let sunR = 500;                                          // (how far the map reaches from its middle)
+    /* the sun comes up in the east and goes down in the west; at noon it is where it always was */
+    function sunAt() { const a = clamp((hour - 12) / 6.2, -1, 1), W = COLS * CELL, D = ROWS * CELL, t = dark > 0.97 ? 0.4 : a; sun.target.position.set(W / 2, 0, D / 2); sun.position.set(W / 2 + sunR * (-0.55 - 1.15 * t), sunR * (1.5 - 0.85 * t * t), D / 2 + sunR * 0.6); }
 
     /* what moves is cut off at the edge of the map, as it is on the flat one */
     const edge = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0), new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
@@ -145,58 +204,86 @@
         const nc = Math.min(CH, COLS - c), nr = Math.min(CH, ROWS - r), cv = document.createElement('canvas');
         cv.width = px * nc / CH; cv.height = px * nr / CH;
         const ctx = cv.getContext('2d'); ctx.fillStyle = '#8bc76b'; ctx.fillRect(0, 0, cv.width, cv.height);
-        const tex = texture(cv), mat = new THREE.MeshLambertMaterial({ map: tex });
+        const tex = texture(cv), mat = bedded(new THREE.MeshLambertMaterial({ map: tex }));
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);       // (its shape: terrain)
         mesh.receiveShadow = true; board.add(mesh);
-        chunks.push({ r, c, nr, nc, cv, ctx, tex, mat, mesh, dirty: true, busy: false, deckMat: null });
+        chunks.push({ r, c, nr, nc, cv, ctx, tex, mat, mesh, dirty: true, busy: false, deckMat: null, cells: null, have: new Map(), land: '' });
       }
-      landSig = '';
+      landSig = ''; art3.clear(); tiles.clear(); layers = null;
       edge[0].constant = 0.5; edge[1].constant = W + 0.5; edge[2].constant = 0.5; edge[3].constant = D + 0.5;
       const R = Math.hypot(W, D) / 2 + 30, s = sun.shadow.camera;
-      sun.target.position.set(W / 2, 0, D / 2); sun.position.set(W / 2 - R * 0.55, R * 1.5, D / 2 + R * 0.6);
+      sunR = R; sunAt(); nU.uMapSize.value.set(W, D);
       s.left = s.bottom = -R; s.right = s.top = R; s.near = 1; s.far = R * 3.4; s.updateProjectionMatrix();
     }
     function texture(cv) {
       const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       return t;
     }
-    /* the drawing of one square of ground; deck: only the raised decks in it */
-    function chunkSvg(k, deck) {
-      const x = k.c * CELL, y = k.r * CELL, w = k.nc * CELL, h = k.nr * CELL, out = [];
-      const prune = n => { if (n.classList && n.classList.contains('deck3d')) return true; let any = false; [...n.children].forEach(q => { if (prune(q)) any = true; else q.remove(); }); return any; };
-      if (!deck && greenBg) out.push(ser.serializeToString(greenBg));
-      for (let r = k.r - 1; r <= k.r + k.nr; r++) for (let c = k.c - 1; c <= k.c + k.nc; c++) {
-        if (!inGrid(r, c)) continue;
-        const g = cellGroup(r, c); if (!g) continue;
-        const art = g.querySelector('.road-art'), hit = g.querySelector('.cell-hit');
-        if (deck) { const a = art.cloneNode(true); if (prune(a)) out.push(ser.serializeToString(a)); continue; }
-        if (hit && hit.dataset.hasBuilding) { const h2 = hit.cloneNode(false); if (/^#/.test(attr(h2, 'stroke'))) { h2.setAttribute('stroke', 'var(--color-border-secondary)'); h2.removeAttribute('stroke-width'); } out.push(ser.serializeToString(h2)); }   // (a route's colour round it: layRoutes)
-        if (!art.firstChild) continue;
-        if (art.querySelector('.deck3d') || mouthOf(r, c)) { const a = art.cloneNode(true); a.querySelectorAll('.deck3d').forEach(n => n.remove()); if (mouthOf(r, c) && a.lastElementChild) a.lastElementChild.remove(); out.push(ser.serializeToString(a)); }   // (a tunnel's portal is modelled)
-        else out.push(ser.serializeToString(art));
+    /* What each tile draws, as text: { ground, deck, mask (its sidewalks: see below) }. Kept until the
+       tile is drawn again, so that a change in one place costs only that place. */
+    const art3 = new Map();
+    function tileArt(r, c) {
+      const key = r * 1000 + c; let q = art3.get(key); if (q) return q;
+      art3.set(key, q = { ground: '', deck: '', mask: '' });
+      const g = cellGroup(r, c); if (!g) return q;
+      const art = g.querySelector('.road-art'), hit = g.querySelector('.cell-hit'), mouth = mouthOf(r, c);
+      if (hit && hit.dataset.hasBuilding) { const h2 = hit.cloneNode(false); if (/^#/.test(attr(h2, 'stroke'))) { h2.setAttribute('stroke', 'var(--color-border-secondary)'); h2.removeAttribute('stroke-width'); } q.ground = css(ser.serializeToString(h2)); }   // (a route's colour round it: layRoutes)
+      if (!art || !art.firstChild) return q;
+      const a = art.cloneNode(true), decks = a.querySelectorAll('.deck3d');
+      if (decks.length) {
+        const d = art.cloneNode(true), prune = n => { if (n.classList && n.classList.contains('deck3d')) return true; let any = false; [...n.children].forEach(x => { if (prune(x)) any = true; else x.remove(); }); return any; };
+        if (prune(d)) q.deck = css(ser.serializeToString(d)); decks.forEach(n => n.remove());
       }
-      if (!deck) LAYERS.forEach(id => { const l = byId(id); if (l && l.firstChild) out.push(ser.serializeToString(l)); });
-      return css(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${k.cv.width}" height="${k.cv.height}" viewBox="${x} ${y} ${w} ${h}">${out.join('')}</svg>`);
+      if (mouth && a.lastElementChild) a.lastElementChild.remove();                        // (a tunnel's portal is modelled)
+      q.ground += css(ser.serializeToString(a));
+      if (q.ground.includes(SIDEWALK_COLOR)) q.mask = maskArt(a);
+      return q;
     }
+    const svgOf = (x, y, w, h, pw, ph, body) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${pw}" height="${ph}" viewBox="${x} ${y} ${w} ${h}">${body}</svg>`;
     const toImage = s => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); });
+    const around = (k, f) => { for (let r = Math.max(0, k.r - 1); r <= Math.min(ROWS - 1, k.r + k.nr); r++) for (let c = Math.max(0, k.c - 1); c <= Math.min(COLS - 1, k.c + k.nc); c++) f(r, c); };
     async function paint(k) {
       k.busy = true; k.dirty = false;
+      const X = k.c * CELL, Z = k.r * CELL, W = k.nc * CELL, H = k.nr * CELL, S = k.cv.width / W, all = k.cells; k.cells = new Set();
       try {
-        const src = chunkSvg(k, false);
-        if (src !== k.src) { const img = await toImage(src); k.ctx.drawImage(img, 0, 0, k.cv.width, k.cv.height); k.tex.needsUpdate = true; k.src = src; }      // (drawn again just the same: nothing to do)
-        await kerbs(k);
-        if (k.deckMat) { const d = await toImage(chunkSvg(k, true)), cv = k.deckMat.map.image, x = cv.getContext('2d'); x.drawImage(d, 0, 0, cv.width, cv.height); k.deckMat.map.needsUpdate = true; }
+        const { base, over } = layerArt();
+        /* which tiles are not as they were painted: the box round them, and a little more (some drawings reach over the edge) */
+        const whole = !all || base + over !== k.base; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+        const look = (r, c) => { const t = tileArt(r, c).ground, key = r * 1000 + c; if (k.have.get(key) === t) return; k.have.set(key, t); x0 = Math.min(x0, c * CELL - 6); z0 = Math.min(z0, r * CELL - 6); x1 = Math.max(x1, (c + 1) * CELL + 6); z1 = Math.max(z1, (r + 1) * CELL + 6); };
+        around(k, (r, c) => { if (whole || all.has(r * 1000 + c)) look(r, c); }); k.base = base + over;
+        if (whole) { x0 = X; z0 = Z; x1 = X + W; z1 = Z + H; }
+        x0 = Math.max(x0, X); z0 = Math.max(z0, Z); x1 = Math.min(x1, X + W); z1 = Math.min(z1, Z + H);
+        if (x1 > x0 && z1 > z0) {
+          /* (on whole points of the picture) */
+          const px = Math.floor((x0 - X) * S), pz = Math.floor((z0 - Z) * S), pw = Math.ceil((x1 - X) * S) - px, ph = Math.ceil((z1 - Z) * S) - pz; let body = base;
+          around(k, (r, c) => { if ((c + 1) * CELL + 12 > x0 && c * CELL - 12 < x1 && (r + 1) * CELL + 12 > z0 && r * CELL - 12 < z1) body += tileArt(r, c).ground; });
+          const img = await toImage(svgOf(X + px / S, Z + pz / S, pw / S, ph / S, pw, ph, body + over)), full = pw * ph > k.cv.width * k.cv.height * 0.6 || !k.up || !on;
+          if (full) { k.ctx.drawImage(img, px, pz, pw, ph); k.tex.needsUpdate = true; k.up = true; }
+          else {                                           // only that part goes to the graphics card
+            const cv = document.createElement('canvas'); cv.width = pw; cv.height = ph; cv.getContext('2d').drawImage(img, 0, 0, pw, ph); k.ctx.drawImage(cv, px, pz);
+            const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; renderer.copyTextureToTexture(t, k.tex, null, new THREE.Vector2(px, k.cv.height - pz - ph)); t.dispose();
+          }
+        }
+        await kerbs(k, whole ? null : all);
+        if (k.deckMat) {
+          let d = ''; around(k, (r, c) => { d += tileArt(r, c).deck; });
+          if (d !== k.deck) { k.deck = d; const img = await toImage(svgOf(X, Z, W, H, k.cv.width, k.cv.height, d)), cv = k.deckMat.map.image, x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(img, 0, 0, cv.width, cv.height); k.deckMat.map.needsUpdate = true; }
+        }
       } catch (e) { console.error('3D ground', e); }
       k.busy = false;
     }
     const chunkAt = (r, c) => chunks.find(k => r >= k.r && r < k.r + k.nr && c >= k.c && c < k.c + k.nc);
-    function dirtyCell(r, c) { chunks.forEach(k => { if (r >= k.r - 1 && r <= k.r + k.nr && c >= k.c - 1 && c <= k.c + k.nc) k.dirty = true; }); }
-    const dirtyAll = () => chunks.forEach(k => { k.dirty = true; });
+    function dirtyCell(r, c) { art3.delete(r * 1000 + c); chunks.forEach(k => { if (r >= k.r - 1 && r <= k.r + k.nr && c >= k.c - 1 && c <= k.c + k.nc) { k.dirty = true; if (k.cells) k.cells.add(r * 1000 + c); } }); }
+    /* what lies under and over all the tiles (the land, the taxiways): drawn again often, but seldom different */
+    let layers = null;
+    const layerArt = () => layers || (layers = { base: greenBg ? css(ser.serializeToString(greenBg)) : '', over: LAYERS.map(id => { const l = byId(id); return l && l.firstChild ? css(ser.serializeToString(l)) : ''; }).join('') });
+    const dirtyLayers = () => { const was = layers; layers = null; const now = layerArt(); if (!was || was.base !== now.base || was.over !== now.over) chunks.forEach(k => { k.dirty = true; }); };
 
     /* anything drawn on the flat map: which ground to paint again, and whether what stands on it changed */
     let stale = true, namesStale = true, routesStale = true, marksStale = true;
     new MutationObserver(list => {
       if (dims !== COLS + 'x' + ROWS || list.some(m => m.target === svg && m.removedNodes.length > 4)) { stale = true; dims = ''; return; }
+      let layered = false;
       for (const m of list) {
         let n = m.target; if (n.nodeType !== 1) n = n.parentNode;
         if (!n) continue;
@@ -205,17 +292,21 @@
         if (inAny(n, MARKS) || kids.some(q => MARKS.includes(q.id))) marksStale = true;
         if (/^stroke/.test(m.attributeName || '') && n.classList.contains('cell-hit')) continue;
         if (NAMES.some(id => n.closest('#' + id)) || (n === svg && m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some(q => NAMES.includes(q.id)))) namesStale = true;
-        if (n === svg) { if (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some(q => LAYERS.includes(q.id) || (q.classList && q.classList.contains('city-above')))) dirtyAll(); continue; }
+        if (n === svg) { if (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some(q => LAYERS.includes(q.id) || (q.classList && q.classList.contains('city-above')))) layered = true; continue; }
         const cell = n.closest('g[data-row]');
         if (cell && m.attributeName === 'transform' && n.closest('.building-symbol, .pin-symbol')) continue;        // (only turned, to stay upright on the flat map)
         if (cell) { stale = true; if (!n.closest('.building-symbol, .pin-symbol')) dirtyCell(+cell.dataset.row, +cell.dataset.col); continue; }
-        if (n.closest('#greenBg') || LAYERS.some(id => n.closest('#' + id))) dirtyAll();
+        if (n.closest('#greenBg') || LAYERS.some(id => n.closest('#' + id))) layered = true;
       }
+      if (layered) dirtyLayers();
     }).observe(svg, { childList: true, subtree: true, attributes: true, characterData: true, attributeFilter: ['d', 'x', 'y', 'x1', 'y1', 'fill', 'stroke', 'stroke-width', 'transform', 'class', 'points', 'data-has-building', 'style'] });
 
     /* ═══════════════ the lie of the land ═══════════════
-       Flat, but for the rivers: their water is RIVER_DROP lower, and the banks slope down to it
-       from the edge of the river's tiles. Everything here works from the water the flat map draws. */
+       Flat, but for the rivers: the surface of their water is RIVER_DROP lower, and the banks slope
+       down to it from the edge of the river's tiles. Under the surface the bed goes on down: half a
+       river's width deep in the middle of a river one tile wide, 3/4 where the water is two tiles
+       wide, and a whole width where it is three or more (depthAt: by how far the shore is).
+       Everything here works from the water the flat map draws. */
     const waterTile = (r, c) => inGrid(r, c) && carriesWater(r, c);
     const boxDist = (x, z, x0, z0, x1, z1) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
     let waters = {};                                         // 'r,c' → how far a point of the tile is from its water
@@ -246,25 +337,59 @@
       }
       return (waters[key] = (x, z) => { let d = 1e9; for (const f of L) d = Math.min(d, f(x, z)); return d; });
     }
-    function groundAt(x, z) {                                // how high the ground is at (x, z): 0, or down to -RIVER_DROP
+    /* the shore near a tile: points of it, each with the way to the water, [x, z, nx, nz, …] */
+    let shores = {}, shoresNear = {};
+    function shoreOf(r, c) {
+      const key = r + ',' + c; if (shores[key]) return shores[key];
+      const f = waterOf(r, c), x0 = c * CELL, z0 = r * CELL, L = [], N = 24, st = CELL / N, e = 0.05;
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {                                        // from the bank, straight to the water
+        const x = x0 + (i + 0.5) * st, z = z0 + (j + 0.5) * st, d = f(x, z); if (d <= 0 || d > st * 1.1) continue;
+        const gx = (f(x + e, z) - f(x - e, z)) / (2 * e), gz = (f(x, z + e) - f(x, z - e)) / (2 * e), l = Math.hypot(gx, gz); if (l < 0.6) continue;
+        L.push(x - d * gx / l, z - d * gz / l, -gx / l, -gz / l);
+      }
+      [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([dr, dc]) => {                                      // and where the water meets a tile of land
+        if (!inGrid(r + dr, c + dc) || waterTile(r + dr, c + dc)) return;
+        for (let i = 0; i < N; i++) { const u = (i + 0.5) * st, x = dc ? x0 + (dc > 0 ? CELL : 0) : x0 + u, z = dr ? z0 + (dr > 0 ? CELL : 0) : z0 + u; if (f(x - dc * 0.01, z - dr * 0.01) <= 0) L.push(x, z, -dc, -dr); }
+      });
+      return (shores[key] = L);
+    }
+    function shoreDist(x, z, r, c) {
+      const key = r + ',' + c; let L = shoresNear[key];
+      if (!L) { L = []; for (let a = r - 2; a <= r + 2; a++) for (let b = c - 2; b <= c + 2; b++) if (waterTile(a, b)) for (const v of shoreOf(a, b)) L.push(v); shoresNear[key] = L = Float32Array.from(L); }
+      let m = 1e9, k = -1; for (let i = 0; i < L.length; i += 4) { const dx = x - L[i], dz = z - L[i + 1], d = dx * dx + dz * dz; if (d < m) { m = d; k = i; } }
+      if (k < 0) return 1e3; const d = Math.sqrt(m); return d < 6 ? clamp((x - L[k]) * L[k + 2] + (z - L[k + 1]) * L[k + 3], 0, d) : d;
+    }
+    const RW = RIVER_ARM_W;                                  // a river's width
+    /* d: how far the shore is. The middle of the water is RW/2 from it where it is one tile wide, and CELL/2 more for each tile after */
+    const depthAt = d => { const a = RW / 2, u = Math.min(1, d / a); return RW / 2 * (1 - (1 - u) * (1 - u)) + RW / 4 * (smooth((d - a) / (CELL / 2)) + smooth((d - a - CELL / 2) / (CELL / 2))); };
+    function groundAt(x, z) {                                // how high the ground is at (x, z): 0, the bank, or the bed under the water
       const e = 1e-4; let dW = 1e9, dL = CELL / 2, wet = false;
       const r0 = Math.max(0, Math.floor((z - e) / CELL)), r1 = Math.min(ROWS - 1, Math.floor((z + e) / CELL)), c0 = Math.max(0, Math.floor((x - e) / CELL)), c1 = Math.min(COLS - 1, Math.floor((x + e) / CELL));
       for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { if (!waterTile(r, c)) return 0; wet = true; dW = Math.min(dW, waterOf(r, c)(x, z)); }
       if (!wet) return 0;
+      if (dW < 1e-6) return -RIVER_DROP - depthAt(shoreDist(x, z, r0, c0));
       for (let r = r0 - 1; r <= r1 + 1; r++) for (let c = c0 - 1; c <= c1 + 1; c++) if (inGrid(r, c) && !waterTile(r, c)) dL = Math.min(dL, boxDist(x, z, c * CELL, r * CELL, (c + 1) * CELL, (r + 1) * CELL));
       if (dL < 1e-6) return 0;
       const t = dL / (dL + dW) * Math.min(1, dL / 3);
-      return -RIVER_DROP * (0.45 * t + 0.55 * smooth(t));
+      return -RIVER_DROP * (0.35 * t + 0.65 * t * t);
     }
+    const waterCode = (r, c) => !inGrid(r, c) ? '#' : !waterTile(r, c) ? '.' : grid[r][c].kind === 'special' ? grid[r][c].special.slice(-1) : 'r';
+    const codesNear = (r0, c0, r1, c1) => { let s = ''; for (let a = r0; a <= r1; a++) for (let b = c0; b <= c1; b++) s += waterCode(a, b); return s; };
     const LINES = (() => { const b = (CELL - RIVER_ARM_W) / 2, l = []; for (let i = 0; i < 4; i++) l.push(b * i / 4); for (let i = 0; i <= 16; i++) l.push(b + RIVER_ARM_W * i / 16); for (let i = 1; i <= 4; i++) l.push(CELL - b + b * i / 4); return l; })();   // where a river's tile is cut: bank, water, bank
     const landCache = new Map();                             // the water around a tile → its heights and slopes
+    const flatLand = (() => { const n = LINES.length, N = new Float32Array(n * n * 3); for (let i = 1; i < N.length; i += 3) N[i] = 1; return { Y: new Float32Array(n * n), N }; })();
     function landOf(r, c) {
-      let key = ''; for (let a = r - 2; a <= r + 2; a++) for (let b = c - 2; b <= c + 2; b++) key += !inGrid(a, b) ? '#' : !waterTile(a, b) ? '.' : grid[a][b].kind === 'special' ? grid[a][b].special.slice(-1) : 'r';
+      if (!/[^.#]/.test(codesNear(r - 1, c - 1, r + 1, c + 1))) return flatLand;                          // no water here
+      const key = codesNear(r - 3, c - 3, r + 3, c + 3);
       let q = landCache.get(key); if (q) return q;
       const n = LINES.length, Y = new Float32Array(n * n), N = new Float32Array(n * n * 3), x0 = c * CELL, z0 = r * CELL, W = COLS * CELL, D = ROWS * CELL, e = 0.6;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        const k = j * n + i, x = x0 + LINES[i], z = z0 + LINES[j], xa = Math.max(0, x - e), xb = Math.min(W, x + e), za = Math.max(0, z - e), zb = Math.min(D, z + e);
+        const k = j * n + i, x = x0 + LINES[i], z = z0 + LINES[j];
         Y[k] = groundAt(x, z);
+      }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {                                         // (on the tile's edge its neighbour must find the same slope: ask the land itself)
+        const k = j * n + i, x = x0 + LINES[i], z = z0 + LINES[j], xa = Math.max(0, x - e), xb = Math.min(W, x + e), za = Math.max(0, z - e), zb = Math.min(D, z + e);
+        if (i && j && i < n - 1 && j < n - 1) { const nx = -(Y[k + 1] - Y[k - 1]) / (LINES[i + 1] - LINES[i - 1]), nz = -(Y[k + n] - Y[k - n]) / (LINES[j + 1] - LINES[j - 1]), l = Math.hypot(nx, 1, nz); N[k * 3] = nx / l; N[k * 3 + 1] = 1 / l; N[k * 3 + 2] = nz / l; continue; }
         const nx = -(groundAt(xb, z) - groundAt(xa, z)) / (xb - xa), nz = -(groundAt(x, zb) - groundAt(x, za)) / (zb - za), l = Math.hypot(nx, 1, nz);
         N[k * 3] = nx / l; N[k * 3 + 1] = 1 / l; N[k * 3 + 2] = nz / l;
       }
@@ -291,49 +416,63 @@
         const d = mouthOf(r, c); if (!d) continue;
         const [dr, dc] = DIRVEC[d], ew = !!dc, sg = dr + dc, q = [r + dr, c + dc], two = mate(r, c);
         const long = straight(q[0], q[1], ew) && grid[q[0]][q[1]].kind === 'road' && !bridgeKind(q[0] + dr, q[1] + dc) && !mouthOf(q[0] + dr, q[1] + dc);
-        const from = -PORTAL_OFF + 9, to = long ? 78 : 30, h = a => TUN_FLOOR * (1 - ramp((a - from) / (to - from)));        // a: from the tile's middle, toward the way in
-        const end = { r, c, ew, sg, h, to, face: ((ew ? c : r) + 0.5) * CELL - sg * PORTAL_OFF, mid: ((ew ? r : c) + 0.5) * CELL };       // this way in
-        sinks[r + ',' + c] = { ew, sg, half: HALF, h: t => h(t * sg), mouth: { d, two }, end };
-        if (long) sinks[q.join(',')] = { ew, sg, half: HALF, h: t => h(t * sg + CELL), end };
-        if (!two) end.bore = { ew, shut: true, mid: end.mid, ends: [end], key: 'x' + r + ',' + c };
-        if (two && (two[0] - r || two[1] - c) > 0) {
-          const mid = ((ew ? r : c) + 0.5) * CELL, lo = ((ew ? c : r) + 0.5) * CELL + PORTAL_OFF, hi = ((ew ? two[1] : two[0]) + 0.5) * CELL - PORTAL_OFF, dips = [];
-          for (let k = (ew ? c : r) + 1; k < (ew ? two[1] : two[0]); k++) if (waterTile(...(ew ? [r, k] : [k, c]))) dips.push([k * CELL, (k + 1) * CELL]);
-          const deep = RIVER_DROP - 0.5, floor = u => { let w = 0; dips.forEach(([a, b]) => { const a0 = Math.max(lo, a - 50), b1 = Math.min(hi, b + 50); w = Math.max(w, Math.min(ramp((u - a0) / Math.max(1, a + 5 - a0)), ramp((b1 - u) / Math.max(1, b1 - b + 5)))); }); return TUN_FLOOR - deep * w; };      // (deeper under a river)
-          bores.push({ ew, lo, hi, mid, floor, key: r + ',' + c, two });
+        const ew2 = ew, mid = ((ew ? r : c) + 0.5) * CELL, face = ((ew ? c : r) + 0.5) * CELL - sg * PORTAL_OFF;
+        /* the tube first: its road must be deep enough all the way, and that says how deep each mouth is */
+        let bore = two && bores.find(b => b.key === two.join(',')), E = TUN_FLOOR;
+        if (two && !bore) {
+          const other = ((ew ? two[1] : two[0]) + 0.5) * CELL + sg * PORTAL_OFF, lo = Math.min(face, other), hi = Math.max(face, other);
+          bores.push(bore = { ew, lo, hi, mid, floor: boreFloor(ew, mid, lo, hi), key: r + ',' + c, ends: [] });
         }
+        if (bore) E = bore.floor(face);
+        const from = -PORTAL_OFF + 9, to = long ? 78 : 30, h = a => E * (1 - ramp((a - from) / (to - from))), h7 = h(7);        // a: from the tile's middle, toward the way in
+        /* the oblique walls beside the ramp, as the flat map draws them: how far out their top is. Out to the tile's edge at the portal, 3 from the road half a tile on, and less as the ramp comes up */
+        const out = a => HALF + (a < 7 ? 3 + (CELL / 2 - HALF - 3) * clamp((7 - a) / 30, 0, 1) : 3 * clamp(h(a) / h7, 0, 1));
+        const end = { r, c, ew, sg, h, to, E, out, face, mid, bore };                                                          // this way in
+        sinks[r + ',' + c] = { ew, sg, half: HALF, h: t => h(t * sg), out: t => out(t * sg), mouth: { d, two }, end };
+        if (long) sinks[q.join(',')] = { ew, sg, half: HALF, h: t => h(t * sg + CELL), out: t => out(t * sg + CELL), end };
+        if (bore) bore.ends.push(end); else end.bore = { ew, shut: true, mid, ends: [end], key: 'x' + r + ',' + c };
       }
-      bores.forEach(b => { b.ends = [sinks[b.key].end, sinks[b.two.join(',')].end]; b.ends.forEach(e => { e.bore = b; }); });
+    }
+    /* The road of a tube from lo to hi: as high as it can be, with its roof under the land — and, under water,
+       at least TUN_CLEAR river widths under the bed — and no steeper than it has to be. */
+    function boreFloor(ew, mid, lo, hi) {
+      const ST = 3, n = Math.max(2, Math.ceil((hi - lo) / ST)), st = (hi - lo) / n, G = 0.6, w = Math.ceil(12 / st); let F = new Float32Array(n + 1);
+      for (let i = 0; i <= n; i++) { const u = lo + st * i; let m = TUN_ROOF; for (const v of [-HALF - 1, -HALF / 2, 0, HALF / 2, HALF + 1]) { const g = ew ? groundAt(u, mid + v) : groundAt(mid + v, u); if (g < -0.01) m = Math.min(m, g - RW * TUN_CLEAR - 1); } F[i] = m - TUN_H; }      // (1: the roof's own thickness)
+      const each = (A, f) => A.map((_, i) => f(i)), span = (A, i, w, f, a) => { for (let j = -w; j <= w; j++) a = f(a, A[clamp(i + j, 0, n)]); return a; };
+      F = each(F, i => span(F, i, w, Math.min, 1e9));                                                      // a little wider than it needs, for the smoothing after
+      for (let i = 1; i <= n; i++) F[i] = Math.min(F[i], F[i - 1] + G * st); for (let i = n - 1; i >= 0; i--) F[i] = Math.min(F[i], F[i + 1] + G * st);
+      const h = Math.floor(w / 2); for (let q = 0; q < 2 && h; q++) { const A = F; F = each(A, i => span(A, i, h, (a, b) => a + b, 0) / (2 * h + 1)); }
+      return u => { const t = clamp((u - lo) / st, 0, n), i = Math.min(n - 1, Math.floor(t)); return F[i] + (F[i + 1] - F[i]) * (t - i); };
     }
     const boreAt = (x, z) => bores.find(b => { const u = b.ew ? x : z, v = b.ew ? z : x; return u >= b.lo && u <= b.hi && Math.abs(v - b.mid) <= HALF + 1; });
     const sinkAt = (x, z) => sinks[Math.floor(z / CELL) + ',' + Math.floor(x / CELL)];
     /* where (x, z) is in its sink: { k, t (along), a (toward the way in), v (across) } */
     function inSink(x, z) { const k = sinkAt(x, z); if (!k) return null; const dx = x - (Math.floor(x / CELL) + 0.5) * CELL, dz = z - (Math.floor(z / CELL) + 0.5) * CELL, t = k.ew ? dx : dz; return { k, t, a: t * k.sg, v: k.ew ? dz : dx }; }
     /* free driving (house-drive.js): the walls beside a ramp stop the car */
-    const wallAt = (x, z) => { const q = inSink(x, z); return !!q && !q.k.mouth && Math.abs(Math.abs(q.v) - HALF - 0.6) < 1 && q.k.h(q.t) < -0.8; };
+    const wallAt = (x, z) => { const q = inSink(x, z); return !!q && !q.k.mouth && Math.abs(Math.abs(q.v) - HALF - 1) < 1.4 && q.k.h(q.t) < -0.8; };
 
-    function terrain() {                                     // shape the ground (only when the water has changed)
-      let s = dims; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) s += !waterTile(r, c) ? '.' : grid[r][c].kind === 'special' ? grid[r][c].special.slice(-1) : 'r';
-      for (const k in sinks) s += k + (sinks[k].mouth ? sinks[k].mouth.d : sinks[k].sg);
-      if (s === landSig) return; landSig = s; waters = {};
-      const n = LINES.length, W = COLS * CELL, D = ROWS * CELL;
+    function terrain() {                                     // shape the ground (only the squares where the water or a ramp has changed)
+      const n = LINES.length, W = COLS * CELL, D = ROWS * CELL; let tr = 0, tc = 0;
       const rim = []; for (let i = 0; i < n - 1; i++) rim.push([i, 0]); for (let i = 0; i < n - 1; i++) rim.push([n - 1, i]); for (let i = n - 1; i > 0; i--) rim.push([i, n - 1]); for (let i = n - 1; i > 0; i--) rim.push([0, i]);
       chunks.forEach(k => {
-        const P = [], N = [], U = [], I = [], put = (x, y, z, nx, ny, nz) => { P.push(x, y, z); N.push(nx, ny, nz); U.push((x - k.c * CELL) / (k.nc * CELL), 1 - (z - k.r * CELL) / (k.nr * CELL)); };
+        let sg = codesNear(k.r - 3, k.c - 3, k.r + k.nr + 2, k.c + k.nc + 2); for (let r = k.r; r < k.r + k.nr; r++) for (let c = k.c; c < k.c + k.nc; c++) { const q = sinks[r + ',' + c]; if (q) sg += r + ',' + c + q.sg + (q.mouth ? 'm' : '') + q.ew + q.end.E.toFixed(2) + q.end.to; }
+        if (sg === k.land) return; k.land = sg;
+        const P = [], N = [], U = [], I = [], B = [], put = (x, y, z, nx, ny, nz) => { B.push(waterTile(tr, tc) ? 1 : 0); P.push(x, y, z); N.push(nx, ny, nz); U.push((x - k.c * CELL) / (k.nc * CELL), 1 - (z - k.r * CELL) / (k.nr * CELL)); };
         for (let r = k.r; r < k.r + k.nr; r++) for (let c = k.c; c < k.c + k.nc; c++) {
-          const x0 = c * CELL, z0 = r * CELL, b = P.length / 3;
+          tr = r; tc = c; const x0 = c * CELL, z0 = r * CELL, b = P.length / 3;
           const sk = sinks[r + ',' + c];
           if (sk) {                                          // a ramp down to a tunnel: the road sinks between two strips of land
-            const cuts = extra => [...new Set(LINES.map(v => v - 30).concat(extra))].sort((a, b) => a - b), T = cuts(sk.mouth ? [-PORTAL_OFF * sk.sg] : []), S = cuts([-HALF, HALF]);
+            const T = [...new Set(LINES.map(v => v - 30).concat(sk.mouth ? [-PORTAL_OFF * sk.sg, 7 * sk.sg] : []))].sort((a, b) => a - b);
             const at = (t, v) => sk.ew ? [x0 + 30 + t, z0 + 30 + v] : [x0 + 30 + v, z0 + 30 + t];
-            for (let i = 0; i < T.length - 1; i++) for (let j = 0; j < S.length - 1; j++) {
-              const t0 = T[i], t1 = T[i + 1], v0 = S[j], v1 = S[j + 1], road = Math.abs(v0 + v1) / 2 < HALF, over = road && sk.mouth && (t0 + t1) / 2 * sk.sg < -PORTAL_OFF, b4 = P.length / 3;
-              const y0 = road && !over ? sk.h(t0) : 0, y1 = road && !over ? sk.h(t1) : 0, m = (y1 - y0) / (t1 - t0), l = Math.hypot(1, m);
-              [[t0, v0, y0], [t0, v1, y0], [t1, v1, y1], [t1, v0, y1]].forEach(([t, v, y]) => {
-                const [x, z] = at(t, v); put(x, y, z, sk.ew ? -m / l : 0, 1 / l, sk.ew ? 0 : -m / l);
-                if (over) { const [gx, gz] = at(t, HALF + 1 + (v + HALF) / (2 * HALF) * (28 - HALF)); U.splice(-2, 2, (gx - k.c * CELL) / (k.nc * CELL), 1 - (gz - k.r * CELL) / (k.nr * CELL)); }      // over the portal: the land beside it
-              });
-              if (sk.ew) I.push(b4, b4 + 1, b4 + 3, b4 + 3, b4 + 1, b4 + 2); else I.push(b4, b4 + 3, b4 + 1, b4 + 3, b4 + 2, b4 + 1);
+            for (let i = 0; i < T.length - 1; i++) {
+              const t0 = T[i], t1 = T[i + 1]; if (sk.mouth && (t0 + t1) / 2 * sk.sg < -PORTAL_OFF) continue;      // (over the portal: concrete, see cutting)
+              const strip = (a0, a1, b0, b1, y0, y1) => {                                                  // across from a to b (b > a), at t0 and at t1
+                const b4 = P.length / 3, m = (y1 - y0) / (t1 - t0), l = Math.hypot(1, m);
+                [[t0, a0, y0], [t0, b0, y0], [t1, b1, y1], [t1, a1, y1]].forEach(([t, v, y]) => { const [x, z] = at(t, v); put(x, y, z, sk.ew ? -m / l : 0, 1 / l, sk.ew ? 0 : -m / l); });
+                if (sk.ew) I.push(b4, b4 + 1, b4 + 3, b4 + 3, b4 + 1, b4 + 2); else I.push(b4, b4 + 3, b4 + 1, b4 + 3, b4 + 2, b4 + 1);
+              };
+              strip(-HALF, -HALF, HALF, HALF, sk.h(t0), sk.h(t1));
+              const o0 = sk.out(t0), o1 = sk.out(t1); if (o0 < 29.99 || o1 < 29.99) { strip(o0, o1, 30, 30, 0, 0); strip(-30, -30, -o0, -o1, 0, 0); }
             }
             continue;
           }
@@ -346,21 +485,56 @@
           for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * n + i; put(x0 + LINES[i], q.Y[a], z0 + LINES[j], q.N[a * 3], q.N[a * 3 + 1], q.N[a * 3 + 2]); }
           for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = b + j * n + i; I.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
         }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('wet', new THREE.Float32BufferAttribute(B, 1)); g.setIndex(I);
         k.mesh.geometry.dispose(); k.mesh.geometry = g;
       });
+      const all = dims + codesNear(0, 0, ROWS - 1, COLS - 1); if (all === landSig) return; landSig = all;
+      /* the water: its surface, and its side where it runs off the map */
+      [sea, seaEnd].forEach(m => { if (m) { board.remove(m); m.geometry.dispose(); } }); sea = seaEnd = null;
+      const S = [], far = [], farC = [], y = -RIVER_DROP; let deep = 0;
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (waterTile(r, c)) { const x0 = c * CELL, z0 = r * CELL, x1 = x0 + CELL, z1 = z0 + CELL; S.push([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]]); }
       /* the sides of the map, with the rivers cut through */
       if (skirt) { board.remove(skirt); skirt.geometry.dispose(); }
-      const P = [], C = [], grass = new THREE.Color(0x74a957), wet = new THREE.Color(0x4a86c2), soil = new THREE.Color(0x9b7a55), low = -RIVER_DROP - 10;
-      const wall = (ax, az, bx, bz) => {
-        const ya = groundAt(ax, az), yb = groundAt(bx, bz), band = (a0, b0, a1, b1, col) => { P.push(ax, a0, az, ax, a1, az, bx, b1, bz, ax, a0, az, bx, b1, bz, bx, b0, bz); for (let i = 0; i < 6; i++) C.push(col.r, col.g, col.b); };
-        band(ya, yb, ya - 2.4, yb - 2.4, Math.min(ya, yb) < -RIVER_DROP * 0.97 ? wet : grass); band(ya - 2.4, yb - 2.4, low, low, soil);
-      };
+      const P = [], C = [], grass = new THREE.Color(0x74a957), sand = new THREE.Color(0xb59a6c), soil = new THREE.Color(0x9b7a55), edges = [];
       const run = (cells, f) => { for (let q = 0; q < cells; q++) for (let i = 0; i < n - 1; i++) f(q * CELL + LINES[i], q * CELL + LINES[i + 1]); };
-      run(COLS, (a, b) => { wall(a, D, b, D); wall(b, 0, a, 0); }); run(ROWS, (a, b) => { wall(0, a, 0, b); wall(W, b, W, a); });
+      run(COLS, (a, b) => { edges.push([a, D, b, D], [b, 0, a, 0]); }); run(ROWS, (a, b) => { edges.push([0, a, 0, b], [W, b, W, a]); });
+      edges.forEach(e => { e.push(groundAt(e[0], e[1]), groundAt(e[2], e[3])); deep = Math.min(deep, e[4], e[5]); }); const low = Math.min(-RIVER_DROP - 10, deep - 6);
+      edges.forEach(([ax, az, bx, bz, ya, yb]) => {
+        const band = (a0, b0, a1, b1, col) => { P.push(ax, a0, az, ax, a1, az, bx, b1, bz, ax, a0, az, bx, b1, bz, bx, b0, bz); for (let i = 0; i < 6; i++) C.push(col.r, col.g, col.b); };
+        band(ya, yb, ya - 2.4, yb - 2.4, Math.min(ya, yb) < y + 0.3 ? sand : grass); band(ya - 2.4, yb - 2.4, low, low, soil);
+        if (ya < y - 0.01 || yb < y - 0.01) S.push([[ax, Math.min(ya, y), az], [bx, Math.min(yb, y), bz], [bx, y, bz], [ax, y, az]]);
+        if (ya < y - 0.01 || yb < y - 0.01) { far.push([[ax, y, az], [bx, y, bz], [bx, Math.min(yb, y), bz], [ax, Math.min(ya, y), az]]); [y, y, yb, ya].forEach(v => { const t = smooth((y - v) / 25); farC.push(0.16 - 0.13 * t, 0.2 - 0.1 * t, 0.17 + 0.04 * t); }); }
+      });
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
       skirt = new THREE.Mesh(g, skirtMat); board.add(skirt);
+      if (S.length) { sea = new THREE.Mesh(quadGeo(S), seaMat); sea.receiveShadow = true; board.add(sea); }
+      if (far.length) { const G = quadGeo(far); G.setAttribute('color', new THREE.Float32BufferAttribute(farC, 3)); seaEnd = new THREE.Mesh(G, seaEndMat); board.add(seaEnd); }
     }
+    /* The bed under the water: sand by the shore, darker and bluer the deeper it is. (wet: 1 on a river's tiles, where
+       the flat map's painted water and bridges give way to it.) */
+    function bedded(m) {
+      m.onBeforeCompile = sh => {
+        sh.vertexShader = 'attribute float wet; varying float vWet; varying float vDeep; varying vec2 vPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n vWet = wet; vPos = transformed.xz; vDeep = ${(-RIVER_DROP).toFixed(1)} - transformed.y;`);
+        sh.fragmentShader = 'varying float vWet; varying float vDeep; varying vec2 vPos;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          if (vWet > 0.5) {
+            vec3 sand = vec3(0.58, 0.45, 0.26), mud = vec3(0.20, 0.25, 0.20), dark = vec3(0.015, 0.075, 0.19);
+            float painted = 1.0 - smoothstep(0.12, 0.3, distance(diffuseColor.rgb, vec3(0.105, 0.328, 0.665)));          // the blue of the flat map
+            diffuseColor.rgb = mix(diffuseColor.rgb, sand, max(painted, smoothstep(-0.9, -0.25, vDeep)));
+            diffuseColor.rgb *= 1.0 + 0.16 * sin(vPos.x * 0.9 + 2.2 * sin(vPos.y * 0.23) + 1.3 * sin(vPos.x * 0.31)) * sin(vPos.y * 1.1 + 1.9 * sin(vPos.x * 0.27)) * smoothstep(0.0, 1.5, vDeep);          // ripples in the sand
+            diffuseColor.rgb = mix(diffuseColor.rgb, mud, smoothstep(3.0, 16.0, vDeep) * 0.8); diffuseColor.rgb = mix(diffuseColor.rgb, dark, smoothstep(8.0, 38.0, vDeep));
+          }`);
+      };
+      m.customProgramCacheKey = () => 'hc3-bed'; return nightly(m);
+    }
+    let sea = null, seaEnd = null; const seaEndMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide }), seaT = { value: 0 };
+    const seaMat = new THREE.MeshLambertMaterial({ color: 0x3f93dd, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+    seaMat.onBeforeCompile = sh => {                         // (a slow shimmer, so that the surface can be seen)
+      sh.uniforms.uT = seaT;
+      sh.vertexShader = 'varying vec3 vSea;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSea = transformed;');
+      sh.fragmentShader = 'uniform float uT; varying vec3 vSea;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float w = sin(vSea.x * 0.33 + sin(vSea.z * 0.21 + uT * 0.5) * 1.6 + uT * 0.8) * sin(vSea.z * 0.41 + sin(vSea.x * 0.17 - uT * 0.4) * 1.9 - uT * 0.6);
+        float shine = smoothstep(0.84, 1.0, w) * step(-5.6, vSea.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), shine * 0.35); diffuseColor.a += shine * 0.08;`);
+    };
     const skirtMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
     /* ═══════════════ bridges: how high the way is ═══════════════
@@ -377,17 +551,42 @@
     function bridgeKind(r, c) {
       if (!inGrid(r, c) || grid[r][c].kind !== 'special') return null;
       const s = grid[r][c].special, ew = /-h$/.test(s);
-      if (/^overpass-/.test(s)) return overpassJoin(r, c) ? null : { t: 'over', ew, H: 13.5, flat: 18, ext: 46, w: HW_W / 2 + 1.6 };
+      if (/^overpass-/.test(s)) return overpassJoin(r, c) ? null : { t: 'over', ew, H: 13.5, flat: 19, w: HW_W / 2 + 1.6 };
       if (/^bridge-/.test(s)) return { t: 'bridge', ew, H: 4.8, flat: 12, ext: 26, w: ARM_W / 2 + SIDEWALK_EXTRA };
       if (/^railbridge-/.test(s)) return { t: 'railbridge', ew, rail: true, H: 4.8, flat: 12, ext: 34, w: (BALLAST_W + 6) / 2 + 0.6 };
       if (/^foot/.test(s)) return { t: 'foot', ew, H: /^footwater/.test(s) ? 5 : 13.5, flat: 17, ext: 0, w: footDeckW(s) / 2 + 0.4 };
       return null;
+    }
+    /* An overpass comes down slowly: over up to three squares of straight highway on each side. Two that are
+       near each other share one deck: the highway does not come down between them. → { go }, or { far (how far
+       from the middle it is down), n (how many squares that is) }; via: the squares between the two */
+    const RAMP = 3;
+    function overEnd(r, c, ew, s) {
+      const at = k => ew ? [r, c + s * k] : [r + s * k, c], plain = q => { if (!inGrid(...q) || grid[q[0]][q[1]].kind !== 'highway') return false; const on = roadNeighbors(...q); return !(ew ? on.N || on.S : on.E || on.W); };
+      let n = 0; while (n < 2 * RAMP && plain(at(n + 1))) n++;
+      const next = at(n + 1), b = bridgeKind(...next);
+      if (b && b.t === 'over' && b.ew === ew) { if (n < RAMP) return { go: true, via: Array.from({ length: n }, (_, i) => at(i + 1)) }; const k = Math.min(RAMP, (n + 1) / 2); return { far: 60 * k, n: Math.min(n, Math.ceil(k)) }; }
+      if (!n && inGrid(...next) && (grid[next[0]][next[1]].kind === 'highway' || b === null && /^overpass-/.test(grid[next[0]][next[1]].special || ''))) return { far: 40, n: 1, flat: 13 };      // a junction or a bend right beside it: there is little room, so it begins sooner and ends later
+      const off = !inGrid(...next) && n < 2; n = Math.min(n, RAMP);                         // (near the edge of the map it goes on past it)
+      return { far: off ? 30 + 60 * RAMP - 4 : n ? 26 + 60 * n : 30, n };
+    }
+    const grade = t => { const b = 0.3; t = clamp(t, 0, 1); return t < b ? t * t / (2 * b * (1 - b)) : t < 1 - b ? (t - b / 2) / (1 - b) : 1 - (1 - t) * (1 - t) / (2 * b * (1 - b)); };      // an even slope, rounded at its two ends
+    function putOver(r, c, b, put) {
+      const ends = [-1, 1].map(s => overEnd(r, c, b.ew, s)), h = t => { const e = ends[t < 0 ? 0 : 1], a = Math.abs(t), f = e.flat || b.flat; return e.go || a <= f ? b.H : b.H * (1 - grade((a - f) / (e.far - f))); };
+      const id = 'o' + b.ew + ends.map(e => e.go ? 'g' : e.far);
+      put(r, c, { ew: b.ew, w: b.w, h, cls: 'over', main: b, id });
+      ends.forEach((e, i) => {
+        const s = i ? 1 : -1;
+        if (e.go) { if (i) e.via.forEach(q => put(...q, { ew: b.ew, w: b.w, h: () => b.H, cls: 'over', id: 'v' })); return; }
+        for (let k = 1; k <= e.n; k++) put(...(b.ew ? [r, c + s * k] : [r + s * k, c]), { ew: b.ew, w: b.w, h: t => h(s * k * CELL + t), cls: 'over', id: id + s * k });
+      });
     }
     function findLifts() {
       lifts = {};
       const put = (r, c, L) => (lifts[r + ',' + c] = lifts[r + ',' + c] || []).push(L);
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
         const b = bridgeKind(r, c); if (!b) continue;
+        if (b.t === 'over') { putOver(r, c, b, put); continue; }
         const ends = [-1, 1].map(s => {
           const q = b.ew ? [r, c + s] : [r + s, c], n = bridgeKind(...q);
           if (n && n.t === b.t && n.ew === b.ew) return { go: true };                      // the bridge goes on
@@ -396,8 +595,8 @@
           return { far: 30 };
         });
         const h = t => { const e = ends[t < 0 ? 0 : 1], a = Math.abs(t); return e.go || a <= b.flat ? b.H : b.H * (1 - smooth((a - b.flat) / (e.far - b.flat))); };
-        put(r, c, { ew: b.ew, w: b.w, h, cls: b.t === 'over' ? 'over' : b.t === 'foot' ? 'foot' : 'bridge', main: b, open: ends.map(e => e.go ? 30 : b.flat + 4) });
-        ends.forEach((e, i) => { if (e.q) put(e.q[0], e.q[1], { ew: b.ew, w: b.w, cls: b.t === 'over' ? 'over' : 'bridge', h: t => h((i ? 1 : -1) * CELL + t) }); });
+        put(r, c, { ew: b.ew, w: b.w, h, cls: b.t === 'foot' ? 'foot' : 'bridge', main: b, open: ends.map(e => e.go ? 30 : b.flat + 4), id: b.t + b.ew + ends.map(e => e.go ? 'g' : e.far) });
+        ends.forEach((e, i) => { if (e.q) put(e.q[0], e.q[1], { ew: b.ew, w: b.w, cls: 'bridge', h: t => h((i ? 1 : -1) * CELL + t), id: 'r' + b.t + i }); });
       }
     }
     /* how high the way is at (x, z) for something going the way (hx, hz). who: 'car' · 'train' · 'ped' */
@@ -422,26 +621,16 @@
        is traced, and that shape is laid on top, with a kerb round it. (Bridges and ramps: strips.) */
     let strips = {}, stripSig = '';                          // the tiles whose sidewalks follow a slope
     const MPX = 2;                                           // the small drawing: points in a map unit
-    function maskSvg(k) {
-      const out = [];
-      for (let r = k.r - 1; r <= k.r + k.nr; r++) for (let c = k.c - 1; c <= k.c + k.nc; c++) {
-        if (!inGrid(r, c)) continue;
-        const g = cellGroup(r, c), art = g && g.querySelector('.road-art'), black = `<rect x="${c * CELL}" y="${r * CELL}" width="${CELL}" height="${CELL}" fill="#000"/>`;
-        if (grid[r][c].kind === 'building') out.push(black);
-        if (!art || !art.firstChild) continue;
-        if (strips[r + ',' + c]) { out.push(black); continue; }
-        const a = art.cloneNode(true); a.querySelectorAll('.deck3d, line, text, image').forEach(n => n.remove());
-        a.querySelectorAll('rect, path, circle, ellipse, polygon, polyline').forEach(n => {
-          if (n.closest('defs, clipPath')) return;
-          const f = attr(n, 'fill'), st = attr(n, 'stroke'), w = +(attr(n, 'stroke-width') || 1), col = f === SIDEWALK_COLOR ? '#fff' : '#000';
-          if (f === 'none') { if (st && w >= 6) n.setAttribute('stroke', '#000'); else n.remove(); return; }
-          if (/^rgba/.test(f || '')) { n.remove(); return; }
-          n.setAttribute('fill', col); if (st) n.setAttribute('stroke', col);
-        });
-        out.push(ser.serializeToString(a));
-      }
-      const e = 0.5 / MPX, w = k.nc * CELL, h = k.nr * CELL;
-      return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w * MPX + 1}" height="${h * MPX + 1}" viewBox="${k.c * CELL - e} ${k.r * CELL - e} ${w + 2 * e} ${h + 2 * e}"><rect x="${k.c * CELL - 9}" y="${k.r * CELL - 9}" width="${w + 18}" height="${h + 18}" fill="#000"/>${out.join('')}</svg>`;
+    function maskArt(a) {                                    // a tile's drawing (a copy of it: it is changed), its paving white and the rest black
+      a.querySelectorAll('line, text, image').forEach(n => n.remove());
+      a.querySelectorAll('rect, path, circle, ellipse, polygon, polyline').forEach(n => {
+        if (n.closest('defs, clipPath')) return;
+        const f = attr(n, 'fill'), st = attr(n, 'stroke'), w = +(attr(n, 'stroke-width') || 1), col = f === SIDEWALK_COLOR ? '#fff' : '#000';
+        if (f === 'none') { if (st && w >= 6) n.setAttribute('stroke', '#000'); else n.remove(); return; }
+        if (/^rgba/.test(f || '')) { n.remove(); return; }
+        n.setAttribute('fill', col); if (st) n.setAttribute('stroke', col);
+      });
+      return ser.serializeToString(a);
     }
     /* the outlines of what is white in F (w × h points, the outermost ring black): closed loops, [x, y] in points */
     function outlines(F, w, h) {
@@ -467,40 +656,62 @@
     }
     const area = l => { let a = 0; for (let i = 0; i < l.length; i++) { const p = l[i], q = l[(i + 1) % l.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
     const inside = (p, l) => { let k = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if ((l[i][1] > p[1]) !== (l[j][1] > p[1]) && p[0] < (l[j][0] - l[i][0]) * (p[1] - l[i][1]) / (l[j][1] - l[i][1]) + l[i][0]) k = !k; return k; };
-    let maskCv = null;
-    async function kerbs(k) {
-      const src = maskSvg(k); if (src === k.maskSrc) return; k.maskSrc = src;
-      const w = k.nc * CELL * MPX + 1, h = k.nr * CELL * MPX + 1, img = await toImage(src);
-      if (!maskCv) { maskCv = document.createElement('canvas'); maskCv.getContext('2d', { willReadFrequently: true }); }
-      maskCv.width = w; maskCv.height = h; const x = maskCv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
-      const D = x.getImageData(0, 0, w, h).data, F = new Uint8Array((w + 2) * (h + 2));
-      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) F[(j + 1) * (w + 2) + i + 1] = D[(j * w + i) * 4];
-      k.mask = { F, w: w + 2 };
-      const X = k.nc * CELL, Z = k.nr * CELL, u = v => Math.max(0, v), loops = outlines(F, w + 2, h + 2).map(l => thin(l.map(([a, b]) => [clamp((a - 1) / MPX, 0, X), clamp((b - 1) / MPX, 0, Z)]), 0.07)).filter(l => l.length > 2 && Math.abs(area(l)) > 1.5);
+    const tiles = new Map(), TP = CELL * MPX + 1, TW = TP + 2; let maskCv = null;        // tiles: each tile's sidewalks, { src, F (TW × TW points), P, U, I, W }
+    async function kerbs(k, only) {
+      const todo = []; let x0 = 99, z0 = 99, x1 = -1, z1 = -1, changed = false;
+      for (let r = k.r; r < k.r + k.nr; r++) for (let c = k.c; c < k.c + k.nc; c++) {
+        const key = r * 1000 + c; if (only && !only.has(key)) continue;
+        const src = strips[r + ',' + c] ? '' : tileArt(r, c).mask, old = tiles.get(key); if ((old ? old.src : '') === src) continue;
+        changed = true; tiles.delete(key); if (!src) continue;
+        todo.push([r, c, key, src]); x0 = Math.min(x0, c); x1 = Math.max(x1, c); z0 = Math.min(z0, r); z1 = Math.max(z1, r);
+      }
+      if (todo.length) {
+        const e = 0.5 / MPX, nw = x1 - x0 + 1, nh = z1 - z0 + 1, w = nw * CELL * MPX + 1, h = nh * CELL * MPX + 1;
+        const img = await toImage(svgOf(x0 * CELL - e, z0 * CELL - e, nw * CELL + 2 * e, nh * CELL + 2 * e, w, h, `<rect x="${x0 * CELL - 9}" y="${z0 * CELL - 9}" width="${nw * CELL + 18}" height="${nh * CELL + 18}" fill="#000"/>` + todo.map(t => t[3]).join('')));
+        if (!maskCv) maskCv = document.createElement('canvas'); if (maskCv.width < w || maskCv.height < h) { maskCv.width = Math.max(w, maskCv.width); maskCv.height = Math.max(h, maskCv.height); }
+        const x = maskCv.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+        for (const [r, c, key, src] of todo) tiles.set(key, trace(src, x.getImageData((c - x0) * CELL * MPX, (r - z0) * CELL * MPX, TP, TP).data, r, c, k));
+      }
+      if (changed) { kerbMesh(k); chunks.forEach(q => { if (q !== k && q.kerb && Math.abs(q.r - k.r) + Math.abs(q.c - k.c) === CH) kerbMesh(q); }); routesStale = kerbsNew = true; }       // (whether a kerb is needed at the edge depends on the next tile)
+    }
+    function trace(src, D, r, c, k) {
+      const F = new Uint8Array(TW * TW), q = { src, F, P: [], U: [], I: [], W: [] }, ox = c * CELL, oz = r * CELL; let any = false;
+      for (let j = 0; j < TP; j++) { const b = clamp(j, 1, TP - 2); for (let i = 0; i < TP; i++) { const v = D[(b * TP + clamp(i, 1, TP - 2)) * 4]; F[(j + 1) * TW + i + 1] = v; if (v > 127) any = true; } }        // (the points on the very edge are half the next tile's: the ones beside them instead)
+      if (!any) return q;
+      const loops = outlines(F, TW, TW).map(l => thin(l.map(([a, b]) => [clamp((a - 1) / MPX, 0, CELL), clamp((b - 1) / MPX, 0, CELL)]), 0.07)).filter(l => l.length > 2 && Math.abs(area(l)) > 1.5);
       const outer = loops.filter(l => area(l) < 0).map(l => ({ l, holes: [], A: -area(l) }));
-      loops.filter(l => area(l) > 0).forEach(l => { const o = outer.filter(q => inside(l[0], q.l) && q.A > area(l)).sort((a, b) => a.A - b.A)[0]; if (o) o.holes.push(l); });
-      const P = [], U = [], I = [], W = [], ox = k.c * CELL, oz = k.r * CELL;
+      loops.filter(l => area(l) > 0).forEach(l => { const o = outer.filter(p => inside(l[0], p.l) && p.A > area(l)).sort((a, b) => a.A - b.A)[0]; if (o) o.holes.push(l); });
       outer.forEach(({ l, holes }) => {
-        const all = [l, ...holes].flat(), b = P.length / 3, V = q => q.map(p => new THREE.Vector2(p[0], p[1]));
-        all.forEach(p => { P.push(ox + p[0], KERB, oz + p[1]); U.push(p[0] / X, 1 - p[1] / Z); });
-        THREE.ShapeUtils.triangulateShape(V(l), holes.map(V)).forEach(([p, q, r]) => { const A = all[p], B = all[q], C = all[r], up = (B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]) > 0; I.push(b + p, b + (up ? q : r), b + (up ? r : q)); });
-        [l, ...holes].forEach(q => q.forEach((p, i) => {
-          const n = q[(i + 1) % q.length], gx = v => v < 0.02 ? 1 : v > X - 0.02 ? 2 : 0, gz = v => v < 0.02 ? 1 : v > Z - 0.02 ? 2 : 0;
-          if (gx(p[0]) && gx(p[0]) === gx(n[0]) || gz(p[1]) && gz(p[1]) === gz(n[1])) { const e = gx(p[0]) && gx(p[0]) === gx(n[0]) ? (gx(p[0]) === 1 ? k.c === 0 : k.c + k.nc === COLS) : (gz(p[1]) === 1 ? k.r === 0 : k.r + k.nr === ROWS); if (!e) return; }     // where it goes on in the next square of ground
-          W.push([[ox + p[0], 0, oz + p[1]], [ox + n[0], 0, oz + n[1]], [ox + n[0], KERB, oz + n[1]], [ox + p[0], KERB, oz + p[1]]]);
-        }));
+        const all = [l, ...holes].flat(), b = q.P.length / 3, V = p => p.map(p => new THREE.Vector2(p[0], p[1]));
+        all.forEach(p => { q.P.push(ox + p[0], KERB, oz + p[1]); q.U.push((ox + p[0] - k.c * CELL) / (k.nc * CELL), 1 - (oz + p[1] - k.r * CELL) / (k.nr * CELL)); });
+        THREE.ShapeUtils.triangulateShape(V(l), holes.map(V)).forEach(([p, s, t]) => { const A = all[p], B = all[s], C = all[t], up = (B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]) > 0; q.I.push(b + p, b + (up ? s : t), b + (up ? t : s)); });
+        const side = v => v < 0.02 ? -1 : v > CELL - 0.02 ? 1 : 0;
+        [l, ...holes].forEach(p => p.forEach((a, i) => { const n = p[(i + 1) % p.length], ex = side(a[0]) && side(a[0]) === side(n[0]) ? side(a[0]) : 0, ez = side(a[1]) && side(a[1]) === side(n[1]) ? side(a[1]) : 0; q.W.push([ox + a[0], oz + a[1], ox + n[0], oz + n[1], ex, ez]); }));
       });
+      return q;
+    }
+    function kerbMesh(k) {                                   // the sidewalks of one square of ground, from its tiles'
       if (k.kerb) { k.kerb.forEach(m => { m.parent && m.parent.remove(m); m.geometry.dispose(); }); k.kerb = null; }
+      const P = [], U = [], I = [], W = [], wall = (a, b, c, d) => W.push([[a, 0, b], [c, 0, d], [c, KERB, d], [a, KERB, b]]);
+      for (let r = k.r; r < k.r + k.nr; r++) for (let c = k.c; c < k.c + k.nc; c++) {
+        const q = tiles.get(r * 1000 + c); if (!q || !q.I.length) continue; const b = P.length / 3;
+        for (const v of q.P) P.push(v); for (const v of q.U) U.push(v); for (const v of q.I) I.push(v + b);
+        for (const [ax, az, bx, bz, ex, ez] of q.W) {
+          if (!ex && !ez) { wall(ax, az, bx, bz); continue; }
+          const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 3)), dx = (bx - ax) / n, dz = (bz - az) / n; let from = -1;        // along the tile's edge: only where the next tile has no sidewalk
+          for (let i = 0; i <= n; i++) { const open = i < n && !onKerb(ax + dx * (i + 0.5) + ex * 0.8, az + dz * (i + 0.5) + ez * 0.8); if (open && from < 0) from = i; if (!open && from >= 0) { wall(ax + dx * from, az + dz * from, ax + dx * i, az + dz * i); from = -1; } }
+        }
+      }
       if (!P.length || !k.mesh.parent) return;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
-      k.kerb = [new THREE.Mesh(g, k.mat), new THREE.Mesh(quadGeo(W), MAT.kerb)]; k.kerb.forEach(m => { m.receiveShadow = true; k.mesh.parent.add(m); });
+      const g = new THREE.BufferGeometry(), N = new Float32Array(P.length); for (let i = 1; i < N.length; i += 3) N[i] = 1;
+      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
+      k.kerb = [new THREE.Mesh(g, k.mat)]; if (W.length) k.kerb.push(new THREE.Mesh(quadGeo(W), MAT.kerb)); k.kerb.forEach(m => { m.receiveShadow = true; k.mesh.parent.add(m); });
     }
     /* is (x, z) on a sidewalk? 1, or 0 */
     function onKerb(x, z) {
       const r = Math.floor(z / CELL), c = Math.floor(x / CELL), s = strips[r + ',' + c];
       if (s) { const v = Math.abs(s.ew ? z - (r + 0.5) * CELL : x - (c + 0.5) * CELL); return v > ARM_W / 2 && v < HALF ? 1 : 0; }
-      const k = inGrid(r, c) && chunkAt(r, c); if (!k || !k.mask) return 0;
-      return k.mask.F[(Math.round((z - k.r * CELL) * MPX) + 1) * k.mask.w + Math.round((x - k.c * CELL) * MPX) + 1] > 127 ? 1 : 0;
+      const q = inGrid(r, c) && tiles.get(r * 1000 + c); return q && q.F[(Math.round((z - r * CELL) * MPX) + 1) * TW + Math.round((x - c * CELL) * MPX) + 1] > 127 ? 1 : 0;
     }
     /* how high what stands at (x, z) stands: the way there, and the kerb (a little rounded, for the wheels) */
     function surf(x, z, hx, hz, who, under) {
@@ -512,7 +723,7 @@
 
     /* ═══════════════ what stands on the map ═══════════════ */
     const lam = c => new THREE.MeshLambertMaterial({ color: c });
-    const MAT = { kerb: lam('#d3d0c8'), water: lam('#5b9bd5'), concrete: lam('#a9a59a'), dark: lam('#5f5b52'), road: lam('#6b6f76'), walk: lam('#b8b5ad'), black: new THREE.MeshBasicMaterial({ color: 0x0b0c0e }), grass: lam('#7fbb60'),
+    const MAT = { kerb: lam('#d3d0c8'), water: lam('#5b9bd5'), concrete: lam('#a9a59a'), apron: lam('#a9a59a'), portal: lam('#8f8b80'), seam: lam('#7f7b71'), soffit: lam('#b3afa4'), beam: lam('#98948a'), pad: lam('#a8a396'), lamp: shines(new THREE.MeshBasicMaterial({ color: 0xffe9ae, side: THREE.DoubleSide })), dark: lam('#5f5b52'), road: lam('#6b6f76'), walk: lam('#b8b5ad'), black: new THREE.MeshBasicMaterial({ color: 0x0b0c0e }), grass: lam('#7fbb60'),
       wood: lam('#5c4626'), rail: lam('#5d6d7e'), pole: lam('#5f6b75'), head: lam('#1d1f22'), white: lam('#ffffff'), shut: lam('#4b4e54'), red: lam('#c62828'), blob: new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.2, depthWrite: false }) };
     let fixed = null, emojis = [], pins = [], sig = '', font = false;
     const emojiCache = {};
@@ -523,7 +734,7 @@
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
       return g;
     }
-    for (const k of ['kerb', 'concrete', 'dark', 'wood', 'rail', 'walk']) MAT[k].side = THREE.DoubleSide;
+    for (const k of ['kerb', 'soffit', 'beam', 'apron', 'portal', 'seam', 'concrete', 'dark', 'wood', 'rail', 'walk']) MAT[k].side = THREE.DoubleSide;
 
     /* the two sidewalks of a straight tile that goes up or down; from, to: along it */
     function stripMesh(r, c, ew, h, lift, from, to) {
@@ -541,7 +752,7 @@
     }
 
     function deckMeshes(r, c, l) {
-      const k = chunkAt(r, c), cx = (c + 0.5) * CELL, cz = (r + 0.5) * CELL, own = l.cls === 'foot' || (l.cls === 'over' && l.main);
+      const k = chunkAt(r, c), cx = (c + 0.5) * CELL, cz = (r + 0.5) * CELL, own = l.cls === 'foot' || (l.cls === 'over' && !!l.main);
       let mat = k.mat;
       if (own) {                                           // its own painting: the deck without the ground under it
         if (!k.deckMat) { const cv = document.createElement('canvas'); cv.width = k.cv.width; cv.height = k.cv.height; k.deckMat = new THREE.MeshLambertMaterial({ map: texture(cv) }); k.dirty = true; }
@@ -550,6 +761,7 @@
       const P = (t, s, y) => { const x = cx + (l.ew ? t : s), z = cz + (l.ew ? s : t); return [x, y, z, (x - k.c * CELL) / (k.nc * CELL), 1 - (z - k.r * CELL) / (k.nr * CELL)]; };
       const top = [], side = [], rail = [], w = l.w, N = 20, flip = !l.ew;
       const face = q => flip ? q.slice().reverse() : q;
+      if (l.cls === 'over') { overMeshes(l, P, face, mat); return; }
       const rh = l.cls === 'foot' ? 2.6 : 1.7, overWater = !!l.main && waterTile(r, c);
       const ends = l.ew ? [[r, c - 1], [r, c + 1]] : [[r - 1, c], [r + 1, c]], reach = ends.map(e => overWater && carriesWater(...e) ? 30 : RIVER_ARM_W / 2);       // the water under it, each way
       const low = (t, s) => { const q = P(t, s, 0); return overWater ? groundAt(q[0], q[2]) - 0.2 : 0; };
@@ -564,21 +776,52 @@
       }
       if (!top.length) return;
       add(fixed, quadGeo(top), mat, 0, 0, 0, true); add(fixed, quadGeo(side), MAT.concrete, 0, 0, 0, true);
-      add(fixed, quadGeo(rail), l.cls === 'foot' ? MAT.rail : l.cls === 'over' ? MAT.concrete : MAT.wood, 0, 0, 0, true);
+      add(fixed, quadGeo(rail), l.cls === 'foot' ? MAT.rail : MAT.wood, 0, 0, 0, true);
       if (strips[r + ',' + c] && !(sinks[r + ',' + c])) stripMesh(r, c, l.ew, l.h, 0.14);
       const b = l.main; if (!b) return;
-      /* the water under a bridge: the painted ground has the deck there */
-      if (b.t === 'bridge' || b.t === 'railbridge') {
-        const [a0, a1] = reach, y = -RIVER_DROP + 0.1;
-        add(fixed, quadGeo([face([P(-a0, w + 2, y), P(a1, w + 2, y), P(a1, -w - 2, y), P(-a0, -w - 2, y)])]), MAT.water);
-      }
       if (overWater) add(fixed, quadGeo([-1, 1].filter((s, i) => reach[i] < 30).map(s => { const t = s * RIVER_ARM_W / 2, y = l.h(t); return [P(t, w, -RIVER_DROP - 0.2), P(t, -w, -RIVER_DROP - 0.2), P(t, -w, y), P(t, w, y)]; })), MAT.concrete, 0, 0, 0, true);
       if (overWater) ends.forEach((e, i) => {                // between two spans: a pier, standing in the water
         const n = bridgeKind(...e); if (!n || n.ew !== b.ew || !n.t.includes('bridge')) return;
         const box = (wide, y0, y1) => { const q = P((i ? 1 : -1) * 28, 0, 0), m = new THREE.BoxGeometry(l.ew ? 4 : wide, y1 - y0, l.ew ? wide : 4); add(fixed, m, MAT.concrete, q[0], (y0 + y1) / 2, q[2], true); };
-        box(w * 2 + 12.4, -RIVER_DROP - 0.5, -RIVER_DROP + 1.2); box(w * 2 - 1, -RIVER_DROP, b.H - 1.2);
+        const q0 = P((i ? 1 : -1) * 28, 0, 0), foot = groundAt(q0[0], q0[2]) - 1; box(w * 2 + 12.4, foot, -RIVER_DROP + 1.2); box(w * 2 - 1, -RIVER_DROP, b.H - 1.2);
       });
       if (b.t === 'foot' && b.w > 6) add(fixed, new THREE.BoxGeometry(2.4, b.H - 1.5, 2.4), MAT.concrete, cx, (b.H - 1.5) / 2, cz, true);
+    }
+
+    /* One square of an overpass: the deck, and under it what carries it: a slab on six beams, cross beams between
+       them, and a row of columns every half square. Where it has come down too low to stand under, a solid
+       ramp between walls. P(t along, s across, y): see deckMeshes */
+    const BEAMS = [-24, -14.4, -4.8, 4.8, 14.4, 24], SLAB = 1, BEAM = 2.2, LOW = 6.2;
+    function overMeshes(l, P, face, mat) {
+      const top = [], conc = [], soffit = [], beam = [], rail = [], pad = [], lamp = [], w = l.w, N = 20, st = 60 / N, up = t => l.h(t) > LOW, h = l.h;
+      for (let i = 0; i < N; i++) {
+        const t0 = -30 + st * i, t1 = t0 + st, y0 = h(t0), y1 = h(t1), tm = (t0 + t1) / 2; if (y0 < 0.05 && y1 < 0.05) continue;
+        const across = (s0, s1, d, to) => to.push([P(t0, s1, y0 - d), P(t1, s1, y1 - d), P(t1, s0, y1 - d), P(t0, s0, y0 - d)]), along = (s, d0, d1, to) => to.push([P(t0, s, y0 - d1), P(t1, s, y1 - d1), P(t1, s, y1 - d0), P(t0, s, y0 - d0)]);
+        top.push(face([P(t0, w, y0 + 0.14), P(t1, w, y1 + 0.14), P(t1, -w, y1 + 0.14), P(t0, -w, y0 + 0.14)]));
+        const open = up(tm);
+        [-1, 1].forEach(s => {
+          const a = w - 0.45; along(s * a, -1.7, 0, rail); across(s * a, s * w, -1.7, rail); along(s * w, -1.7, 0, rail);                       // the parapet
+          if (open) { along(s * w, -0.14, 1.7, conc); across(s * w, s * (w - 0.7), 1.7, conc); along(s * (w - 0.7), SLAB, 1.7, conc); }            // the edge of the slab
+          else conc.push([P(t0, s * w, 0), P(t1, s * w, 0), P(t1, s * w, y1 + 0.14), P(t0, s * w, y0 + 0.14)]);
+        });
+        if (!open !== !up(tm - st)) { const b = Math.max(0.3, y0 - (open ? SLAB : 0)); conc.push([P(t0, -w, 0), P(t0, w, 0), P(t0, w, b), P(t0, -w, b)]); }            // the wall at the end of the ramp
+        if (!open) continue;
+        across(-w + 0.7, w - 0.7, SLAB, soffit);
+        BEAMS.forEach(s => { along(s - 0.55, SLAB, BEAM, beam); along(s + 0.55, SLAB, BEAM, beam); across(s - 0.85, s + 0.85, BEAM, beam); });
+        if (i % 4 === 2) beam.push([P(t0, -24, y0 - SLAB), P(t0, 24, y0 - SLAB), P(t0, 24, y0 - BEAM + 0.3), P(t0, -24, y0 - BEAM + 0.3)]);
+        if (!l.main) pad.push(face([P(t0, w, 0.1), P(t1, w, 0.1), P(t1, -w, 0.1), P(t0, -w, 0.1)]));                                          // (the flat map has the highway painted here)
+      }
+      if (!top.length) return;
+      add(fixed, quadGeo(top), mat, 0, 0, 0, true); add(fixed, quadGeo(conc), MAT.concrete, 0, 0, 0, true); add(fixed, quadGeo(rail), MAT.concrete, 0, 0, 0, true);
+      if (soffit.length) { add(fixed, quadGeo(soffit), MAT.soffit); add(fixed, quadGeo(beam), MAT.beam); }
+      if (pad.length) add(fixed, quadGeo(pad), MAT.pad);
+      /* the columns: on both sides of the road underneath, and then every half square */
+      (l.main ? [-21.6, 21.6] : [-15, 15]).forEach(t => {
+        if (!up(t - 2) || !up(t + 2)) return; const y = Math.min(h(t - 1.6), h(t + 1.6)) - BEAM, q = P(t, 0, 0);
+        add(fixed, new THREE.BoxGeometry(l.ew ? 3.2 : 51, 1.5, l.ew ? 51 : 3.2), MAT.concrete, q[0], y - 0.75, q[2], true);
+        [-20, -7, 7, 20].forEach(s => { const p = P(t, s, 0); add(fixed, new THREE.CylinderGeometry(1.25, 1.25, y - 1.4, 14), MAT.concrete, p[0], (y - 1.4) / 2, p[2], true); add(fixed, new THREE.BoxGeometry(3.6, 0.5, 3.6), MAT.beam, p[0], 0.25, p[2]); });
+      });
+      if (l.main) { const y = h(0) - SLAB - 0.04; [-6.4, 6.4].forEach(t => [-9.6, 9.6].forEach(s => lamp.push([P(t - 0.5, s - 1.8, y), P(t + 0.5, s - 1.8, y), P(t + 0.5, s + 1.8, y), P(t - 0.5, s + 1.8, y)]))); add(fixed, quadGeo(lamp), MAT.lamp); }      // lights for the road below
     }
 
     /* a ferry's pier: the painted one, level with the land, on posts over the water */
@@ -592,7 +835,7 @@
           const L = Math.min(CELL - 4, Math.max(CELL * 0.3, bank + CELL * 0.22)), w = PIER_W / 2, A = at(0, -w, 0.12), B = at(L, -w, 0.12), C = at(L, w, 0.12), D = at(0, w, 0.12);
           const up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0; add(fixed, quadGeo([up ? [A, B, C, D] : [D, C, B, A]]), k.mat, 0, 0, 0, true);
           add(fixed, quadGeo([[A, B], [B, C], [C, D]].map(([a, b]) => [a, b, [b[0], -1.3, b[2]], [a[0], -1.3, a[2]]])), MAT.wood, 0, 0, 0, true);
-          [[L - 1.2, -w + 1.2], [L - 1.2, w - 1.2], [bank + 1, -w + 1.2], [bank + 1, w - 1.2]].forEach(([t, s]) => { const p = at(t, s, 0); add(fixed, new THREE.CylinderGeometry(0.8, 0.8, RIVER_DROP + 1.5, 8), MAT.wood, p[0], -RIVER_DROP / 2 + (t > bank + 2 ? 0.8 : -0.8), p[2], true); });
+          [[L - 1.2, -w + 1.2], [L - 1.2, w - 1.2], [bank + 1, -w + 1.2], [bank + 1, w - 1.2]].forEach(([t, s]) => { const p = at(t, s, 0); add(fixed, new THREE.CylinderGeometry(0.8, 0.8, (t > bank + 2 ? 1.6 : 0) - groundAt(p[0], p[2]) + 1, 8), MAT.wood, p[0], ((t > bank + 2 ? 1.6 : 0) + groundAt(p[0], p[2]) - 1) / 2, p[2], true); });
         }
       }
     }
@@ -608,32 +851,38 @@
       const S = 8, px = CELL * 0.32 * S, f = `700 ${px}px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`, cv = document.createElement('canvas'); let x = cv.getContext('2d'); x.font = f;
       cv.width = Math.ceil(x.measureText(text).width + 6 * S); cv.height = Math.ceil(CELL * 0.48 * S); x = cv.getContext('2d');
       x.font = f; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = 3 * S; x.strokeStyle = halo; x.fillStyle = fill; x.strokeText(text, cv.width / 2, cv.height / 2); x.fillText(text, cv.width / 2, cv.height / 2);
-      q = { W: cv.width / S, H: cv.height / S, mat: new THREE.MeshBasicMaterial({ map: texture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }) };
+      q = { W: cv.width / S, H: cv.height / S, mat: shines(new THREE.MeshBasicMaterial({ map: texture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 0.3) };
       namePics.set(key, q); return q;
     }
     function layNames() {
-      namesG.children.forEach(m => m.geometry.dispose()); namesG.clear(); names = []; const used = new Set();
+      const old = new Map(names.map(q => [q.key, q])); names = []; const used = new Set();                // (one that is as it was stays)
       activeLabels.forEach(l => {
         const e = l.group.querySelector('text'), text = e && e.textContent; if (!text || !l.group.isConnected) return;
         const m0 = /rotate\((-?[\d.]+)/.exec(attr(e, 'transform') || ''), v = !!m0 && Math.abs(Math.sin(m0[1] * Math.PI / 180)) > 0.7, hx = v ? 0 : 1, hz = v ? -1 : 0;       // along the name
         const q = namePic(text, attr(e, 'fill') || '#1a1a1a', attr(e, 'stroke') || '#ffffff'), x = +attr(e, 'x'), z = +attr(e, 'y'), n = Math.max(2, Math.ceil(q.W / 4)), P = [], I = []; used.add(q);
+        const key = [text, v, x, z, attr(e, 'fill'), attr(e, 'stroke'), built].join('|'), was = old.get(key); if (was) { old.delete(key); names.push(was); return; }
         for (let i = 0; i <= n; i++) {
-          const a = (i / n - 0.5) * q.W, px = x + hx * a, pz = z + hz * a, y = (liftAt(px, pz, hx, hz, 'car') || groundAt(px, pz)) + 0.3;
+          const a = (i / n - 0.5) * q.W, px = x + hx * a, pz = z + hz * a, y = (liftAt(px, pz, hx, hz, 'car') || Math.max(-RIVER_DROP, groundAt(px, pz))) + 0.3;
           for (const s of [-0.5, 0.5]) P.push(px - hz * s * q.H, y, pz + hx * s * q.H);                                     // the top of the letters, then the foot
           if (i) { const b = i * 2; I.push(b - 2, b - 1, b, b, b - 1, b + 1); }
         }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((n + 1) * 4), 2)); g.setIndex(I);
-        const m = new THREE.Mesh(g, q.mat); m.renderOrder = 2; namesG.add(m); names.push({ g, n, hx, hz, flip: null });
+        const m = new THREE.Mesh(g, q.mat); m.renderOrder = 2; namesG.add(m); names.push({ key, m, g, n, hx, hz, flip: null });
       });
+      old.forEach(q => { namesG.remove(q.m); q.g.dispose(); });
       for (const [k, q] of namePics) if (!used.has(q) && namePics.size > 80) { q.mat.map.dispose(); q.mat.dispose(); namePics.delete(k); }
     }
     /* ═══════════════ the routes ═══════════════
        The lines and arrows of the 🧭 Path tool (and a game's GPS), as ribbons on the ground. */
     const routesG = new THREE.Group(); scene.add(routesG); const routeMat = {};
-    const inkOf = c => routeMat[c] || (routeMat[c] = new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
+    const inkOf = c => routeMat[c] || (routeMat[c] = shines(new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), 0.15));
+    let routeSig = '', built = 0, kerbsNew = false;                            // built: goes up each time the land, the bridges or the tunnels change
     function layRoutes() {
+      const L0 = byId('pathLayer'); let sg = L0 && L0.firstChild ? L0.innerHTML + built : ''; const marked = [];
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (grid[r][c].kind === 'building') { const h = cellHit(r, c), col = h && attr(h, 'stroke'); if (col && /^#/.test(col)) { marked.push([r, c, col]); sg += r + ',' + c + col; } }
+      if (sg === routeSig && (!sg || !kerbsNew)) return; kerbsNew = false; routeSig = sg;
       routesG.children.forEach(m => m.geometry.dispose()); routesG.clear(); const Q = {}, inks = {};
-      const high = (x, z, hx, hz) => { const s = strips[Math.floor(z / CELL) + ',' + Math.floor(x / CELL)]; return (liftAt(x, z, hx, hz, 'car') || (waterTile(Math.floor(z / CELL), Math.floor(x / CELL)) ? groundAt(x, z) : 0)) + (s && Math.abs(s.ew ? hz : hx) < 0.5 ? 0.2 : 0.2 + KERB * onKerb(x, z)) + 0.15; };
+      const high = (x, z, hx, hz) => { const s = strips[Math.floor(z / CELL) + ',' + Math.floor(x / CELL)]; return (liftAt(x, z, hx, hz, 'car') || (waterTile(Math.floor(z / CELL), Math.floor(x / CELL)) ? Math.max(-RIVER_DROP, groundAt(x, z)) : 0)) + (s && Math.abs(s.ew ? hz : hx) < 0.5 ? 0.2 : 0.2 + KERB * onKerb(x, z)) + 0.15; };
       const ribbon = (pts, w, col, dash) => {
         let s = 0; const on = dash && dash[0], per = dash && dash[0] + dash[1], q = Q[col] = Q[col] || [];
         for (let i = 1; i < pts.length; i++) {
@@ -658,10 +907,9 @@
         const n = e.tagName === 'line' ? 1 : Math.max(2, Math.ceil(T / 2.5)), pts = []; for (let i = 0; i <= n; i++) { const p = e.getPointAtLength(T * i / n); pts.push([p.x, p.y]); }
         ribbon(pts, +(attr(e, 'stroke-width') || 4), col, dash.length > 1 ? dash : null);
       });
-      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {                    // a place at the end of a route, outlined in its colour
-        const g = cellGroup(r, c), h = g && g.querySelector('.cell-hit'), col = h && h.dataset.hasBuilding && attr(h, 'stroke'); if (!col || !/^#/.test(col)) continue;
+      marked.forEach(([r, c, col]) => {                                                   // a place at the end of a route, outlined in its colour
         const a = c * CELL + 4, b = r * CELL + 4, e = CELL - 8; ribbon([[a, b], [a + e, b], [a + e, b + e], [a, b + e], [a, b]], 2.6, col);
-      }
+      });
       for (const col in Q) { const m = new THREE.Mesh(quadGeo(Q[col]), inkOf(col)); m.renderOrder = 1; routesG.add(m); }
     }
     /* a game's marks: the names under the places (#nameLayer), a ring round where to go, 🚩 where the leg starts */
@@ -670,7 +918,7 @@
       marksG.traverse(m => { if (m.geometry && !m.isSprite && !m.userData.keep) m.geometry.dispose(); if (m.isSprite) m.material.dispose(); }); marksG.clear(); signs = []; rings = []; flags = [];
       const N = byId('nameLayer');
       if (N) N.querySelectorAll('text').forEach(e => { const q = namePic(e.textContent, '#1a1a1a', '#ffffff'), m = new THREE.Sprite(new THREE.SpriteMaterial({ map: q.mat.map, depthWrite: false })), k = 0.78; m.scale.set(q.W * k, q.H * k, 1); m.renderOrder = 5; marksG.add(m); signs.push({ m, x: +attr(e, 'x'), z: (Math.floor(+attr(e, 'y') / CELL) + 0.5) * CELL }); });
-      svg.querySelectorAll('.dest-ring').forEach(e => { const m = new THREE.Mesh(new THREE.TorusGeometry(+attr(e, 'r') || 28, 1.5, 10, 56).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true })); m.position.set(+attr(e, 'cx'), 2, +attr(e, 'cy')); marksG.add(m); rings.push(m); });
+      svg.querySelectorAll('.dest-ring').forEach(e => { const m = new THREE.Mesh(new THREE.TorusGeometry(+attr(e, 'r') || 28, 1.5, 10, 56).rotateX(Math.PI / 2), shines(new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true }))); m.position.set(+attr(e, 'cx'), 2, +attr(e, 'cy')); marksG.add(m); rings.push(m); });
       svg.querySelectorAll('.leg-start').forEach(e => { const E = emoji(e.textContent), m = new THREE.Mesh(E.geo, E.mat); m.userData.keep = true; m.scale.setScalar(0.5); m.position.set(+attr(e, 'x'), 0.5, +attr(e, 'y')); marksG.add(m); flags.push(m); });
     }
     function turnMarks(now) {
@@ -693,20 +941,20 @@
     const boreMat = {}, seeMat = {};
     for (const k in boreCol) {
       const glow = k === 'lamp', o = { color: boreCol[k], side: k === 'line' || k === 'rim' ? THREE.DoubleSide : THREE.FrontSide };
-      boreMat[k] = glow ? new THREE.MeshBasicMaterial(o) : new THREE.MeshLambertMaterial(o); seeMat[k] = boreMat[k].clone(); seeMat[k].transparent = true;
+      boreMat[k] = glow ? new THREE.MeshBasicMaterial(o) : new THREE.MeshLambertMaterial(o); shines(boreMat[k], glow ? 0 : /R$/.test(k) ? 0.6 : 0.3); seeMat[k] = boreMat[k].clone(); seeMat[k].transparent = true;
     }
     function boreMeshes(b) {
       const A = ARM_W / 2, P = (u, v, y) => b.ew ? [u, y, b.mid + v] : [b.mid - v, y, u];      // v: to the right, looking the way u goes up
       /* a stretch from lo to hi: its floor, sidewalks and walls (top(u): how high the walls go) */
-      const stretch = (Q, lo, hi, floor, top, R) => {
+      const stretch = (Q, lo, hi, floor, top, R, out) => {
         const put = (k, ...q) => (Q[k] = Q[k] || []).push(q), N = Math.max(4, Math.round((hi - lo) / 5));
         for (let i = 0; i < N; i++) {
           const u0 = lo + (hi - lo) * i / N, u1 = lo + (hi - lo) * (i + 1) / N, y0 = floor(u0), y1 = floor(u1), h0 = top(u0), h1 = top(u1), flat = (k, v0, v1, a0, a1) => put(k, P(u0, v1, a0), P(u1, v1, a1), P(u1, v0, a1), P(u0, v0, a0));
           flat('road' + R, -A, A, y0, y1); flat('walk' + R, A, HALF, y0 + KERB, y1 + KERB); flat('walk' + R, -HALF, -A, y0 + KERB, y1 + KERB);
           [-1, 1].forEach(s => {
             const up = (k, v, a0, a1, c0, c1) => { const q = [P(u0, v, a0), P(u1, v, a1), P(u1, v, c1), P(u0, v, c0)]; put(k, ...(s < 0 ? q : q.reverse())); };      // facing in
-            up('kerb' + R, s * A, y0, y1, y0 + KERB, y1 + KERB); up('wall' + R, s * HALF, y0 + KERB, y1 + KERB, h0, h1); if (!R) up('band', s * (HALF - 0.05), y0 + 3.2, y1 + 3.2, y0 + 4.6, y1 + 4.6);
-            flat('rim' + s, s > 0 ? HALF : -HALF - 1.6, s > 0 ? HALF + 1.6 : -HALF, h0, h1);
+            up('kerb' + R, s * A, y0, y1, y0 + KERB, y1 + KERB); if (R) { const q = [P(u0, s * HALF, y0 + KERB), P(u1, s * HALF, y1 + KERB), P(u1, s * out(u1), h1), P(u0, s * out(u0), h0)]; put('wallR', ...(s < 0 ? q : q.reverse())); } else up('wall', s * HALF, y0 + KERB, y1 + KERB, h0, h1); if (!R) up('band', s * (HALF - 0.05), y0 + 3.2, y1 + 3.2, y0 + 4.6, y1 + 4.6);
+            if (R) { const a0 = out(u0), a1 = out(u1), q = [P(u0, s * (a0 + 1.2), h0 + 0.05), P(u1, s * (a1 + 1.2), h1 + 0.05), P(u1, s * a1, h1 + 0.05), P(u0, s * a0, h0 + 0.05)]; put('rim' + s, ...q); } else flat('rim' + s, s > 0 ? HALF : -HALF - 1.6, s > 0 ? HALF + 1.6 : -HALF, h0, h1);
           });
           if (!R) put('roof', P(u0, -HALF, h0), P(u1, -HALF, h1), P(u1, HALF, h1), P(u0, HALF, h0));
         }
@@ -715,7 +963,7 @@
       };
       const Q = {}, S = {}; b.see = []; b.extra = [];
       if (!b.shut) { stretch(Q, b.lo, b.hi, b.floor, u => b.floor(u) + TUN_H, ''); Object.assign(S, Q); for (const k in S) S[k] = S[k].slice(); }
-      b.ends.forEach(e => { const far = e.face + e.sg * (PORTAL_OFF + e.to), f = u => e.h((u - e.face) * e.sg - PORTAL_OFF); stretch(S, Math.min(e.face, far), Math.max(e.face, far), f, u => Math.max(0, f(u)), 'R'); });       // through the ground: the ramps too
+      b.ends.forEach(e => { const far = e.face + e.sg * (PORTAL_OFF + e.to), f = u => e.h((u - e.face) * e.sg - PORTAL_OFF); stretch(S, Math.min(e.face, far), Math.max(e.face, far), f, u => Math.max(0, f(u)), 'R', u => e.out((u - e.face) * e.sg - PORTAL_OFF)); });       // through the ground: the ramps too
       for (const k in Q) if (!/^rim/.test(k)) add(fixed, quadGeo(Q[k]), boreMat[k]).receiveShadow = false;
       for (const k in S) if (k !== 'roof') { const m = add(fixed, quadGeo(S[k]), seeMat[k.replace(/-?1$/, '')]); m.receiveShadow = false; m.layers.set(XRAY); m.visible = false; if (/^rim/.test(k)) m.userData.rim = +k.slice(3); b.see.push(m); }
     }
@@ -727,35 +975,40 @@
     function seeNone() { if (xk.bore) { xk.bore.see.forEach(m => { m.visible = false; }); xk.bore.extra.forEach(m => m.layers.disable(XRAY)); } xk.bore = null; }
 
     function cutting(r, c, sk) {                             // the walls of a ramp, and at its foot the portal
-      const cx = (c + 0.5) * CELL, cz = (r + 0.5) * CELL, P = (t, v, y) => sk.ew ? [cx + t, y, cz + v] : [cx + v, y, cz + t], wall = [], cap = [], rail = [], sg = sk.sg;
-      const end = sk.mouth ? -PORTAL_OFF : -30, ts = a => a * sg, N = 20;
+      const cx = (c + 0.5) * CELL, cz = (r + 0.5) * CELL, P = (t, v, y) => sk.ew ? [cx + t, y, cz + v] : [cx + v, y, cz + t], wall = [], cap = [], foot = [], rail = [], sg = sk.sg, E = sk.end.E;
+      const end = sk.mouth ? -PORTAL_OFF : -30, ts = a => a * sg, N = 24, q = (u, w, y) => P(ts(u), w, y);
+      /* the oblique concrete walls: from the edge of the sidewalk up and out to the land, widest at the portal (as on the flat map) */
       for (let i = 0; i < N; i++) {
-        const a0 = end + (30 - end) * i / N, a1 = end + (30 - end) * (i + 1) / N, y0 = sk.h(ts(a0)), y1 = sk.h(ts(a1)); if (y0 > -0.03 && y1 > -0.03) continue;
+        const a0 = end + (30 - end) * i / N, a1 = end + (30 - end) * (i + 1) / N, y0 = sk.h(ts(a0)), y1 = sk.h(ts(a1)), o0 = sk.out(ts(a0)), o1 = sk.out(ts(a1)); if (y0 > -0.03 && y1 > -0.03) continue;
         [-1, 1].forEach(s => {
-          const v = s * HALF, o = s * (HALF + 1.2), q = (u, w, y) => P(ts(u), w, y), hi = 0.3;
-          wall.push([q(a0, v, y0 - 0.2), q(a1, v, y1 - 0.2), q(a1, v, hi), q(a0, v, hi)]);
-          cap.push([q(a0, v, hi), q(a1, v, hi), q(a1, o, hi), q(a0, o, hi)], [q(a0, o, 0), q(a1, o, 0), q(a1, o, hi), q(a0, o, hi)]);
-          if (Math.min(y0, y1) < -1.2) { const m = s * (HALF + 0.6); [[1.3, 1.55], [2.3, 2.6]].forEach(([b0, b1]) => rail.push([q(a0, m, b0), q(a1, m, b0), q(a1, m, b1), q(a0, m, b1)])); if (i % 3 === 0) rail.push([q(a0, m - 0.15, 0.2), q(a0, m + 0.15, 0.2), q(a0, m + 0.15, 2.6), q(a0, m - 0.15, 2.6)], [q(a0 - 0.15, m, 0.2), q(a0 + 0.15, m, 0.2), q(a0 + 0.15, m, 2.6), q(a0 - 0.15, m, 2.6)]); }
+          const c0 = Math.min(30, o0 + 1.2), c1 = Math.min(30, o1 + 1.2), l0 = c0 - 1.2, l1 = c1 - 1.2, hi = 0.22;
+          wall.push([q(a0, s * HALF, y0), q(a1, s * HALF, y1), q(a1, s * o1, 0.02), q(a0, s * o0, 0.02)]);
+          cap.push([q(a0, s * l0, hi), q(a1, s * l1, hi), q(a1, s * c1, hi), q(a0, s * c0, hi)], [q(a0, s * l0, -0.1), q(a1, s * l1, -0.1), q(a1, s * l1, hi), q(a0, s * l0, hi)], [q(a0, s * c0, 0), q(a1, s * c1, 0), q(a1, s * c1, hi), q(a0, s * c0, hi)]);      // its top edge, dark
+          foot.push([q(a0, s * (HALF - 0.5), y0 + KERB + 0.04), q(a1, s * (HALF - 0.5), y1 + KERB + 0.04), q(a1, s * HALF, y1 + KERB + 0.04), q(a0, s * HALF, y0 + KERB + 0.04)]);
+          if (Math.min(y0, y1) < -1.2) { const m0 = s * (c0 - 0.6), m1 = s * (c1 - 0.6); [[1.3, 1.55], [2.3, 2.6]].forEach(([b0, b1]) => rail.push([q(a0, m0, b0), q(a1, m1, b0), q(a1, m1, b1), q(a0, m0, b1)])); if (i % 3 === 0) rail.push([q(a0, m0 - 0.15, 0.2), q(a0, m0 + 0.15, 0.2), q(a0, m0 + 0.15, 2.6), q(a0, m0 - 0.15, 2.6)], [q(a0 - 0.15, m0, 0.2), q(a0 + 0.15, m0, 0.2), q(a0 + 0.15, m0, 2.6), q(a0 - 0.15, m0, 2.6)]); }
         });
       }
-      if (wall.length) { add(fixed, quadGeo(wall), MAT.concrete, 0, 0, 0, true); add(fixed, quadGeo(cap), MAT.kerb); }
+      if (wall.length) { add(fixed, quadGeo(wall), MAT.apron); add(fixed, quadGeo(cap), MAT.dark); add(fixed, quadGeo(foot), MAT.seam); }
       if (rail.length) add(fixed, quadGeo(rail), MAT.rail, 0, 0, 0, true);
       stripMesh(r, c, sk.ew, sk.h, 0, sk.mouth && sg > 0 ? -PORTAL_OFF : -30, sk.mouth && sg < 0 ? PORTAL_OFF : 30);
       if (!sk.mouth) return;
-      const box = (a, v, y, da, dv, dy, m, cast) => { const p = P(ts(a), v, y); return add(fixed, new THREE.BoxGeometry(sk.ew ? da : dv, dy, sk.ew ? dv : da), m, p[0], p[1], p[2], cast); }, X = -PORTAL_OFF;
-      box(X + 0.2, 0, TUN_ROOF + 0.7, 2.6, HALF * 2, 1.4, MAT.concrete, true);                          // the beam over the way in: its top is just below the land
-      box(X + 0.2, 0, TUN_ROOF + 1.45, 3, HALF * 2, 0.14, MAT.dark);
-      box(X - 0.6, 0, -0.3, 1, HALF * 2, 0.55, MAT.dark);                                                  // the edge of the land behind it
-      [-1, 1].forEach(s => box(X + 0.2, s * (HALF - 0.7), TUN_FLOOR + TUN_H / 2, 2.4, 1.4, TUN_H, MAT.concrete, true));
+      const box = (a, v, y, da, dv, dy, m, cast) => { const p = P(ts(a), v, y); return add(fixed, new THREE.BoxGeometry(sk.ew ? da : dv, dy, sk.ew ? dv : da), m, p[0], p[1], p[2], cast); }, X = -PORTAL_OFF, roof = E + TUN_H;
+      /* the portal: the wall at the end of the ramp, with the way in, and the concrete across the top of it, level with the land */
+      add(fixed, quadGeo([-1, 1].map(s => [q(X, s * HALF, E), q(X, s * 30, 0), q(X, s * HALF, 0), q(X, s * HALF, 0)])), MAT.portal);
+      add(fixed, quadGeo([[q(X, -HALF, roof + 1.4), q(X, HALF, roof + 1.4), q(X, HALF, 0), q(X, -HALF, 0)], [q(X, -30, 0.03), q(X, 30, 0.03), q(-30, 30, 0.03), q(-30, -30, 0.03)]]), MAT.portal);
+      add(fixed, quadGeo([X - 0.1, -29].map(a => [q(a, -30, 0.1), q(a, 30, 0.1), q(a - 1.1 + (a > -29 ? 0 : 0.1), 30, 0.1), q(a - 1.1 + (a > -29 ? 0 : 0.1), -30, 0.1)])), MAT.dark);                                                  // its two dark lines
+      box(X + 0.4, 0, roof + 0.7, 2.2, HALF * 2, 1.4, MAT.concrete, true);                              // the beam over the way in: its top is just below the land
+      box(X + 0.4, 0, roof + 1.45, 2.6, HALF * 2, 0.14, MAT.dark);
+      [-1, 1].forEach(s => box(X + 0.4, s * (HALF - 0.7), E + TUN_H / 2, 2.2, 1.4, TUN_H, MAT.concrete, true));
       if (sk.mouth.two) return;
       const n0 = fixed.children.length;
       /* no other end: walled up, a red and white barrier across the road, and a no-entry sign */
-      box(X - 0.6, 0, TUN_FLOOR + TUN_H / 2, 1, HALF * 2 - 2, TUN_H, MAT.shut);
+      box(X - 0.6, 0, E + TUN_H / 2, 1, HALF * 2 - 2, TUN_H, MAT.shut);
       const b = X + 5, W = ARM_W + 3, n = 8;
-      for (let i = 0; i < n; i++) [3.1, 5.6].forEach((y, k) => box(b, -W / 2 + W * (i + 0.5) / n, TUN_FLOOR + y, 0.6, W / n, 1.7, (i + k) % 2 ? MAT.white : MAT.red, true));
-      [-1, 1].forEach(s => { box(b, s * (W / 2 - 1.4), TUN_FLOOR + 3.2, 0.9, 0.7, 6.8, MAT.pole, true); box(b, s * (W / 2 - 1.4), TUN_FLOOR + 0.4, 4.4, 1.2, 0.8, MAT.pole, true); });
-      const disc = (rad, d, m) => { const p = P(ts(X + d), 0, TUN_FLOOR + 9.4), q = add(fixed, new THREE.CylinderGeometry(rad, rad, 0.3, 28).rotateZ(Math.PI / 2), m, p[0], p[1], p[2]); if (!sk.ew) q.rotation.y = Math.PI / 2; };
-      disc(2.7, 0.2, MAT.white); disc(2.4, 0.35, MAT.red); box(X + 0.6, 0, TUN_FLOOR + 9.4, 0.3, 3.4, 0.9, MAT.white);
+      for (let i = 0; i < n; i++) [3.1, 5.6].forEach((y, k) => box(b, -W / 2 + W * (i + 0.5) / n, E + y, 0.6, W / n, 1.7, (i + k) % 2 ? MAT.white : MAT.red, true));
+      [-1, 1].forEach(s => { box(b, s * (W / 2 - 1.4), E + 3.2, 0.9, 0.7, 6.8, MAT.pole, true); box(b, s * (W / 2 - 1.4), E + 0.4, 4.4, 1.2, 0.8, MAT.pole, true); });
+      const disc = (rad, d, m) => { const p = P(ts(X + d), 0, E + 9.4), q = add(fixed, new THREE.CylinderGeometry(rad, rad, 0.3, 28).rotateZ(Math.PI / 2), m, p[0], p[1], p[2]); if (!sk.ew) q.rotation.y = Math.PI / 2; };
+      disc(2.7, 0.2, MAT.white); disc(2.4, 0.35, MAT.red); box(X + 0.6, 0, E + 9.4, 0.3, 3.4, 0.9, MAT.white);
       sk.end.bore.extra = fixed.children.slice(n0);
     }
 
@@ -772,35 +1025,57 @@
       const geo = new THREE.PlaneGeometry(W, H).translate(0, H / 2, 0), uv = geo.attributes.uv;
       for (let i = 0; i < 4; i++) uv.setXY(i, (x0 + uv.getX(i) * w) / S, 1 - (y1 - uv.getY(i) * h) / S);
       const map = texture(cv);
-      return (emojiCache[ch] = { geo, W, H, mat: new THREE.MeshBasicMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide }) });
+      return (emojiCache[ch] = { geo, W, H, mat: shines(new THREE.MeshBasicMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide }), 0.55) });
     }
     const pinCol = { red: '#e02f2f', orange: '#fb8c00', yellow: '#fdd835', green: '#34a853', blue: '#1e88e5', purple: '#8e24aa' };
     const pinGeo = [new THREE.ConeGeometry(5.4, 15, 20).rotateX(Math.PI).translate(0, 7.5, 0), new THREE.SphereGeometry(6.6, 22, 16).translate(0, 17, 0), new THREE.SphereGeometry(2.7, 14, 10)];
 
-    function stand() {                                       // put up everything that stands on the map
-      if (fixed) { world.remove(fixed); fixed.traverse(m => { if (m.geometry && !m.userData.keep) m.geometry.dispose(); }); }
-      fixed = new THREE.Group(); world.add(fixed); emojis = []; pins = [];
-      findLifts(); findTunnels(); terrain(); docks(); namesStale = routesStale = true; xk.bore = null;
-      strips = {}; Object.keys(lifts).forEach(k => lifts[k].forEach(l => { const [r, c] = k.split(',').map(Number); if (l.cls === 'bridge' && Math.abs(l.w - HALF) < 0.1) strips[r + ',' + c] = l; })); Object.assign(strips, sinks);
-      const ss = Object.keys(strips).sort().join(';'); if (ss !== stripSig) { stripSig = ss; dirtyAll(); }
-      bores.forEach(boreMeshes); Object.values(sinks).forEach(k => { if (k.mouth && !k.mouth.two) boreMeshes(k.end.bore); }); Object.keys(sinks).forEach(k => { const [r, c] = k.split(',').map(Number); cutting(r, c, sinks[k]); });
-      Object.keys(lifts).forEach(k => { const [r, c] = k.split(',').map(Number); lifts[k].forEach(l => deckMeshes(r, c, l)); });
+    let buildSig = null; const standing = new Map(), placesG = new THREE.Group(); world.add(placesG);      // standing: 'r,c' → a place and its pin, as they stand
+    function stand() {                                       // put up what stands on the map, where it has changed
+      /* the bridges, tunnels, piers and the shape of the land */
+      const water = dims + codesNear(0, 0, ROWS - 1, COLS - 1); if (water !== waterSig) {
+        const now = water.slice(dims.length), was = waterSig && waterSig.startsWith(dims) ? waterSig.slice(dims.length) : ''; waterSig = water;
+        if (was.length !== now.length) { waters = {}; shores = {}; shoresNear = {}; }
+        else for (let i = 0; i < now.length; i++) if (now[i] !== was[i]) { const r = Math.floor(i / COLS), c = i % COLS; for (let a = r - 3; a <= r + 3; a++) for (let b = c - 3; b <= c + 3; b++) { const k = a + ',' + b; delete shoresNear[k]; if (Math.abs(a - r) < 2 && Math.abs(b - c) < 2) { delete waters[k]; delete shores[k]; } } }
+      }
+      findLifts();
+      let s = water; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const L = lifts[r + ',' + c], d = mouthOf(r, c); if (L) s += r + ',' + c + L.map(l => l.id);
+        if (d) { const [a, b] = DIRVEC[d], q = [r + a, c + b]; s += r + ',' + c + d + (straight(q[0], q[1], !!b) && grid[q[0]][q[1]].kind === 'road' && !bridgeKind(q[0] + a, q[1] + b) && !mouthOf(q[0] + a, q[1] + b)); }
+        if (isFerryTerminal(grid[r][c])) s += r + ',' + c + 'F';
+      }
+      if (s !== buildSig) {
+        buildSig = s; built++;
+        if (fixed) { seeNone(); world.remove(fixed); fixed.traverse(m => { if (m.geometry) m.geometry.dispose(); }); }
+        fixed = new THREE.Group(); world.add(fixed);
+        findTunnels(); terrain(); docks(); namesStale = routesStale = true;
+        const was = strips; strips = {}; Object.keys(lifts).forEach(k => lifts[k].forEach(l => { const [r, c] = k.split(',').map(Number); if (l.cls === 'bridge' && Math.abs(l.w - HALF) < 0.1) strips[r + ',' + c] = l; })); Object.assign(strips, sinks);
+        for (const k in Object.assign({}, was, strips)) if (!was[k] !== !strips[k]) { const [r, c] = k.split(',').map(Number); dirtyCell(r, c); }
+        bores.forEach(boreMeshes); Object.values(sinks).forEach(k => { if (k.mouth && !k.mouth.two) boreMeshes(k.end.bore); }); Object.keys(sinks).forEach(k => { const [r, c] = k.split(',').map(Number); cutting(r, c, sinks[k]); });
+        Object.keys(lifts).forEach(k => { const [r, c] = k.split(',').map(Number); lifts[k].forEach(l => deckMeshes(r, c, l)); });
+      }
+      putLamps();
+      /* the places and the pins */
+      const seen = new Set(); let moved = false;
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-        const t = cellText(r, c), ch = t && t.textContent.trim(), x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; let top = 4;
+        const t = cellText(r, c), ch = t && t.textContent.trim(), p = grid[r][c].pin; if (!ch && !p) continue;
+        const key = r + ',' + c, id = (ch || '') + '|' + (p || '') + font, now = standing.get(key); seen.add(key); if (now && now.id === id) continue;
+        if (now) takeDown(now); moved = true;
+        const G = new THREE.Group(), o = { id, G, emoji: null, pin: null }, x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; let top = 4; placesG.add(G); standing.set(key, o);
         if (ch) {
-          const E = emoji(ch), g = new THREE.Group(); g.position.set(x, 0.3, z); fixed.add(g);
-          const m = add(g, E.geo, E.mat, 0, 0.1, 0); m.userData = { keep: true, r, c, W: E.W, H: E.H }; m.receiveShadow = false; emojis.push(m);
-          const b = add(fixed, new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2).scale(E.W * 0.44, 1, 7.5), MAT.blob, x, 0.32, z); b.receiveShadow = false; m.userData.blob = b;
-          top = E.H + 2;
+          const E = emoji(ch), g = new THREE.Group(); g.position.set(x, 0.3, z); G.add(g);
+          const m = add(g, E.geo, E.mat, 0, 0.1, 0); m.userData = { r, c, W: E.W, H: E.H }; m.receiveShadow = false; o.emoji = m;
+          const b = add(G, blobGeo, MAT.blob, x, 0.32, z); b.scale.set(E.W * 0.44, 1, 7.5); b.receiveShadow = false; m.userData.blob = b; top = E.H + 2;
         }
-        const p = grid[r][c].pin;
         if (p) {
-          const g = new THREE.Group(); g.position.set(x, top, z); g.userData = { r, c, top }; fixed.add(g); const m = lam(pinCol[p] || pinCol.red);
-          [0, 1].forEach(i => { const q = add(g, pinGeo[i], m, 0, 0, 0, true); q.userData.keep = true; });
-          [1, -1].forEach(s => { const q = add(g, pinGeo[2], MAT.white, 0, 17, s * 4.9); q.userData.keep = true; }); pins.push(g);
+          const g = new THREE.Group(); g.position.set(x, top, z); g.userData = { r, c, top }; G.add(g); const m = pinMat[p] || (pinMat[p] = lam(pinCol[p] || pinCol.red));
+          [0, 1].forEach(i => add(g, pinGeo[i], m, 0, 0, 0, true)); [1, -1].forEach(s => add(g, pinGeo[2], MAT.white, 0, 17, s * 4.9)); o.pin = g;
         }
       }
+      for (const [key, o] of standing) if (!seen.has(key)) { takeDown(o); standing.delete(key); moved = true; }
+      if (moved) { emojis = []; pins = []; standing.forEach(o => { if (o.emoji) emojis.push(o.emoji); if (o.pin) pins.push(o.pin); }); }
     }
+    const takeDown = o => placesG.remove(o.G), pinMat = {}, blobGeo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2); let waterSig = null;      // (shapes and colours are shared: nothing to throw away)
 
     /* ═══════════════ lights and signals ═══════════════
        Stood up again when the engine makes new ones; the lamps take the engine's colours every frame. */
@@ -812,9 +1087,14 @@
       const k = n + st; if (numCache[k]) return numCache[k];
       const cv = document.createElement('canvas'); cv.width = 96; cv.height = 72; const x = cv.getContext('2d');
       x.fillStyle = '#111'; x.fillRect(0, 0, 96, 72); x.fillStyle = LON[st] || '#fff'; x.font = '700 62px ui-monospace, Menlo, Consolas, monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, 48, 40);
-      return (numCache[k] = new THREE.MeshBasicMaterial({ map: texture(cv) }));
+      return (numCache[k] = shines(new THREE.MeshBasicMaterial({ map: texture(cv) })));
     }
+    let sigSig = '', heads = [];                             // heads: { sg }, the engine's signal each lamp listens to, in order
+    const allSignals = () => [...signals, ...(pedSigs || []), ...Object.values(railSigs || {})];
     function standSignals() {
+      const list = allSignals(), key = dims + lightStyle + list.map(q => [q.r, q.c, q.side, q.d, !!q.crossing, !!q.count, q.from, q.to, !!q.chain]).join(';');
+      if (key === sigSig) { heads.forEach((h, i) => { h.sg = list[i]; }); sigRef = signals; railRef = railSigs; pedRef = pedSigs; return; }
+      sigSig = key; heads = []; const hear = sg => { const h = { sg }; heads.push(h); return h; };
       signalsG.traverse(m => { if (m.geometry) m.geometry.dispose(); }); signalsG.clear(); lampList = []; counts = [];
       sigRef = signals; railRef = railSigs; pedRef = pedSigs;
       const B = { pole: [], head: [], white: [], red: [] };                                    // boxes and poles, joined into one mesh for each colour
@@ -825,13 +1105,13 @@
       const lamp = (x, y, z, r, k, on) => lampList.push({ x, y, z, r, k, on });
       const styleMast = lightStyle === 'mast' || lightStyle === 'mastcount', wires = new Set();
       signals.forEach(sg => {
-        const [dr, dc] = DIRVEC[sg.side], hx = -dc, hz = -dr, m = edgeMid(sg.r, sg.c, sg.side), lat = ARM_W / 2 + (sg.crossing ? 6.6 : 4.6);
+        const H = hear(sg), [dr, dc] = DIRVEC[sg.side], hx = -dc, hz = -dr, m = edgeMid(sg.r, sg.c, sg.side), lat = ARM_W / 2 + (sg.crossing ? 6.6 : 4.6);
         const x = m.x + hx * 6 - hz * lat, z = m.y + hz * 6 + hx * lat, th = Math.atan2(-hz, -hx), fx = -hx, fz = -hz, sx = -hz, sz = hx;     // f: toward the traffic; s: to its right
         if (sg.crossing) {
           pole(x, z, 17, 0.55);
           [0.62, -0.62].forEach(a => { block('red', x + fx * 0.75, 14, z + fz * 0.75, 11.4, 2.5, 0.3, th, a); block('white', x + fx * 0.85, 14, z + fz * 0.85, 10.7, 1.8, 0.4, th, a); });
           block('head', x + fx * 0.5, 8.4, z + fz * 0.5, 10.6, 3.8, 1, th);
-          [[-1, 'f0'], [1, 'f1']].forEach(([s, f]) => lamp(x + fx * 1.2 + sx * s * 3.1, 8.4, z + fz * 1.2 + sz * s * 3.1, 1.45, 'r', () => sg.shown === f));
+          [[-1, 'f0'], [1, 'f1']].forEach(([s, f]) => lamp(x + fx * 1.2 + sx * s * 3.1, 8.4, z + fz * 1.2 + sz * s * 3.1, 1.45, 'r', () => H.sg.shown === f));
           return;
         }
         let qx = x, qz = z, y = 11.6;
@@ -843,25 +1123,25 @@
           if (!wires.has(sg.r + ',' + sg.c)) { wires.add(sg.r + ',' + sg.c); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], i, q) => { pole(C.x + a * k, C.y + b * k, 22.4, 0.6); const n = q[(i + 1) % 4]; arm(C.x + a * k, C.y + b * k, C.x + n[0] * k, C.y + n[1] * k, 21.9, 0.25); if (i < 2) arm(C.x + a * k, C.y + b * k, C.x - a * k, C.y - b * k, 21.9, 0.25); }); }
         } else pole(x, z, 8, 0.6);
         block('head', qx, y, qz, 3.7, 9, 2, th);
-        [['r', 2.8], ['y', 0], ['g', -2.8]].forEach(([k, d]) => lamp(qx + fx * 0.9, y + d, qz + fz * 0.9, 1.22, k, () => sg.shown === k));
+        [['r', 2.8], ['y', 0], ['g', -2.8]].forEach(([k, d]) => lamp(qx + fx * 0.9, y + d, qz + fz * 0.9, 1.22, k, () => H.sg.shown === k));
         if (sg.count) {
           const nx = qx - sx * 4.4, nz = qz - sz * 4.4; block('head', nx, y + 2.2, nz, 5, 4, 1.2, th);
-          const n = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.3), number('0', 'r')); n.position.set(nx + fx * 0.66, y + 2.2, nz + fz * 0.66); n.rotation.y = Math.atan2(fx, fz); signalsG.add(n); counts.push({ n, sg, key: '' });
+          const n = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 3.3), number('0', 'r')); n.position.set(nx + fx * 0.66, y + 2.2, nz + fz * 0.66); n.rotation.y = Math.atan2(fx, fz); signalsG.add(n); counts.push({ n, H, key: '' });
         }
       });
       (pedSigs || []).forEach((sg, i) => {
-        const on = DIRVEC[sg.d], C = cellCenter(sg.r, sg.c), sd = pedSigs.slice(0, i).filter(q => q.r === sg.r && q.c === sg.c && q.d === sg.d).length ? 1 : -1;
+        const H = hear(sg), on = DIRVEC[sg.d], C = cellCenter(sg.r, sg.c), sd = pedSigs.slice(0, i).filter(q => q.r === sg.r && q.c === sg.c && q.d === sg.d).length ? 1 : -1;
         const along = CELL / 2 - 2.2, perp = PED_OFF + 6.4, x = C.x + on[1] * along + (on[0] ? sd * perp : 0), z = C.y + on[0] * along + (on[1] ? sd * perp : 0);
         const th = on[0] ? (sd > 0 ? Math.PI : 0) : (sd > 0 ? -Math.PI / 2 : Math.PI / 2), fx = Math.cos(th), fz = Math.sin(th);   // facing the people across the road
         pole(x, z, 7.4, 0.35); block('head', x + fx * 0.4, 8.3, z + fz * 0.4, 2.5, 4.4, 1.3, th);
-        lamp(x + fx * 1, 9.3, z + fz * 1, 0.92, 'r', () => sg.shown === 'h'); lamp(x + fx * 1, 7.3, z + fz * 1, 0.92, 'w', () => sg.shown === 'w');
+        lamp(x + fx * 1, 9.3, z + fz * 1, 0.92, 'r', () => H.sg.shown === 'h'); lamp(x + fx * 1, 7.3, z + fz * 1, 0.92, 'w', () => H.sg.shown === 'w');
       });
       Object.values(railSigs || {}).forEach(sg => {
-        const [ra, ca] = rcOf(sg.from), [rb, cb] = rcOf(sg.to), dr = rb - ra, dc = cb - ca, side = dr ? (dr > 0 ? 'S' : 'N') : (dc > 0 ? 'E' : 'W'), m = edgeMid(ra, ca, side), lat = BALLAST_W / 2 + 4.6;
+        const H = hear(sg), [ra, ca] = rcOf(sg.from), [rb, cb] = rcOf(sg.to), dr = rb - ra, dc = cb - ca, side = dr ? (dr > 0 ? 'S' : 'N') : (dc > 0 ? 'E' : 'W'), m = edgeMid(ra, ca, side), lat = BALLAST_W / 2 + 4.6;
         const x = m.x - dc * 5 - dr * lat, z = m.y - dr * 5 + dc * lat, fx = -dc, fz = -dr, th = Math.atan2(fz, fx);
         pole(x, z, 11, 0.45); if (sg.chain) block('white', x - fx * 0.1, 12.8, z - fz * 0.1, 4.2, 9.2, 1, th);
         block('head', x + fx * 0.5, 12.8, z + fz * 0.5, 3.2, 8.2, 1.4, th);
-        [['r', 2.5], [sg.chain ? 'b' : 'y', 0], ['g', -2.5]].forEach(([k, d]) => lamp(x + fx * 1.2, 12.8 + d, z + fz * 1.2, 1.05, k, () => sg.shown === k));
+        [['r', 2.5], [sg.chain ? 'b' : 'y', 0], ['g', -2.5]].forEach(([k, d]) => lamp(x + fx * 1.2, 12.8 + d, z + fz * 1.2, 1.05, k, () => H.sg.shown === k));
       });
       for (const k in B) if (B[k].length) {
         const n = B[k].reduce((a, g) => a + g.attributes.position.count, 0), P = new Float32Array(n * 3), N = new Float32Array(n * 3); let i = 0;
@@ -871,7 +1151,7 @@
       }
       lamps = null;
       if (lampList.length) {
-        lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial(), lampList.length); lamps.frustumCulled = false;
+        lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), shines(new THREE.MeshBasicMaterial()), lampList.length); lamps.frustumCulled = false;
         const M = new THREE.Matrix4(); lampList.forEach((l, i) => { M.makeScale(l.r, l.r, l.r).setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, M); lamps.setColorAt(i, lampCol[l.k][0]); l.st = false; }); signalsG.add(lamps);
       }
     }
@@ -880,7 +1160,7 @@
       let any = false;
       lampList.forEach((l, i) => { const on = l.on(); if (on !== l.st) { l.st = on; lamps.setColorAt(i, lampCol[l.k][on ? 1 : 0]); any = true; } });
       if (any) lamps.instanceColor.needsUpdate = true;
-      counts.forEach(q => { if (q.key !== q.sg.countShown) { q.key = q.sg.countShown; if (q.key) q.n.material = number(q.key.slice(1), q.key[0]); } });
+      counts.forEach(q => { if (q.key !== q.H.sg.countShown) { q.key = q.H.sg.countShown; if (q.key) q.n.material = number(q.key.slice(1), q.key[0]); } });
     }
 
     /* ═══════════════ what moves ═══════════════ */
@@ -888,7 +1168,7 @@
     let tick = 0;
     function modelFor(el, spec) {
       let m = models.get(el);
-      if (!m) { m = kit.make(spec || { kind: 'car', color: '#1e88e5' }); m.rotation.order = 'YZX'; movers.add(m); models.set(el, m); }
+      if (!m) { m = kit.make(spec || { kind: 'car', color: '#1e88e5' }); m.rotation.order = 'YZX'; m.traverse(q => { if (q.material && q.material.isMeshBasicMaterial) shines(q.material); }); movers.add(m); models.set(el, m); }
       m.userData.seen = tick; return m;
     }
     const dress = (m, mat, shadow) => { const b = m.userData.body; if (b.material !== mat) b.material = mat; b.castShadow = shadow !== false; };
@@ -913,7 +1193,7 @@
           else ride(m, u.x, u.y, u.hx, u.hy, u.len, v.type === 'train' ? 'train' : 'car', tun);
           m.scale.setScalar(op < 1 ? 0.35 + 0.65 * op : 1);                // out of a place's door (or a station): it grows as it comes
           dress(m, vehMat); show(m, !!xk.bore && (tun && boreAt(u.x, u.y) || (inSink(u.x, u.y) || { k: { end: {} } }).k.end.bore) === xk.bore);
-          if (v.type === 'road') kit.setTail(m, v.tailShown || 'off');
+          if (v.type === 'road') kit.setTail(m, v.tailShown || 'off'); m.userData.out = !!v.parked; m.userData.road = v.type === 'road';      // (a parked car has its lamps out)
         });
       });
       planes.forEach(pl => {
@@ -945,9 +1225,9 @@
     }
 
     /* the wash behind the ships, and the towlines */
-    const wash = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 420);
+    const wash = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shines(new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), -1), 420);
     wash.frustumCulled = false; wash.count = 0; wash.renderOrder = 1; wash.material.clippingPlanes = edge; scene.add(wash);
-    const wM = new THREE.Matrix4(), wQ = new THREE.Quaternion(), wP = new THREE.Vector3(), wS = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), wC = new THREE.Color(), wA = new THREE.Color('#5b9bd5'), wB = new THREE.Color('#ffffff');
+    const wM = new THREE.Matrix4(), wQ = new THREE.Quaternion(), wP = new THREE.Vector3(), wS = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), wC = new THREE.Color(), wB = new THREE.Color('#ffffff');
     function wakes(t) {
       let n = 0;
       for (let i = Math.max(0, trails.length - 420); i < trails.length; i++) {
@@ -955,7 +1235,7 @@
         if (!q.p3) q.p3 = ['x1', 'y1', 'x2', 'y2'].map(k => +attr(e, k));
         const [x1, y1, x2, y2] = q.p3, l = Math.hypot(x2 - x1, y2 - y1);
         wM.compose(wP.set((x1 + x2) / 2, 0.2 - RIVER_DROP + i * 0.0002, (y1 + y2) / 2), wQ.setFromAxisAngle(UP, -Math.atan2(y2 - y1, x2 - x1)), wS.set(l + 0.3, 1, q.w * (0.45 + 0.6 * a)));
-        wash.setMatrixAt(n, wM); wash.setColorAt(n++, wC.copy(wA).lerp(wB, 0.55 * (1 - a) * (1 - a)));
+        wash.setMatrixAt(n, wM); wash.setColorAt(n++, wC.copy(wB).multiplyScalar(0.3 * (1 - a) * (1 - a)));
       }
       wash.count = n; wash.instanceMatrix.needsUpdate = true; if (wash.instanceColor) wash.instanceColor.needsUpdate = true;
     }
@@ -969,7 +1249,7 @@
     }
 
     /* ── 🚘 the driver's own car (house-drive.js), its guide lines, and the camera that follows it ── */
-    const guide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); guide.frustumCulled = false; guide.renderOrder = 3; scene.add(guide);
+    const guide = new THREE.Mesh(new THREE.BufferGeometry(), shines(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))); guide.frustumCulled = false; guide.renderOrder = 3; scene.add(guide);
     const gP = new THREE.BufferAttribute(new Float32Array(400 * 18), 3), gC = new THREE.BufferAttribute(new Float32Array(400 * 18), 3); guide.geometry.setAttribute('position', gP); guide.geometry.setAttribute('color', gC);
     let drive = null, walker = null, errand = null;
     const driverOpts = () => { try { return JSON.parse(localStorage.getItem('backseat-options') || '{}') || {}; } catch (e) { return {}; } };
@@ -987,19 +1267,19 @@
           if (W.key !== key) { W.key = key; const f = [...el.querySelectorAll('ellipse[fill], circle[fill]')].map(q => attr(q, 'fill')).filter(q => /^#[0-9a-f]{6}$/i.test(q)); W.look = HousePeople3D.look(7, { shirt: f[f.length - 2], hair: f[f.length - 1] }); }
           const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z; W.st += ((v > 0.5 ? clamp(v / 7, 0.6, 1.7) : 0) - W.st) * 0.25; W.ph += d * 0.75;
           W.y = surf(p.x, p.z, Math.cos(p.a), Math.sin(p.a), 'ped') * 0.4 + (W.y || 0) * 0.6;
-          crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, t: clock }); return;
+          crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return;
         }
         if (el.m3.kind === 'moto') { const two = !!el.querySelector('[data-passenger]') && el.querySelector('[data-passenger]').style.display !== 'none'; if (!!el.m3.two !== two) { el.m3.two = two; const old = models.get(el); if (old) { movers.remove(old); models.delete(el); } } }      // (someone rides behind, or has got off)
         /* in a tunnel? In by a mouth, and till it comes out again (not on a street that crosses over it) */
-        const b = boreAt(p.x, p.z), q0 = inSink(p.x, p.z); if (!b) el._in = !!(q0 && q0.k.mouth && q0.k.mouth.two && Math.abs(q0.v) < HALF && q0.k.h(q0.t) < TUN_FLOOR / 2) ; const under = !!el._in;
+        const b = boreAt(p.x, p.z), q0 = inSink(p.x, p.z); if (!b) el._in = !!(q0 && q0.k.mouth && q0.k.mouth.two && Math.abs(q0.v) < HALF && q0.k.h(q0.t) < q0.k.end.E / 2) ; const under = !!el._in;
         if (under && b) down = b; else if (q0 && Math.abs(q0.v) < HALF && !(q0.k.mouth && q0.a < -PORTAL_OFF) && q0.k.h(q0.t) < -2.5) down = down || q0.k.end.bore;      // down on a ramp: seen past the wall beside it
-        const m = modelFor(el, el.m3); if (!first) first = p; p.under = under;
-        ride(m, p.x, p.z, Math.cos(p.a), Math.sin(p.a), { car: 13, taxi: 13, pickup: 15.5, van: 15.5, bus: 34, moto: 6.6, tractor: 11.5, trailer: 30 }[el.m3.kind] || 13, 'car', under); m.visible = true; show(m, (under || !!q0) && !!xk.bore);
-        const gh = ghost && !under; m.userData.body.material = gh ? ghostMat : vehMat; m.renderOrder = gh ? 9 : 0;
+        const m = modelFor(el, el.m3); if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } m.userData.out = false; m.userData.road = true; p.under = under;
+        ride(m, p.x, p.z, Math.cos(p.a), Math.sin(p.a), { car: 13, taxi: 13, pickup: 15.5, van: 15.5, bus: 34, moto: 6.6, tractor: 11.5, trailer: 30 }[el.m3.kind] || 13, 'car', under); if (p === first) p.y = m.position.y; m.visible = true; show(m, (under || !!q0) && !!xk.bore);
+        const gh = ghost && !under && !fp.on; m.userData.body.material = gh ? ghostMat : vehMat; m.renderOrder = gh ? 9 : 0;
         const q = el.querySelector('[data-tail]'), f = q && attr(q, 'fill'); if (f) kit.setTail(m, f === TAIL.rev ? 'rev' : f === TAIL.brake ? 'brake' : 'off');
         const bl = m.userData.blink || (m.userData.blink = blinkers(m, el.m3)); ['L', 'R'].forEach(s => { const b = el.querySelector('.blinker-' + s); bl[s].visible = !!b && b.classList.contains('on'); });
       });
-      seeBore(down);
+      seeBore(fp.on ? null : down);                          // (from the driver's seat: the tunnel itself)
       if (guide.layers.mask !== (xk.bore ? 3 : 1)) guide.layers.mask = xk.bore ? 3 : 1;
       const un = !!(first && first.under); let n = 0; const way = layer.querySelector('.way-guides');
       if (way) way.querySelectorAll('path').forEach(e => { wC.set(attr(e, 'stroke') || '#fff'); pathSegs(attr(e, 'd'), (x0, y0, x1, y1) => {
@@ -1012,7 +1292,7 @@
         if (fresh) { cam.follow = { dist: first.foot ? 95 : 150, t: 0 }; cam.pitch = Math.min(cam.pitch, 0.75); }
       }
     }
-    const blinkMat = new THREE.MeshBasicMaterial({ color: 0xffb300 }), blinkGeo = new THREE.BoxGeometry(0.9, 0.9, 1);
+    const blinkMat = shines(new THREE.MeshBasicMaterial({ color: 0xffb300 })), blinkGeo = new THREE.BoxGeometry(0.9, 0.9, 1);
     function blinkers(m, spec) {
       const [L, W, y] = { car: [12.6, 3.7, 2.9], taxi: [12.6, 3.7, 2.9], pickup: [15, 3.9, 3.4], van: [15, 3.95, 3.6], bus: [33.4, 4.3, 3], moto: [5.4, 1.2, 2.8], tractor: [11, 4.2, 3.8], trailer: [29.6, 4.2, 3.4] }[spec.kind] || [12.6, 3.7, 2.9], out = {};
       [['L', -1], ['R', 1]].forEach(([k, s]) => { const g = new THREE.Group(); [-L / 2, L / 2].forEach(x => { const b = new THREE.Mesh(blinkGeo, blinkMat); b.position.set(x, y, s * (W - 0.2)); if (spec.kind === 'moto') b.scale.setScalar(0.6); g.add(b); }); g.visible = false; m.add(g); out[k] = g; });
@@ -1037,25 +1317,86 @@
       }
       homeZ = best.tz; return best.d;
     }
-    function fit(jump) { base = fitDist(); Object.assign(cam, { tx: COLS * CELL / 2, tz: homeZ, dist: base, pitch: HOME(), yaw: 0, max: base * 1.6 }); if (cam.follow) cam.follow.dist = 150; if (jump) Object.assign(cur, { tx: cam.tx, tz: cam.tz, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }); pct(); }
+    let panTool = false;                                     // ✋ a drag moves the map
+    function fit(jump) { setFp(false); if (cam.follow) cam.follow.px = cam.follow.pz = 0; base = fitDist(); Object.assign(cam, { tx: COLS * CELL / 2, tz: homeZ, dist: base, pitch: HOME(), yaw: 0, max: base * 1.6 }); if (cam.follow) cam.follow.dist = 150; if (jump) Object.assign(cur, { tx: cam.tx, tz: cam.tz, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }); pct(); }
     /* house-drive.js says where to look while it drives: { x, y, zoom, ang (how far the map is turned, car up), lift } */
     const dcam = () => (cam.follow && drive && HouseCity.driveCam) || null, followAt = z => Math.max(cam.min, 0.6 * Math.max(COLS, ROWS) * CELL / z / (2 * Math.tan(camera.fov * Math.PI / 360)));      // how far back for that zoom: about what the flat map shows, a little nearer
     const farOut = D => D.zoom < 1.08;                       // zoomed all the way out: the whole map
     function pct() {
-      const D = dcam(), e = $('zoomPct'), d = cam.follow ? cam.follow.dist : cam.dist; if (e && on) e.textContent = Math.round((D ? D.zoom : base / d) * 100) + '%';
-      const a = $('zoomInBtn'), b = $('zoomOutBtn'); if (on && a) a.disabled = D ? D.zoom > 7.9 : d <= cam.min + 0.5; if (on && b) b.disabled = D ? D.zoom < 1.01 : d >= cam.max - 0.5;
+      const D = dcam(), e = $('zoomPct'), d = cam.follow ? cam.follow.dist : cam.dist; if (e && on) { e.textContent = fp.on ? '👁' : Math.round((D ? D.zoom : base / d) * 100) + '%'; e.style.fontSize = fp.on ? '17px' : ''; e.title = fp.on ? 'Through the driver’s eyes' : ''; }
+      const a = $('zoomInBtn'), b = $('zoomOutBtn'); if (on && a) a.disabled = cam.follow ? fp.on : d <= cam.min + 0.5; if (on && b) b.disabled = fp.on ? false : D ? D.zoom < 1.01 : d >= cam.max - 0.5;
     }
     function zoom(f) {
-      const D = dcam(); if (D) { const z = clamp(D.zoom * f, 1, 8); mapView.z *= z / D.zoom; D.zoom = z; pct(); return; }        // (the car's own zoom: it keeps it)
+      const D = dcam(); if (cam.follow && drive && fpStep(f, D ? D.zoom > 7.9 : cam.follow.dist <= cam.min + 0.5)) return;
+      if (D) { const z = clamp(D.zoom * f, 1, 8); mapView.z *= z / D.zoom; D.zoom = z; pct(); return; }        // (the car's own zoom: it keeps it)
       if (cam.follow) cam.follow.dist = clamp(cam.follow.dist / f, cam.min, cam.max); else cam.dist = clamp(cam.dist / f, cam.min, cam.max); pct();
     }
+    /* ── 👁 through the driver's eyes: one zoom step past the nearest view from behind (zoom out, and it
+       is over). fp: { on, k (0: the view from behind … 1: the driver's), yaw, pitch (where the driver
+       looks, from straight ahead: a drag, or ↺ ↻; it comes back by itself), hold (for how long yet) } */
+    const fp = { on: false, k: 0, yaw: 0, pitch: 0, hold: 0, tip: 0, more: 0, at: 0 };
+    const EYES = { car: [0.5, 4.95, -1.35], taxi: [0.5, 4.95, -1.35], pickup: [2.2, 5.6, -1.5], van: [3.1, 6.3, -1.7], bus: [17.35, 6.5, -1.9], moto: [1.25, 6.45, 0], tractor: [4.3, 7.4, -1.8] };      // in the model: forward, up, to the right
+    const FOV = camera.fov, eyeP = new THREE.Vector3(), eyeQ = new THREE.Quaternion(), eyeE = new THREE.Euler(0, 0, 0, 'YXZ');
+    function setFp(v) {
+      v = !!v && !!(cam.follow && drive); if (v === fp.on) return; fp.on = v; HouseCity.firstPerson = v; fp.more = 0; fp.at = performance.now(); fp.yaw = fp.pitch = 0;
+      if (cam.follow) { cam.follow.px = cam.follow.pz = 0; cam.follow.t = 0; } document.body.classList.toggle('first-person', v); pct();
+    }
+    /* a zoom at the end of the way: a little more than the last step was needed, so that a wheel that runs on does not go in and out */
+    function fpStep(f, near) {
+      const now = performance.now(); if (now - fp.at > 600 || fp.more * Math.log(f) < 0) fp.more = 0;
+      if (!fp.on && !(near && f > 1)) { fp.more = 0; fp.at = now; return false; }
+      if (fp.on && f >= 1) return true;
+      fp.more += Math.log(f); fp.at = now; if (Math.abs(fp.more) > 0.3) setFp(!fp.on); return true;
+    }
+    /* the meadow outside the map: from down here the edge of the board would be a cliff */
+    const yon = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: '#86c766' })); yon.visible = false; yon.userData.of = ''; scene.add(yon);
+    /* street signs at the crossings, as down here the names on the road are hard to read: two poles at
+       each, and on each a green plate for each street, which runs the way its street goes */
+    const plates = new THREE.Group(), plateMat = new Map(), plateGeo = new THREE.PlaneGeometry(1, 1), postGeo = new THREE.CylinderGeometry(0.22, 0.26, 1, 8); plates.visible = false; world.add(plates); let plateSig = '';
+    function plate(text) {
+      let q = plateMat.get(text); if (q) return q;
+      const cv = document.createElement('canvas'), H = 128, f = "700 84px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"; let x = cv.getContext('2d'); x.font = f;
+      cv.width = Math.ceil(x.measureText(text).width + 56); cv.height = H; x = cv.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, cv.width, H); x.fillStyle = '#0b6b3a'; x.fillRect(6, 6, cv.width - 12, H - 12);
+      x.font = f; x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, cv.width / 2, H / 2 + 5);
+      q = { W: cv.width / H, mat: shines(new THREE.MeshBasicMaterial({ map: texture(cv) }), 0.2) }; plateMat.set(text, q); return q;
+    }
+    function putPlates() {
+      const L = []; if (streetNamesOn) for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { if (grid[r][c].kind !== 'road' || !isCrossing(r, c)) continue; const h = streetName(r, c, 'EW'), v = streetName(r, c, 'NS'); if (h && v && h !== v && !streetLabelsOff.has(h) && !streetLabelsOff.has(v)) L.push([r, c, h, v]); }
+      const sg = dims + JSON.stringify(L); if (sg === plateSig) return; plateSig = sg; plates.clear();
+      L.forEach(([r, c, h, v]) => [-1, 1].forEach(s => {
+        const x = (c + 0.5) * CELL + s * (HALF + 3), z = (r + 0.5) * CELL + s * (HALF + 3), post = new THREE.Mesh(postGeo, MAT.pole); post.scale.y = 11.4; post.position.set(x, 5.7, z); plates.add(post);
+        [[h, 0, 10.4], [v, Math.PI / 2, 7.8]].forEach(([t, a, y]) => { const q = plate(t), T = 2.5; [0, Math.PI].forEach(b => { const m = new THREE.Mesh(plateGeo, q.mat); m.scale.set(q.W * T, T, 1); m.rotation.y = a + b; m.position.set(x + Math.sin(a + b) * 0.3, y, z + Math.cos(a + b) * 0.3); plates.add(m); }); });
+      }));
+    }
+    function eyes(dt) {                                       // after the car has moved
+      if (!drive && fp.on) setFp(false);
+      fp.k = drive ? clamp(fp.k + (fp.on ? 1 : -1) * dt / 0.7, 0, 1) : 0; yon.visible = plates.visible = fp.k > 0.4; if (plates.visible && (!plateSig || tick % 30 === 0)) putPlates();
+      if (!fp.k) { if (camera.fov !== FOV) { camera.fov = FOV; camera.updateProjectionMatrix(); } return; }
+      if (yon.visible && yon.userData.of !== dims) {
+        yon.userData.of = dims; const W = COLS * CELL, D = ROWS * CELL, B = 3500, y = -0.3, q = (x0, z0, x1, z1) => [[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]];
+        yon.geometry.dispose(); yon.geometry = quadGeo([q(-B, -B, W + B, 0), q(-B, D, W + B, D + B), q(-B, 0, 0, D), q(W, 0, W + B, D)]);
+      }
+      if (act || two) fp.hold = 0.5; else if ((fp.hold -= dt) < 0) { const e = Math.exp(-dt * 5); fp.yaw *= e; fp.pitch *= e; }
+      const m = drive.m, e = smooth(fp.k); let up = 0;
+      if (m) { const v = EYES[drive.kind] || EYES.car; m.updateMatrixWorld(); eyeP.set(v[0], v[1], v[2]).applyMatrix4(m.matrixWorld); up = m.rotation.z; }
+      else eyeP.set(drive.x + Math.cos(drive.a) * 0.5, (walker ? walker.y : 0) + 6.4, drive.z + Math.sin(drive.a) * 0.5);
+      fp.tip += (up - fp.tip) * (1 - Math.exp(-dt * 12));
+      eyeQ.setFromEuler(eyeE.set(clamp(fp.tip - 0.06 + fp.pitch, -1.4, 1.4), -drive.a - Math.PI / 2 + fp.yaw, 0));
+      camera.position.lerp(eyeP, e); camera.quaternion.slerp(eyeQ, e);
+      const wide = clamp(2 * Math.atan(Math.tan(0.68) / camera.aspect) * 180 / Math.PI, 48, 74);       // (about 78° from side to side, where the map's shape allows it)
+      camera.fov = FOV + (wide - FOV) * e; camera.near = Math.max(0.35, camera.near * (1 - e)); camera.far = 5000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+      if (e > 0.5) { const face = (o, x, z) => { const a = Math.atan2(camera.position.x - x, camera.position.z - z); o.rotation.y = a; return a; }; emojis.forEach(q => { const g = q.parent.position; q.userData.blob.rotation.y = face(q, g.x, g.z); }); pins.forEach(g => face(g, g.position.x, g.position.z)); flags.forEach(q => face(q, q.position.x, q.position.z)); }
+    }
     function place(dt) {
-      let T = cam, rate = 14; const F = cam.follow, D = dcam();
+      let T = cam, rate = 14, sink = 0; const F = cam.follow, D = dcam();
       if (F && drive) {
-        const ch = D ? D.ang != null : cam.carUp, yaw = !ch ? cam.yaw : D ? D.ang * Math.PI / 180 : -drive.a - Math.PI / 2, ahead = ch ? 22 : 0, dist = D ? followAt(D.zoom) : F.dist, whole = !!D && farOut(D);
+        const ch = fp.on || (D ? D.ang != null : cam.carUp), yaw = !ch ? cam.yaw : D && D.ang != null ? D.ang * Math.PI / 180 : -drive.a - Math.PI / 2, ahead = ch ? 22 : 0, dist = D ? followAt(D.zoom) : F.dist, whole = !!D && farOut(D);
         if (ch && !F.tilted) cam.pitch = Math.min(cam.pitch, 0.5);
         if (whole) T = { tx: COLS * CELL / 2, tz: homeZ, yaw: cam.yaw, pitch: Math.max(cam.pitch, HOME()), dist: base };
         else { const k = ahead * dist / 150, x = D ? D.x : drive.x, z = D ? D.y : drive.z; T = { tx: x - Math.sin(yaw) * k, tz: z - Math.cos(yaw) * k, yaw, pitch: cam.pitch, dist }; cam.tx = drive.x; cam.tz = drive.z; }
+        /* ✋ moved away from the car: till it has driven on a little */
+        if (F.px || F.pz) { if (!panTool && !act && !two && Math.hypot(drive.x - F.ax, drive.z - F.az) > 12) { const e = Math.exp(-dt * 3); F.px *= e; F.pz *= e; if (Math.hypot(F.px, F.pz) < 0.05) F.px = F.pz = 0; } T.tx += F.px; T.tz += F.pz; if (T === cam) T = cam; }
+        sink = whole ? 0 : clamp(Math.min(0, drive.y || 0), -90, 0) * (F.px || F.pz ? 0 : 1);
         /* house-drive.js has smoothed it all already (and 🎢 inertia lives in that): so glide only into a new view, then follow it exactly */
         const key = (whole ? 'w' : 'f') + (ch ? 'c' : 'n') + (D ? '' : '-'); if (F.key !== key) { F.key = key; F.t = 0; } F.t = (F.t || 0) + (dt || 0);
         rate = D && !whole ? 5 + 400 * Math.pow(clamp((F.t - 0.3) / 1.2, 0, 1), 3) : 5;
@@ -1065,11 +1406,12 @@
       const dy = cur.yaw == null ? 0 : Math.atan2(Math.sin(T.yaw - cur.yaw), Math.cos(T.yaw - cur.yaw));
       if (k === 1) Object.assign(cur, { tx: T.tx, tz: T.tz, yaw: T.yaw, pitch: T.pitch, dist: T.dist });
       else { const soft = Math.min(k, 1 - Math.exp(-dt * 14)); cur.yaw += dy * (F && !cam.carUp && !(D && D.ang != null) ? soft : k); cur.pitch += (T.pitch - cur.pitch) * soft; ['tx', 'tz', 'dist'].forEach(q => { cur[q] += (T[q] - cur[q]) * k; }); }
+      cur.y = (cur.y || 0) + (sink - (cur.y || 0)) * (dt ? 1 - Math.exp(-dt * 6) : 1);                    // down in a deep tunnel with the car
       const c = Math.cos(cur.pitch) * cur.dist;
-      camera.position.set(cur.tx + Math.sin(cur.yaw) * c, Math.sin(cur.pitch) * cur.dist, cur.tz + Math.cos(cur.yaw) * c); camera.lookAt(cur.tx, 4, cur.tz);
+      camera.position.set(cur.tx + Math.sin(cur.yaw) * c, Math.sin(cur.pitch) * cur.dist + cur.y, cur.tz + Math.cos(cur.yaw) * c); camera.lookAt(cur.tx, 4 + cur.y, cur.tz);
       camera.near = Math.max(2, cur.dist * 0.04); camera.far = cur.dist + 4000;
       /* full screen: the controls cover part of the map, so the picture moves over by half of that */
-      const L = D && D.lift ? D.lift / 2 : 0, w = stage.clientWidth || 1, h = stage.clientHeight || 1; if (L) camera.setViewOffset(w, h, 0, L, w, h); else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+      const L = D && D.lift ? D.lift / 2 : 0, w = size.w, h = size.h; if (L) camera.setViewOffset(w, h, 0, L, w, h); else if (camera.view && camera.view.enabled) camera.clearViewOffset();
       camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       /* the places and their pins turn to face you, standing up */
       const ry = cur.yaw; emojis.forEach(m => { m.rotation.y = ry; m.userData.blob.rotation.y = ry; }); pins.forEach(g => { g.rotation.y = ry; g.position.y = g.userData.top + 1.5 + Math.sin(performance.now() / 420) * 1.2; });
@@ -1112,8 +1454,10 @@
     }
     const fingers = new Map(); let act = null, two = null;
     const driving = () => document.body.classList.contains('is-driving'), tapTool = () => currentTool === 'path' || currentTool === 'pin' || currentTool === 'label';
-    const panBy = (x0, y0, x1, y1) => { if (cam.follow) return; const a = ground(x0, y0), b = ground(x1, y1); if (!a || !b) return; const l = Math.hypot(a.x - b.x, a.y - b.y), m = cam.dist * 0.12, k = l > m ? m / l : 1; cam.tx = clamp(cam.tx + (a.x - b.x) * k, 0, COLS * CELL); cam.tz = clamp(cam.tz + (a.y - b.y) * k, 0, ROWS * CELL); cur.tx = cam.tx; cur.tz = cam.tz; place(0); };
-    const orbit = (dx, dy) => { if (cam.follow && Math.abs(dy) > 0) cam.follow.tilted = true; cam.yaw -= dx * 0.007; cam.pitch = clamp(cam.pitch + dy * 0.005, 0.2, 1.45); };
+    const panBy = (x0, y0, x1, y1) => { if (fp.on) { orbit(x1 - x0, y1 - y0); return; } const a = ground(x0, y0), b = ground(x1, y1); if (!a || !b) return; const l = Math.hypot(a.x - b.x, a.y - b.y), m = cur.dist * 0.12, k = l > m ? m / l : 1, F = cam.follow;
+      if (F) { const far = Math.max(COLS, ROWS) * CELL; if (!drive) return; F.px = clamp((F.px || 0) + (a.x - b.x) * k, -far, far); F.pz = clamp((F.pz || 0) + (a.y - b.y) * k, -far, far); F.ax = drive.x; F.az = drive.z; cur.tx += (a.x - b.x) * k; cur.tz += (a.y - b.y) * k; return; }
+      cam.tx = clamp(cam.tx + (a.x - b.x) * k, 0, COLS * CELL); cam.tz = clamp(cam.tz + (a.y - b.y) * k, 0, ROWS * CELL); cur.tx = cam.tx; cur.tz = cam.tz; place(0); };
+    const orbit = (dx, dy) => { if (fp.on) { fp.yaw = clamp(fp.yaw + dx * 0.005, -2.7, 2.7); fp.pitch = clamp(fp.pitch + dy * 0.004, -0.8, 0.8); return; } if (cam.follow && Math.abs(dy) > 0) cam.follow.tilted = true; cam.yaw -= dx * 0.007; cam.pitch = clamp(cam.pitch + dy * 0.005, 0.2, 1.45); };
     const begin = () => { if (act && act.mode === 'wait') { clearTimeout(act.timer); act.mode = 'edit'; pass('pointerdown', act.el, act.e0); } };
     const pair = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x) }; };
     canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -1124,7 +1468,7 @@
       if (fingers.size === 2) { if (act) { clearTimeout(act.timer); if (act.mode === 'edit') pass('pointercancel', act.el, e); act = null; } two = pair(); return; }
       if (fingers.size > 2) return;
       const space = document.body.classList.contains('space-pan');
-      if (e.button === 2 && !e.shiftKey || space && e.button === 0) { act = { mode: 'pan', x: e.clientX, y: e.clientY }; return; }
+      if (e.button === 2 && !e.shiftKey || e.button === 1 && e.shiftKey || (space || panTool) && e.button === 0) { act = { mode: 'pan', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 1 || e.button === 2) { act = { mode: 'orbit', x: e.clientX, y: e.clientY }; return; }
       const el = driving() || !CITY_CFG.editor && !document.body.classList.contains('is-dropping') ? null : under(e.clientX, e.clientY);
       if (!el) { act = { mode: 'orbit', x: e.clientX, y: e.clientY }; return; }       // off the map, or driving: turn the view
@@ -1136,7 +1480,7 @@
     canvas.addEventListener('pointermove', e => {
       const f = fingers.get(e.pointerId); if (!f) return; const x0 = f.x, y0 = f.y; f.x = e.clientX; f.y = e.clientY;
       if (two) {
-        if (fingers.size < 2) return; const q = pair(); zoom(q.d / two.d);
+        if (fingers.size < 2) return; const q = pair(); zoom(q.d / two.d); if (fp.on) { two = q; return; }
         let t = q.a - two.a; t = Math.atan2(Math.sin(t), Math.cos(t)); cam.yaw += t; cur.yaw = cam.follow ? cur.yaw : cam.yaw; panBy(two.x, two.y, q.x, q.y); two = q; return;
       }
       if (!act) return;
@@ -1144,11 +1488,13 @@
         if (Math.hypot(e.clientX - act.x, e.clientY - act.y) < 8) return;
         if (act.tap) act.mode = 'pan'; else begin();
       }
+      if (act.mode === 'pan' && panTool) canvas.style.cursor = 'grabbing';
       if (act.mode === 'pan') panBy(x0, y0, e.clientX, e.clientY);
       else if (act.mode === 'orbit') orbit(e.clientX - x0, e.clientY - y0);
       else if (act.mode === 'edit') pass('pointermove', act.el, e);
     });
     const lift = e => {
+      if (panTool) canvas.style.cursor = 'grab';
       if (!fingers.delete(e.pointerId)) return;
       if (two) { if (fingers.size < 2) two = null; act = null; return; }
       if (!act) return; const up = e.type === 'pointerup';
@@ -1164,14 +1510,216 @@
       if (g) { const k = 1 - cam.dist / d0; cam.tx = clamp(cam.tx + (g.x - cam.tx) * k, 0, COLS * CELL); cam.tz = clamp(cam.tz + (g.y - cam.tz) * k, 0, ROWS * CELL); }
     }, { passive: false });
     document.addEventListener('keydown', e => {
-      const t = e.target; if (!on || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || driving()) return;
+      const t = e.target; if (!on || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable) || driving() || cam.follow) return;
+      if ((e.key === 'p' || e.key === 'P') && $('panBtn') && !e.ctrlKey && !e.metaKey && !e.altKey) { $('panBtn').click(); e.preventDefault(); return; }
+      const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (step) { if (t && t.closest && t.closest('[role="radiogroup"], [role="tablist"], [role="menu"], [role="listbox"]')) return; view.pan(...step); e.preventDefault(); return; }
       if (e.key === 'q' || e.key === 'Q') view.turn(Math.PI / 8); else if (e.key === 'e' || e.key === 'E') view.turn(-Math.PI / 8); else return;
       e.preventDefault();
     });
 
+    /* ═══════════════ DAY AND NIGHT: the sky, the street lamps, the headlights ═══════════════ */
+    const step = (a, b, x) => smooth((x - a) / (b - a));
+    const skyAt = h => ({ dark: h < 12 ? 1 - step(5, 7.2, h) : step(17.6, 20.2, h), dusk: Math.min(1, Math.max(0, 1 - Math.abs(h - 18.7) / 1.5) + 0.7 * Math.max(0, 1 - Math.abs(h - 6.1) / 1.1)) });      // (as in the House Builder)
+    function setHour(h) {
+      hour = ((h % 24) + 24) % 24; const q = skyAt(hour); dark = q.dark; nU.uNight.value = dark * NIGHT_DARK; nU.uDusk.value = q.dusk * DUSK_TINT * (1 - dark * 0.6);
+      sun.intensity = 1.75 * (1 - 0.8 * dark); air.intensity = 1.75 * (1 + 0.28 * dark); sunAt();                       // (at night the moon: a weak light)
+    }
+    /* stars and the moon: far away, round the camera */
+    const heaven = (() => {
+      let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, P = [], S = [];
+      for (let i = 0; i < 700; i++) { const y = 0.02 + rnd() * 0.98, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - y * y); P.push(Math.cos(a) * r, y, Math.sin(a) * r); S.push(1 + rnd() * rnd() * 2.2); }
+      P.push(0.62, 0.42, -0.66); S.push(34);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('size', new THREE.Float32BufferAttribute(S, 1));
+      const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { on: { value: 0 }, px: { value: 1 } },
+        vertexShader: 'attribute float size; uniform float px; varying float big; void main(){ big = size; gl_PointSize = size * px; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; gl_Position.z *= 0.99999; }',
+        fragmentShader: `uniform float on; varying float big; void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard;
+          if (big > 20.0) { float sea = smoothstep(0.2, 0.05, length(q - vec2(-0.12, -0.1))) + smoothstep(0.14, 0.04, length(q - vec2(0.15, 0.12))); gl_FragColor = vec4(mix(vec3(0.98, 0.96, 0.86), vec3(0.82, 0.82, 0.78), sea * 0.7), on * smoothstep(1.0, 0.92, r)); }
+          else gl_FragColor = vec4(0.95, 0.97, 1.0, on * (1.0 - r * 0.6) * 0.85); }` }));
+      m.frustumCulled = false; m.renderOrder = -1; m.visible = false; scene.add(m); return m;
+    })();
+
+    /* the street lamps: one at each junction and bend, and one on every other square of a straight street, where
+       there is no place to park in front of; on a highway in the strip in the middle, for both sides.
+       { x, z: the post, y: the ground there, ax, az: the way its arm goes, tall, two, r: how far it lights } */
+    const LAMP_H = 15, streetLamps = [], lampsG = new THREE.Group(); world.add(lampsG); let lampSig = '';
+    function findLamps() {
+      const L = [], near = (r, c, d) => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; return inGrid(a, b) ? grid[a][b] : null; };
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const g = grid[r][c], k = r + ',' + c, x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; if (sinks[k] || isOverpass(g)) continue;
+        const put = (dx, dz, ax, az, o) => { const q = Object.assign({ x: x + dx, z: z + dz, ax, az, y: 0, tall: LAMP_H, r: 54 }, o); (lifts[k] || []).forEach(l => { if (l.cls !== 'foot') q.y = Math.max(q.y, l.h(l.ew ? dx : dz)); }); if (!q.y && onKerb(q.x, q.z)) q.y = KERB; L.push(q); };
+        if (g.kind === 'special' && g.special === 'roundabout') { put(0, 0, 1, 0, { two: true, r: 52 }); continue; }
+        if (g.kind === 'special' && /^bridge-[hv]$/.test(g.special)) { const ew = g.special === 'bridge-h', s = (r + c) % 2 ? 1 : -1; put(ew ? 0 : s * 17.4, ew ? s * 17.4 : 0, ew ? 0 : -s, ew ? -s : 0); continue; }
+        if (g.kind === 'highway') { const n = roadNeighbors(r, c), ew = n.E || n.W, ns = n.N || n.S; if (!(ew && ns) && (ew ? c : r) % 2 === 0) put(0, 0, ew ? 0 : 1, ew ? 1 : 0, { two: true, tall: 18, r: 62 }); continue; }
+        if (g.kind !== 'road') continue;
+        const n = roadNeighbors(r, c), D = ['N', 'S', 'E', 'W'].filter(d => n[d]), ew = n.E || n.W, ns = n.N || n.S;
+        if (D.length > 2) { const e = HALF + 1.6, q = Math.SQRT1_2; put(e, -e, -q, q); continue; }                                      // a junction: its north-east corner (the street signs have the two others)
+        if (ew && ns) { const sx = n.E ? -1 : 1, sz = n.S ? -1 : 1, q = Math.SQRT1_2; put(sx * 7, sz * 7, -sx * q, -sz * q); continue; }            // a bend: outside it
+        if (!D.length || (ew ? c : r) % 2) continue;
+        const free = d => { const q = near(r, c, d); return !q || q.kind !== 'building'; }, sides = ew ? ['N', 'S'] : ['W', 'E'], first = (ew ? c : r) % 4 ? 0 : 1, d = [sides[first], sides[1 - first]].find(free);
+        if (d) { const [a, b] = DIRVEC[d]; put(b * 17.6, a * 17.6, -b, -a); continue; }
+        /* places on both sides: between two of them, if the street goes on there */
+        for (const t of [-1, 1]) { const q = ew ? [r, c + t] : [r + t, c]; if (inGrid(...q) && grid[q[0]][q[1]].kind === 'road' && !isCrossing(...q)) { const s = first ? 1 : -1; put(ew ? t * 29.4 : s * 17.8, ew ? s * 17.8 : t * 29.4, ew ? 0 : -s, ew ? -s : 0); break; } }
+      }
+      return L;
+    }
+    const postMat = new THREE.MeshLambertMaterial({ color: '#4a535c' }), bulbMat = shines(new THREE.MeshBasicMaterial({ color: '#ffffff' })), bulbOff = new THREE.Color('#c9ced2'), bulbOn = new THREE.Color('#ffe7a8');
+    function putLamps() {
+      const L = findLamps(), sg = dims + JSON.stringify(L); if (sg === lampSig) return; lampSig = sg;
+      lampsG.children.forEach(m => m.geometry.dispose()); lampsG.clear(); streetLamps.length = 0; L.forEach(q => streetLamps.push(q)); if (!L.length) return;
+      const P = [], N = [], B = [], BN = [], M = new THREE.Matrix4(), V = new THREE.Vector3();
+      const part = (g, to, tn, mx) => { const q = g.index ? g.toNonIndexed() : g, p = q.attributes.position, n = q.attributes.normal; for (let i = 0; i < p.count; i++) { V.fromBufferAttribute(p, i).applyMatrix4(mx); to.push(V.x, V.y, V.z); V.fromBufferAttribute(n, i).transformDirection(mx); tn.push(V.x, V.y, V.z); } };
+      const post = {}, arm = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, -2.4, 0), new THREE.Vector3(0.2, 0.3, 0), new THREE.Vector3(5.2, 0.35, 0)), 8, 0.24, 6), head = new THREE.BoxGeometry(3.2, 0.5, 1.5).translate(6.1, 0.35, 0), bulb = new THREE.BoxGeometry(2.6, 0.24, 1.15).translate(6.1, 0.02, 0), foot = new THREE.CylinderGeometry(0.6, 0.75, 1.6, 8).translate(0, 0.8, 0);
+      L.forEach(q => {
+        const h = q.tall, a = -Math.atan2(q.az, q.ax); q.heads = [];
+        part(post[h] || (post[h] = new THREE.CylinderGeometry(0.26, 0.4, h - 2.2, 8).translate(0, (h - 2.2) / 2, 0)), P, N, M.makeTranslation(q.x, q.y, q.z)); part(foot, P, N, M);
+        (q.two ? [0, Math.PI] : [0]).forEach(b => { M.makeRotationY(a + b).setPosition(q.x, q.y + h, q.z); part(arm, P, N, M); part(head, P, N, M); part(bulb, B, BN, M); V.set(6.1, -0.2, 0).applyMatrix4(M); q.heads.push([V.x, V.y, V.z]); });
+      });
+      [[P, N, postMat], [B, BN, bulbMat]].forEach(([p, n, mat], i) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); const m = new THREE.Mesh(g, mat); m.castShadow = !i; lampsG.add(m); });
+    }
+
+    /* the light map: a shape for each light. a: x, z, and the way it shines; b: how long and how wide, what it
+       is (0: round, 1: the headlights' beam, 2: the red behind a car), and how strong; c: up on a bridge (0 … 1) */
+    const MAXL = 1400, liA = new THREE.InstancedBufferAttribute(new Float32Array(MAXL * 4), 4), liB = new THREE.InstancedBufferAttribute(new Float32Array(MAXL * 4), 4), liC = new THREE.InstancedBufferAttribute(new Float32Array(MAXL), 1);
+    const liG = new THREE.InstancedBufferGeometry(); liG.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); liG.setIndex([0, 1, 2, 0, 2, 3]);
+    [['a', liA], ['b', liB], ['c', liC]].forEach(([k, q]) => { q.setUsage(THREE.DynamicDrawUsage); liG.setAttribute(k, q); });
+    const lightMesh = new THREE.Mesh(liG, new THREE.ShaderMaterial({ uniforms: { size: nU.uMapSize }, side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false,
+      vertexShader: `attribute vec4 a; attribute vec4 b; attribute float c; uniform vec2 size; varying vec2 q; varying vec3 kind;
+        void main(){ q = vec2(b.z < 0.5 ? position.x * 2.0 - 1.0 : position.x, position.y); kind = vec3(b.z, b.w, c);
+          vec2 p = a.xy + a.zw * q.x * b.x + vec2(-a.w, a.z) * q.y * b.y; gl_Position = vec4(p / size * 2.0 - 1.0, 0.0, 1.0); }`,
+      fragmentShader: `varying vec2 q; varying vec3 kind;
+        void main(){ float f;
+          if (kind.x < 0.5) { f = clamp(1.0 - length(q), 0.0, 1.0); f = min(1.0, f * f * (3.0 - 2.0 * f) * 1.45); }
+          else if (kind.x < 1.5) {                           // two lamps side by side, each a cone that opens
+            float w = 0.2 + 0.62 * q.x, s = 0.13; vec2 d = vec2(q.y - s, q.y + s) / w; vec2 e = exp(-d * d * 3.2);
+            f = (e.x + e.y) * 0.62 * smoothstep(0.0, 0.05, q.x) * pow(1.0 - q.x, 1.1) * 2.1 * smoothstep(1.0, 0.82, abs(q.y)); }
+          else f = exp(-q.y * q.y * 4.0) * (1.0 - q.x) * (1.0 - q.x) * smoothstep(1.0, 0.8, abs(q.y));
+          f *= kind.y; float up = kind.z;
+          gl_FragColor = kind.x > 1.5 ? vec4(0.0, 0.0, f * (1.0 - up), 1.0) : vec4(f * (1.0 - up * up), f * (1.0 - (1.0 - up) * (1.0 - up)), 0.0, 1.0); }` }));
+    lightMesh.frustumCulled = false; const lightScene = new THREE.Scene(); lightScene.add(lightMesh); const lightCam = new THREE.Camera();
+    /* the glow round each lamp, as one sees it: points, some way across */
+    const MAXG = 1600, gloP = new THREE.BufferAttribute(new Float32Array(MAXG * 4), 4), gloC = new THREE.BufferAttribute(new Float32Array(MAXG * 4), 4), gloG = new THREE.BufferGeometry(); gloP.setUsage(THREE.DynamicDrawUsage); gloC.setUsage(THREE.DynamicDrawUsage);
+    gloG.setAttribute('spot', gloP); gloG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXG * 3), 3)); gloG.setAttribute('tint', gloC);
+    const glows = new THREE.Points(gloG, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, clipping: true, clippingPlanes: edge, uniforms: { px: { value: 1 } },
+      vertexShader: `attribute vec4 spot; attribute vec4 tint; uniform float px; varying vec4 T;
+        #include <clipping_planes_pars_vertex>
+        void main(){ T = tint; vec4 mvPosition = modelViewMatrix * vec4(spot.xyz, 1.0); gl_PointSize = min(spot.w * px / max(1.0, -mvPosition.z), 420.0); mvPosition.xyz *= 1.0 - min(0.02, 1.2 / max(1.0, -mvPosition.z)); gl_Position = projectionMatrix * mvPosition;
+        #include <clipping_planes_vertex>
+        }`,
+      fragmentShader: `varying vec4 T;
+        #include <clipping_planes_pars_fragment>
+        void main(){
+        #include <clipping_planes_fragment>
+        float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; float a = 1.0 - r; gl_FragColor = vec4(T.rgb, T.a * (a * a * 0.55 + smoothstep(0.3, 0.1, r) * 0.55)); }` })); glows.frustumCulled = false; glows.renderOrder = 5; scene.add(glows);
+
+    /* where a vehicle has its lamps: they are the yellow (and, behind, the red) parts of its model → { head: [[x, y, z], …], tail: […], nose } */
+    const lampsOf = new Map();
+    function carLamps(m) {
+      const g = m.userData.body.geometry; let q = lampsOf.get(g); if (q) return q; q = { head: [], tail: [] }; lampsOf.set(g, q);
+      g.computeBoundingBox(); const P = g.attributes.position, C = g.attributes.color, Y = new THREE.Color('#fff3a8'), sum = {};
+      for (let i = 0; i < P.count; i++) if (P.getX(i) > g.boundingBox.max.x * 0.6 && Math.abs(C.getX(i) - Y.r) + Math.abs(C.getY(i) - Y.g) + Math.abs(C.getZ(i) - Y.b) < 0.02) { const z = P.getZ(i), k = z > 0.8 ? 1 : z < -0.8 ? -1 : 0, e = sum[k] || (sum[k] = [0, 0, 0, 0]); e[0] = Math.max(e[0], P.getX(i)); e[1] += P.getY(i); e[2] += z; e[3]++; }
+      let A = Object.values(sum); if (sum[1] && sum[-1]) A = [sum[1], sum[-1]]; else if (A.length > 1 && sum[0]) A = [sum[0]];
+      A.forEach(e => q.head.push([e[0] + 0.1, e[1] / e[3], e[2] / e[3]]));
+      const t = m.userData.tail && m.userData.tail.geometry; if (t) { t.computeBoundingBox(); const b = t.boundingBox, z = b.max.z - 0.75, y = (b.min.y + b.max.y) / 2; q.tail = z > 0.8 ? [[b.min.x - 0.1, y, z], [b.min.x - 0.1, y, -z]] : [[b.min.x - 0.1, y, 0]]; }
+      return q;
+    }
+    const at3 = new THREE.Vector3(), look3 = new THREE.Vector3();
+    function nightFrame() {
+      const bg = scene.background, n = nU.uNight.value, d = nU.uDusk.value, lampOn = smooth((dark - 0.2) / 0.3);          // (the lamps come on as it gets dark)
+      heaven.visible = dark > 0.3; glows.visible = lampOn > 0; bulbMat.color.copy(bulbOff).lerp(bulbOn, lampOn);
+      if (n > 0.002 || d > 0.002) {                            // the sky
+        const c = [bg.r, bg.g, bg.b], to = THREE.SRGBColorSpace; bg.getRGB(rgb, to); const e = Math.min(1, d / DUSK_TINT), a = Math.min(1, n * 1.42) * (1 - 0.55 * e);
+        ['r', 'g', 'b'].forEach((k, i) => { let v = rgb[k]; v += ([0.031, 0.082, 0.212][i] - v) * a; v += ([1, 0.62, 0.42][i] - v) * e * 0.62; rgb[k] = v; }); bg.setRGB(rgb.r, rgb.g, rgb.b, to);
+      }
+      if (heaven.visible) { heaven.material.uniforms.on.value = smooth((dark - 0.3) / 0.6); heaven.material.uniforms.px.value = renderer.getPixelRatio() * Math.max(0.8, size.h / 700); }
+      if (!lampOn) return;
+      let L = 0, G = 0; const A = liA.array, B = liB.array, C = liC.array, P = gloP.array, T = gloC.array;
+      const light = (x, z, dx, dz, len, wid, kind, f, y) => { if (L >= MAXL) return; A.set([x, z, dx, dz], L * 4); B.set([len, wid, kind, f * lampOn], L * 4); C[L++] = clamp((y - 4) / 5, 0, 1); };
+      const glow = (x, y, z, r, cr, cg, cb, a) => { if (G >= MAXG || a < 0.02) return; P.set([x, y, z, r], G * 4); T.set([cr, cg, cb, a * lampOn], G++ * 4); };
+      streetLamps.forEach(q => q.heads.forEach(h => { light(h[0], h[2], 1, 0, q.r, q.r, 0, q.two ? 0.8 : 0.95, q.y); glow(h[0], h[1], h[2], 9, 1, 0.82, 0.48, 0.85); }));
+      for (const k in lifts) lifts[k].forEach(l => { if (l.cls === 'over' && l.main) { const [r, c] = k.split(',').map(Number); light((c + 0.5) * CELL, (r + 0.5) * CELL, 1, 0, 36, 36, 0, 0.75, 0); } });      // (the lights under an overpass)
+      for (const m of models.values()) {
+        if (!m.visible || m.userData.out || !m.userData.body) continue; const q = carLamps(m), y = m.position.y, big = m.scale.x; if (!q.head.length && !q.tail.length) continue;
+        m.updateMatrixWorld(); const a = m.rotation.y, fx = Math.cos(a), fz = -Math.sin(a), deep = y < -RIVER_DROP - 1; let see = null;
+        const facing = p => { at3.set(p[0], p[1], p[2]).applyMatrix4(m.matrixWorld); look3.copy(camera.position).sub(at3).normalize(); return look3.x * fx + look3.z * fz; };
+        if (q.head.length) {
+          if (!deep) { at3.set(q.head[0][0] - 1, 0, 0).applyMatrix4(m.matrixWorld); light(at3.x, at3.z, fx, fz, 62 * big, 21 * big, 1, 1, y); }
+          q.head.forEach(p => { see = facing(p); glow(at3.x, at3.y, at3.z, (q.head.length > 1 ? 4.6 : 5.5) * big, 1, 0.95, 0.78, clamp(see * 2.2 + 0.15, 0, 1)); });
+        }
+        if (m.userData.road && q.tail.length) {
+          const st = m.userData.tailSt, w = st === 'rev', hard = st === 'brake';
+          if (!deep) { at3.set(q.tail[0][0], 0, 0).applyMatrix4(m.matrixWorld); light(at3.x, at3.z, -fx, -fz, w ? 16 : hard ? 18 : 11, 8, w ? 1 : 2, w ? 0.5 : hard ? 0.9 : 0.45, y); }
+          q.tail.forEach(p => { see = -facing(p); if (w) glow(at3.x, at3.y, at3.z, 3, 1, 1, 1, clamp(see * 2, 0, 1) * 0.8); else glow(at3.x, at3.y, at3.z, hard ? 4.2 : 2.8, 1, 0.12, 0.06, clamp(see * 2, 0, 1) * (hard ? 1 : 0.75)); });
+        }
+      }
+      liG.instanceCount = L; liA.needsUpdate = liB.needsUpdate = liC.needsUpdate = true; gloG.setDrawRange(0, G); gloP.needsUpdate = gloC.needsUpdate = true;
+      glows.material.uniforms.px.value = size.h * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
+      renderer.setRenderTarget(lightMap); renderer.render(lightScene, lightCam); renderer.setRenderTarget(null);
+    }
+    const rgb = { r: 0, g: 0, b: 0 };
+    scene.traverse(m => { if (m.material && !Array.isArray(m.material) && (m.material.isMeshToonMaterial || m.material.isMeshLambertMaterial || m.material.isMeshBasicMaterial)) nightly(m.material); }); nightly(seaMat);
+
+    /* the clock (the playground): the House Builder's. 🌗 beside ↶ ↷, or N, shows it and puts it away; the hands are
+       dragged round, am / pm goes 12 hours on, ▶ lets a day go by in 4 minutes. Put away, the time stays as it is. */
+    function wireClock() {
+      const bar = $('mapSteps'), keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* (no storage) */ } return null; };
+      if (!CITY_CFG.editor || !bar) return;
+      const css = document.createElement('style');
+      css.textContent = `.night-clock{ position:absolute; z-index:6; right:10px; bottom:10px; display:flex; flex-direction:column; align-items:center; gap:4px; padding:8px 8px 6px; border-radius:18px; background:var(--color-background-primary); border:1px solid var(--color-border-secondary); box-shadow:0 2px 8px rgba(0,0,0,.12); user-select:none; -webkit-user-select:none; }
+        .night-clock[hidden], body:not(.city-3d) .night-clock{ display:none; }
+        .night-clock .nc-face{ display:block; width:104px; height:104px; margin:0; touch-action:none; cursor:grab; border-radius:50%; } .nc-face:active{ cursor:grabbing; } .nc-face:focus-visible{ outline:2px solid var(--slot-accent); outline-offset:2px; }
+        .nc-dial{ fill:#fdfcf8; stroke:#8a8f96; stroke-width:2; transition:fill .4s; } .nc-num{ font:600 9.5px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill:#3a3f45; text-anchor:middle; dominant-baseline:central; transition:fill .4s; }
+        .nc-tick{ stroke:#8a8f96; stroke-width:1; } .nc-tick.big{ stroke-width:1.8; stroke:#5a6067; } .nc-hour, .nc-min{ stroke:#2b2f34; stroke-linecap:round; } .nc-hour{ stroke-width:4; } .nc-min{ stroke-width:2.6; } .nc-hub{ fill:#2b2f34; } .nc-sky{ font-size:14px; line-height:1; }
+        .night-clock.is-night .nc-dial{ fill:#1d2a4a; stroke:#5d6b8c; } .night-clock.is-night .nc-num{ fill:#e6ecf8; } .night-clock.is-night .nc-tick{ stroke:#7f8db0; } .night-clock.is-night :is(.nc-hour, .nc-min){ stroke:#f3d27a; } .night-clock.is-night .nc-hub{ fill:#f3d27a; }
+        .nc-row{ display:flex; align-items:center; gap:6px; } .nc-val{ font-size:0.8571rem; font-weight:700; color:var(--text-primary); font-variant-numeric:tabular-nums; min-width:4.4em; text-align:center; white-space:nowrap; }
+        .nc-ampm{ padding:2px 7px; border-radius:100px; border:1px solid var(--color-border-secondary); background:var(--color-background-primary); color:var(--text-secondary); font-size:0.7143rem; font-weight:700; cursor:pointer; }
+        .night-play{ width:28px; height:28px; padding:0; border-radius:50%; border:1px solid var(--color-border-secondary); background:var(--color-background-primary); color:var(--text-primary); cursor:pointer; font-size:13px; line-height:1; } .night-play[aria-pressed="true"]{ background:var(--slot-accent); color:#fff; border-color:var(--slot-accent); }
+        #nightBtn{ font-size:17px; line-height:1; } #nightBtn[aria-pressed="true"]{ background:#1f5f8b; }
+        body.is-driving #mapSteps.map-tools{ display:flex; } body.is-driving #mapSteps > :not(#nightBtn){ display:none; } body:not(.city-3d) #nightBtn{ display:none; }
+        body.map-full:not(.is-driving) .night-clock{ bottom:calc(92px + env(safe-area-inset-bottom, 0px)); }
+        @media (max-width:520px){ .night-clock{ right:6px; bottom:6px; } .night-clock .nc-face{ width:88px; height:88px; } }
+        body.is-driving .night-clock{ top:calc(54px + env(safe-area-inset-top, 0px)); left:calc(52px + env(safe-area-inset-left, 0px)); right:auto; bottom:auto; }`;
+      document.head.appendChild(css);
+      const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'nightBtn'; btn.className = 'only-3d'; btn.title = 'Time of day (N)'; btn.setAttribute('aria-label', 'Time of day'); btn.textContent = '🌗'; bar.appendChild(btn); bar.setAttribute('aria-label', 'Undo, redo and time of day');
+      const box = document.createElement('div'); box.className = 'night-clock'; box.id = 'nightFloat'; box.setAttribute('data-dict', 'off');
+      const ticks = Array.from({ length: 60 }, (_, i) => { const a = i * Math.PI / 30, r0 = i % 5 ? 44 : 41.5, q = r => `${(Math.sin(a) * r).toFixed(2)}" y@="${(-Math.cos(a) * r).toFixed(2)}`; return `<line class="nc-tick${i % 5 ? '' : ' big'}" x1="${q(r0).replace('@', 1)}" x2="${q(46.5).replace('@', 2)}"/>`; }).join('');
+      const nums = Array.from({ length: 12 }, (_, i) => { const a = (i + 1) * Math.PI / 6; return `<text class="nc-num" x="${(Math.sin(a) * 34).toFixed(2)}" y="${(-Math.cos(a) * 34).toFixed(2)}">${i + 1}</text>`; }).join('');
+      box.innerHTML = `<svg class="nc-face" id="nightClock" viewBox="-52 -52 104 104" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="24"><title>Drag the long hand for the minutes, the short hand for the hours (← → a quarter of an hour)</title><circle class="nc-dial" r="49"/>${ticks}${nums}<line class="nc-hour" x1="0" y1="0" x2="0" y2="-22"/><line class="nc-min" x1="0" y1="0" x2="0" y2="-36"/><circle class="nc-hub" r="3.2"/></svg>
+        <div class="nc-row"><span class="nc-sky" aria-hidden="true">☀️</span><button type="button" class="nc-ampm" title="Morning or afternoon (am / pm): 12 hours on or back" aria-label="Switch between am and pm">am</button><span class="nc-val">12:00</span><button type="button" class="night-play" aria-pressed="false" title="Let the day go by (a whole day in 4 minutes)" aria-label="Let the day go by">▶</button></div>`;
+      stage.appendChild(box);
+      const el = k => box.querySelector(k), face = el('.nc-face'), play = el('.night-play'); let saved = 0;
+      const show = () => {
+        const mins = Math.round(hour * 60) % 1440, pm = mins >= 720, q = skyAt(hour), text = (Math.floor(mins / 60) % 12 || 12) + ':' + String(mins % 60).padStart(2, '0') + (pm ? ' pm' : ' am');
+        el('.nc-hour').setAttribute('transform', `rotate(${(mins / 60 % 12 * 30).toFixed(1)})`); el('.nc-min').setAttribute('transform', `rotate(${mins % 60 * 6})`);
+        el('.nc-val').textContent = text; el('.nc-ampm').textContent = pm ? 'pm' : 'am'; el('.nc-sky').textContent = q.dark > 0.5 ? '🌙' : q.dusk > 0.3 ? '🌇' : '☀️'; box.classList.toggle('is-night', q.dark > 0.5);
+        face.setAttribute('aria-valuenow', hour.toFixed(2)); face.setAttribute('aria-valuetext', text);
+      };
+      view.setHour = h => { setHour(h); show(); const now = Date.now(); clearTimeout(saved); saved = setTimeout(() => keep('house-city-clock', hour.toFixed(2)), 400); };
+      view.setDayRun = v => { dayRun = !!v; play.setAttribute('aria-pressed', String(dayRun)); play.textContent = dayRun ? '⏸' : '▶'; };
+      const open = v => { box.hidden = !v; btn.setAttribute('aria-pressed', String(v)); keep('house-city-night', v ? '1' : '0'); };
+      btn.addEventListener('click', () => open(box.hidden)); play.addEventListener('click', () => view.setDayRun(!dayRun)); el('.nc-ampm').addEventListener('click', () => view.setHour(hour + 12));
+      /* the hands: near the middle (or nearer the hour hand's tip) the hour hand, otherwise the minute hand. Past 12 the minute hand takes the hour with it, the hour hand goes from am to pm */
+      let drag = null; const angle = e => { const b = face.getBoundingClientRect(), x = e.clientX - (b.left + b.width / 2), y = e.clientY - (b.top + b.height / 2); return { a: (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360, r: Math.hypot(x, y) / (b.width / 2) * 52 }; };
+      const move = e => {
+        if (!drag) return; const { a } = angle(e), mins = Math.round(hour * 60) % 1440;
+        if (drag === 'min') { const m0 = mins % 60, m1 = Math.round(a / 6) % 60; let h = Math.floor(mins / 60); if (m0 > 45 && m1 < 15) h++; else if (m0 < 15 && m1 > 45) h--; view.setHour((h * 60 + m1) / 60); }
+        else { const h0 = Math.floor(mins / 60) % 12, h1 = Math.floor(a / 30) % 12; let half = mins >= 720 ? 12 : 0; if (h0 >= 9 && h1 <= 2 || h0 <= 2 && h1 >= 9) half = 12 - half; view.setHour(half + h1 + mins % 60 / 60); }
+      };
+      face.addEventListener('pointerdown', e => {
+        const { a, r } = angle(e), mins = Math.round(hour * 60) % 1440, off = (x, y) => Math.abs((x - y + 540) % 360 - 180);
+        drag = r < 20 || r < 30 && off(a, mins / 60 % 12 * 30) < off(a, mins % 60 * 6) ? 'hour' : 'min'; try { face.setPointerCapture(e.pointerId); } catch (x) { /* fine */ } view.setDayRun(false); e.preventDefault(); move(e);
+      });
+      face.addEventListener('pointermove', move); ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => face.addEventListener(t, () => { drag = null; }));
+      face.addEventListener('keydown', e => { const d = { ArrowRight: 0.25, ArrowUp: 0.25, ArrowLeft: -0.25, ArrowDown: -0.25, PageUp: 1, PageDown: -1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); view.setDayRun(false); view.setHour(Math.round((hour + d) * 4) / 4); } });
+      document.addEventListener('keydown', e => { const t = e.target; if ((e.key === 'n' || e.key === 'N') && on && !e.ctrlKey && !e.metaKey && !e.altKey && !driving() && !document.querySelector('dialog[open]') && !(t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable))) { btn.click(); e.preventDefault(); } });
+      const h = parseFloat(keep('house-city-clock')); view.setHour(h >= 0 && h <= 24 ? h : 12); open(keep('house-city-night') === '1');
+    }
+    let dayRun = false, dayShown = 0;
+
     /* ═══════════════ every frame ═══════════════ */
+    const size = { w: 1, h: 1 };                             // of the map on the page (asking the page for it every frame makes it lay itself out again)
     function resize() {
-      const w = Math.max(1, stage.clientWidth), h = Math.max(1, stage.clientHeight), was = camera.aspect;
+      const w = size.w = Math.max(1, stage.clientWidth), h = size.h = Math.max(1, stage.clientHeight), was = camera.aspect;
       renderer.setPixelRatio(Math.min(2, global.devicePixelRatio || 1)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
       if (Math.abs(was - camera.aspect) > 0.01 && Math.abs(cam.dist - base) < 1) { base = fitDist(); cam.dist = cur.dist = base; cam.tz = cur.tz = homeZ; cam.max = base * 1.6; pct(); }
     }
@@ -1181,23 +1729,26 @@
       if (dims !== COLS + 'x' + ROWS) { layout(); stale = true; fit(true); sig = ''; }
       if (stale) {
         stale = false; let s = gridSignature(); for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) s += grid[r][c].pin || '.'; if (font) s += 'f';
-        if (s !== sig) { sig = s; stand(); }
+        if (s !== sig) { sig = s; stand(); return; }                                    // (one thing in a frame: what an edit changes is spread over a few)
       }
-      if (namesStale) { namesStale = false; layNames(); }
-      if (routesStale) { routesStale = false; layRoutes(); }
       if (marksStale) { marksStale = false; putMarks(); }
+      if (namesStale) { namesStale = false; layNames(); return; }
+      if (routesStale && !chunks.some(k => k.busy || k.dirty)) { routesStale = false; layRoutes(); return; }      // (on the new sidewalks)
       if (now > paintAt) { const k = chunks.filter(q => q.dirty && !q.busy); if (k.length) { paintAt = now + 60; k.forEach(paint); } }
     }
     function frame(now) {
       dtNow = last ? clamp((now - last) / 1000, 0, 0.1) : 0; last = now;
       refresh(now); place(dtNow); turnNames(); turnMarks(now);
-      lightUp(); moveAll();
-      const dark = document.documentElement.getAttribute('data-theme') === 'dark'; scene.background.copy(dark ? sky.dark : sky.light);
+      lightUp(); moveAll(); eyes(dtNow); seaT.value = clock;
+      if (dayRun && (dayShown += dtNow) > 0.1) { view.setHour(hour + dayShown / 10); dayShown = 0; }                    // (24 hours in 240 seconds)
+      scene.background.copy(document.documentElement.getAttribute('data-theme') === 'dark' ? sky.dark : sky.light);
+      nightFrame();
       renderer.render(scene, camera);
       /* the tunnel the driver is in, over the top of everything: the ground lets it show */
       if (xk.bore) {
         xk.v = clamp(xk.v + (xk.on ? 1 : -1) * dtNow / 0.35, 0, 1);
-        const vis = xk.v > 0, side = xk.bore.ew ? camera.position.z - xk.bore.mid : xk.bore.mid - camera.position.x; xk.bore.see.forEach(m => { m.visible = vis && !(m.userData.rim && m.userData.rim * side > 0); });      // (not the edge nearest the camera: it would cross the car) for (const k in seeMat) seeMat[k].opacity = xk.v;
+        const vis = xk.v > 0, side = xk.bore.ew ? camera.position.z - xk.bore.mid : xk.bore.mid - camera.position.x; xk.bore.see.forEach(m => { m.visible = vis && !(m.userData.rim && m.userData.rim * side > 0); });      // (not the edge nearest the camera: it would cross the car)
+        for (const k in seeMat) seeMat[k].opacity = xk.v;
         if (vis) {
           const bg = scene.background, sh = renderer.shadowMap.autoUpdate; scene.background = null; renderer.shadowMap.autoUpdate = false; renderer.autoClear = false; renderer.clearDepth(); camera.layers.set(XRAY);
           renderer.render(scene, camera);
@@ -1209,10 +1760,17 @@
 
     const view = { THREE, scene, camera, renderer, canvas, cam, cur, kit, crowd, manual: false, frame, fit, zoom, liftAt, under, cellAt, models,
       get on() { return on; }, get lifts() { return lifts; },
-      turn(a) { cam.yaw += a; }, groundAt, surf, onKerb, wallAt, get names() { return names; }, get bores() { return bores; }, get sinks() { return sinks; }, get seeing() { return xk.bore ? xk.v : 0; },
+      turn(a) { if (fp.on) { fp.yaw = clamp(fp.yaw + a, -2.7, 2.7); fp.hold = 1.6; } else cam.yaw += a; },      // (in the driver's seat: a look to the side)
+      get firstPerson() { return fp.on; }, set firstPerson(v) { setFp(v); }, fp,
+      /* move over the map, to the right and down the screen: in steps of a tenth of what shows */
+      pan(x, y) { if (cam.follow) return; const d = cam.dist * 0.08, s = Math.sin(cam.yaw), c = Math.cos(cam.yaw); cam.tx = clamp(cam.tx + (x * c + y * s) * d, 0, COLS * CELL); cam.tz = clamp(cam.tz + (y * c - x * s) * d, 0, ROWS * CELL); },
+      /* ✋ on: a drag moves the map, whatever the tool */
+      get panning() { return panTool; }, set panning(v) { panTool = !!v; canvas.style.cursor = v ? 'grab' : ''; }, groundAt, depthAt, surf, onKerb, wallAt, get names() { return names; }, get bores() { return bores; }, get sinks() { return sinks; }, get seeing() { return xk.bore ? xk.v : 0; },
       /* where the driver's car is on the screen: { left, top, right, bottom } */
-      carRect() { if (!drive) return null; const b = canvas.getBoundingClientRect(), v = new THREE.Vector3(drive.x, 3, drive.z).project(camera), x = b.left + (v.x + 1) / 2 * b.width, y = b.top + (1 - v.y) / 2 * b.height, h = 9 / cur.dist * b.height * 1.75; return { left: x - h, right: x + h, top: y - h, bottom: y + h }; },
-      tilt() { if (cam.follow) cam.follow.tilted = true; cam.pitch = cam.pitch > 1.1 ? 0.5 : cam.pitch > 0.6 ? 1.4 : 0.74; },
+      carRect() { if (!drive || fp.on) return null; const b = canvas.getBoundingClientRect(), v = new THREE.Vector3(drive.x, 3, drive.z).project(camera), x = b.left + (v.x + 1) / 2 * b.width, y = b.top + (1 - v.y) / 2 * b.height, h = 9 / cur.dist * b.height * 1.75; return { left: x - h, right: x + h, top: y - h, bottom: y + h }; },
+      /* the time of day, 0 … 24 */
+      get hour() { return hour; }, get dark() { return dark; }, setHour, setDayRun(v) { dayRun = !!v; }, get dayRun() { return dayRun; }, streetLamps, lightMap,
+      tilt() { if (fp.on) return; if (cam.follow) cam.follow.tilted = true; cam.pitch = cam.pitch > 1.1 ? 0.5 : cam.pitch > 0.6 ? 1.4 : 0.74; },
       ready: () => chunks.length > 0 && chunks.every(k => !k.dirty && !k.busy),
       set3D(v) {
         on = !!v; HouseCity.view3d = on; HouseCity.wallAt = on ? wallAt : null; canvas.style.display = on ? '' : 'none'; mapBox.style.visibility = on ? 'hidden' : ''; document.body.classList.toggle('city-3d', on);
@@ -1224,7 +1782,7 @@
       const again = () => { font = !font; Object.values(emojiCache).forEach(E => { E.mat.map.dispose(); E.mat.dispose(); E.geo.dispose(); }); Object.keys(emojiCache).forEach(k => delete emojiCache[k]); sig = ''; stale = true; };
       document.fonts.load('40px "Noto Color Emoji"', PLACE_CHIPS.join('')).then(l => { if (l && l.length) again(); }).catch(() => {});
     }
-    resize(); view.set3D(true); fit(true); requestAnimationFrame(loop);
+    setHour(12); wireClock(); resize(); view.set3D(true); fit(true); requestAnimationFrame(loop);
     global.HouseCityThree.view = view;
     return view;
   }
