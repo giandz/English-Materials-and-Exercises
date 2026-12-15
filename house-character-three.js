@@ -21,39 +21,39 @@
                  ('chair', 'floor', 'pointing', 'em_joy' …) · null: the character's own joints, turns,
                  head facing and nod · or a function (t, person) → { j: joints, turn: torsoOrientation,
                  head?: 'left' | 'front' | 'right', nod?: degrees, x3?: 3D extras }
-     x3          3D extras on top of the 2D angles (degrees, all optional): turn (the whole body),
+     x3          3D extras on top of the 2D angles (degrees, all optional): wristLRoll, wristRRoll (the hand
+                 turned about the forearm), wristLSwing, wristRSwing (the hand bent out of the picture plane);
+                 ankleLFlex, ankleRFlex (plantar flexion, + toes down: front views; in profile the 2D ankle does it),
+                 ankleLTurn, ankleRTurn (the foot turned about the shin, + toes out);
+                 neckFlex (+ chin down: front views, with the 2D nod; in profile the 2D neck angle does it);
+                 turn (the whole body, about
+                 its own long axis, so a leaning body spins along its lean), bodyTilt and torsoTilt (the
+                 whole body, or the torso, tipped toward the picture's viewer: forward in a front view,
+                 to the side in a profile one — the plane the 2D lean and torso angles don't reach),
                  torsoTwist, pelvisTwist, shoulderLSwing, shoulderRSwing, hipLSwing, hipRSwing
                  (a limb out of the picture plane, + toward the picture's viewer), armLRoll, armRRoll,
                  legLRoll, legRRoll (a limb turned about its length), headYaw, headTilt
      speed       animation speed (1)
      visible     false hides the person
+   options: scene, renderer, max (people, 600), heads (420), line (outline px, 1.4), atlas (face-markings
+   texture size, 4096: 512 is plenty for a crowd of one or two, and 64 times smaller on the GPU)
    crowd.people          everyone added
    crowd.stats()         { people, parts, heads, pending }
    crowd.dispose()
 
    HOW IT WORKS (and why it is fast)
-   · Body: every person is built from the same few shapes — a tapered tube (limbs,
-     trunk), a sphere (joints, hands, hips) — drawn with GPU instancing: ONE draw call
-     for all the tubes of all the people, one for all the spheres, and one more of each
-     for the outlines (an inverted hull, a fixed number of screen pixels wide, in a
-     darker shade of each part's colour, like the 2D drawings). 500 people are 6 draw
-     calls. Posing writes numbers into the instance buffers; nothing is rebuilt.
-   · Clothes are colours on the shapes: a sleeve or a trouser leg is the covered part of
-     a limb (a shirt's half sleeve is the top half of the upper arm), skirts, dresses and
-     coat tails are a flared tube that widens to keep the legs inside it.
-   · Heads (house-head-3d.js, load it before this file) are modelled in 3D, not painted:
-     a skull sculpted to the 2D outlines — its width down the head is the front outline of
-     the person's face shape, its depth the side outline — with eye sockets, the nose built
-     from the 2D side profile of the nose type, ears, and every hairstyle, beard and hat
-     made of 3D shapes where the 2D drawings put them. So it holds from any angle, from
-     above and three-quarter views too. Only the flat markings of the face (eyes, brows,
-     mouth, nose lines, moustache, glasses) are the 2D drawing's own, laid on the front of
-     the face from a shared atlas; a new expression repaints them, not the mesh. All the
-     heads, outlines included, are one BatchedMesh: one draw call.
-   · Poses: the 2D joint angles are used as they are. A pose drawn facing the viewer
-     (torsoOrientation near 0) bends in the body's left–right plane; a profile pose
-     (walking, running, sitting) bends front–back. So every pose and keyframe animation
-     of the 2D poser works in 3D, and the person faces `facing` whatever the view.
+   · Limbs, joints, hands and feet: a tapered tube and a sphere, GPU-instanced (one draw call
+     each for all the people, one more each for the outlines: an inverted hull a fixed number
+     of screen pixels wide, a darker shade of the part's colour, like the 2D drawings).
+   · The trunk: two smooth lofted meshes per person (chest and belly; hips) shaped from the
+     body's measurements, and the heads (house-head-3d.js, load it first: modelled skull,
+     nose, ears, hair, hats; only the flat face markings are the 2D drawing's own, from an
+     atlas) — all in one BatchedMesh with their outlines: one draw call.
+   · Clothes are colours on the shapes (a half sleeve is the top half of the upper arm);
+     skirts, dresses and coat tails are a flared tube that widens to keep the legs inside.
+   · Poses: the 2D joint angles as they are. A front pose bends in the body's left–right
+     plane, a profile pose (walking, running, sitting) front–back, so every 2D pose and
+     keyframe animation works in 3D, and the person faces `facing` whatever the view.
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
@@ -61,7 +61,7 @@
   const K = 1.72 / 405.33;          // metres per stage px (an 'Average' person, 405 px, is 1.72 m)
   const DR = 0.62;                  // depth of the trunk against its width
   const SUIT = '#5d6b7a';
-  const ATLAS = 4096;               // the face-markings atlas, px
+  const ATLAS_PX = 4096;            // the face-markings atlas, px (o.atlas: smaller, for a crowd of a few)
 
   function crowd(THREE, o) {
     o = o || {};
@@ -119,7 +119,7 @@
       m.frustumCulled = false; m.count = 0;
       return m;
     }
-    const TUBES = MAX * 26, BALLS = MAX * 22;
+    const TUBES = MAX * 36, BALLS = MAX * 40;   // (the hand shapes: up to 5 tubes and 8 balls a hand)
     const tubes = instanced(tubeGeo, bodyMat(true), TUBES, true), balls = instanced(ballGeo, bodyMat(false), BALLS, false);
     // outlines share the body's buffers: same matrices, colours and taper
     const tubesL = new THREE.InstancedMesh(tubes.geometry, lineMat(true), TUBES), ballsL = new THREE.InstancedMesh(ballGeo, lineMat(false), BALLS);
@@ -130,14 +130,10 @@
     const shadows = new THREE.InstancedMesh(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.16, depthWrite: false }), MAX);
     shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage); shadows.frustumCulled = false; shadows.count = 0; shadows.renderOrder = -1;
 
-    /* ── heads: modelled in 3D (house-head-3d.js) ──
-       Every head is its own mesh — skull, nose, ears, hair, hat — all of them in one
-       BatchedMesh: one draw call, outline included (each mesh carries its own outline:
-       a reversed copy pushed out along the normals by LINE screen pixels). Only the flat
-       markings of the face — eyes, brows, mouth, nose lines, beard, glasses — are pictures:
-       the 2D drawing's own, rasterised into one atlas and laid on the front of the face. */
+    /* ── heads (house-head-3d.js) and trunks: one BatchedMesh, outlines included (see the top) ── */
     const H3 = global.HouseHead3D;
     if (!H3) throw new Error('HouseCharacterThree needs house-head-3d.js loaded first.');
+    const ATLAS = o.atlas || ATLAS_PX;   // 4096 px holds hundreds of faces; 512 holds nine
     const FT = H3.FEAT, FCOLS = Math.floor(ATLAS / FT.pw), FCELLS = FCOLS * Math.floor(ATLAS / FT.ph);
     const atlas = new THREE.DataTexture(null, ATLAS, ATLAS);
     atlas.colorSpace = THREE.SRGBColorSpace; atlas.minFilter = THREE.LinearFilter; atlas.magFilter = THREE.LinearFilter; atlas.generateMipmaps = false;
@@ -177,6 +173,11 @@
     const NH = o.heads || 420;
     const heads = new THREE.BatchedMesh(NH * 3, NH * 13600, NH * 62000, headMat);   // heads, and each person's trunk (two smooth meshes)
     heads.perObjectFrustumCulled = false; heads.frustumCulled = false; heads.sortObjects = false;
+    /* A new instance starts with no transform (the identity) and visible: drawn like that it is the head
+       (or trunk) at the size of its model units — stage px as metres, a giant — at the scene's origin.
+       So every new instance is hidden until update() has put it in place. (Heads are made between frames,
+       when a picture has loaded, so a frame could otherwise be drawn before they were placed.) */
+    const addHidden = gid => { const id = heads.addInstance(gid); heads.setVisibleAt(id, false); return id; };
     const freeCells = Array.from({ length: FCELLS }, (_, i) => FCELLS - 1 - i), queue = [];
     let loading = 0, frame = 0;
     const cellCanvas = document.createElement('canvas'); cellCanvas.width = FT.pw; cellCanvas.height = FT.ph;
@@ -206,7 +207,7 @@
         if (h.id == null) {
           const geo = headGeometry(THREE, built.pieces, h.cell);
           try { h.geo = heads.addGeometry(geo); } catch (e) { heads.optimize(); h.geo = heads.addGeometry(geo); }   // space of dropped heads is reclaimed when needed
-          h.id = heads.addInstance(h.geo); geo.dispose();
+          h.id = addHidden(h.geo); geo.dispose();   // (shown once update() has placed it on the neck)
         }
         await paint(built.features, h.cell);
         if (h.dead) return;
@@ -221,7 +222,7 @@
       for (const pieces of [T.torso, T.pelvis]) {
         const geo = headGeometry(THREE, pieces, 0);
         let gid; try { gid = heads.addGeometry(geo); } catch (e) { heads.optimize(); gid = heads.addGeometry(geo); }
-        t.geos.push(gid); t.ids.push(heads.addInstance(gid)); geo.dispose();
+        t.geos.push(gid); t.ids.push(addHidden(gid)); geo.dispose();
       }
       return (p.trunk = t);
     }
@@ -264,9 +265,10 @@
         if (!p.visible || nS >= MAX) continue;
         const t = (time + p.t0) * (p.speed || 1);
         const pose = poseFor(HC, p, t);
-        const g = place(p.spec, pose);
-        const yaw = ((p.facing || 0) + ((pose.x3 && pose.x3.turn) || 0)) * Math.PI / 180, cy = Math.cos(yaw), sy = Math.sin(yaw);
+        const g = place(p.spec, pose, handsOf(HC, pose.held || p.data.held));
+        const yaw = (p.facing || 0) * Math.PI / 180, cy = Math.cos(yaw), sy = Math.sin(yaw);   // (the 3D turn is the body's own: place())
         const ox = p.x || 0, oy = (p.y || 0) - g.low * K, oz = p.z || 0;
+        p.placed = { g, ox, oy, oz, cy, sy };   // where everything went (for picking: house-character-view3d.js)
         // character local (stage px, y up) → world
         const W = (v, out, k) => { out[0] = (v[0] * cy + v[2] * sy) * k; out[1] = v[1] * k; out[2] = (-v[0] * sy + v[2] * cy) * k; return out; };
         const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], tr = [0, 0, 0];
@@ -304,14 +306,14 @@
         if (h) {
           h.want = face;
           if (h.face !== face && !h.queued) { h.queued = true; h.ready = h.id != null; wants.push({ p, dist: Math.hypot(cam.x - ox, cam.z - oz) }); }
-          if (h.id != null) {
+          if (h.id != null && h.face !== null) {   // (a new head shows once its face is painted on: until then, the plain one)
             const hs = p.spec.HS * K, R = g.headR, c0 = W(g.head, [0, 0, 0], K);
             W(R[0], a, hs); W(R[1], b, hs); W(R[2], c, hs);
             hm.set(a[0], b[0], c[0], c0[0] + ox, a[1], b[1], c[1], c0[1] + oy, a[2], b[2], c[2], c0[2] + oz, 0, 0, 0, 1);
             heads.setMatrixAt(h.id, hm); heads.setVisibleAt(h.id, true); h.shown = frame;
           }
         }
-        if (!h || h.id == null) {   // while it is being made: a plain round head
+        if (!h || h.id == null || h.face === null) {   // while it is being made: a plain round head
           const R = g.headR, c0 = W(g.head, [0, 0, 0], K), r = 30 * p.spec.HS;
           if (nB < BALLS) { const i = nB++; W(R[0], a, K); W(R[1], b, K); W(R[2], c, K); c0[0] += ox; c0[1] += oy; c0[2] += oz; writeMat(BM, i, a, b, c, c0, r, r * 1.15, r); setCol(BC, i, p.spec.skin); }
         }
@@ -339,7 +341,13 @@
     }
     function stats() { return { people: people.length, parts: nT + nB, heads: people.filter(p => p.head && p.head.id != null).length, pending: queue.length + loading, drawCalls: 6 }; }
     function dispose() { group.removeFromParent(); [tubes, balls, tubesL, ballsL, shadows].forEach(m => { m.geometry.dispose(); m.material.dispose(); }); heads.dispose(); headMat.dispose(); atlas.dispose(); cellTex.dispose(); grad.dispose(); }
-    return { add, remove, update, people, stats, dispose, group };
+    /* probe(p, pose): where p's parts would go in that pose (as p.placed: local stage px, and how they map to the
+       world), without drawing anything — for working out how a joint moves before moving it */
+    function probe(p, pose) {
+      const g = place(p.spec, pose, handsOf(HC, pose.held || p.data.held)), yaw = (p.facing || 0) * Math.PI / 180;
+      return { g, ox: p.x || 0, oy: (p.y || 0) - g.low * K, oz: p.z || 0, cy: Math.cos(yaw), sy: Math.sin(yaw) };
+    }
+    return { add, remove, update, people, stats, dispose, group, probe };
   }
   let uid = 0;
 
@@ -388,7 +396,8 @@
       pelvis: C(LG ? LG.col : UG && (UG.onepiece || UG.tails) ? UG.col : swim ? skin : SUIT),
       armCov: UG ? UG.arm : swim ? 0 : 0.55, foreCov: UG ? (UG.fore || 0) : 0, sleeve: C(sleeve || SUIT),
       thighCov: LG ? (LG.skirt ? 0 : LG.thigh) : (UG && UG.onepiece) || swim ? 0 : 0.6, shinCov: LG && !LG.skirt ? (LG.shin || 0) : 0, legCol: C(LG ? LG.col : SUIT),
-      foot: FW && FW.kind !== 'sandal' ? C(FW.col) : C(skin), shoeOff: FW ? (FW.off || 0) : 0,
+      foot: FW && FW.kind !== 'sandal' && FW.kind !== 'pump' ? C(FW.col) : C(skin), shoeOff: FW ? (FW.off || 0) : 0,
+      pump: FW && FW.kind === 'pump' ? C(FW.col) : null,   // high heels: the shoe's colour (the foot itself is bare on top)
       hand: glove && /gloves/.test(d.accessories.join()) ? C(glove) : C(skin),
       skirts: [LG && LG.skirt ? { len: LG.skirt, flare: LG.flare || 0, col: C(LG.col), off: LG.off } : null,
                UG && UG.tails ? { len: UG.tails, flare: UG.flare || 0, col: C(UG.col), off: UG.off, tails: 1 } : null].filter(Boolean),
@@ -427,7 +436,15 @@
      All bones turn in one plane: the body's left–right plane for a front-view pose, its
      front–back plane for a profile pose. A turn of A degrees is clockwise as the 2D
      drawing shows it. Coordinates: stage px, x = the person's left, y up, z = forward. */
-  function place(S, pose) {
+  /* the hand shapes: an empty hand rests, a hand holding something is closed round it, and the hand-shape
+     "items" (house-character.js: hand_open, hand_point …) give their own */
+  function handsOf(HC, held) {
+    const kind = id => { if (!id) return 'rest'; const it = HC.ITEMS[id]; return it && it.hand ? it.hand : 'closed'; };
+    held = held || {};
+    return { L: kind(held.left), R: kind(held.right) };
+  }
+  function place(S, pose, hands) {
+    hands = hands || { L: 'rest', R: 'rest' };
     const j = Object.assign({ root: 0, pelvis: 0, torso: 0, neck: 0 }, pose.j), prof = Math.abs(pose.turn || 0) >= 45;
     // e1: the drawing's right in 3D, v: toward the viewer of the drawing
     const e1 = prof ? [0, 0, pose.turn < 0 ? -1 : 1] : [1, 0, 0], v = prof ? [pose.turn < 0 ? 1 : -1, 0, 0] : [0, 0, 1];
@@ -439,7 +456,7 @@
     };
     const mv = (R, p) => [R[0][0] * p[0] + R[1][0] * p[1] + R[2][0] * p[2], R[0][1] * p[0] + R[1][1] * p[1] + R[2][1] * p[2], R[0][2] * p[0] + R[1][2] * p[1] + R[2][2] * p[2]];
     const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], neg = a => [-a[0], -a[1], -a[2]];
-    const parts = [], pts = [];
+    const parts = [], pts = [], PTS = {};   // PTS: the joints and the ends of the limbs, for picking (see probe)
     // a tube from `at` along R's y (up) or −y (down), radius r1 → r2 (taper r2/r1), depth ratio dr
     const tube = (R, at, len, r1, r2, col, down, dr, t2) => parts.push(down
       ? { tube: 1, X: R[0], Y: neg(R[1]), Z: neg(R[2]), at, len, r: r1, t1: r2 / r1, t2: t2 != null ? t2 : r2 / r1, dr, col }
@@ -447,11 +464,7 @@
     const ball = (R, at, rx, ry, rz, col) => parts.push({ X: R[0], Y: R[1], Z: R[2], at, rx, ry, rz, col });
     const mark = (p, r) => pts.push(p[1] - r);
 
-    /* 3D extras (pose.x3, all optional, degrees): turns the 2D angles can't express.
-       torsoTwist / pelvisTwist   about the body's own up axis
-       shoulderLSwing … hipRSwing  a limb out of the picture plane (+ toward the picture's viewer)
-       armLRoll … legRRoll        a limb turned about its own length (so an elbow or knee bends another way)
-       headYaw / headTilt         the head turned and tilted, on top of the facing and nod */
+    /* 3D extras (pose.x3, degrees; see the top): turns the 2D angles can't express */
     const X = pose.x3 || {};
     const cmp = (R, M) => [mv(R, M[0]), mv(R, M[1]), mv(R, M[2])];   // R, then M in R's own frame
     const axis = (u, A) => {   // rotation about unit axis u by A degrees (Rodrigues), as columns
@@ -460,8 +473,13 @@
     };
     const UP = [0, 1, 0], AX = [1, 0, 0], AZ = [0, 0, 1], OUT = neg(e1);   // swinging about −e1 takes a hanging limb toward v
     const limbFrame = (R, A, swing, roll) => { let M = cmp(R, rot(A)); if (swing) M = cmp(M, axis(OUT, swing)); if (roll) M = cmp(M, axis(UP, roll)); return M; };
-    const R0 = rot(j.root);
+    /* the whole body: tipped toward the viewer (bodyTilt: about e1, which takes its up axis toward v), then
+       leaned in the drawing's plane (the 2D root angle), then turned about its own long axis (turn) */
+    let R0 = rot(j.root);
+    if (X.bodyTilt) R0 = cmp(axis(e1, X.bodyTilt), R0);
+    if (X.turn) R0 = cmp(R0, axis(UP, X.turn));
     let Rp = cmp(R0, rot(j.pelvis)), Rc = cmp(R0, rot(j.torso));
+    if (X.torsoTilt) Rc = cmp(Rc, axis(e1, X.torsoTilt));   // the torso tipped toward the viewer, from the waist
     if (X.pelvisTwist) Rp = cmp(Rp, axis(UP, X.pelvisTwist));
     if (X.torsoTwist) Rc = cmp(Rc, axis(UP, X.torsoTwist));
     const waist = mv(R0, [0, S.WA, 0]), neck = add(waist, mv(Rc, [0, S.CH + 2, 0]));
@@ -476,20 +494,37 @@
       const sh = add(waist, mv(Rc, [sd * S.shx, S.CH - 12, 0]));
       const Ru = limbFrame(Rc, j['shoulder' + L] || 0, X['shoulder' + L + 'Swing'], X['arm' + L + 'Roll']), elbow = add(sh, mv(Ru, [0, -S.UA, 0]));
       const Rf = cmp(Ru, rot(j['elbow' + L] || 0)), wrist = add(elbow, mv(Rf, [0, -S.FA, 0]));
-      const Rh = cmp(Rf, rot(j['wrist' + L] || 0));
+      /* the hand: turned about the forearm (wrist roll), then bent in the drawing's plane (the 2D wrist angle), then
+         out of it (wrist swing, + toward the picture's viewer): seen from the front that is deviation and then
+         flexion; in profile, flexion and then deviation */
+      let Rh = Rf; const wr = X['wrist' + L + 'Roll'], ws = X['wrist' + L + 'Swing'];
+      if (wr) Rh = cmp(Rh, axis(UP, wr));
+      Rh = cmp(Rh, rot(j['wrist' + L] || 0));
+      if (ws) Rh = cmp(Rh, axis(OUT, ws));
       limb(Ru, sh, S.UA, r1, r2, S.armCov, ao, S.sleeve, S.skin);
       limb(Rf, elbow, S.FA, r2, r3, S.foreCov, ao, S.sleeve, S.skin);
       ball(Ru, sh, r1 + (S.armCov > 0 ? ao : 0), r1 + (S.armCov > 0 ? ao : 0), r1 + (S.armCov > 0 ? ao : 0), S.armCov > 0 ? S.sleeve : S.skin);
       const elbowCov = S.armCov >= 1 && S.foreCov > 0;
       ball(Rf, elbow, r2 + (elbowCov ? ao : 0), r2 + (elbowCov ? ao : 0), r2 + (elbowCov ? ao : 0), elbowCov ? S.sleeve : S.skin);
-      ball(Rh, add(wrist, mv(Rh, [0, -9, 0])), 7.4 * Math.min(S.W, 1.12), 11, 4.6, S.hand);
+      // the wrist: a ball where the forearm meets the hand, so no gap opens between them however the wrist turns
+      ball(Rf, wrist, r3 * 0.97, r3 * 0.97, r3 * 0.97, S.foreCov >= 1 ? S.sleeve : S.hand);
+      ball(Rh, wrist, r3 * 0.92, r3 * 0.92, r3 * 0.92, S.hand);
+      /* the thumb belongs to the hand: a left hand's thumb on its left edge, a right hand's on its right (palm toward
+         the picture's viewer, fingers down), and it turns with the hand. No automatic flip as in 2D (where the thumb is
+         moved to whichever edge faces the body): in 3D the wrist roll and the arm roll put it where it should be. */
+      hand(Rh, wrist, hands[L] || 'rest', sd, S.hand);
       mark(wrist, 12);
+      Object.assign(PTS, { ['shoulder' + L]: sh, ['elbow' + L]: elbow, ['wrist' + L]: wrist, ['hand' + L]: add(wrist, mv(Rh, [0, -20, 0])) });
     }
     // legs
     for (const [sd, L] of [[1, 'L'], [-1, 'R']]) {
       const [r1, r2, r3] = S.leg, lo = S.lo;
       const hip = mv(Rp, [sd * S.hx, -2, 0]), sw = X['hip' + L + 'Swing'] || 0, rl = X['leg' + L + 'Roll'] || 0;
-      const Rt = limbFrame(Rp, j['hip' + L] || 0, sw, rl), Rs = cmp(Rt, rot(j['knee' + L] || 0)), knee = add(hip, mv(Rt, [0, -S.TH, 0])), ankle = add(knee, mv(Rs, [0, -S.SH, 0]));
+      /* the knee bends forward–back only, as a knee does: in profile that is the 2D knee angle as it is; seen from the
+         front the 2D drawing bends it sideways (its knee flexion), so in 3D the same flexion takes the shin back out of
+         the picture instead (sd × the 2D angle is the flexion, as the body pose sliders show it) */
+      const kn = j['knee' + L] || 0;
+      const Rt = limbFrame(Rp, j['hip' + L] || 0, sw, rl), Rs = cmp(Rt, prof ? rot(kn) : axis(OUT, -sd * kn)), knee = add(hip, mv(Rt, [0, -S.TH, 0])), ankle = add(knee, mv(Rs, [0, -S.SH, 0]));
       limb(Rt, hip, S.TH, r1, r2, S.thighCov, lo, S.legCol, S.skin);
       limb(Rs, knee, S.SH, r2 * 0.96, r3, S.shinCov, lo, S.legCol, S.skin);
       const kneeCov = S.thighCov >= 1 && S.shinCov > 0;
@@ -500,18 +535,49 @@
       else {   // the pelvis's way, with the leg's own swing and roll
         let Rf = Rp; if (sw) Rf = cmp(Rf, axis(OUT, sw)); if (rl) Rf = cmp(Rf, axis(UP, rl));
         FY = norm(mv(Rf, [sd * 0.18, -0.18, 1])); FX = norm(cross(mv(Rf, [0, 1, 0]), FY)); FZ = cross(FX, FY);
+        // plantar flexion (+ toes down), here a 3D extra; in profile the 2D ankle angle does it
+        const af = X['ankle' + L + 'Flex'];
+        if (af) { const M = axis(FX, af); FY = mv(M, FY); FZ = mv(M, FZ); }
       }
+      // the foot turned about the shin (+ toes out, either foot), in any view
+      const aTurn = X['ankle' + L + 'Turn'];
+      if (aTurn) { const M = axis(norm(mv(Rs, [0, 1, 0])), sd * aTurn); FX = mv(M, FX); FY = mv(M, FY); FZ = mv(M, FZ); }
       const fo = S.shoeOff, fa = S.footR + fo;
+      const shinUp = mv(Rs, [0, 1, 0]);
+      if (S.pump) {   // high heels tip the foot toe-down 20°, as in 2D: the heel stands on the stiletto, the toe on the floor
+        const u = norm(add(shinUp, FY.map(q => -q * (shinUp[0] * FY[0] + shinUp[1] * FY[1] + shinUp[2] * FY[2]))));
+        const c = Math.cos(20 * Math.PI / 180), s = Math.sin(20 * Math.PI / 180);
+        FY = norm([FY[0] * c - u[0] * s, FY[1] * c - u[1] * s, FY[2] * c - u[2] * s]); FZ = cross(FX, FY);
+      }
       /* the foot sits below the ankle as in 2D, where the ankle joint is about 23 px above the sole: the heel is
          HEEL px down the shin from the ankle, and the foot runs forward from there */
       const HEEL = 13 * (S.FT / 27.5), heel = add(ankle, mv(Rs, [0, -HEEL, 0]));
       ball(Rs, ankle, r3 + fo, r3 + fo, r3 + fo, S.foot);
       tube(Rs, heel, HEEL, fa, r3 + fo, S.foot, false);
       ball(Rs, heel, fa, fa, fa * 0.9, S.foot);
-      parts.push({ tube: 1, X: FX, Y: FY, Z: FZ, at: heel, len: S.FT, r: fa, t1: (6.8 + fo) / fa, dr: 0.8, col: S.foot });
       const toe = add(heel, FY.map(q => q * S.FT));
-      ball([FX, FY, FZ], toe, 6.8 + fo, 6.8 + fo, (6.8 + fo) * 0.8, S.foot);
+      if (S.pump) parts.push({ tube: 1, X: FX, Y: FY, Z: FZ, at: heel, len: S.FT * 0.62, r: fa, t1: (fa + (6.8 - fa) * 0.62) / fa, dr: 0.8, col: S.foot });   // bare only as far as the shoe's throat
+      else {
+        parts.push({ tube: 1, X: FX, Y: FY, Z: FZ, at: heel, len: S.FT, r: fa, t1: (6.8 + fo) / fa, dr: 0.8, col: S.foot });
+        ball([FX, FY, FZ], toe, 6.8 + fo, 6.8 + fo, (6.8 + fo) * 0.8, S.foot);
+      }
+      if (S.pump) {
+        /* the pump: a shoe over the whole front of the foot (toes and the front of the dorsum), a cup round the heel,
+           a thin sole under the arch between them, and a stiletto from the heel to the floor, thinning to a point.
+           Only the instep shows, between the shoe's throat (just over halfway along the foot) and the ankle. */
+        const pc = S.pump, Dn = norm(cross(FY, FX)), down = Dn[1] < 0 ? Dn : neg(Dn);   // toward the sole
+        const along = k => add(heel, FY.map(q => q * S.FT * k));
+        const r0 = fa + (6.8 - fa) * 0.46 + 0.9;   // the foot's half-width at the throat, plus the leather
+        parts.push({ tube: 1, X: FX, Y: FY, Z: FZ, at: along(0.46), len: S.FT * 0.54, r: r0, t1: (6.8 + fo + 0.9) / r0, dr: 0.84, col: pc });   // the vamp
+        ball([FX, FY, FZ], toe, 6.8 + fo + 0.9, 7.6, (6.8 + fo + 0.9) * 0.82, pc);                                   // the toe box, a little pointed
+        ball(Rs, heel, fa + 0.9, fa + 1.2, fa * 0.9 + 0.9, pc);                                                        // the heel cup
+        parts.push({ tube: 1, X: FX, Y: FY, Z: Dn, at: add(heel, down.map(q => q * fa * 0.62)), len: S.FT * 0.6, r: fa * 0.85, t1: 0.95, dr: 0.32, col: pc });   // the sole
+        const stil = S.FT * Math.sin(20 * Math.PI / 180) + 6.8 - fa * 0.4, at = add(heel, mv(Rs, [0, -fa * 0.4, 0]));
+        tube(Rs, add(at, FY.map(q => -q * fa * 0.3)), stil, 2.6, 0.55, pc, true);                 // the stiletto, at the back of the heel
+        mark(add(at, mv(Rs, [0, -stil, 0])), 0);
+      }
       mark(heel, fa); mark(toe, 6.8 + fo); mark(knee, r2);
+      Object.assign(PTS, { ['hip' + L]: hip, ['knee' + L]: knee, ['ankle' + L]: ankle, ['heel' + L]: heel, ['toe' + L]: toe });
       (S._k = S._k || {})[L] = { hip, knee, ankle };
     }
     // skirts, dresses, coat tails: a flared tube from the hips that keeps the legs inside it.
@@ -551,6 +617,38 @@
       const yTop = tails ? S.WA + 16 : S.WA, rIn = S.ww + Math.min(S.ao, S.lo) - 0.8;
       parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at, len: yTop - startY, r: top, t1: rIn / top, t2: rIn / top, dr: DR * (S.td || 1), col: sk.col });
     }
+    /* a hand, in its frame Rh: y up the arm (the fingers point down, −y), x across the palm, z out of the palm
+       (+z; the knuckles are on −z). tx: which way (±x) the thumb sits. The shapes follow the 2D ones (house-character.js):
+         rest      fingers together, a little curled, the thumb along them
+         closed    a fist (an empty 'closed' hand, or one holding something)
+         open      palm out, fingers spread, the thumb out to the side
+         point / pointback   a fist with the index finger out (pointback: the back of the hand turned the other way) */
+    function hand(Rh, wrist, kind, tx, col) {
+      const hw = Math.min(S.W, 1.12), at = (x, y, z) => add(wrist, mv(Rh, [x * hw, y, z]));
+      if (kind === 'pointback') { kind = 'point'; tx = -tx; }
+      const finger = (x, y, z, len, r, spread, curl) => {   // a tube from (x, y, z) down the hand, turned out by spread, curled by curl (+: toward the palm)
+        let R = Rh; if (spread) R = cmp(R, axis(AZ, spread)); if (curl) R = cmp(R, axis(AX, -curl));
+        tube(R, at(x, y, z), len, r, r * 0.85, col, true);
+        ball(R, add(at(x, y, z), mv(R, [0, -len, 0])), r * 0.85, r * 0.85, r * 0.85, col);
+      };
+      const thumb = (y, len, out, curl) => finger(tx * 5.2, y, 0.5, len, 2.3 * hw, tx * out, curl);
+      if (kind === 'closed' || kind === 'point') {
+        ball(Rh, at(0, -9, 0.6), 6.6 * hw, 8.6, 5.2, col);                  // the fist: palm and folded fingers
+        ball(Rh, at(0, -14, -1.2), 6 * hw, 4.2, 4.6, col);                  // the knuckles
+        thumb(-5, 7, 25, 35);
+        if (kind === 'point') finger(tx * 3.2, -14, -1, 13, 1.9 * hw, -tx * 4, 0);
+      } else if (kind === 'open') {
+        ball(Rh, at(0, -8, 0), 6.4 * hw, 7.8, 3.4, col);                    // the palm, flat
+        [[-4.5, 9, 12], [-1.5, 11, 4], [1.5, 10.5, -4], [4.5, 8.5, -12]].forEach(([x, len, sp]) =>
+          finger(tx * x, -14, 0, len, 1.75 * hw, -tx * sp, 0));
+        thumb(-4, 9, 55, 0);
+      } else {   // rest
+        ball(Rh, at(0, -8, 0), 6.4 * hw, 7.8, 3.6, col);                    // the palm
+        ball(Rh, at(0, -17, 0.9), 5.8 * hw, 6.2, 3.1, col);                 // the fingers together, a little curled
+        thumb(-4, 9, 12, 10);
+      }
+      mark(at(0, -24, 0), 0);
+    }
     function limb(R, at, len, ra, rb, cov, off, cc, skc) {
       if (cov <= 0) return tube(R, at, len, ra, rb, skc, true);
       if (cov >= 1) return tube(R, at, len, ra + off, rb + off, cc, true);
@@ -558,20 +656,37 @@
       tube(R, at, len * cov, ra + off, rm + off, cc, true);
       tube(R, add(at, mv(R, [0, -len * cov, 0])), len * (1 - cov), rm, rb, skc, true);
     }
-    // the neck, up into the head; the head's centre is 50 px (× head size) above the base of the neck
-    const Rn = cmp(Rc, rot(j.neck));
-    tube(Rn, add(neck, mv(Rn, [0, -6, 0])), 40 * S.HS, S.nw + 1, S.nw, S.skin, false);
-    const head = add(neck, mv(Rn, [0, 50 * S.HS, 0]));
-    mark(head, 40 * S.HS);
-    /* the head's own turn: which way the 2D drawing has it face (pose.head, when the pose says), nod, and the 3D extras */
-    let yaw = X.headYaw || 0;
+    /* the neck and the head. Flexion (the 2D neck angle in profile, the nod from the front) and lateral flexion (the 2D
+       neck angle from the front, the 3D head tilt in profile) are shared equally: the neck bends by half at its base,
+       and the head bends by the other half at the head–neck anchor, ANCHOR px (× head size) up the neck — about halfway
+       between the bottom of the head and the level of the ears; the head's centre is 50 px above the base of the neck.
+       The nod and the tilt are about the head's own axes (after it turns to face its way); the 2D angle, in the
+       drawing's plane. */
+    const ANCHOR = 33;
+    let yaw = X.headYaw || 0;   // the head's own turn: which way the 2D drawing has it face (pose.head), and the 3D extra
     if (pose.head) yaw += !prof ? ({ left: -90, right: 90 }[pose.head] || 0)
       : pose.turn < 0 ? ({ left: 0, right: 180, front: 90 }[pose.head] || 0) : ({ right: 0, left: 180, front: -90 }[pose.head] || 0);
-    let Rh = Rn;
+    const nod = (pose.nod || 0) + (prof ? 0 : X.neckFlex || 0);   // the 3D neck flexion: front views (in profile the 2D neck angle does it)
+    const half = R => {   // half the bend, in R's frame
+      let M = cmp(R, rot((j.neck || 0) / 2));
+      if (nod || X.headTilt) {
+        if (yaw) M = cmp(M, axis(UP, yaw));
+        if (nod) M = cmp(M, axis(AX, nod / 2));
+        if (X.headTilt) M = cmp(M, axis(AZ, X.headTilt / 2));
+        if (yaw) M = cmp(M, axis(UP, -yaw));
+      }
+      return M;
+    };
+    const Rn = half(Rc);
+    tube(Rn, add(neck, mv(Rn, [0, -6, 0])), 40 * S.HS, S.nw + 1, S.nw, S.skin, false);
+    const anchor = add(neck, mv(Rn, [0, ANCHOR * S.HS, 0]));
+    let Rh = half(Rn);
     if (yaw) Rh = cmp(Rh, axis(UP, yaw));
-    if (pose.nod) Rh = cmp(Rh, axis(AX, pose.nod));
-    if (X.headTilt) Rh = cmp(Rh, axis(AZ, X.headTilt));
-    return { parts, neck, head, headR: Rh, low: Math.min.apply(null, pts), torsoR: Rc, torsoAt: waist, pelvisR: Rp, pelvisAt: [0, 0, 0] };
+    const head = add(anchor, mv(Rh, [0, (50 - ANCHOR) * S.HS, 0]));
+    mark(head, 40 * S.HS);
+    Object.assign(PTS, { root: [0, 0, 0], pelvis: pb, waist, neck, anchor, head, crown: add(head, mv(Rh, [0, 36 * S.HS, 0])),
+      R: { arm: S.arm, leg: S.leg, foot: S.footR, chest: S.cw, hips: S.hw, neck: S.nw, head: 31 * S.HS } });
+    return { parts, pts: PTS, neck, head, headR: Rh, low: Math.min.apply(null, pts), torsoR: Rc, torsoAt: waist, pelvisR: Rp, pelvisAt: [0, 0, 0] };
   }
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -649,7 +764,6 @@
     /* torso: y from the waist joint */
     const CH = S.CH, bustY = CH - 35, bellyY = CH * 0.28;
     const tw = curve([[-8, wJ], [FW, S.ww], [CH * 0.55, rMid], [CH - 22, (S.cw + rMid) / 2 + 1], [CH - 12, shw], [CH - 4, shw - 2], [CH + 1, shw * 0.82], [CH + 4, shw * 0.5]].map(([y, v]) => [y, v + ao]));
-    const dep = y => tw(y) * TD;
     const bellyF = heavy > 0 ? 1 + heavy * (S.fem ? 0.2 : 0.4) : 1;   // a woman's front runs straighter from the bust to the hips
     const tfP = [[-8, wJ * TD], [FW, S.ww * TD], [bellyY, (S.ww + (rMid - S.ww) * 0.5) * TD * bellyF], [CH * 0.55, rMid * TD * (1 + heavy * 0.25)], [CH - 12, S.cw * TD], [CH + 1, S.cw * TD * 0.85], [CH + 4, S.cw * TD * 0.55]];
     if (S.fem) {   // the bust stands out in front of the chest
@@ -713,7 +827,8 @@
     P2.set(pos); P2.set(pos, n * 3); N2.set(nor); N2.set(nor, n * 3); C2.set(col); C2.set(col, n * 3);
     D2.set(dec); H2.fill(1, n);
     for (let i = 0; i < idx.length; i += 3) I2.push(idx[i], idx[i + 1], idx[i + 2]);
-    for (let i = 0; i < idx.length; i += 3) I2.push(idx[i] + n, idx[i + 2] + n, idx[i + 1] + n);
+    let t0 = 0;   // the outline: every piece's triangles again, reversed, except pieces with no outline (the eyeballs)
+    for (const P of pieces) { const t1 = t0 + P.idx.length; if (!P.noHull) for (let i = t0; i < t1; i += 3) I2.push(idx[i] + n, idx[i + 2] + n, idx[i + 1] + n); t0 = t1; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(P2, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(N2, 3));
@@ -724,11 +839,7 @@
     geo.setIndex(I2); g.dispose();
     return geo;
   }
-  function groupEnd(s, i) {
-    let depth = 0; const re = /<g[\s>]|<\/g>/g; re.lastIndex = i;
-    for (let m; (m = re.exec(s));) { if (m[0] === '</g>') { if (--depth === 0) return re.lastIndex; } else depth++; }
-    return s.length;
-  }
-
-  global.HouseCharacterThree = { crowd, METRES_PER_PX: K };
+  /* a placed point (local stage px) in the world, metres */
+  const toWorld = (P, v) => [(v[0] * P.cy + v[2] * P.sy) * K + P.ox, v[1] * K + P.oy, (-v[0] * P.sy + v[2] * P.cy) * K + P.oz];
+  global.HouseCharacterThree = { crowd, toWorld, METRES_PER_PX: K };
 })(typeof window !== 'undefined' ? window : globalThis);

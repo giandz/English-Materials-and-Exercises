@@ -2072,6 +2072,14 @@
     g.appendChild(svgEl('rect', { x: xe - band, y: y0, width: band, height: CELL, fill: '#8f8b80' }));                  // concrete portal
     g.appendChild(svgEl('line', { x1: xe - 0.6, x2: xe - 0.6, y1: y0, y2: y0 + CELL, stroke: '#5f5b52', 'stroke-width': 1.2 }));   // parapet
     g.appendChild(svgEl('line', { x1: xe - band + 0.6, x2: xe - band + 0.6, y1: y0, y2: y0 + CELL, stroke: '#5f5b52', 'stroke-width': 1.2 }));
+    // no other end: a red and white barrier across the mouth, and a no-entry sign on the road
+    if (!preview && !tunnelMate(r, c)) {
+      const n = 8, bh = mouthW / n;
+      for (let i = 0; i < n; i++) g.appendChild(svgEl('rect', { x: xe + 1.4, y: cy - mouthW / 2 + i * bh, width: 4.2, height: bh + 0.05, fill: i % 2 ? '#f7f6f2' : '#d32f2f' }));
+      g.appendChild(svgEl('rect', { x: xe + 1.4, y: cy - mouthW / 2, width: 4.2, height: mouthW, fill: 'none', stroke: '#5f5b52', 'stroke-width': 0.7 }));
+      g.appendChild(svgEl('circle', { cx: xe + 15, cy, r: 6, fill: '#d32f2f', stroke: '#f7f6f2', 'stroke-width': 1.1 }));
+      g.appendChild(svgEl('rect', { x: xe + 13.7, y: cy - 4, width: 2.6, height: 8, fill: '#f7f6f2' }));
+    }
     art.appendChild(g);
   }
 
@@ -2093,10 +2101,28 @@
   let waterBrush = 'water'; // the Water slot paints 'water', or a ground colour: 'grass' | 'dirt' | 'sand' | 'snow'
   let selectedPinColor = 'red'; // color the 📍 Pin tool stamps on a tap
 
+  // The other end of the tunnel whose mouth is at (r, c): the first mouth further
+  // along the line that opens back the other way, as { r, c } — or null, and then
+  // the tunnel goes nowhere: its mouth is shut with a barrier, and nothing drives in.
+  const TUNNEL_SIDE = { 'tunnel-n': 'N', 'tunnel-s': 'S', 'tunnel-e': 'E', 'tunnel-w': 'W' };
+  const tunnelSide = (r, c) => (r >= 0 && r < ROWS && c >= 0 && c < COLS && grid[r][c].kind === 'special' && TUNNEL_SIDE[grid[r][c].special]) || null;
+  function tunnelMate(r, c) {
+    const d = tunnelSide(r, c);
+    if (!d) return null;
+    const far = OPPOSITE[d], [dr, dc] = DIRVEC[far];
+    for (let rr = r + dr, cc = c + dc; rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS; rr += dr, cc += dc) if (tunnelSide(rr, cc) === far) return { r: rr, c: cc };
+    return null;
+  }
+  // a square changed: a tunnel anywhere along its row or column may have gained or lost its other end
+  function refreshTunnelsInLine(r, c) {
+    for (let cc = 0; cc < COLS; cc++) if (cc !== c && /^[EW]$/.test(tunnelSide(r, cc) || '')) refreshTile(r, cc);
+    for (let rr = 0; rr < ROWS; rr++) if (rr !== r && /^[NS]$/.test(tunnelSide(rr, c) || '')) refreshTile(rr, c);
+  }
+
   function setKind(r, c, kind, opts) {
     if (kind === 'building' && opts && opts.symbol === '🅿️') { kind = 'special'; opts = { special: 'parking' }; }   // the 🅿️ chip lays a parking lot
     if (kind === 'special' && opts && opts.special === 'footbridge') opts = Object.assign({}, opts, { special: resolveFootbridge(r, c) });
-    const cell = grid[r][c];
+    const cell = grid[r][c], wasTunnel = !!tunnelSide(r, c);
     cell.kind = kind;
     cell.symbol = opts && opts.symbol;
     cell.special = opts && opts.special;
@@ -2125,6 +2151,7 @@
       cellRoadArt(r, c).innerHTML = "";
       refreshTileAndNeighbors(r, c);
     }
+    if (wasTunnel || tunnelSide(r, c)) refreshTunnelsInLine(r, c);
     scheduleStreetNames();
   }
 
@@ -4296,7 +4323,6 @@
     buildWaterGraph();
     shipWaterInfo();
     buildBridgeOverlay();
-    flattenSignals();
   }
 
   // ── endpoints ──
@@ -4778,7 +4804,6 @@
     if (cam) { clearTimeout(cam.timer); cam.last = null; }
     applyMapView();
     if (was) setTraffic(true);
-    if (typeof picStart === 'function') picStart();
   }
   const getRenderStyle = () => classicRender ? 'classic' : 'fast';
   const MIRRORED = ['labelLayer', 'pathLayer'];
@@ -4847,153 +4872,6 @@
     }
   }
   window.addEventListener('resize', () => requestAnimationFrame(syncOverlay));
-
-  /* ═══════════ The map as one picture (a map to look at: HouseCityConfig.editor false) ═══════════
-     While the traffic moves, the browser goes over every shape in #mapSvg again on every
-     frame: the map takes touch gestures and the wheel (touch-action, a wheel listener),
-     and each of its ~3,600 shapes carries that with it, moving or not. That costs more
-     than everything else in a frame put together (about half of it on a phone).
-     So a map that is only looked at is drawn as ONE picture: the terrain, the roads and
-     the buildings are copied into an SVG image (with the page's styles written into it)
-     at the bottom of the map, and the shapes themselves are hidden (still there, for
-     everything that reads them). The places' pictures (.building-symbol, .pin-symbol)
-     and the street names stay live on top: they turn with a turning map. Any change to
-     the drawn map (a new city, a new theme…) shows the live shapes at once and makes a
-     new picture a moment later. The picture is vector, so it stays sharp when zoomed.
-     Off with HouseCityConfig.picture: false, ?city=svg, the Classic drawing style, and
-     on a map that can be edited. */
-  const PIC_STYLE_ID = 'city-picture-style';
-  const PIC_PROPS = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset',
-    'stroke-linecap', 'stroke-linejoin', 'opacity', 'display', 'font-family', 'font-size', 'font-weight', 'font-style', 'paint-order',
-    'text-anchor', 'dominant-baseline', 'letter-spacing', 'mix-blend-mode'];
-  const PIC_LIVE = '.building-symbol, .pin-symbol';
-  const pic = { el: null, url: null, timer: 0, busy: false, ver: 0, mo: null, started: false };
-  const picSrc = el => el && el.nodeType === 1 && el.parentNode !== null && (el.id === 'greenBg' || el.id === 'taxiwayLayer' ||
-    (el.tagName.toLowerCase() === 'g' && el.hasAttribute('data-row') && el.hasAttribute('data-col')));
-  const picSrcAny = el => el && el.nodeType === 1 && (el.id === 'greenBg' || el.id === 'taxiwayLayer' || (el.tagName.toLowerCase() === 'g' && el.hasAttribute('data-row') && el.hasAttribute('data-col')));
-  function picWanted() {
-    return !CITY_CFG.editor && CITY_CFG.picture !== false && !classicRender && !/[?&]city=svg\b/.test(location.search) && typeof Blob === 'function' && !!window.URL;
-  }
-  function picStyles() {
-    if (document.getElementById(PIC_STYLE_ID)) return;
-    const st = document.createElement('style');
-    st.id = PIC_STYLE_ID;
-    st.textContent = 'svg.city-pictured > #greenBg, svg.city-pictured > #taxiwayLayer, svg.city-pictured > g[data-row][data-col]{ visibility:hidden; }' +
-      'svg.city-pictured > g[data-row][data-col] > .building-symbol, svg.city-pictured > g[data-row][data-col] > .pin-symbol{ visibility:visible; }';
-    document.head.appendChild(st);
-  }
-  // the live shapes, now; a new picture in a moment
-  function picInvalidate() {
-    pic.ver++;
-    svg.classList.remove('city-pictured');
-    clearTimeout(pic.timer);
-    pic.timer = setTimeout(picMake, 160);
-  }
-  function picDrop() {
-    clearTimeout(pic.timer);
-    svg.classList.remove('city-pictured');
-    if (pic.el) { pic.el.remove(); pic.el = null; }
-    if (pic.url) { URL.revokeObjectURL(pic.url); pic.url = null; }
-  }
-  // a source shape, copied with its look written into it (the picture has none of the page's CSS)
-  function picClone(src) {
-    const c = src.cloneNode(true);
-    const a = [src].concat(Array.prototype.slice.call(src.querySelectorAll('*'))), b = [c].concat(Array.prototype.slice.call(c.querySelectorAll('*')));
-    const drop = [];
-    for (let i = 0; i < a.length; i++) {
-      const el = a[i], tag = el.tagName.toLowerCase();
-      if (el.matches(PIC_LIVE)) { drop.push(b[i]); continue; }                 // drawn live, on top
-      if (!(el.hasAttribute('class') || el.hasAttribute('style') || tag === 'text' || tag === 'tspan' || i === 0)) continue;
-      const cs = getComputedStyle(el);
-      let style = '';
-      PIC_PROPS.forEach(q => { const v = cs.getPropertyValue(q); if (v) style += q + ':' + v + ';'; });
-      b[i].setAttribute('style', style);
-      b[i].removeAttribute('class');
-    }
-    drop.forEach(t => t.remove());
-    return c;
-  }
-  async function picMake() {
-    if (!picWanted()) { picDrop(); return; }
-    if (pic.busy) { pic.timer = setTimeout(picMake, 80); return; }
-    const srcs = Array.prototype.filter.call(svg.children, picSrc);
-    if (!srcs.length) { picDrop(); return; }
-    pic.busy = true;
-    const ver = pic.ver;
-    let url = null, im = null;
-    try {
-      // its box: everything drawn, with a little room for strokes
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      srcs.forEach(el => { try { const b = el.getBBox(); if (b.width || b.height) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height); } } catch (e) { /* not drawn */ } });
-      if (!(x1 > x0 && y1 > y0)) { pic.busy = false; return; }
-      x0 = Math.floor(x0 - 4); y0 = Math.floor(y0 - 4); x1 = Math.ceil(x1 + 4); y1 = Math.ceil(y1 + 4);
-      const ser = new XMLSerializer(), rcs = getComputedStyle(svg);
-      let vars = '';
-      for (let i = 0; i < rcs.length; i++) { const n = rcs[i]; if (n.indexOf('--') === 0) vars += n + ':' + rcs.getPropertyValue(n) + ';'; }
-      const rootStyle = vars + 'font-family:' + rcs.getPropertyValue('font-family') + ';font-size:' + rcs.getPropertyValue('font-size') + ';';
-      let body = '';
-      srcs.forEach(el => { body += ser.serializeToString(picClone(el)); });
-      const text = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" width="${x1 - x0}" height="${y1 - y0}" style="${rootStyle.replace(/"/g, '&quot;')}">${body}</svg>`;
-      url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
-      im = svgEl('image', { class: 'city-picture', x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', 'pointer-events': 'none', visibility: 'hidden', 'aria-hidden': 'true' });
-      const loaded = new Promise((res, rej) => { im.addEventListener('load', res, { once: true }); im.addEventListener('error', rej, { once: true }); });
-      im.setAttribute('href', url);
-      svg.insertBefore(im, svg.firstChild);
-      await loaded;
-    } catch (e) {
-      if (im) im.remove(); if (url) URL.revokeObjectURL(url);
-      pic.busy = false;
-      return;                                           // no picture: the live shapes, as before
-    }
-    pic.busy = false;
-    if (ver !== pic.ver || !picWanted() || !im.isConnected) {      // changed meanwhile: another go
-      im.remove(); URL.revokeObjectURL(url);
-      if (picWanted() && !pic.timer) pic.timer = setTimeout(picMake, 80);
-      return;
-    }
-    if (pic.el && pic.el !== im) pic.el.remove();
-    if (pic.url) URL.revokeObjectURL(pic.url);
-    pic.el = im; pic.url = url;
-    if (svg.firstChild !== im) svg.insertBefore(im, svg.firstChild);
-    im.removeAttribute('visibility');
-    svg.classList.add('city-pictured');
-    pic.timer = 0;
-  }
-  // which changes need a new picture: anything inside the copied shapes but the live symbols
-  function picRelevant(list) {
-    for (const m of list) {
-      const t = m.target;
-      if (t === svg) {
-        if (m.type !== 'childList') continue;
-        for (const n of m.addedNodes) if (picSrcAny(n)) return true;
-        for (const n of m.removedNodes) if (picSrcAny(n)) return true;
-        continue;
-      }
-      let top = t;
-      while (top && top.parentNode && top.parentNode !== svg) top = top.parentNode;
-      if (!top || top.parentNode !== svg || !picSrc(top)) continue;
-      const el = t.nodeType === 1 ? t : t.parentNode;
-      if (el && el.closest && el.closest(PIC_LIVE)) continue;
-      if (m.type === 'childList') {
-        const all = Array.prototype.slice.call(m.addedNodes).concat(Array.prototype.slice.call(m.removedNodes));
-        if (all.length && all.every(n => n.nodeType === 1 && n.matches && n.matches(PIC_LIVE))) continue;
-      }
-      return true;
-    }
-    return false;
-  }
-  function picStart() {
-    if (pic.started) { if (picWanted()) picInvalidate(); else picDrop(); return; }
-    if (!picWanted() || typeof MutationObserver !== 'function') return;
-    pic.started = true;
-    picStyles();
-    pic.mo = new MutationObserver(list => { if (picWanted() && picRelevant(list)) picInvalidate(); });
-    pic.mo.observe(svg, { subtree: true, childList: true, attributes: true, characterData: true });
-    // the theme changes the colours (CSS variables): a new picture
-    new MutationObserver(() => { if (picWanted()) picInvalidate(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
-    picInvalidate();
-  }
-  picStart();
 
   function ensureLayers() {
     ensureOverlay();
@@ -5074,7 +4952,7 @@
         if (grid[rr][cc].kind === 'special' && ENT[grid[rr][cc].special] === far) { const o = cellCenter(rr, cc); end = { x: o.x - dc * PORTAL_OFF, y: o.y - dr * PORTAL_OFF }; break; }
         rr += dr; cc += dc;
       }
-      if (!end) end = { x: ctr.x + dc * CELL * (COLS + ROWS), y: ctr.y + dr * CELL * (COLS + ROWS) };
+      if (!end) end = { x: ctr.x + dc * CELL / 2, y: ctr.y + dr * CELL / 2 };       // (shut: nothing goes in)
       const x1 = dc ? Math.min(face.x, end.x) : ctr.x - hw, x2 = dc ? Math.max(face.x, end.x) : ctr.x + hw;
       const y1 = dr ? Math.min(face.y, end.y) : ctr.y - hw, y2 = dr ? Math.max(face.y, end.y) : ctr.y + hw;
       m.appendChild(svgEl('rect', { x: x1, y: y1, width: x2 - x1, height: y2 - y1, fill: '#000' }));
@@ -6006,187 +5884,9 @@
       const st = pedLight(sg.r, sg.c, sg.d), show = st === 'walk' ? 'w' : st === 'flash' && blink ? 'off' : 'h';
       if (show === sg.shown) return;
       sg.shown = show;
-      // (the figures, dimmed, are drawn in the signals' base: only the one that is lit is drawn here)
-      if (sg.dim) {
-        const f = sg.figs[show];
-        if (!f) { sg.fig.setAttribute('display', 'none'); return; }
-        sg.fig.setAttribute('d', f.d); sg.fig.setAttribute('fill', f.c); sg.fig.setAttribute('stroke', f.c); sg.fig.setAttribute('display', 'inline');
-        return;
-      }
       sg.walk.setAttribute('opacity', show === 'w' ? 1 : 0.07);
       sg.hand.setAttribute('opacity', show === 'h' ? 1 : 0.07);
     });
-  }
-
-  /* ── The signals' base ──
-     Every signal is mostly parts that never change: the pole, the arm, the box, the
-     unlit lamps, the crossbucks, the dimmed walk / don't walk figures. The traffic
-     layer is painted again every frame (the cars move), and its cost grows with the
-     number of shapes in it, so once the signals are built those parts are joined into
-     a handful of paths (one per colour and line style) in #signalBase, the first
-     thing in the signal layer. What changes stays a shape of its own: one lit lamp
-     per head (moved onto the lamp that is on, or hidden), the countdown's digits,
-     and the lit walk / don't walk figure. ~1,600 shapes become ~10 paths and a
-     few hundred small ones. */
-  function litLamp(sg, k, fill) {
-    const lit = sg.lit;
-    if (!lit) {                                          // (not flattened: the lamps themselves, as before)
-      Object.keys(sg.lamps).forEach(q => {
-        const on = q === k;
-        sg.lamps[q].setAttribute('fill', on ? fill : q === 'b' ? LAMP_B.off : q === 'left' || q === 'right' ? LAMP_OFF.r : LAMP_OFF[q]);
-      });
-      return;
-    }
-    const at = k && sg.litPos[k];
-    if (!at) { lit.setAttribute('display', 'none'); return; }
-    lit.setAttribute('cx', at.x); lit.setAttribute('cy', at.y); lit.setAttribute('r', at.r);
-    lit.setAttribute('fill', fill); lit.setAttribute('display', 'inline');
-  }
-  const FLAT_STYLE = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'opacity'];
-  function flattenSignals() {
-    if (!sigLayer || !sigLayer.isConnected) return;
-    let base = Element.prototype.querySelector.call(sigLayer, ':scope > #signalBase');
-    if (!base) { base = svgEl('g', { id: 'signalBase', 'pointer-events': 'none' }); sigLayer.insertBefore(base, sigLayer.firstChild); }
-    const paths = new Map();                             // style → { el, d: [] }
-    Array.prototype.forEach.call(base.children, el => paths.set(el.getAttribute('data-k'), { el, d: [el.getAttribute('d')] }));
-    const f2 = n => (Math.round(n * 100) / 100).toString();
-    // the transform from an element's own coordinates to the signal layer's, as [a b c d e f]
-    const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-    const own = el => {
-      const t = el.transform && el.transform.baseVal && el.transform.baseVal.numberOfItems ? el.transform.baseVal.consolidate().matrix : null;
-      return t ? [t.a, t.b, t.c, t.d, t.e, t.f] : null;
-    };
-    const rigid = m => Math.abs(m[0] * m[3] - m[1] * m[2] - 1) < 1e-6 && Math.abs(m[0] * m[0] + m[1] * m[1] - 1) < 1e-6;
-    const num = (el, a) => parseFloat(el.getAttribute(a)) || 0;
-    // a shape as path data in the layer's coordinates (null: leave it as it is)
-    function pathOf(el, m) {
-      const P = (x, y) => f2(m[0] * x + m[2] * y + m[4]) + ' ' + f2(m[1] * x + m[3] * y + m[5]);
-      const rot = f2(Math.atan2(m[1], m[0]) * 180 / Math.PI);
-      const tag = el.tagName.toLowerCase();
-      if (tag === 'line') return 'M' + P(num(el, 'x1'), num(el, 'y1')) + 'L' + P(num(el, 'x2'), num(el, 'y2'));
-      if (tag === 'circle' || tag === 'ellipse') {
-        const cx = num(el, 'cx'), cy = num(el, 'cy'), rx = tag === 'circle' ? num(el, 'r') : num(el, 'rx'), ry = tag === 'circle' ? rx : num(el, 'ry');
-        if (!(rx > 0 && ry > 0)) return '';
-        return 'M' + P(cx + rx, cy) + `A${f2(rx)} ${f2(ry)} ${rot} 1 1 ` + P(cx - rx, cy) + `A${f2(rx)} ${f2(ry)} ${rot} 1 1 ` + P(cx + rx, cy) + 'Z';
-      }
-      if (tag === 'rect') {
-        const x = num(el, 'x'), y = num(el, 'y'), w = num(el, 'width'), h = num(el, 'height');
-        if (!(w > 0 && h > 0)) return '';
-        let rx = el.hasAttribute('rx') ? num(el, 'rx') : num(el, 'ry'), ry = el.hasAttribute('ry') ? num(el, 'ry') : rx;
-        rx = Math.min(rx, w / 2); ry = Math.min(ry, h / 2);
-        if (!(rx > 0 && ry > 0)) return 'M' + P(x, y) + 'L' + P(x + w, y) + 'L' + P(x + w, y + h) + 'L' + P(x, y + h) + 'Z';
-        const A = (px, py) => `A${f2(rx)} ${f2(ry)} ${rot} 0 1 ` + P(px, py);
-        return 'M' + P(x + rx, y) + 'L' + P(x + w - rx, y) + A(x + w, y + ry) + 'L' + P(x + w, y + h - ry) + A(x + w - rx, y + h) +
-          'L' + P(x + rx, y + h) + A(x, y + h - ry) + 'L' + P(x, y + ry) + A(x + rx, y) + 'Z';
-      }
-      if (tag === 'path') {                              // straight lines only (M and L, absolute)
-        const d = el.getAttribute('d') || '';
-        if (!/^[\sML\d.,eE+-]*$/.test(d)) return null;
-        const tok = d.match(/[ML]|-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) || [];
-        let out = '', cmd = 'M';
-        for (let i = 0; i < tok.length;) {
-          if (tok[i] === 'M' || tok[i] === 'L') { cmd = tok[i++]; continue; }
-          const x = parseFloat(tok[i]), y = parseFloat(tok[i + 1]); i += 2;
-          if (!isFinite(x) || !isFinite(y)) return null;
-          out += cmd + P(x, y); if (cmd === 'M') cmd = 'L';
-        }
-        return out;
-      }
-      return null;
-    }
-    // an element's own coordinates → the layer's
-    const toLayer = el => {
-      const chain = [];
-      for (let e = el; e && e !== sigLayer; e = e.parentNode) chain.unshift(e);
-      return chain.reduce((m, e) => { const t = own(e); return t ? mul(m, t) : m; }, [1, 0, 0, 1, 0, 0]);
-    };
-    const at = (m, x, y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
-    const live = el => { el.setAttribute('data-live', '1'); sigLayer.appendChild(el); return el; };
-    // the parts that change, each one shape straight in the layer (no group round it)
-    const addLit = sg => {
-      if (sg.lit || !sg.lamps) return;
-      sg.litPos = {};
-      Object.keys(sg.lamps).forEach(k => {
-        const l = sg.lamps[k], p = at(toLayer(l), num(l, 'cx'), num(l, 'cy'));
-        sg.litPos[k] = { x: f2(p.x), y: f2(p.y), r: l.getAttribute('r') };
-      });
-      sg.lit = live(svgEl('circle', { cx: 0, cy: 0, r: 1, fill: LAMP_ON.r, display: 'none' }));
-      sg.shown = '';                                     // shown again on the next update
-    };
-    signals.forEach(sg => {
-      addLit(sg);
-      const t = sg.count;
-      if (t && !t.hasAttribute('data-live')) {
-        const m = toLayer(t.parentNode), p = at(m, num(t, 'x'), num(t, 'y'));
-        if (Math.abs(m[0] - 1) < 1e-6 && Math.abs(m[3] - 1) < 1e-6 && !m[1] && !m[2]) { t.setAttribute('x', f2(p.x)); t.setAttribute('y', f2(p.y)); live(t); }
-        else t.setAttribute('data-live', '1');
-        sg.countShown = '';
-      }
-    });
-    Object.values(railSigs).forEach(addLit);
-    // walk / don't walk: both figures dimmed in the base; the lit one is one path (its head a dot of the line's own width)
-    pedSigs.forEach(sg => {
-      if (sg.dim || !sg.hand || !sg.hand.parentNode) return;
-      const figs = {};
-      [['h', sg.hand], ['w', sg.walk]].forEach(([k, f]) => {
-        const d = f.cloneNode(true); d.setAttribute('opacity', 0.07); f.parentNode.insertBefore(d, f);
-        const m = toLayer(f), head = f.querySelector('circle'), line = f.querySelector('path');
-        let dd = '', col = '#fff';
-        if (line) { dd += pathOf(line, m) || ''; col = line.getAttribute('stroke') || col; }
-        if (head) {
-          const sw = parseFloat(line && line.getAttribute('stroke-width')) || 0.42, r = Math.max(0.01, num(head, 'r') - sw / 2), c = at(m, num(head, 'cx'), num(head, 'cy'));
-          dd += `M${f2(c.x + r)} ${f2(c.y)}A${f2(r)} ${f2(r)} 0 1 1 ${f2(c.x - r)} ${f2(c.y)}A${f2(r)} ${f2(r)} 0 1 1 ${f2(c.x + r)} ${f2(c.y)}Z`;
-          col = head.getAttribute('fill') || col;
-        }
-        figs[k] = { d: dd, c: col, sw: (line && line.getAttribute('stroke-width')) || '0.42' };
-        f.remove();
-      });
-      sg.figs = figs;
-      sg.fig = live(svgEl('path', { d: figs.h.d, fill: figs.h.c, stroke: figs.h.c, 'stroke-width': figs.h.sw, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', display: 'none' }));
-      sg.dim = true; sg.shown = '';
-    });
-    // walk the layer: static shapes go into the base, groups left empty go away
-    function walk(parent, m, inh) {
-      Array.prototype.slice.call(parent.children).forEach(el => {
-        if (el === base || el.hasAttribute('data-live')) return;
-        const t = own(el), mm = t ? mul(m, t) : m;
-        const st = Object.assign({}, inh);
-        FLAT_STYLE.forEach(a => {
-          if (!el.hasAttribute(a)) return;
-          if (a === 'opacity') st.opacity = (st.opacity == null ? 1 : st.opacity) * (parseFloat(el.getAttribute(a)) || 0);
-          else st[a] = el.getAttribute(a);
-        });
-        const tag = el.tagName.toLowerCase();
-        if (tag === 'g') {
-          if (el.hasAttribute('style') || el.hasAttribute('class') || el.hasAttribute('clip-path') || el.hasAttribute('mask') || el.hasAttribute('filter')) return;
-          walk(el, mm, st);
-          if (!el.firstElementChild) el.remove();
-          return;
-        }
-        if (el.hasAttribute('style') || el.hasAttribute('class') || el.hasAttribute('clip-path') || el.hasAttribute('mask') || el.hasAttribute('filter') || el.hasAttribute('display') || !rigid(mm)) return;
-        const d = pathOf(el, mm);
-        if (d == null) return;
-        if (d) {
-          const fill = st.fill == null ? '#000' : st.fill;
-          const key = [fill, st.stroke || 'none', st['stroke-width'] || '1', st['stroke-linecap'] || '', st['stroke-linejoin'] || '', st['stroke-dasharray'] || '',
-            st.opacity == null ? '' : f2(st.opacity * 1000) ].join('|');
-          let b = paths.get(key);
-          if (!b) {
-            const a = { 'data-k': key, fill, d: '' };
-            if (st.stroke) a.stroke = st.stroke;
-            ['stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray'].forEach(q => { if (st[q]) a[q] = st[q]; });
-            if (st.opacity != null) a.opacity = st.opacity;
-            b = { el: svgEl('path', a), d: [] };
-            base.appendChild(b.el);
-            paths.set(key, b);
-          }
-          b.d.push(d);
-        }
-        el.remove();
-      });
-    }
-    walk(sigLayer, [1, 0, 0, 1, 0, 0], {});
-    paths.forEach(b => b.el.setAttribute('d', b.d.join('')));
   }
 
   function makePedEl() {
@@ -6611,7 +6311,7 @@
       }
       if (st === sg.shown) return;
       sg.shown = st;
-      litLamp(sg, st, st === 'b' ? LAMP_B.on : LAMP_ON[st]);
+      Object.keys(sg.lamps).forEach(k => sg.lamps[k].setAttribute('fill', k === st ? (k === 'b' ? LAMP_B.on : LAMP_ON[k]) : (k === 'b' ? LAMP_B.off : LAMP_OFF[k])));
     });
   }
 
@@ -8005,7 +7705,8 @@
         const st = crossingActive(sg.r, sg.c) ? 'f' + flash : 'off';
         if (st === sg.shown) return;
         sg.shown = st;
-        litLamp(sg, st === 'f0' ? 'left' : st === 'f1' ? 'right' : null, LAMP_ON.r);
+        sg.lamps.left.setAttribute('fill', st === 'f0' ? LAMP_ON.r : LAMP_OFF.r);
+        sg.lamps.right.setAttribute('fill', st === 'f1' ? LAMP_ON.r : LAMP_OFF.r);
         return;
       }
       const st = junctionLight(sg.r, sg.c, sg.side);
@@ -8015,7 +7716,7 @@
       }
       if (st === sg.shown) return;
       sg.shown = st;
-      litLamp(sg, st, LAMP_ON[st]);
+      ['r', 'y', 'g'].forEach(k => sg.lamps[k].setAttribute('fill', k === st ? LAMP_ON[k] : LAMP_OFF[k]));
     });
   }
 
@@ -8418,6 +8119,7 @@
     isJunction(r, c) { return junctions.has(cellKey(r, c)); },
     ARM_W, PORTAL_OFF,
     overpassJoin: (r, c) => overpassJoin(r, c),
+    tunnelMate: (r, c) => tunnelMate(r, c),            // where the tunnel at (r, c) comes out, or null: it is shut
     get grid() { return grid; }, get rows() { return ROWS; }, get cols() { return COLS; }, CELL
   };
 

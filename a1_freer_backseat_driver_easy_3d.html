@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en" data-city3d>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D Backseat Driver — Easy City</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<link rel="stylesheet" href="house-city.css">
+<!-- Backseat Driver -->
+<style>
+  .page{ max-width:760px; padding:20px 14px 40px; }
+
+  /* ── setup ── */
+  .bd-card{ background:var(--surface-2); border:.5px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); padding:16px; margin-bottom:14px; }
+  .bd-step{ display:flex; align-items:center; gap:8px; font-size:1rem; font-weight:700; margin:0 0 4px; }
+  .bd-step .num{ display:inline-flex; align-items:center; justify-content:center; width:1.6rem; height:1.6rem; border-radius:50%; background:var(--color-background-info); color:var(--color-text-info); font-size:.85rem; }
+  .bd-note{ font-size:.8667rem; color:var(--text-secondary); margin:0 0 10px; }
+  .seed-row{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+  #seedInput{ font-family:var(--font-mono); font-size:1.6rem; font-weight:700; letter-spacing:.12em; width:6.4em; text-align:center; padding:6px 10px; border-radius:12px; }
+  .role-row{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:8px; }
+  .role-btn{ display:flex; flex-direction:column; align-items:center; gap:3px; padding:14px 10px; border-radius:16px; border:2px solid var(--color-border-secondary); background:var(--surface-1); text-align:center; }
+  .role-btn .big{ font-size:2.4rem; line-height:1.1; }
+  .role-btn b{ font-size:1.05rem; }
+  .role-btn span:last-child{ font-size:.8rem; color:var(--text-secondary); font-weight:400; }
+  .role-btn[aria-pressed="true"]{ border-color:var(--text-accent); background:var(--color-background-info); box-shadow:0 0 0 2px var(--text-accent) inset; }
+  .start-row{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:4px; }
+  .primary-btn{ font-size:1.05rem; font-weight:700; padding:10px 26px; background:var(--text-accent); border-color:var(--text-accent); color:#fff; }
+  .primary-btn:hover{ background:var(--text-accent); filter:brightness(1.08); }
+  .primary-btn:disabled{ opacity:.45; cursor:default; filter:none; }
+  #setupHint{ font-size:.8667rem; color:var(--text-secondary); }
+
+  /* ── trip bar ── */
+  .trip-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:10px; font-size:.8667rem; color:var(--text-secondary); }
+  .trip-bar b{ color:var(--text-primary); }
+  .city-code{ font-family:var(--font-mono); font-weight:700; color:var(--text-primary); letter-spacing:.06em; }
+  .stop-step{ display:inline-flex; align-items:center; gap:4px; }
+  .stop-step button{ padding:2px 9px; font-size:.8rem; }
+  .stop-step button:disabled{ opacity:.35; cursor:default; }
+  .role-pill{ font-weight:700; padding:3px 11px; border-radius:20px; background:var(--color-background-info); color:var(--color-text-info); }
+  .trip-bar .spacer{ flex:1; }
+
+  /* ── passenger: the GPS frame ── */
+  /* the activity frame never grows past the viewport: fitFrame() sizes the map */
+  .drive-frame, .gps{ margin-left:auto; margin-right:auto; }
+  .map-slot .map-wrap, .windscreen .map-wrap{ margin-left:auto !important; margin-right:auto !important; }
+  .gps{ border-radius:22px; padding:10px; background:#23262d; box-shadow:0 6px 22px rgba(0,0,0,.22); margin-bottom:14px; }
+  .gps-head{ display:flex; align-items:center; gap:12px; padding:4px 6px 10px; color:#fff; }
+  .gps-emoji{ font-size:2.4rem; line-height:1; background:#fff; border-radius:14px; width:3.3rem; height:3.3rem; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+  .gps-words{ display:flex; flex-direction:column; line-height:1.25; }
+  .gps-small{ font-size:.8rem; color:#aab3c2; text-transform:uppercase; letter-spacing:.05em; font-weight:600; }
+  .gps-words b{ font-size:1.35rem; }
+  .gps .map-wrap{ margin:0; border:0; border-radius:14px; overflow:hidden; background:#8bc76b; }
+  .gps-foot{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 4px 2px; }
+  .gps-turns{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; flex:1 1 220px; }
+  .turn-chip{ display:inline-flex; flex-direction:column; align-items:center; gap:3px; line-height:1; background:#363b45; color:#fff; border-radius:10px; padding:6px 8px; }
+  .turn-icon{ display:inline-flex; align-items:center; gap:2px; font-size:1.3rem; }
+  .turn-street{ font-size:.68rem; font-weight:700; white-space:nowrap; background:#1f6f43; color:#fff; border-radius:3px; padding:2px 4px; }
+  .turn-chip.place{ background:#fff; }
+  .turn-chip.mark{ background:#2b4a66; }
+  .turn-chip.dest{ box-shadow:0 0 0 2px #4da3ff; }
+  .turn-chip small{ font-size:.85rem; }
+  .turn-sep{ color:#7d8696; font-weight:700; }
+  .gps-btns{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .arrived-btn{ font-size:1.05rem; font-weight:700; padding:10px 18px; background:#2f9e44; border-color:#2f9e44; color:#fff; }
+  .arrived-btn:hover{ background:#2b8a3e; }
+  .names-check{ display:inline-flex; align-items:center; gap:5px; font-size:.8rem; color:#c8cfdb; }
+  .gps-btns .render-sel{ font:inherit; font-size:.8rem; padding:2px 4px; border-radius:6px; border:1px solid #555c6a; background:#1e2127; color:#fff; }
+  .place-name{ font-size:10px; font-weight:700; fill:#1a1a1a; paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round; font-family:var(--font-sans); }
+  body.names-off #nameLayer{ display:none; }
+  .dest-ring{ fill:none; stroke:#ff3b30; stroke-width:3; animation:ring 1.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
+  @keyframes ring{ 0%,100%{ opacity:1; transform:scale(1); } 50%{ opacity:.35; transform:scale(1.12); } }
+  .leg-start{ font-size:20px; }
+
+  /* ── driver: windscreen + dashboard ── */
+  .windscreen{ border-radius:22px 22px 10px 10px; padding:8px; background:#2b2f37; margin-bottom:0; }
+  .windscreen .map-wrap{ margin:0; border:0; border-radius:16px 16px 6px 6px; overflow:hidden; }
+  .dash{ display:grid; grid-template-columns:auto auto; grid-template-areas:"steer pedals" "extra extra" "ask ask"; justify-content:space-around; gap:8px 12px; align-items:center; background:#2b2f37; color:#fff; border-radius:10px 10px 22px 22px; padding:8px 12px 10px; margin-bottom:14px;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .steer{ grid-area:steer; display:flex; align-items:center; gap:8px; }
+  .sig-btn{ width:52px; height:52px; border-radius:50%; font-size:1.45rem; padding:0; background:#3a3f4a; border:2px solid #555c6a; color:#fff; touch-action:manipulation; }
+  .sig-btn:hover{ background:#444a57; }
+  .sig-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; animation:blink .8s steps(1) infinite; }
+  @keyframes blink{ 50%{ background:#8a5a00; } }
+  .wheel-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; }
+  #wheel{ width:68px; height:68px; transition:transform .25s ease; }
+  #wheel.live{ transition:none; }     /* free driving: the wheel follows the steering frame by frame */
+  .steer-extra{ grid-area:extra; justify-self:center; display:flex; gap:6px; flex-wrap:wrap; justify-content:center; align-items:center; }
+  .uturn-btn{ font-size:.8rem; font-weight:700; padding:4px 10px; background:#3a3f4a; border-color:#555c6a; color:#fff; }
+  .uturn-btn[aria-pressed="true"]{ background:#f59f00; border-color:#ffd43b; }
+  .speed{ display:flex; gap:3px; align-items:flex-end; height:16px; }
+  .speed i{ display:block; width:8px; border-radius:2px; background:#48505e; }
+  .speed i:nth-child(1){ height:5px; } .speed i:nth-child(2){ height:7px; } .speed i:nth-child(3){ height:9px; }
+  .speed i:nth-child(4){ height:11px; } .speed i:nth-child(5){ height:13px; } .speed i:nth-child(6){ height:16px; }
+  .speed i.on{ background:#51cf66; }
+  .speed i.on:nth-child(n+5){ background:#fcc419; }
+  .pedals{ grid-area:pedals; display:flex; gap:8px; align-items:flex-end; }
+  .pedal{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border-radius:16px; font-weight:700; color:#fff; padding:0; touch-action:none; }
+  .pedal .pe{ font-size:1.5rem; line-height:1; }
+  .pedal span:last-child{ font-size:.8rem; }
+  #brakeBtn{ width:64px; height:64px; background:#c92a2a; border:2px solid #ff8787; }
+  #brakeBtn span:last-child{ font-size:.72rem; line-height:1.1; text-align:center; }
+  #brakeBtn .pe-rev{ display:none; }
+  #brakeBtn.rev{ background:#495057; border-color:#f8f9fa; }
+  #brakeBtn.rev .pe-brake{ display:none; } #brakeBtn.rev .pe-rev{ display:inline; }
+  .speed.back i.on{ background:#f8f9fa; }
+  .uturn-btn[aria-expanded="true"]{ background:#7048e8; border-color:#b197fc; }
+  .park-btn{ background:#1c5d99 !important; border-color:#4dabf7 !important; }
+  .park-row{ flex-basis:100%; display:flex; gap:6px; justify-content:center; }
+  .park-row:not(:has(button:not([hidden]))){ display:none; }
+  .park-next{ background:#1c5d99 !important; border-color:#4dabf7 !important; padding:4px 9px; }
+  .park-btn.parked{ background:#2b8a3e !important; border-color:#8ce99a !important; }
+  .park-btn:disabled{ opacity:.6; }
+  .mode-pill{ font-size:.75rem; font-weight:700; color:#c8cfdb; padding:2px 10px; border-radius:999px; border:1px solid #555c6a; }
+
+  /* ── ⚙️ the options drawer ── */
+  .car-drawer{ background:#23262d; color:#e9ecef; border-radius:16px; padding:12px 14px 10px; margin:-6px 0 14px; box-shadow:0 6px 18px rgba(0,0,0,.2); }
+  .car-drawer[hidden]{ display:none; }
+  .drawer-head{ display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .drawer-head .spacer{ flex:1; }
+  .drawer-head button{ background:#3a3f4a; border-color:#555c6a; color:#fff; padding:4px 12px; }
+  .opt-grid{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+  .opt-box{ background:#2f343d; border-radius:12px; padding:9px 11px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .opt-box.wide{ grid-column:1 / -1; }
+  .opt-box.free-only.off{ opacity:.5; }
+  .opt-label{ font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#aab3c2; }
+  .opt-small{ text-transform:none; letter-spacing:0; font-weight:500; }
+  .opt-note{ font-size:.78rem; color:#aab3c2; margin:6px 0 0; }
+  .car-drawer select{ font-family:inherit; font-size:.9rem; padding:5px 8px; border-radius:8px; border:1px solid #555c6a; background:#1e2127; color:#fff; min-width:0; flex:1; }
+  .car-drawer .row{ display:flex; align-items:center; gap:8px; }
+  .veh-stats{ display:grid; grid-template-columns:auto 1fr; gap:1px 8px; font-size:.75rem; color:#c8cfdb; align-items:center; }
+  .veh-stats .dots{ letter-spacing:1px; color:#b197fc; font-size:.7rem; white-space:nowrap; }
+  .veh-stats .dots i{ font-style:normal; color:#4a505c; }
+  .swatch{ width:22px; height:22px; border-radius:50%; border:2px solid #fff; flex:0 0 auto; }
+  .slider-row{ display:flex; align-items:center; gap:8px; font-size:.85rem; }
+  .slider-row input{ flex:1; min-width:0; accent-color:#7048e8; }
+  .slider-row b{ min-width:1.4em; text-align:right; }
+  .curve-icon svg{ width:44px; height:28px; display:block; }
+  .curve-icon .ax{ fill:none; stroke:#555c6a; stroke-width:1; }
+  .curve-icon .cv{ fill:none; stroke:#b197fc; stroke-width:2; stroke-linecap:round; }
+  .seg{ display:flex; gap:0; border:1px solid #555c6a; border-radius:999px; overflow:hidden; width:max-content; max-width:100%; }
+  .seg button{ border:0; border-radius:0; background:transparent; color:#e9ecef; padding:6px 14px; font-weight:700; }
+  .seg button[aria-checked="true"]{ background:#7048e8; }
+  .seg button[data-mode="assist"][aria-checked="true"]{ background:#1971c2; }
+  @media (max-width:520px){ .opt-grid{ grid-template-columns:1fr; } }
+  .dash.free #sigU{ display:none; }
+  .dash.free .sig-btn[aria-pressed="true"]{ animation:none; background:#7048e8; border-color:#b197fc; }
+  #gasBtn{ width:60px; height:88px; background:#2b8a3e; border:2px solid #8ce99a; }
+  .pedal.down{ transform:scale(.94); filter:brightness(1.25); }
+  .dash.ask .sig-btn:not([aria-pressed="true"]){ animation:askme 1s ease-in-out infinite; }
+  @keyframes askme{ 50%{ box-shadow:0 0 0 6px rgba(255,212,59,.55); } }
+  .ask-note{ display:none; grid-area:ask; text-align:center; font-weight:700; color:#ffd43b; font-size:.95rem; margin-top:-4px; }
+  .dash.ask .ask-note{ display:block; }
+  /* 👣 my way: back-up camera guide lines */
+  .way-guides .guide{ fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .way-guides{ filter:drop-shadow(0 0 0.8px rgba(0,0,0,.75)); }
+  .way-ask circle{ fill:#ffd43b; stroke:#5c4400; stroke-width:1; }
+  .way-ask text{ font-size:9px; font-weight:800; fill:#3b2c00; font-family:var(--font-sans); }
+  .blinker{ fill:#7a5a14; }
+  .blinker.on{ fill:#ffb300; }
+  #driverStop{ font-size:.9333rem; margin:0 0 10px; }
+  .keys-note{ font-size:.75rem; color:var(--text-muted); margin:-6px 0 12px; }
+  @media (pointer:coarse){ .keys-note{ display:none; } }
+  @media (max-width:420px){
+    .dash{ gap:6px 8px; padding:8px 8px 10px; }
+    .steer{ gap:5px; }
+    .sig-btn{ width:44px; height:44px; font-size:1.2rem; }
+    #wheel{ width:56px; height:56px; }
+    #brakeBtn{ width:54px; height:54px; } #gasBtn{ width:52px; height:76px; }
+    .pedal .pe{ font-size:1.3rem; }
+    .pedals{ gap:6px; }
+    .uturn-btn{ padding:4px 8px; }
+    .pill-word{ display:none; }
+  }
+
+  /* wide, short screens: steering wheel | windscreen | pedals, side by side */
+  .drive-frame.side{ display:grid; grid-template-areas:"steer screen pedals" "extra screen pedals"; grid-template-rows:1fr auto; align-items:center; gap:8px 12px; width:max-content; max-width:100%; background:#2b2f37; color:#fff; border-radius:22px; padding:8px 12px; margin-bottom:14px; position:relative; }
+  .drive-frame.side .dash{ display:contents; }
+  .drive-frame.side .steer{ align-self:end; }
+  .drive-frame.side .steer-extra{ align-self:start; max-width:200px; }
+  .drive-frame.side .windscreen{ grid-area:screen; padding:0; border-radius:16px; }
+  .drive-frame.side .windscreen .map-wrap{ border-radius:16px; }
+  .drive-frame.side .ask-note{ position:absolute; left:0; right:0; bottom:14px; margin:0; pointer-events:none; text-shadow:0 1px 3px #000; }
+
+  .gps.side{ display:grid; grid-template-columns:auto minmax(200px, 1fr); grid-template-rows:auto 1fr; column-gap:12px; width:max-content; max-width:100%; }
+  .gps.side #gpsMapSlot{ grid-column:1; grid-row:1 / span 2; align-self:center; }
+  .gps.side .gps-head{ grid-column:2; grid-row:1; }
+  .gps.side .gps-foot{ grid-column:2; grid-row:2; align-content:flex-start; flex-direction:column; align-items:stretch; max-width:260px; }
+  .gps.side .gps-turns{ flex:0 0 auto; }
+
+  body:not([data-role="driver"]) .for-driver, body:not([data-role="passenger"]) .for-passenger{ display:none !important; }
+
+  /* ── finish, toast, help ── */
+  .finish{ text-align:center; background:var(--good-bg); border:1px solid var(--color-border-success); color:var(--good); border-radius:var(--border-radius-lg); padding:14px; margin-bottom:14px; }
+  .finish b{ font-size:1.15rem; display:block; margin-bottom:8px; }
+  .finish .row{ display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  #toast{ position:fixed; left:50%; top:18px; transform:translate(-50%, -140%); z-index:1200; background:var(--surface-2); color:var(--text-primary);
+    border:1px solid var(--border); border-radius:999px; box-shadow:0 8px 22px rgba(0,0,0,.2); padding:9px 18px; font-weight:700; font-size:1rem;
+    transition:transform .3s ease, opacity .3s ease; opacity:0; pointer-events:none; max-width:calc(100vw - 24px); text-align:center; }
+  #toast.show{ transform:translate(-50%, 0); opacity:1; }
+  .phrases{ margin-top:0; }
+  .phrases summary{ font-weight:600; }
+  .phrase-cols{ display:grid; grid-template-columns:1fr 1fr; gap:4px 18px; padding:10px 14px 12px; }
+  .phrase-cols h3{ grid-column:auto; font-size:.8rem; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); margin:.4rem 0 .1rem; }
+  .phrase-cols ul{ margin:0; padding-left:1.1rem; font-size:.9rem; line-height:1.6; }
+  @media (max-width:520px){ .phrase-cols{ grid-template-columns:1fr; } }
+  .how{ font-size:.9rem; margin:0; padding-left:1.2rem; line-height:1.6; }
+
+  /* ═══════════ the 3D map (house-city-three.js): its canvas lies over the flat map, which keeps the frame's size ═══════════ */
+  body.city-3d .map-wrap{ overflow:hidden; background:#cfe6f5; }
+  html[data-theme="dark"] body.city-3d .map-wrap{ background:#1d2733; }
+  body:not(.city-3d) .map-tools .only-3d{ display:none !important; }
+  #view3dBtn{ font-size:12px; font-weight:700; }
+  #city3dMsg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:0 60px; text-align:center; color:#24323d; font-size:.95rem; pointer-events:none; }
+  #city3dMsg[hidden]{ display:none; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+
+  <span class="cefr-tag cefr-a1">A1 · Giving Directions</span>
+  <h1>🚗 3D Backseat Driver — Easy City</h1>
+  <p class="subtitle">Work in pairs. One student drives. The other student has the map and gives directions.</p>
+
+  <!-- ═════ SETUP ═════ -->
+  <section id="setup">
+    <div class="bd-card">
+      <p class="bd-step"><span class="num">1</span> City number</p>
+      <p class="bd-note">You and your partner need the <b>same</b> number. One of you presses 🎲 and says the number. The other writes it.</p>
+      <div class="seed-row">
+        <input type="text" id="seedInput" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-label="City number">
+        <button type="button" id="newSeedBtn">🎲 New city</button>
+      </div>
+    </div>
+
+    <div class="bd-card">
+      <p class="bd-step"><span class="num">2</span> Who are you?</p>
+      <div class="role-row">
+        <button type="button" class="role-btn" data-role="driver" aria-pressed="false"><span class="big">🚗</span><b>Driver</b><span>You drive the car. Listen to your partner.</span></button>
+        <button type="button" class="role-btn" data-role="passenger" aria-pressed="false"><span class="big">🧭</span><b>Passenger</b><span>You have the map. Tell the driver where to go.</span></button>
+      </div>
+      <div class="start-row">
+        <button type="button" class="primary-btn" id="startBtn" disabled>Start ▶</button>
+        <span id="setupHint" role="status"></span>
+      </div>
+    </div>
+
+    <div class="bd-card">
+      <p class="bd-step">How to play</p>
+      <ol class="how">
+        <li>The car starts at home 🏡. There are 6 stops.</li>
+        <li><b>Passenger:</b> look at the map (drag it to turn it, or press ↺ ↻). Tell the driver the way: <i>“Go straight. Turn left at the bank. Turn right onto Oak Street.”</i></li>
+        <li><b>Driver:</b> listen and drive. Ask questions: <i>“Left or right?”</i></li>
+        <li><b>Driver:</b> park at the place. Press the place’s <b>🅿️</b> button (between the wheel and the pedals) and the car parks itself (or, in free driving, park it yourself). The passenger presses <b>✅ We’re here!</b> Then press <b>↩️ Back out</b>.</li>
+        <li><b>Driver:</b> want more? Open <b>⚙️ Options</b> and choose <b>🎮 Free driving</b>: you steer the car yourself. You can choose your car and its colour there too.</li>
+        <li><b>Driver:</b> reversing with <b>⬅️</b> or <b>➡️</b> on backs the car into the road on that side (good for turning round). The sensor bars light up (🟩🟨🟥) when something is close: above the wheel in front, below it behind, on the left or the right.</li>
+        <li>Then go to the next stop. The last stop is home!</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ═════ GAME ═════ -->
+  <section id="game" hidden>
+    <div class="trip-bar">
+      <span>🏙️ City <span class="city-code" id="cityCode"></span></span>
+      <span class="stop-step">Stop
+        <button type="button" id="legPrev" aria-label="Back one stop" title="Back one stop">◀</button>
+        <b><span id="stopNow">1</span> / <span id="stopTotal">6</span></b>
+        <button type="button" id="legNext" aria-label="Next stop" title="Next stop">▶</button>
+      </span>
+      <span class="role-pill" id="rolePill"></span>
+      <span class="spacer"></span>
+      <button type="button" id="changeBtn">⚙️ Change</button>
+    </div>
+
+    <div class="finish" id="finish" hidden>
+      <b>🎉 Well done! You finished the trip.</b>
+      <div class="row">
+        <button type="button" id="againBtn">🔁 Same city again</button>
+        <button type="button" id="newTripBtn">🎲 New city</button>
+      </div>
+    </div>
+
+    <p id="driverStop" class="for-driver"></p>
+    <p class="keys-note for-driver" id="keysNote">Keyboard: ↑ gas · ↓ / S brake, hold to reverse · ← → turn · U U-turn · P park / back out · N another place · F free driving · M my way · O options</p>
+
+    <div class="gps for-passenger" data-dict="off">
+      <div class="gps-head" id="gpsDest"></div>
+      <div class="map-slot" id="gpsMapSlot"></div>
+      <div class="gps-foot">
+        <div class="gps-turns" id="gpsTurns" aria-label="The way"></div>
+        <div class="gps-btns">
+          <label class="names-check"><input type="checkbox" id="namesToggle" checked> 🏷️ Names</label>
+          <button type="button" class="arrived-btn" id="arrivedBtn">✅ We’re here!</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="drive-frame for-driver" id="driveFrame">
+    <div class="windscreen" id="driverMapSlot" data-dict="off"></div>
+
+    <div class="map-wrap" id="mapWrap" data-dict="off">
+      <svg id="mapSvg" viewBox="0 0 480 480" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div id="city3dMsg">Loading 3D…</div>
+      <div class="map-tools" role="toolbar" aria-label="Map view">
+        <button type="button" id="zoomInBtn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+        <div class="zoom-pct" id="zoomPct" aria-live="polite">100%</div>
+        <button type="button" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <button type="button" id="zoomFitBtn" aria-label="Show the whole map" title="Show the whole map (0)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 9h16M4 15h16" stroke-width="1.2"/></svg>
+        </button>
+        <button type="button" class="only-3d" id="turnLBtn" aria-label="Turn the map left" title="Turn the map left">↺</button>
+        <button type="button" class="only-3d" id="turnRBtn" aria-label="Turn the map right" title="Turn the map right">↻</button>
+        <button type="button" class="only-3d" id="tiltBtn" aria-label="Tilt the map: low, high, from above" title="Tilt: low, high, from above">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6h8l5 6zM12 8V3M9.5 5.5L12 3l2.5 2.5"/></svg>
+        </button>
+        <button type="button" id="view3dBtn" aria-label="Show the flat map" title="Flat map or 3D">2D</button>
+      </div>
+    </div>
+
+    <div class="dash" id="dash" data-dict="off">
+      <div class="steer">
+        <button type="button" class="sig-btn" id="sigL" aria-pressed="false" aria-label="Turn left at the next corner" title="Turn left (←)">⬅️</button>
+        <div class="wheel-wrap">
+          <svg id="wheel" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="42" fill="none" stroke="#e9ecef" stroke-width="9"/>
+            <circle cx="50" cy="50" r="11" fill="#e9ecef"/>
+            <path d="M50 50 L12 44 M50 50 L88 44 M50 50 L50 91" stroke="#e9ecef" stroke-width="8" stroke-linecap="round"/>
+            <circle cx="50" cy="9" r="4" fill="#f59f00"/>
+          </svg>
+          <div class="speed" id="speedBars" aria-hidden="true"></div>
+        </div>
+        <button type="button" class="sig-btn" id="sigR" aria-pressed="false" aria-label="Turn right at the next corner" title="Turn right (→)">➡️</button>
+      </div>
+      <div class="steer-extra">
+          <span class="park-row">
+            <button type="button" class="uturn-btn park-btn" id="parkBtn" title="Park at the nearest place, or back out of the space (P)" hidden>🅿️ Park</button>
+            <button type="button" class="uturn-btn park-next" id="parkNextBtn" title="Another place to park at (N)" aria-label="Another place to park at" hidden>⇄</button>
+          </span>
+          <button type="button" class="uturn-btn" id="sigU" aria-pressed="false" title="U-turn (U)">↩️ U-turn</button>
+          <button type="button" class="uturn-btn" id="wayBtn" aria-pressed="true" title="Show where the car is going: guide lines over the next squares, as a back-up camera shows them (M)">👣 My way</button>
+          <button type="button" class="uturn-btn" id="optsBtn" aria-expanded="false" aria-controls="carDrawer" title="Driving mode, car and controls (O)">⚙️ Options</button>
+        <span class="mode-pill" id="modePill">🛟 Driver assist</span>
+      </div>
+      <div class="pedals">
+        <button type="button" class="pedal" id="brakeBtn" aria-label="Brake. Keep holding when stopped to reverse" title="Brake — keep holding when stopped to back up (↓ or S)"><span class="pe"><span class="pe-brake">🛑</span><span class="pe-rev">⏪</span></span><span>Brake /<br>Reverse</span></button>
+        <button type="button" class="pedal" id="gasBtn" aria-label="Gas"><span class="pe">⛽</span><span>Gas</span></button>
+      </div>
+      <div class="ask-note">⬅️ Left or right? ➡️</div>
+    </div>
+    </div>
+
+    <div class="car-drawer for-driver" id="carDrawer" hidden data-dict="off" role="region" aria-label="Options">
+      <div class="drawer-head">
+        <b>⚙️ Options</b>
+        <span class="spacer"></span>
+        <button type="button" id="optReset">Reset</button>
+        <button type="button" id="optClose" aria-label="Close options">✕</button>
+      </div>
+      <div class="opt-grid">
+        <div class="opt-box wide">
+          <div class="opt-label">Driving</div>
+          <div class="seg" id="modeSeg" role="radiogroup" aria-label="Driving mode">
+            <button type="button" role="radio" data-mode="assist" aria-checked="true">🛟 Driver assist</button>
+            <button type="button" role="radio" data-mode="free" aria-checked="false">🎮 Free driving</button>
+          </div>
+          <div class="opt-note" id="modeNote"></div>
+        </div>
+        <div class="opt-box">
+          <label class="opt-label" for="optVehicle">Car</label>
+          <select id="optVehicle"></select>
+          <div class="veh-stats" id="vehStats"></div>
+        </div>
+        <div class="opt-box">
+          <label class="opt-label" for="optColor">Colour</label>
+          <div class="row"><span class="swatch" id="colorSwatch"></span><select id="optColor"></select></div>
+        </div>
+        <div class="opt-box free-only">
+          <div class="opt-label">Steering <span class="opt-small">(free driving)</span></div>
+          <label class="slider-row"><span>Sensitivity</span><input type="range" id="optSteerSens" min="1" max="10" step="1"><b id="steerSensVal">5</b></label>
+          <div class="row"><select id="optSteerCurve" aria-label="Steering response curve"></select><span class="curve-icon" id="steerCurveIcon"></span></div>
+        </div>
+        <div class="opt-box">
+          <div class="opt-label">Gas</div>
+          <label class="slider-row"><span>Sensitivity</span><input type="range" id="optGasSens" min="1" max="10" step="1"><b id="gasSensVal">5</b></label>
+          <div class="row"><select id="optGasCurve" aria-label="Gas response curve"></select><span class="curve-icon" id="gasCurveIcon"></span></div>
+        </div>
+      </div>
+      <p class="opt-note">Sensitivity: how fast the steering or the gas builds up while you hold it. Curve: how it builds up — slowly at first, quickly at first, or evenly.</p>
+    </div>
+
+    <details class="phrases">
+      <summary>💬 Useful language</summary>
+      <div class="phrase-cols">
+        <div>
+          <h3>🧭 Passenger</h3>
+          <ul>
+            <li>Go straight.</li>
+            <li>Turn left. / Turn right.</li>
+            <li>Turn left at the bank.</li>
+            <li>Turn right onto Oak Street.</li>
+            <li>Go along First Avenue.</li>
+            <li>Take the first / second right.</li>
+            <li>Go past the school.</li>
+            <li>At the end of the road, turn left.</li>
+            <li>Make a U-turn.</li>
+            <li>Back up! / Reverse a little.</li>
+            <li>Slow down! / Stop here!</li>
+            <li>Park here. / Park on the left / right.</li>
+            <li>Park in the parking lot next to the hospital.</li>
+            <li>Back out. / Back up.</li>
+            <li>It’s on your left / right.</li>
+            <li>It’s on Main Street.</li>
+            <li>It’s on the corner of Oak Street and Second Avenue.</li>
+            <li>It’s next to the park.</li>
+            <li>It’s opposite the café.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>🚗 Driver</h3>
+          <ul>
+            <li>Where now?</li>
+            <li>Left or right?</li>
+            <li>Here? / Is it here?</li>
+            <li>Straight on?</li>
+            <li>Which street?</li>
+            <li>Sorry, can you say that again?</li>
+            <li>I see a bank. What now?</li>
+          </ul>
+          <h3>🪧 Street names</h3>
+          <ul>
+            <li>St. = Street · Rd. = Road · Ln. = Lane</li>
+            <li>Dr. = Drive · Blvd. = Boulevard · Ave. = Avenue</li>
+            <li>1st Ave. = First Avenue · 2nd = second · 3rd = third · 4th = fourth</li>
+          </ul>
+          <h3>🏙️ Places</h3>
+          <ul>
+            <li>🏫 school · 🍞 bakery · 🌳 park · 🏦 bank</li>
+            <li>☕ café · 💊 pharmacy · 🏥 hospital</li>
+            <li>🧸 toy store · 👟 shoe store · 🐶 pet shop</li>
+            <li>🍦 ice cream shop · ⛪ church · 🏠 house</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <footer>Free Practice — Giving Directions (A1) · Backseat Driver, easy city</footer>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+
+<script src="house.js"></script>
+<script>
+  // the city map only: no editing tools, no traffic, street names on, and the page keeps its own title
+  window.HouseCityConfig = { editor: false, retitle: false, render: 'fast', traffic: false, streetNames: true, labelsUnderTraffic: true };
+</script>
+<script src="house-city.js"></script>
+<script src="house-vehicles-three.js"></script>
+<script src="house-people-three.js"></script>
+<script src="house-city-three.js"></script>
+<script src="house-citygen.js"></script>
+<script>
+  // the game itself is in house-drive.js: which city it is played in
+  window.HouseDriveConfig = { mode: 'game', level: 'easy' };
+</script>
+<script src="house-drive.js"></script>
+<style>
+  /* ⛶ full screen while driving: the map fills the screen, the controls float over it,
+     and see through while the car is under them */
+  body.drive-full .map-wrap{ padding-bottom:0 !important; width:auto !important; max-width:none !important; }
+  .drive-fade{ transition:opacity .25s ease; }
+  .drive-see-through{ opacity:.28 !important; }
+  .drive-see-through:hover, .drive-see-through:focus-within{ opacity:.85 !important; }
+  .map-tools .drive-fs .fs-exit{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-enter{ display:none; }
+  body.drive-full .map-tools .drive-fs .fs-exit{ display:block; }
+  .map-tools .drive-fs[hidden]{ display:none; }
+  body.drive-full .page > #game{ display:block !important; }
+  body.drive-full #game > :not(#driveFrame):not(#carDrawer){ display:none !important; }
+  body.drive-full #driveFrame{ display:block !important; background:none !important; padding:0 !important; }
+  body.drive-full .windscreen{ padding:0 !important; background:none !important; }
+  body.drive-full #dash{ position:fixed; left:50%; bottom:calc(8px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); z-index:950; margin:0;
+    display:grid !important; border-radius:22px; width:max-content; max-width:calc(100vw - 16px); box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  body.drive-full #carDrawer{ position:fixed; left:50%; top:calc(10px + env(safe-area-inset-top, 0px)); transform:translateX(-50%); z-index:960;
+    width:min(620px, calc(100vw - 16px)); max-height:70vh; overflow:auto; margin:0; }
+  body.drive-full #theme-toggle-wrap{ display:none; }
+</style>
+<script>
+/* ═══════ ⛶ full screen for the driving activities ═══════
+   DriveFull({ button, allowed(), panels() }):
+     button   — add a ⛶ button to the map's tools (false: the page has its own full screen)
+     allowed  — when the button shows (and full screen stays on)
+     panels   — the controls over the map: each turns see-through while the car is under it */
+window.DriveFull = function (cfg) {
+  const body = document.body, svgEl = document.getElementById('mapSvg');
+  const tools = svgEl && (svgEl.closest('.map-wrap') || svgEl.parentNode).querySelector('.map-tools');
+  let viaApi = false, btn = null;
+  const on = () => body.classList.contains('drive-full') || (!cfg.button && body.classList.contains('map-full'));
+  function set(want) {
+    if (want === body.classList.contains('drive-full')) return;
+    body.classList.toggle('drive-full', want);
+    body.classList.toggle('map-full', want);                       // (the engine's own full-screen map layout)
+    if (want) {
+      const el = document.documentElement;
+      if (el.requestFullscreen && !document.fullscreenElement) { viaApi = true; el.requestFullscreen().catch(() => { viaApi = false; }); }
+    } else if (viaApi && document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(() => {}); viaApi = false; }
+    if (btn) { btn.setAttribute('aria-label', want ? 'Leave full screen' : 'Full screen'); btn.title = want ? 'Leave full screen (Esc)' : 'Full screen'; }
+    window.dispatchEvent(new Event('resize'));
+    requestAnimationFrame(() => { if (typeof applyMapView === 'function') applyMapView(); });
+    if (cfg.onChange) cfg.onChange(want);
+  }
+  if (cfg.button !== false && tools) {
+    btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'drive-fs'; btn.setAttribute('aria-label', 'Full screen'); btn.title = 'Full screen';
+    btn.innerHTML = '<svg class="fs-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>' +
+      '<svg class="fs-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>';
+    btn.addEventListener('click', () => set(!body.classList.contains('drive-full')));
+    tools.appendChild(btn);
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && viaApi) { viaApi = false; set(false); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && body.classList.contains('drive-full')) set(false); });
+  }
+  // the car's body on the screen (not its guide lines)
+  function carRect() {
+    const layer = document.getElementById('playerCar');
+    if (!layer) return null;
+    const v3 = window.HouseCityThree && HouseCityThree.view;
+    if (v3 && v3.on) return v3.carRect();                          // (the car on the 3D map)
+    let r = null;
+    [...layer.children].forEach(c => {
+      if (c.classList.contains('way-guides') || c.classList.contains('way-ask')) return;
+      const b = c.getBoundingClientRect();
+      if (!b.width && !b.height) return;
+      r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    });
+    return r;
+  }
+  let tick = 0;
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (btn) {
+      const ok = !cfg.allowed || cfg.allowed();
+      btn.hidden = !ok;
+      if (!ok && body.classList.contains('drive-full')) set(false);
+    }
+    const panels = (cfg.panels ? cfg.panels() : []).filter(Boolean);
+    if (!on()) { panels.forEach(p => p.classList.remove('drive-see-through')); document.documentElement.style.removeProperty('--drive-lift'); return; }
+    if ((tick++ & 1)) return;                                      // every other frame is plenty
+    const c = carRect(), pad = 10;
+    // how much of the screen the controls cover, at the bottom and at the top: the car is drawn
+    // in the middle of what is left (house-drive.js reads --drive-lift)
+    let bottom = 0, top = 0;
+    panels.forEach(p => {
+      const b = p.getBoundingClientRect();
+      if (!b.height || getComputedStyle(p).position !== 'fixed') return;
+      if (b.top + b.height / 2 > innerHeight / 2) bottom = Math.max(bottom, innerHeight - b.top); else top = Math.max(top, b.bottom);
+    });
+    document.documentElement.style.setProperty('--drive-lift', Math.round(bottom - top) + 'px');
+    panels.forEach(p => {
+      p.classList.add('drive-fade');
+      const b = p.getBoundingClientRect();
+      const under = !!c && b.width > 0 && c.right > b.left - pad && c.left < b.right + pad && c.bottom > b.top - pad && c.top < b.bottom + pad;
+      p.classList.toggle('drive-see-through', under);
+    });
+  })();
+  return { set, get on() { return body.classList.contains('drive-full'); } };
+};
+</script>
+<script>
+  // ⛶ full screen: the driver's map fills the screen, the dashboard floats over it (the passenger's GPS stays as it is)
+  DriveFull({ allowed: () => document.body.dataset.role === 'driver' && !document.getElementById('game').hidden,
+    panels: () => [document.getElementById('dash'), document.getElementById('carDrawer')] });
+</script>
+<script>
+(function () {
+  // 🧊 the 3D map, and its buttons
+  const $ = id => document.getElementById(id), msg = $('city3dMsg'), btn = $('view3dBtn');
+  const flatOnly = why => { msg.hidden = true; btn.hidden = true; document.body.classList.remove('city-3d'); if (window.applyMapView) applyMapView(); console.warn(why); };
+  if (!window.HouseCityThree) { flatOnly('house-city-three.js is missing'); return; }
+  document.body.classList.add('city-3d');
+  HouseCityThree.start().then(view => {
+    msg.hidden = true;
+    $('turnLBtn').addEventListener('click', () => view.turn(Math.PI / 4));
+    $('turnRBtn').addEventListener('click', () => view.turn(-Math.PI / 4));
+    $('tiltBtn').addEventListener('click', () => view.tilt());
+    btn.addEventListener('click', () => {
+      view.set3D(!view.on);
+      btn.textContent = view.on ? '2D' : '3D';
+      btn.setAttribute('aria-label', view.on ? 'Show the flat map' : 'Show the 3D map');
+      if (!view.on && window.applyMapView) applyMapView();
+    });
+  }).catch(e => {                                    // no internet for three.js, or no WebGL: the flat map still works
+    flatOnly(e);
+    const p = document.querySelector('.subtitle'); if (p) p.insertAdjacentHTML('beforeend', ' <em>(The 3D map could not load, so this is the flat map. Everything else works the same.)</em>');
+  });
+})();
+</script>
+</body>
+</html>

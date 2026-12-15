@@ -7,14 +7,15 @@
                  person's left, y up, z toward the face), colours (linear rgb), front-projection
                  uv for the face markings (decal 1 = takes them), triangle indices. Normals are
                  left to the caller, per piece, so pieces keep their own hard edges.
-       features  the SVG of the face markings: eyes, brows, nose lines, mouth, facial hair,
-                 blush, glasses, earrings — the 2D drawing's own, laid on the face surface.
+       features  the SVG of the face markings: eyes, brows, mouth, facial hair, blush, glasses,
+                 earrings — the 2D drawing's own, laid on the face surface. (Not the nose lines:
+                 the nose is modelled, and shaded underneath.)
 
    The geometry is modelled, not projected: a skull sculpted to the 2D outlines (its width
    down the head is the front outline of the face shape, its depth the side outline), eye
-   sockets, a nose built from the 2D side profile of the nose type, ears, and every hairstyle
-   and hat built from 3D shapes (shells over the skull, curtains of hair, tubes, spheres,
-   bumpy volumes) placed where the 2D drawings put them.
+   sockets, a nose built from the 2D side profile and front width of the nose type, ears of
+   the 2D ear type's outline, and every hairstyle and hat built from 3D shapes (shells over
+   the skull, curtains of hair, tubes, spheres, bumpy volumes) placed where the 2D drawings put them.
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
@@ -36,11 +37,25 @@
     lowbridge: 'Q-29.5,0 -32.5,7Q-34,11 -30,11.5L-28.5,12', button: 'L-30,2Q-33.5,6 -33,9Q-32,11.5 -29.5,11.5L-28.5,12',
     turnedup: 'Q-31,2 -34.5,6.5Q-35,9.5 -31,11L-28.5,12', bulbous: 'L-34,6Q-36.8,7 -36,10.4Q-34.6,12.4 -31,11.6L-28.5,12',
     crooked: 'L-35.5,8Q-36,11 -31,11.5L-28.5,12' };
+  /* the 2D front lines of the noses (house-character.js NOSE_GEO): left off the face markings, as the 3D nose
+     is modelled. Their widths give the 3D nose's: NOSE_TIP the half-width at the tip and wings, NOSE_BRIDGE at the top. */
+  const NOSE_FRONT = ['M-1,2L-3.5,9.5Q0,11.5 3,9.5', 'M-0.5,0Q-2.5,5 -3.5,10Q0,12.2 3,10', 'M-0.5,-1Q-2.5,5 -2.5,10.8Q0,12.8 2.5,10.8',
+    'M-1,2L-2.5,8M-5.5,9.2Q-4,12 0,11Q4,12 5.5,9.2', 'M-5.2,8.8Q-3,11.6 0,10.6Q3,11.6 5.2,8.8', 'M-2.8,8.4Q0,11.4 2.8,8.4',
+    'M-1,3L-3,8.4Q0,10.4 3,8.4', 'M-1,2L-2.6,6.5M-4.4,8.4Q-5,12.4 0,12.4Q5,12.4 4.4,8.4', 'M0.5,1Q-2.5,5 -1,8.4L-3,9.8Q0,11.8 3,9.6'];
+  const NOSE_TIP = { greek: 3.6, roman: 3.6, hawk: 2.9, nubian: 5.6, lowbridge: 5.4, button: 3, turnedup: 3.2, bulbous: 5, crooked: 3.3 };
+  const NOSE_BRIDGE = { nubian: 1.9, lowbridge: 2.4, bulbous: 1.7, button: 1.5 };
+  const NOSE_WIDE_FROM = { lowbridge: 4, button: 4, nubian: 5, bulbous: 4 };   // (2D y) where the nose starts to widen to its tip
+  /* the 2D ear outlines (house-character.js earSVG), centred: x across, y down */
+  const EAR_OUTLINE = {
+    oval: () => ring(t => [5 * Math.cos(t), 7.5 * Math.sin(t)]),
+    round: () => ring(t => [5.5 * Math.cos(t), 6.3 * Math.sin(t)]),
+    rectangular: () => ring(t => { const c = Math.cos(t), s = Math.sin(t), p = 2 / 5; return [4.6 * Math.sign(c) * Math.pow(Math.abs(c), p), 7.5 * Math.sign(s) * Math.pow(Math.abs(s), p)]; }),
+    triangular: () => samplePath('M-5,-6.5Q0,-10 5,-6.5Q4.2,1.5 0,7Q-4.2,1.5 -5,-6.5', 10) };
+  function ring(f) { const o = []; for (let i = 0; i < 48; i++) o.push(f(i / 48 * Math.PI * 2)); return o; }
   const HW_COL = { cap: '#0066CC', beanie: '#CC0000', sunhat: '#FFFFCC', hardhat: '#FFCC00', fedora: '#666666', bikehelmet: '#CC0000', headband: '#FF66CC', bow: '#CC0000', headphones: '#333333', headset: '#333333', skimask: '#333333' };
   const FULL_HATS = ['cap', 'beanie', 'sunhat', 'hardhat', 'fedora', 'bikehelmet', 'skimask'];
   const HAT_LOW = { cap: 7, beanie: 3, sunhat: 11, fedora: 11, hardhat: 9, bikehelmet: 6 };   // how high hair shows under a hat
   const HAIR_T = { short: 3, sidepart: 3.5, curly: 7, bob: 4, long: 4, crew: 1.6, pompadour: 3, ringlets: 5, buzz: 0.5, ponytail: 2.4, bun: 2.4, pigtails: 2.6, braids: 2.6, dreadlocks: 2.6, afro: 3 };
-  const NOSE_W = { nubian: 1.35, lowbridge: 1.45, bulbous: 1.3, button: 0.9, turnedup: 0.95, hawk: 1.05 };
 
   /* path data (M L C Q Z, absolute) → points */
   function samplePath(d, n) {
@@ -68,11 +83,23 @@
     }
     return lo <= hi ? [lo, hi] : null;
   }
+  /* how far a closed outline reaches from c in direction th */
+  function reach(pts, c, th) {
+    const dx = Math.cos(th), dy = Math.sin(th); let best = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const a = pts[k], b = pts[(k + 1) % pts.length], ex = b[0] - a[0], ey = b[1] - a[1];
+      const den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+      const ax = a[0] - c[0], ay = a[1] - c[1], t = (ax * ey - ay * ex) / den, u = (ax * dy - ay * dx) / den;
+      if (t > 0 && u >= 0 && u <= 1) best = Math.max(best, t);
+    }
+    return best;
+  }
 
   const LIN = h => { const n = parseInt(h.slice(1), 16), f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return [f(n >> 16), f((n >> 8) & 255), f(n & 255)]; };
   const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const shadeHex = (hex, f) => { const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255; const t = f < 0 ? 0 : 255, a = Math.abs(f);
     r = Math.round(r + (t - r) * a); g = Math.round(g + (t - g) * a); b = Math.round(b + (t - b) * a); return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1); };
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
   /* ── the skull ──
      Slice by slice (y, 2D units), the front outline of the face shape gives the half-width a,
@@ -96,26 +123,33 @@
       const x = q.xc + q.a * Math.sign(c) * Math.pow(Math.abs(c), 2 / p);
       let z = (s >= 0 ? q.zf : -q.zb) * Math.sign(s) * Math.pow(Math.abs(s), 2 / p);
       if (s > 0) {   // eye sockets, under the brow; the bridge of the nose stays
-        const dent = k => 5.5 * Math.exp(-Math.pow((x - k * ex) / 7.5, 2) - Math.pow((y + 2) / 7, 2));
+        const dent = k => 3.6 * Math.exp(-Math.pow((x - k * ex) / 7.5, 2) - Math.pow((y + 2) / 7, 2));   // shallow: the eyeball fills it
         z -= (dent(1) + dent(-1)) * s;
       }
       return [x, -y, z];
     };
+    /* the face's front, before the eye sockets are pressed in: its z at (x, 2D y) */
+    const front = (x, y) => {
+      const q = slice(y); if (!q) return 0;
+      let lo = 0, hi = Math.PI;   // x falls from right to left over the front half
+      for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2, c = Math.cos(m), xm = q.xc + q.a * Math.sign(c) * Math.pow(Math.abs(c), 2 / PF); if (xm > x) lo = m; else hi = m; }
+      return q.zf * Math.pow(Math.sin((lo + hi) / 2), 2 / PF);
+    };
     const q0 = slice(-6);
     const chin = Math.min(cy, Math.max.apply(null, FP.map(p => p[1])) - 0.05);
-    return { point, slice, top: -36, chin, centre: [0, 4, (q0.zf + q0.zb) / 2] };
+    return { point, slice, front, ex, top: -36, chin, centre: [0, 4, (q0.zf + q0.zb) / 2] };
   }
 
   /* ── a little mesh builder ── */
   function Piece(col, decal) { this.pos = []; this.col = []; this.uv = []; this.idx = []; this.c = col; this.decal = decal ? 1 : 0; }
   Piece.prototype.v = function (p, col) { this.pos.push(p[0], p[1], p[2]); const c = col || this.c; this.col.push(c[0], c[1], c[2]); this.uv.push(p[0], p[1]); return this.pos.length / 3 - 1; };
   Piece.prototype.t = function (a, b, c) { this.idx.push(a, b, c); };
-  /* a grid over u (round, closed when wrapU) × v, from f(u, v) → point; faces outward when f runs u anticlockwise seen from +y and v downward */
   /* a grid over u (round, closed when wrapU) × v, from f(u, v) → point. out(p, u, v) gives the
-     direction the surface should face there: the triangles are turned to face it. */
-  Piece.prototype.grid = function (nu, nv, f, wrapU, out) {
+     direction the surface should face there: the triangles are turned to face it.
+     col(u, v), if given, colours each vertex. */
+  Piece.prototype.grid = function (nu, nv, f, wrapU, out, col) {
     const base = this.pos.length / 3, NU = wrapU ? nu : nu + 1, T0 = this.idx.length;
-    for (let j = 0; j <= nv; j++) for (let i = 0; i < NU; i++) this.v(f(i / nu, j / nv));
+    for (let j = 0; j <= nv; j++) for (let i = 0; i < NU; i++) this.v(f(i / nu, j / nv), col ? col(i / nu, j / nv) : null);
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
       const i2 = wrapU ? (i + 1) % nu : i + 1, a = base + j * NU + i, b = base + j * NU + i2, c = base + (j + 1) * NU + i, d = base + (j + 1) * NU + i2;
       this.t(a, b, c); this.t(b, d, c);
@@ -173,6 +207,81 @@
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+  /* ── the nose ──
+     Down the face, the 2D side profile of the nose type gives how far it stands out at each height; across,
+     its 2D front lines give how wide it is: narrow at the bridge, widening to the tip and wings (wide and flat
+     for a low-bridge or Nubian nose, a small round tip for a button nose). A section is a ridge at the bridge,
+     rounder toward the tip. The underside, from the tip back to the lip, is shaded (the nostrils of a turned-up
+     nose darker still) in place of the 2D drawing's lines. */
+  function noseP(S, type, skin) {
+    const prof = samplePath('M-28,-6' + (NOSE[type] || NOSE.greek), 10), n = prof.length, P = new Piece(skin, true);
+    const tip = NOSE_TIP[type] || 3.6, br = NOSE_BRIDGE[type] || 1.35, wy = NOSE_WIDE_FROM[type] != null ? NOSE_WIDE_FROM[type] : 1;
+    let itip = 0; prof.forEach((p, i) => { if (-p[0] > -prof[itip][0]) itip = i; });
+    const rows = prof.map((p, i) => {
+      const y = p[1], f = S.point(Math.PI / 2, y), base = f ? f[2] : 26, tt = smooth(wy - 2, 9.5, y);
+      const xo = type === 'crooked' ? -1.6 * Math.sin(Math.PI * Math.min(1, Math.max(0, (y + 1) / 11))) : 0;   // its bridge bends to one side
+      const under = i > itip ? (i - itip) / Math.max(1, n - 1 - itip) : 0;
+      return { y: -y, zt: -p[0], zb: base - 2.5, w: br + (tip - br) * tt, tt, xo, under };
+    });
+    const dark = mixc(skin, [0, 0, 0], 0.42), deep = mixc(skin, [0, 0, 0], 0.62);
+    P.grid(14, n - 1, (u, v) => {
+      const r = rows[Math.round(v * (n - 1))], th = u * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
+      const zm = (r.zt + r.zb) / 2, hz = Math.max(0.5, (r.zt - r.zb) / 2);
+      const ridge = s > 0 ? 1 - (1 - r.tt) * 0.55 * s : 1;   // pointed toward the front at the bridge
+      return [r.xo + c * r.w * ridge, r.y, zm + s * hz];
+    }, true, p => [p[0], 0, p[2] - 20], (u, v) => {
+      const r = rows[Math.round(v * (n - 1))];
+      if (!r.under) return skin;
+      const c = Math.cos(u * Math.PI * 2);
+      let col = mixc(skin, dark, Math.min(1, 0.35 + r.under * 0.9));
+      if (type === 'turnedup' && r.under < 0.75) col = mixc(col, deep, Math.exp(-Math.pow((Math.abs(c) - 0.5) / 0.2, 2)));
+      return col;
+    });
+    return P;
+  }
+
+  /* ── the eyeballs ──
+     Each eye socket holds a ball (skin-coloured: where the eye drawing doesn't cover it, it is the lid over it) that
+     bulges out of the hollow to just behind the face's front. The eye markings (the white, the iris, the lids) are
+     laid on it, so they sit on a round surface in the socket and turn away with the head instead of staying flat
+     on the face and seeming to follow the viewer from the side. Deep-set eyes sit further back, protruding ones further out. */
+  function eyeballs(S, d, skin) {
+    /* the 2D eye's own shape (house-character.js EYE_GEO): sx, sy scale the white of the eye (5 × 4.2, with lids
+       reaching 6.2 across), tilt turns it. The ball is that shape, a little larger all round, so the drawn white,
+       iris and lids land on it and nothing of the drawing falls off its edge; its rim is buried in the socket
+       and drawn with no outline, so it reads as the lid's curve and not as a ring round the eye. */
+    const G = { round: { sx: 0.92, sy: 1.15 }, deepset: { sy: 0.9, z: -1.6 }, upturned: { tilt: 9 }, downturned: { tilt: -9 },
+      monolid: { sy: 0.85 }, protruding: { sx: 1.05, sy: 1.2, z: 1.2 } }[d.eyeType] || {};
+    const sx = G.sx || 1, sy = G.sy || 1, out = [], Y = -2;
+    const rx = 6.6 * sx, ry = 5.6 * sy, rz = 6;   // a gentle curve, so it reads as the lid over the eye, not a ball
+    for (const k of [1, -1]) {
+      const x = k * S.ex, zf = S.front(x, Y) - 1.1 + (G.z || 0);   // the front of the ball, just behind the face's front
+      const P = ellipsoid([x, -Y, zf - rz], [rx, ry, rz], skin, 0, 0, null, null, k * (G.tilt || 0) * Math.PI / 180);
+      P.decal = 1; P.noHull = 1;
+      out.push(P);
+    }
+    return out;
+  }
+
+  /* ── the ears ──
+     A flat shape of the 2D ear's outline (oval, round, rectangular, triangular), thick at the rim and
+     hollowed in the middle, standing at the side of the head and turned a little forward so its hollow
+     shows from the front. */
+  function earP(S, type, skin, k) {
+    const O = (EAR_OUTLINE[type] || EAR_OUTLINE.oval)(), P = new Piece(skin);
+    const c0 = O.reduce((a, p) => [a[0] + p[0] / O.length, a[1] + p[1] / O.length], [0, 0]);
+    const ew = S.slice(-1) ? S.slice(-1).a : 29, al = 0.55;
+    const L = [k * Math.cos(al), 0, Math.sin(al)], F = [-k * Math.sin(al), 0, Math.cos(al)];   // out of the ear's hollow; toward the face
+    const C = [k * (ew + 0.6), -1 - c0[1], -6.5];
+    const at = (u, v, lat) => { const th = u * Math.PI * 2, r = reach(O, c0, th) * v, x = Math.cos(th) * r, y = Math.sin(th) * r;
+      return add(C, add(mul(F, x), add([0, -y, 0], mul(L, lat(v))))); };
+    const outer = v => (1 - Math.pow(v, 8)) * (0.8 + 1.6 * v * v), inner = v => -1.3 * (1 - Math.pow(v, 6));
+    const hollow = mixc(skin, [0, 0, 0], 0.22);
+    P.grid(28, 7, (u, v) => at(u, v, outer), true, () => L, (u, v) => mixc(skin, hollow, Math.exp(-Math.pow((v - 0.35) / 0.3, 2))));
+    P.grid(28, 7, (u, v) => at(u, v, inner), true, () => mul(L, -1));
+    return P;
+  }
 
   /* ── hair ──
      Every style starts from a cap: the skull grown by the hair's thickness, down to a
@@ -368,18 +477,9 @@
     const st = S.slice(S.top + 0.3), sb = S.slice(S.chin - 0.3);
     head.fan([0, -S.top, (st.zf + st.zb) / 2], 0, NU, () => [0, 1, 0]); head.fan([sb.xc, -S.chin, (sb.zf + sb.zb) / 2], NV * NU, NU, () => [0, -1, 0]);
     pieces.push(head);
-    // the nose: the 2D side profile of the nose type, as a ridge down the middle of the face
-    const prof = samplePath('M-28,-6' + (NOSE[d.noseType] || NOSE.greek), 10), nose = new Piece(skin, true), nw = NOSE_W[d.noseType] || 1;
-    const n = prof.length, rows = prof.map((p, i) => { const t = i / (n - 1), y = p[1], base = S.point(Math.PI / 2, y) ? S.point(Math.PI / 2, y)[2] : 26;
-      return { y: -y, zt: -p[0], zb: base - 2.5, w: nw * (1.6 + 4.4 * Math.pow(t, 1.4)) }; });
-    nose.grid(8, n - 1, (u, v) => { const r = rows[Math.round(v * (n - 1))], th = u * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
-      const zm = (r.zt + r.zb) / 2, hz = Math.max(0.5, (r.zt - r.zb) / 2);
-      return [c * r.w * (s > 0 ? 0.75 + 0.25 * (1 - s) : 1), r.y, zm + s * hz]; }, true, p => [p[0], 0, p[2] - 20]);
-    pieces.push(nose);
-    // ears: at the sides, as tall as the 2D ears, a little turned forward so they show from the front
-    const er = { round: [5.5, 6.3], rectangular: [4.6, 7.5], triangular: [5, 7] }[d.earType] || [5, 7.5];
-    const ew = S.slice(-1) ? S.slice(-1).a : 29;
-    for (const k of [1, -1]) pieces.push(ellipsoid([k * (ew + 1.4), -1, -6.5], [2.4, er[1], er[0]], skin, k * 0.75, 0));
+    pieces.push(noseP(S, d.noseType, skin));
+    eyeballs(S, d, skin).forEach(P => pieces.push(P));
+    for (const k of [1, -1]) pieces.push(earP(S, d.earType, skin, k));
     // hair and hat
     const hasHat = FULL_HATS.includes(d.headwear);
     if (d.headwear !== 'skimask' && d.upperGarment !== 'hoodieup') hair(S, d, hcol, hairHex, hasHat && d.headwear).forEach(P => pieces.push(P));
@@ -390,8 +490,30 @@
   }
 
   /* the face markings: the 2D front head, bald and bare, without the skin of the face and ears
-     (the 3D skull is the skin), in the head's own coordinates over FX0 … FY0 (FW × FH) */
+     (the 3D skull is the skin; an eyelid becomes a mask on the eye under it, see lidMasks) and without the nose lines (the 3D nose is modelled), in the head's own
+     coordinates over FX0 … FY0 (FW × FH) */
   const FX0 = -42, FY0 = -44, FW = 84, FH = 96;
+  const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const NOSE_LINES = new RegExp(`<path d="(?:${NOSE_FRONT.map(reEsc).join('|')})"[^>]*/>|<ellipse cx="-?1\\.7" cy="8\\.9"[^>]*/>`, 'g');
+  /* The skin goes (the 3D skull is the skin), but an eyelid is skin drawn over the eye: painted as it is, it would
+     be a flat patch of skin colour that never matches the shaded surface under it. So each lid (skin with no
+     outline, after an eye's white) becomes a mask on the eye drawn before it: the white and the iris are cut
+     away where the lid covers them, and the eyeball's own surface shows there, shaded like the rest of the face.
+     The lid's edge line, drawn after it, stays. */
+  let MID = 0;
+  function lidMasks(g, skinHex) {
+    const re = new RegExp(`<ellipse[^>]*fill="#fff"[^>]*/>|<(?:ellipse|rect|path)[^>]*fill="${skinHex}"[^>]*/>`, 'gi');
+    let out = '', last = 0, open = -1, m;
+    while ((m = re.exec(g))) {
+      out += g.slice(last, m.index); last = re.lastIndex;
+      const tag = m[0];
+      if (!tag.includes(`fill="${skinHex}"`)) { open = out.length; out += tag; continue; }   // an eye's white: an eye starts here
+      if (!/ stroke="none"/.test(tag) || open < 0) continue;                                // the face's or an ear's skin: dropped
+      const id = 'hh3lid' + (++MID), B = 'x="-500" y="-500" width="1000" height="1000"';
+      out = out.slice(0, open) + `<mask id="${id}" maskUnits="userSpaceOnUse" ${B}><rect ${B} fill="#fff"/>${tag.replace(/fill="[^"]*"/, 'fill="#000"')}</mask><g mask="url(#${id})">` + out.slice(open) + '</g>';
+    }
+    return out + g.slice(last);
+  }
   function features(HC, d0) {
     const d = JSON.parse(JSON.stringify(d0));
     HC.JOINTS.forEach(([k]) => { d.joints[k] = 0; });
@@ -407,7 +529,7 @@
       const st = inner.indexOf('<g', i); if (st < 0) break;
       const e = groupEnd(inner, st), g = inner.slice(st, e);
       if (/^<g[^>]*data-joint="neck"/.test(g) && !/^<g[^>]*><circle cx="0" cy="4"/.test(g))
-        keep.push(masked ? g : g.replace(new RegExp(`<(ellipse|rect|path)[^>]*fill="${skinHex}"[^>]*/>`, 'gi'), ''));   // no skin: the 3D skull is the skin (a ski mask: the 2D mask, with its eye opening, laid on the face)
+        keep.push(masked ? g : lidMasks(g, skinHex).replace(NOSE_LINES, ''));   // no skin: the 3D skull is the skin (a ski mask: the 2D mask, with its eye opening, laid on the face)
       i = e;
     }
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${FEAT_W}" height="${FEAT_H}" viewBox="${cx + FX0 * HS} ${cy + FY0 * HS} ${FW * HS} ${FH * HS}">${defs}${openTag}${keep.join('')}</g></svg>`;

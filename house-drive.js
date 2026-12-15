@@ -29,8 +29,10 @@
   const { LEVELS, generate, toCityData, streetNamer, legManeuvers, makeRng, shuffled, LOT_PLACES, DIRS4, DV, BACK, TO_LEFT, TO_RIGHT } = window.HouseCityGen;
   // 'game': a Backseat Driver page. 'playground': house-drive.js, the same car driven
   // round whatever city is on the City Playground's map (no stops, no passenger)
-  const MODE = 'playground';
-  const LEVEL = MODE === 'game' ? LEVELS[/*__LEVEL__*/'easy'] : { key: 'free', traffic: true };
+  // (a page picks the game, and its city, before this script: window.HouseDriveConfig = { mode: 'game', level: 'medium' })
+  const DRIVE_CFG = window.HouseDriveConfig || {};
+  const MODE = DRIVE_CFG.mode === 'game' ? 'game' : 'playground';
+  const LEVEL = MODE === 'game' ? LEVELS[DRIVE_CFG.level || 'easy'] : { key: 'free', traffic: true };
 
 
   // (the engine is set up by HouseCityConfig on the page: a map only, no traffic, street names on)
@@ -355,6 +357,14 @@
     return null;
   }
 
+  // 🚧 a tunnel with no other end is shut: a barrier stands across its mouth, and the car bumps into it
+  const shutTunnel = (r, c) => inGrid(r, c) && !!tunnelDir(grid[r][c]) && !tunnelPartner(r, c);
+  // is the square the car decides about next a shut tunnel, with the car coming in at its mouth?
+  function shutAhead() {
+    const J = lastV(), Pv = car.verts[car.verts.length - 2];
+    return !!(J && Pv && J.cell && shutTunnel(J.r, J.c) && headingOf(Pv, J) === BACK[tunnelDir(grid[J.r][J.c])]);
+  }
+
   // the line the car follows through a list of squares, with a little straight
   // road past the last one, so that square is a proper corner of the line (its
   // arc length is exact) and never the end of it
@@ -459,6 +469,7 @@
     if (te && din === BACK[te]) {                                   // into a tunnel mouth: through to the other end
       const p = tunnelPartner(J.r, J.c);
       if (p) return { verts: verts.concat([vtx(p.r, p.c)]), signal };
+      if (signal !== 'U') return null;                              // shut: on to the barrier (assistStep); ↩️ turns round before it
     }
     let ex = J.cell ? roadExits(J.r, J.c).filter(d => d !== BACK[din]) : [];
     if (J.cell && isOverpassAt(J.r, J.c)) ex = ex.filter(d => d === din);      // straight across, under or over the highway
@@ -537,6 +548,7 @@
       if (lotArms(Jh.r, Jh.c, pdin).includes(side) && !roadExits(Jh.r, Jh.c).includes(side) && !(car.fromLot && car.fromLot.r === lr && car.fromLot.c === lc) &&
           intoLot(Jh.r + DV[side][0], Jh.c + DV[side][1])) { renderSignals(); return true; }
     }
+    if (car.sm && car.signal === 'U' && shutAhead() && car.s > car.sm.vertexS[car.verts.length - 1] - UTURN_REACH - 4) return false;   // too far in to turn: back up first
     const before = car.verts, signal = car.signal;
     const p = planNext(car.verts, car.signal);
     if (!p) return false;
@@ -603,7 +615,11 @@
     const a = ahead(verts);
     const idx = x => verts.indexOf(x);
     if (a.length >= 4) wayEnd = waySm.vertexS[idx(a[3])];                                        // as far as it has looked ahead
-    else wayEnd = waySm.vertexS[verts.length - 1] - CELL / 2 - car.L / 2 - 1;                    // where it will stop and wait
+    else {
+      wayEnd = waySm.vertexS[verts.length - 1] - CELL / 2 - car.L / 2 - 1;                    // where it will stop and wait
+      const J = verts[verts.length - 1];
+      if (wayWaits && J.cell && shutTunnel(J.r, J.c)) { wayWaits = false; wayEnd = waySm.vertexS[verts.length - 1] + PORTAL_OFF - 7; }       // (a shut tunnel: up to the barrier)
+    }
   }
   /* The guide lines, as a back-up camera draws them: two lines the width of
      the car either side of where it will go, in three bands, with a short tick
@@ -1131,6 +1147,7 @@
     if (!driveRaf) { lastT = 0; driveRaf = requestAnimationFrame(step); }
   }
   function stopDriving() {
+    HouseCity.driveCam = null;
     if (window.HouseCity && HouseCity.setObstacles) HouseCity.setObstacles([]);
     if (driveRaf) cancelAnimationFrame(driveRaf);
     driveRaf = 0;
@@ -1422,7 +1439,10 @@
     pedals(dt, done, P().vmax * (onHighway() ? HW_FAST : 1));
     const cap = curveCap(car.s);
     if (Math.abs(car.v) > cap) car.v = Math.sign(car.v) * Math.max(cap, Math.abs(car.v) - AUTO * dt);
-    if (car.waiting && car.v > 0) {
+    if (car.waiting && shutAhead()) {                          // 🚧 a shut tunnel: nothing stops the car but the barrier
+      const barS = car.sm.vertexS[car.verts.length - 1] + PORTAL_OFF - 6 - car.L / 2;
+      if (car.v > 0 && car.s + car.v * dt >= barS) { car.s = Math.min(car.s, barS); if (car.v > 5) bumpShut(); car.v *= -0.35; }
+    } else if (car.waiting && car.v > 0) {
       const stopS = car.sm.vertexS[car.verts.length - 1] - CELL / 2 - car.L / 2 - 1;
       car.v = Math.min(car.v, Math.sqrt(2 * AUTO * Math.max(0, stopS - car.s)));
       if (car.s >= stopS) car.v = 0;
@@ -1609,6 +1629,7 @@
       if (free.under && !tunnelDir(grid[Math.floor(y / CELL)][Math.floor(x / CELL)])) return 'wall';
     }
     const c = Math.floor(x / CELL), r = Math.floor(y / CELL), cell = grid[r][c];
+    if (HouseCity.wallAt && HouseCity.wallAt(x, y)) return 'wall';                // (the 3D map: the walls beside a tunnel's ramp)
     if (cell.kind === 'special') {
       if (isLot(cell)) return 'road';                         // a parking lot: paved all over
       const sp = cell.special;
@@ -1620,6 +1641,10 @@
       }
       // a road bridge, a level crossing, an overpass or a tunnel mouth: road on the roadway itself
       if (isRoadCarrier(cell)) {
+        if (tunnelDir(cell)) {                                                          // past the portal: the hill — or the barrier of a shut tunnel
+          const e = DV[tunnelDir(cell)], into = -((x - (c * CELL + CELL / 2)) * e[1] + (y - (r * CELL + CELL / 2)) * e[0]), shut = !tunnelPartner(r, c);
+          if (into > PORTAL_OFF - (shut ? 6 : 1) && (shut || !(free.under || free.atMouth))) return 'wall';
+        }
         const oy = y - (r * CELL + CELL / 2), ox = x - (c * CELL + CELL / 2), band = (isOverpassCell(cell) ? HW_W / 2 : ARM_W / 2) + 1;
         if ((roadConnectsToward(cell, 'E') || roadConnectsToward(cell, 'W')) && Math.abs(oy) <= band) return 'road';
         if ((roadConnectsToward(cell, 'N') || roadConnectsToward(cell, 'S')) && Math.abs(ox) <= band) return 'road';
@@ -1716,6 +1741,11 @@
     toast('⚠️ Jackknife! Drive forward to straighten the trailer.');
   }
   let bumpAt = 0;
+  function bumpShut() {
+    if (performance.now() - bumpAt < 1500) return;
+    bumpAt = performance.now();
+    toast('🚧 Bump! This tunnel is closed. Back up with ⏪ Reverse.');
+  }
   function bump() {
     if (performance.now() - bumpAt < 1500) return;
     bumpAt = performance.now();
@@ -2365,7 +2395,8 @@
     camState.t = now;
     if (camState.layer !== car.layer) Object.assign(camState, { layer: car.layer, base: null, set: null, K: 1, f: 1, ang: null });
     ROT_K = rotK();
-    const rot = viewTurns(), K = rot ? ROT_K : 1;
+    const in3d = !!HouseCity.view3d;                       // the 3D map has its own camera: it is told where to look
+    const rot = viewTurns(), K = rot && !in3d ? ROT_K : 1;
     // the zoom the person asked for (with + / −, or a page), as seen on the screen
     if (camState.base == null) camState.base = mapView.z;
     else if (camState.set != null && Math.abs(mapView.z - camState.set) > 1e-4) camState.base = mapView.z * camState.K / camState.f;
@@ -2379,6 +2410,9 @@
     // the middle of the view; braking, it slides back behind it; round a corner it swings out.
     // At a steady speed it settles back in the middle.
     const c = cameraLag(p, dt);
+    if (rot) turnAngle(p, dt); else if (in3d) camState.ang = null;
+    HouseCity.driveCam = { x: c.x, y: c.y, zoom: camState.base * camState.f, ang: rot ? camState.ang : null, lift: driveLift() };
+    if (in3d) { mapView.cx = c.x; mapView.cy = c.y; return; }
     const lift = rot ? 0 : driveLift();                    // (north up: the camera looks a little lower, so the car shows higher)
     mapView.cx = c.x; mapView.cy = c.y + (lift ? lift / 2 / viewPx().ppu(mapView.z) : 0); applyMapView();
     turnMap(rot, p, dt, c);
@@ -2423,6 +2457,21 @@
     }
     return { x: p.x - L.o.x, y: p.y - L.o.y };
   }
+  // car up: how far the view is turned (camState.ang), following the car
+  function turnAngle(p, dt) {
+    const target = wrapDeg(-90 - Math.atan2(p.hy, p.hx) * 180 / Math.PI);
+    if (camState.ang == null) { camState.ang = target; camState.angV = 0; }
+    else if (inertiaOn() && amt('rotAmt') > 0) {
+      // 🌀 rotational inertia: the view turns after the car on a soft spring, so a turn is felt —
+      // the car swings round on the screen first, then the map catches up (with a touch of overshoot)
+      const w = 14 / (1 + amt('rotAmt') * 0.45), z = 0.62, h = 1 / 60;
+      for (let t = 0; t < dt - 1e-6; t += h) {
+        const st = Math.min(h, dt - t);
+        camState.angV += (w * w * wrapDeg(target - camState.ang) - 2 * z * w * camState.angV) * st;
+        camState.ang = wrapDeg(camState.ang + camState.angV * st);
+      }
+    } else { camState.angV = 0; camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7)); }
+  }
   function turnMap(on, p, dt, c) {
     c = c || p;
     const camBoxEl = document.getElementById('mapCamera');
@@ -2446,18 +2495,6 @@
       }
     }
     wrapEl.classList.add('map-rotating');
-    const target = wrapDeg(-90 - Math.atan2(p.hy, p.hx) * 180 / Math.PI);
-    if (camState.ang == null) { camState.ang = target; camState.angV = 0; }
-    else if (inertiaOn() && amt('rotAmt') > 0) {
-      // 🌀 rotational inertia: the view turns after the car on a soft spring, so a turn is felt —
-      // the car swings round on the screen first, then the map catches up (with a touch of overshoot)
-      const w = 14 / (1 + amt('rotAmt') * 0.45), z = 0.62, h = 1 / 60;
-      for (let t = 0; t < dt - 1e-6; t += h) {
-        const st = Math.min(h, dt - t);
-        camState.angV += (w * w * wrapDeg(target - camState.ang) - 2 * z * w * camState.angV) * st;
-        camState.ang = wrapDeg(camState.ang + camState.angV * st);
-      }
-    } else { camState.angV = 0; camState.ang = wrapDeg(camState.ang + wrapDeg(target - camState.ang) * Math.min(1, dt * 7)); }
     // the car, from the middle of the view (the view stops at the edge of the map; the car doesn't)
     const svgEl = document.getElementById('mapSvg'), W = COLS * CELL, H = ROWS * CELL;
     const mb = mapBox(), ew = mb.w || R.clientWidth, eh = document.body.classList.contains('map-full') ? (mb.h || ew) : ew * H / W;
@@ -2601,7 +2638,7 @@
 
   let lastDash = '';
   function renderDash() {
-    const ask = !free.on && car.waiting && car.v < 0.5 && !car.signal;
+    const ask = !free.on && car.waiting && !shutAhead() && car.v < 0.5 && !car.signal;
     const bars = Math.round(Math.abs(car.v) / 54 * 6), back = car.v < -0.5;
     const key = bars + '|' + ask + '|' + back;
     if (key === lastDash) return;
@@ -2854,7 +2891,7 @@
     return sel;
   }
   function addRenderOption() {
-    if (!window.HouseCity || !HouseCity.setRenderStyle || document.getElementById('renderStyle')) return;
+    if (document.documentElement.hasAttribute('data-city3d') || !window.HouseCity || !HouseCity.setRenderStyle || document.getElementById('renderStyle')) return;
     const grid = document.querySelector('#carDrawer .opt-grid');
     if (grid && !document.getElementById('optRender')) {
       const box = document.createElement('div');
@@ -2987,7 +3024,8 @@
         // the zoom as seen on the screen (car up draws the map smaller and scales it back up)
         setZoom(z) {
           camState.base = z; camState.set = null;
-          mapView.z = z * (camState.f || 1) / (viewTurns() ? ROT_K : 1); camState.set = mapView.z; camState.K = viewTurns() ? ROT_K : 1;
+          const K = viewTurns() && !HouseCity.view3d ? ROT_K : 1;
+          mapView.z = z * (camState.f || 1) / K; camState.set = mapView.z; camState.K = K;
           applyMapView();
         },
         get timeScale() { return simScale; },

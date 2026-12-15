@@ -156,7 +156,26 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 .ke-stage3 .ctransport{ right:auto; left:50%; transform:translateX(-50%); bottom:auto; top:44px; max-width:calc(100% - 20px); }
 .ke-3dbar{ position:absolute; right:8px; top:8px; z-index:3; display:flex; gap:2px; padding:3px; border-radius:100px;
   background:var(--color-background-primary); border:1px solid var(--color-border-secondary); box-shadow:0 2px 8px rgba(0,0,0,.12); }
-.ke-3dbar button{ height:26px; padding:0 9px; border:0; border-radius:100px; background:transparent; font:600 .7333rem/1 var(--font-sans); cursor:pointer; }
+.ke-3dbar button{ height:26px; padding:0 9px; border:0; border-radius:100px; background:transparent; font:600 .7333rem/1 var(--font-sans); cursor:pointer; color:var(--text-primary); }
+.ke-3dbar button[aria-pressed="true"]{ background:var(--color-background-info); color:var(--color-text-info, var(--text-accent)); }
+.ke-3dbar .ct-sep{ margin:3px 2px; }
+/* what the stage shows: the 3D view with the 2D stage in its corner (3D + 2D), the 3D view alone (3D), or the 2D stage filling it (2D) */
+.ke-stage3.m-3d > #stage{ display:none; }
+.ke-stage3.m-2d .hcv3, .ke-stage3.m-2d .hcv3-msg{ display:none; }
+.ke-stage3.m-2d > #stage{ left:0; top:0; right:0; bottom:0; width:auto; min-width:0; max-width:none; height:auto; aspect-ratio:auto;
+  border:0; border-radius:0; box-shadow:none; background:var(--surface-1); z-index:1; }
+.ke-stage3.m-2d > #stage .zoom-tools{ transform:none; left:10px; bottom:10px; }
+/* the onion skin settings hang under the bar at the top right, whatever the stage shows */
+.ke-stage3 > .onion-pop{ left:auto; right:8px; top:78px; bottom:auto; z-index:5; }
+.ke-stage3:fullscreen .ctransport[hidden], .ke-stage3:-webkit-full-screen .ctransport[hidden]{ display:flex; }
+/* fullscreen: the stage fills the screen; the compact transport (on the stage) plays it */
+.ke-stage3:fullscreen{ width:100vw; height:100vh; max-width:none; aspect-ratio:auto; border:0; border-radius:0; }
+.ke-stage3:-webkit-full-screen{ width:100vw; height:100vh; max-width:none; aspect-ratio:auto; border:0; border-radius:0; }
+.ke-stage3:fullscreen > #stage:not(.x){ max-width:none; }
+/* the body pose sliders: anatomical names are longer */
+.jrow.anat{ grid-template-columns:minmax(0,1fr) 3.6em 1.7em; }
+.jrow.anat label{ white-space:normal; line-height:1.2; }
+.jrow.anat label small{ display:inline; margin-left:.45em; font-size:.62rem; color:var(--text-muted); font-weight:400; }
 /* area selection */
 #tl .band{ fill:var(--text-accent); fill-opacity:.1; stroke:var(--text-accent); stroke-width:1.2; stroke-dasharray:4 3; pointer-events:none; }
 /* timeline */
@@ -275,7 +294,8 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 .ke-side details{ margin-top:0; margin-bottom:10px; background:var(--surface-2); }
 .ke-side summary{ font-size:.8667rem; }
 .ke-body{ padding:8px 12px 10px; }
-.jrow{ display:grid; grid-template-columns:6.6em minmax(0,1fr) 3.6em 1.7em; align-items:center; gap:6px; padding:2px 4px; border-radius:6px; }
+.jrow{ display:grid; grid-template-columns:minmax(0,1fr) 3.6em 1.7em; align-items:center; gap:1px 6px; padding:3px 4px; border-radius:6px; }
+.jrow label{ grid-column:1 / -1; }   /* the caption on its own line, the slider the full width under it */
 .jrow label{ font-size:.7667rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .jrow input[type=range]{ width:100%; accent-color:var(--text-accent); margin:0; }
 .jrow input[type=number]{
@@ -377,26 +397,32 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 <body>
 <div class="ke-page" id="page">
   <h1>Character Keyframes 3D</h1>
-  <p class="subtitle">Pose the house character in 3D, set keyframes on the timeline, and play the animation. Drag the 3D view to look round; drag the dots on the small 2D stage to turn joints.</p>
+  <p class="subtitle">Pose the house character in 3D, set keyframes on the timeline, and play the animation. Show the 3D view, the 2D stage, or both (the 2D stage in the corner); ⛶ fills the screen with it. Drag the 3D view to look round; drag the dots on the 2D stage to turn joints, or use the Body pose sliders.</p>
 
   <div class="ke-layout">
     <div class="ke-main" id="keMain">
       <div class="ke-stage3" id="stage3">
-      <div class="ke-3dbar"><button type="button" id="b2d" aria-pressed="true" title="Show or hide the 2D stage in the corner (drag its dots to turn joints)">2D</button></div>
+      <div class="ke-3dbar" id="modeBar" role="group" aria-label="What the stage shows">
+        <button type="button" data-m="3d" aria-pressed="false" title="The 3D view only">3D</button>
+        <button type="button" data-m="pip" aria-pressed="true" title="The 3D view, with the 2D stage in its corner (drag its dots to turn joints)">3D + 2D</button>
+        <button type="button" data-m="2d" aria-pressed="false" title="The 2D stage only">2D</button>
+        <span class="ct-sep" aria-hidden="true"></span>
+        <button type="button" id="bOnion" aria-pressed="false" aria-expanded="false" title="Onion skin: ghosts of the frames before and after this one, in 3D and in 2D" aria-label="Onion skin">🧅</button>
+        <button type="button" id="bFull" aria-pressed="false" title="Fullscreen (F; Esc to leave)" aria-label="Fullscreen">⛶</button>
+      </div>
       <div class="ke-stage" id="stage" title="Drag around a dot to turn that joint. Changing anything on a frame without a keyframe adds one.">
         <div id="onion" aria-hidden="true"></div>
         <div id="figure"></div>
         <svg id="handles" viewBox="0 0 600 590"></svg>
         <div class="zoom-tools" role="group" aria-label="Zoom">
-          <button type="button" class="zoom-btn" id="bOnion" aria-pressed="false" aria-expanded="false" title="Onion skin: ghosts of the frames before and after this one" aria-label="Onion skin">🧅</button>
-          <span class="ct-sep" aria-hidden="true"></span>
           <button type="button" class="zoom-btn" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
           <button type="button" class="zoom-btn zoom-reset" data-zoom="reset" title="Fit the whole view (0). Mouse wheel zooms; drag the background, right-drag, middle-drag or Space + drag pans; on a trackpad pinch to zoom and scroll to move; on a touch screen pinch and drag with two fingers." aria-label="Reset zoom and pan">100%</button>
           <button type="button" class="zoom-btn" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
         </div>
 
+      </div>
         <div class="ke-onion onion-pop" id="onionBar" role="dialog" aria-label="Onion skin" hidden>
-          <span class="ttl" title="Ghosts of the frames before and after this one: tick a side, choose how many frames, the opacity of the nearest one and a colour">🧅 Onion skin</span>
+          <span class="ttl" title="Ghosts of the frames before and after this one, in the 3D view and on the 2D stage: tick a side, choose how many frames, the opacity of the nearest one and a colour">🧅 Onion skin</span>
           <span class="side" id="on_pre"><label><input type="checkbox" id="on_pre_on"> Before</label>
             <select id="on_pre_n" aria-label="Frames before"><option value="1">1 fr</option><option value="2">2 fr</option><option value="3">3 fr</option><option value="4">4 fr</option><option value="5">5 fr</option><option value="6">6 fr</option><option value="7">7 fr</option><option value="8">8 fr</option><option value="9">9 fr</option><option value="10">10 fr</option><option value="11">11 fr</option><option value="12">12 fr</option></select>
             <input type="range" id="on_pre_op" min="5" max="90" step="5" aria-label="Opacity of the nearest before frame" title="Opacity of the nearest frame; farther frames fade from this"><span class="pct" id="on_pre_pct"></span>
@@ -407,7 +433,6 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
             <input type="color" id="on_post_col" aria-label="Colour for frames after" title="Colour"></span>
           <span class="side"><label title="Keep drawing the ghosts while the animation plays (slower on long ones)"><input type="checkbox" id="on_play"> While playing</label></span>
         </div>
-      </div>
 <div class="ctransport" id="ctransport" role="group" aria-label="Playback" hidden>
           <button type="button" class="ct-btn" data-for="bStart" title="Start (Home)" aria-label="Start (Home)">⏳</button><button type="button" class="ct-btn" data-for="bPrevKey" title="Previous keyframe (Shift + ←)" aria-label="Previous keyframe (Shift + ←)">⏮️</button><button type="button" class="ct-btn" data-for="bPrev" title="Back one frame (←)" aria-label="Back one frame (←)">⏪</button><button type="button" class="ct-btn" data-for="bPlay" title="Play / pause (Space)" aria-label="Play / pause (Space)">▶️</button><button type="button" class="ct-btn" data-for="bNext" title="Forward one frame (→)" aria-label="Forward one frame (→)">⏩</button><button type="button" class="ct-btn" data-for="bNextKey" title="Next keyframe (Shift + →)" aria-label="Next keyframe (Shift + →)">⏭️</button><button type="button" class="ct-btn" data-for="bEnd" title="End (End)" aria-label="End (End)">⌛</button><button type="button" class="ct-btn" data-for="bLoop" title="Loop" aria-label="Loop">🔁</button><button type="button" class="ct-btn" data-for="bPing" title="Ping-pong (P): forward, then backward" aria-label="Ping-pong">🏓</button><span class="ct-sep" aria-hidden="true"></span><button type="button" class="ct-btn" data-for="bCompact" title="Back to the full controls" aria-label="Back to the full controls">🗜️</button>
         </div>
@@ -530,7 +555,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
             <span class="kbd">Shift</span>+<span class="kbd">←</span><span class="kbd">→</span> keyframe ·
             <span class="kbd">K</span> add keyframe · <span class="kbd">P</span> ping-pong · <span class="kbd">I</span><span class="kbd">O</span> loop in / out · <span class="kbd">Del</span> delete keyframe ·
             <span class="kbd">Shift</span>+click / drag select several · <span class="kbd">Ctrl</span>+<span class="kbd">A</span> select all · <span class="kbd">Esc</span> clear ·
-            <span class="kbd">+</span><span class="kbd">−</span><span class="kbd">0</span> zoom · <span class="kbd">Space</span>+drag pan
+            <span class="kbd">+</span><span class="kbd">−</span><span class="kbd">0</span> zoom · <span class="kbd">Space</span>+drag pan · <span class="kbd">F</span> fullscreen
           </p>
           <p class="note">On the stage, drag around a dot to turn that joint. Changing anything on a frame without a keyframe adds one.</p>
         </div>
@@ -611,11 +636,11 @@ const V3 = HouseCharacterView3D;
 const X3P = V3.X3.map(([k, l, lo, hi]) => ['x3.' + k, '3D · ' + l, lo, hi]);
 for(const [k, , lo, hi] of X3P) RANGE[k] = [lo, hi];
 const isX3 = k => typeof k === 'string' && k.startsWith('x3.');
-const GROUPS = [['Rotation and lift',['torsoOrientation','pelvisOrientation','lift','shift']],
-  ['3D: body and head',['x3.turn','x3.torsoTwist','x3.pelvisTwist','x3.headYaw','x3.headTilt']],
-  ['3D: arms',['x3.shoulderLSwing','x3.armLRoll','x3.shoulderRSwing','x3.armRRoll']],
-  ['3D: legs',['x3.hipLSwing','x3.legLRoll','x3.hipRSwing','x3.legRRoll']],
-  ['Lean and tilt',['root','torso','pelvis','neck','headNod']],
+/* the side panel's sliders: Rotation and lift in every mode; then in 2D the drawing's own joint angles (GROUPS_2D),
+   and in 3D (and 3D + 2D) one set for everything, the 2D angles and the 3D extras together, named as in anatomy
+   (anatomy(), below) */
+const GROUPS = [['Rotation and lift',['torsoOrientation','pelvisOrientation','lift','shift']]];
+const GROUPS_2D = [['Lean and tilt',['root','torso','pelvis','neck','headNod']],
   ['Left arm',['shoulderL','elbowL','wristL']],['Right arm',['shoulderR','elbowR','wristR']],
   ['Left leg',['hipL','kneeL','ankleL']],['Right leg',['hipR','kneeR','ankleR']]];
 const LABEL = {...Object.fromEntries([...HC.JOINTS, ...TURNS, ...X3P.map(([k, l]) => [k, l.replace('3D · ', '')])]), root:'Whole body tilt', torso:'Torso lean', pelvis:'Pelvis lean'};
@@ -1034,6 +1059,19 @@ function drawOnion(){
   }
   box.innerHTML = h;
   applyCam();
+  /* and the same frames as ghost figures in the 3D view, each washed with its side's colour */
+  if(view3d){
+    const g = [];
+    if(mode !== '2d') for(const w of ['pre','post']){
+      const o = ON[w]; if(!o.on) continue;
+      for(let k = o.n; k >= 1; k--){
+        const f = frame + (w === 'pre' ? -k : k); if(f < 0 || f > S.length) continue;
+        const d = dataAt(f);
+        g.push({character:d, x3:d.x3, lift:d.lift, shift:d.shift, opacity:o.op / 100 * (o.n - k + 1) / o.n, tint:o.col});
+      }
+    }
+    view3d.ghosts(g);
+  }
 }
 function syncOnionUI(){
   $('bOnion').setAttribute('aria-pressed', String(ON.pre.on || ON.post.on));
@@ -1889,7 +1927,8 @@ $('keybar').addEventListener('click', e => {
 const tkBtn = k => `<button type="button" class="tk" data-param="${k}" title="Move to a timeline of its own">⧉</button>`;
 function buildPanel(){
   let h = '';
-  for(const [g, ids] of GROUPS){
+  for(const [g, ids] of [...GROUPS, ...GROUPS_2D]){
+    if(g === GROUPS_2D[0][0]) h += '<div id="j2d">';
     h += `<div class="jgroup">${g}</div>`;
     for(const id of ids){
       const [lo, hi] = RANGE[id] || [-180, 180];
@@ -1902,6 +1941,7 @@ function buildPanel(){
       + list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') + `</select>${tkBtn(k)}</div>`).join('')
       + `<p class="note" id="facingNote" hidden>The head can’t face away from the way the torso is turned, so it shows facing front.</p>`;
   }
+  h += '</div><div id="jA"></div>';
   $('joints').innerHTML = h;
   $('face').innerHTML = STEPS.map(([k, label, list]) =>
     `<div class="frow"><label for="s_${k}">${label}</label><select id="s_${k}">`
@@ -1919,7 +1959,8 @@ function buildPanel(){
 }
 function syncPanel(){
   const p = poseAt(frame);
-  for(const [, ids] of GROUPS) for(const id of ids){
+  syncAnat(p);
+  for(const [, ids] of [...GROUPS, ...GROUPS_2D]) for(const id of ids){
     const v = Math.round(getP(p, id) || 0);
     const r = $('r_'+id), n = $('n_'+id);
     if(document.activeElement !== r) r.value = v;
@@ -1937,7 +1978,9 @@ $('joints').addEventListener('change', e => {
 });
 $('joints').addEventListener('input', e => {
   const row = e.target.closest('.jrow'); if(!row || e.target.value === '' || isNaN(+e.target.value)) return;
-  pause(); setParam(row.dataset.k, +e.target.value);
+  /* a body pose slider shows its setting through a sign and an offset (see anatomy()) */
+  const f = +row.dataset.f || 1, o = +row.dataset.o || 0;
+  pause(); setParam(row.dataset.k, (+e.target.value - o) / f);
 });
 $('joints').addEventListener('focusin', e => {
   const row = e.target.closest('.jrow'); if(!row) return;
@@ -2168,6 +2211,7 @@ function play(){
   const [lo, hi] = activeRange();
   if(frame >= hi){ if(S.pingpong) dir = -1; else if(!S.loop) frame = lo; }   /* at the end, ping-pong starts on the way back */
   playing = true; t0 = lastTick = performance.now(); f0 = frame;
+  if(!ON.play && view3d) view3d.ghosts([]);   /* the ghosts go while it plays, unless “While playing” is ticked */
   stage.classList.add('playing'); setPlayBtn(true);
   raf = requestAnimationFrame(tick);
 }
@@ -2313,6 +2357,7 @@ document.addEventListener('keydown', e => {
     case 'Home': e.preventDefault(); pause(); goto(0); break;
     case 'End': e.preventDefault(); pause(); goto(S.length); break;
     case 'k': case 'K': pause(); addKey(); break;
+    case 'f': case 'F': toggleFull(); break;
     case 'p': case 'P': $('bPing').click(); break;
     case 'i': case 'I': pause(); setMarker('in'); break;
     case 'o': case 'O': pause(); setMarker('out'); break;
@@ -2448,11 +2493,121 @@ function bakeProsody(text, sp, a, b){
   return out;
 }
 
+/* ── Body pose: the 2D joint angles and the 3D extras as one set of sliders, in anatomical terms ───────────
+   Each slider is one setting (a joint, x3.…, headNod), shown through a sign f and an offset o (shown = f × value
+   + o), so that + always means the same movement of the body:
+     flexion      forward (shoulder, hip), bending (elbow, knee, wrist), the trunk, neck or whole body bending forward
+     lateral flexion   bending to the side (+ to the left)
+     abduction    out to the side, away from the body's middle
+     rotation     about the limb's (or the body's) own long axis
+   Which setting is which depends on the view the pose is drawn in (house-character-three.js, place()): seen
+   from the front the 2D angles move the limbs and trunk side to side and the 3D extras ("out of the picture",
+   the tilts) forward and back; in profile it's the other way round. So the sliders follow the torso orientation
+   at the playhead, and are rebuilt when it turns into or out of profile. In the front view a 2D angle turns a
+   limb toward the drawing's left, the character's right: out to the side is − for the left side, + for the
+   right. In profile facing left (torso orientation < 0) a 2D + is forward; facing right, backward. */
+function anatomy(p){
+  const P = Math.abs(p.torsoOrientation || 0) >= 45, S = (p.torsoOrientation || 0) < 0 ? 1 : -1, out = [];
+  const J = (k, f, lim) => ({k, f:f || 1, o:0, lo:-(lim || 180), hi:lim || 180});
+  const X = (k, f) => { const [lo, hi] = RANGE['x3.' + k]; f = f || 1; return {k:'x3.' + k, f, o:0, lo:f > 0 ? lo : -hi, hi:f > 0 ? hi : -lo}; };
+  const NOD = {k:'headNod', f:1, o:0, lo:-30, hi:30};
+  const ANK = L => ({k:'ankle' + L, f:-S, o:90, lo:-90, hi:90});   /* in profile 90° is the foot flat, square to the shin */
+  const two = 'in the 2D drawing', three = '3D only';
+  const add = (group, id, label, b, note) => out.push({group, id, label, note, ...b});
+  add('Whole body', 'bodyFlex', 'Whole-body flexion / extension (+ forward)', P ? J('root', -S) : X('bodyTilt'), P ? two : three);
+  add('Whole body', 'bodyLat', 'Whole-body lateral flexion (+ to the left)', P ? X('bodyTilt', S) : J('root'), P ? three : two);
+  add('Whole body', 'turn', 'Whole-body rotation', X('turn'), three + ' · about the body’s own long axis');
+  add('Trunk', 'trunk', 'Trunk flexion / extension (+ forward)', P ? J('torso', -S) : X('torsoTilt'), P ? two : three);
+  add('Trunk', 'trunkLat', 'Trunk lateral flexion (+ to the left)', P ? X('torsoTilt', S) : J('torso'), P ? three : two);
+  add('Trunk', 'torsoTwist', 'Trunk rotation', X('torsoTwist'), three);
+  add('Trunk', 'pelvis', P ? 'Pelvic tilt (+ forward)' : 'Pelvic obliquity (+ left hip up)', P ? J('pelvis', -S) : J('pelvis', -1), two);
+  add('Trunk', 'pelvisTwist', 'Pelvis rotation', X('pelvisTwist'), three);
+  /* the neck bends at most 75° each way (front views: the 3D neck flexion; the 2D head nod is in the 2D sliders) */
+  add('Head and neck', 'neckFlex', 'Neck flexion (+ chin down)', P ? J('neck', -S, 75) : X('neckFlex'), P ? two : three);
+  add('Head and neck', 'neckLat', 'Neck lateral flexion (+ to the left)', P ? X('headTilt') : J('neck', 1, 75), P ? three : two);
+  add('Head and neck', 'neckRot', 'Neck rotation', X('headYaw'), three);
+  for(const [L, name, sd] of [['L', 'Left', 1], ['R', 'Right', -1]]){
+    const ga = name + ' arm', gl = name + ' leg';
+    add(ga, 'shFlex' + L, 'Shoulder flexion (+ forward)', P ? J('shoulder' + L, S) : X('shoulder' + L + 'Swing'), P ? two : three);
+    add(ga, 'shAbd' + L, 'Shoulder abduction (+ out)', P ? X('shoulder' + L + 'Swing', sd * S) : J('shoulder' + L, -sd), P ? three : two);
+    add(ga, 'armRot' + L, 'Arm rotation', X('arm' + L + 'Roll'), three + ' · turns the plane the elbow bends in');
+    add(ga, 'elbow' + L, 'Elbow flexion', P ? J('elbow' + L, S) : J('elbow' + L, -sd), two);
+    add(ga, 'wristFlex' + L, 'Wrist flexion (+ toward the palm)', P ? J('wrist' + L, S) : X('wrist' + L + 'Swing'), P ? two : three);
+    add(ga, 'wristDev' + L, 'Wrist deviation (+ toward the thumb)', P ? X('wrist' + L + 'Swing', sd * S) : J('wrist' + L, -sd), P ? three : two);
+    add(ga, 'wristRot' + L, 'Wrist rotation', X('wrist' + L + 'Roll'), three + ' · turns the hand about the forearm');
+    add(gl, 'hipFlex' + L, 'Hip flexion (+ forward)', P ? J('hip' + L, S) : X('hip' + L + 'Swing'), P ? two : three);
+    add(gl, 'hipAbd' + L, 'Thigh abduction (+ out)', P ? X('hip' + L + 'Swing', sd * S) : J('hip' + L, -sd), P ? three : two);
+    add(gl, 'legRot' + L, 'Leg rotation', X('leg' + L + 'Roll'), three + ' · turns the plane the knee bends in');
+    add(gl, 'knee' + L, 'Knee flexion', P ? J('knee' + L, -S) : J('knee' + L, sd), two);
+    add(gl, 'ankleFlex' + L, 'Ankle plantar flexion (+ toes down)', P ? ANK(L) : X('ankle' + L + 'Flex'), P ? two : three);
+    add(gl, 'footRot' + L, 'Foot rotation (+ toes out)', X('ankle' + L + 'Turn'), three + ' · turns the foot about the shin');
+    if(!P) add(gl, 'ankle' + L, 'Foot turn-out', J('ankle' + L, -sd), two + ' only');
+  }
+  return out;
+}
+let anat = [], anatKey = '';
+function syncAnat(p){
+  const key = (Math.abs(p.torsoOrientation || 0) >= 45) + '|' + ((p.torsoOrientation || 0) < 0);
+  if(key !== anatKey){
+    anatKey = key; anat = anatomy(p);
+    let g = '', h = '';
+    for(const a of anat){
+      if(a.group !== g){ g = a.group; h += `<div class="jgroup">${g}</div>`; }
+      h += `<div class="jrow anat" data-k="${a.k}" data-f="${a.f}" data-o="${a.o}"><label for="r_A_${a.id}" title="${esc(a.label)} · ${esc(plabel(a.k))}">${a.label}<small>${a.note}</small></label>`
+        + `<input type="range" id="r_A_${a.id}" min="${a.lo}" max="${a.hi}" step="1">`
+        + `<input type="number" id="n_A_${a.id}" min="${a.lo}" max="${a.hi}" step="1" aria-label="${esc(a.label)}">${tkBtn(a.k)}</div>`;
+    }
+    $('jA').innerHTML = h;
+    syncTracksUI();
+  }
+  for(const a of anat){
+    let v = a.f * (getP(p, a.k) || 0) + a.o;
+    if(isJoint(a.k)) v = wrap(v);
+    v = Math.round(Math.max(a.lo, Math.min(a.hi, v)));
+    const r = $('r_A_' + a.id), n = $('n_A_' + a.id);
+    if(document.activeElement !== r) r.value = v;
+    if(document.activeElement !== n) n.value = v;
+    r.parentNode.classList.toggle('on', selJoint === a.k);
+  }
+}
+
+/* ── what the stage shows: 3D, 3D with the 2D stage in its corner, or 2D (remembered) ── */
+const MODE_STORE = 'house-keyframes3d-mode', MODES = ['3d', 'pip', '2d'];
+let mode = 'pip';
+try{ const m = localStorage.getItem(MODE_STORE); if(MODES.includes(m)) mode = m; }catch(e){}
+function setMode(m){
+  mode = MODES.includes(m) ? m : 'pip';
+  try{ localStorage.setItem(MODE_STORE, mode); }catch(e){}
+  $('stage3').classList.toggle('m-3d', mode === '3d'); $('stage3').classList.toggle('m-2d', mode === '2d');
+  for(const b of $('modeBar').querySelectorAll('[data-m]')) b.setAttribute('aria-pressed', String(b.dataset.m === mode));
+  /* 2D: the drawing's own joint angles; 3D: the body pose sliders, one set for everything */
+  $('j2d').hidden = mode !== '2d'; $('jA').hidden = mode === '2d';
+  if(mode === '2d' && view3d) view3d.ghosts([]); else drawOnion();
+  drawStage();
+}
+$('modeBar').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if(b) setMode(b.dataset.m); });
+
+/* ── fullscreen: the stage alone (3D, 2D or both) fills the screen, with the compact transport on it ── */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFull(){
+  const box = $('stage3');
+  if(fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else { const go = box.requestFullscreen || box.webkitRequestFullscreen; if(go) Promise.resolve(go.call(box)).catch(() => flash('Fullscreen isn’t available here.')); }
+}
+$('bFull').onclick = toggleFull;
+for(const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, () => {
+  const on = fsEl() === $('stage3');
+  $('bFull').setAttribute('aria-pressed', String(on)); $('bFull').title = on ? 'Leave fullscreen (Esc)' : 'Fullscreen (F; Esc to leave)';
+  if(view3d) view3d.touch(); applyCam();
+});
+
 /* ── the 3D view (house-character-view3d.js) ───────────────────────────── */
 let view3d = null;
-$('b2d').onclick = () => { const on = stage.hidden; stage.hidden = !on; $('b2d').setAttribute('aria-pressed', String(on)); if(on) drawStage(); };
 import(document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js')
-  .then(THREE => { view3d = V3.create(THREE, $('stage3')); drawStage(); })
+  .then(THREE => { view3d = V3.create(THREE, $('stage3'), {
+      /* posing by hand in the 3D view: it moves the body pose sliders' settings, keyed on this frame like the sliders */
+      joints:{ anatomy:() => anat, enabled:() => !playing && mode !== '2d', set:(k, raw) => { pause(); setParam(k, raw); } } });
+    drawStage(); drawOnion(); })
   .catch(err => { console.error(err); const m = document.createElement('div'); m.className = 'hcv3-msg'; m.textContent = 'three.js could not load (are you offline?). The 2D stage still works.'; $('stage3').appendChild(m); });
 
 /* ── start ─────────────────────────────────────────────────────────────── */
@@ -2461,6 +2616,7 @@ buildPanel();
 try{ S = sanitize(JSON.parse(localStorage.getItem(STORE) || localStorage.getItem(STORE_2D) || 'null')); }catch(e){ S = null; }
 if(!S) S = sanitize(fresh());
 setCompact(compact);
+setMode(mode);
 refreshAll();
 syncSpeechUI();
 })();

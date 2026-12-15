@@ -10,11 +10,17 @@
                  character   a HouseCharacter object (its joints, turns, head facing, nod, face)
                  x3          the 3D extras (house-character-three.js: turn, torsoTwist, …)
                  lift        cm above the floor, shift cm sideways (the keyframe editor's own fields)
+     v.ghosts([{ character, x3, lift, shift, opacity, tint }, …])   onion skin: other poses (the frames
+                 before and after, say) drawn as see-through ghosts round the character; [] for none.
+                 opacity 0–1 (0.4), tint a '#rrggbb' colour the ghost is washed with (a light blue).
+                 Up to 24. Each ghost is a crowd of one, with a small face texture, kept for reuse.
      v.view('front' | 'quarter' | 'side' | 'back' | 'top')   jump to a camera angle
      v.png() → data URL of what the view shows
      v.dispose()
 
-   The camera: drag to turn round the character, right-drag or Shift + drag to move,
+   opts.joints: posing by hand: hover a part to see the joint and movement it turns, drag it to move (see below).
+
+   The camera: drag to turn round the character (away from it, when posing by hand is on), right-drag or Shift + drag to move,
    wheel or pinch to zoom, double-click to frame the character again. The buttons in the
    corner jump to the usual angles. It draws only when something changed.
    ══════════════════════════════════════════════════════════════════════════ */
@@ -30,9 +36,17 @@
     font:600 .7333rem/1 var(--font-sans,sans-serif); cursor:pointer; }
   .hcv3-views button:hover{ background:var(--surface-1,#f4f4f4); }
   .hcv3-views button[aria-pressed="true"]{ background:var(--color-background-info,#e6f1fb); color:var(--color-text-info,#185fa5); }
+  .hcv3.posing{ cursor:pointer; } .hcv3.posing.grabbing{ cursor:grabbing; }
+  .hcv3-tip{ position:absolute; z-index:3; pointer-events:none; padding:3px 9px; border-radius:100px; white-space:nowrap;
+    font:600 .7333rem/1.3 var(--font-sans,sans-serif); color:#fff; background:rgba(24,95,165,.92); box-shadow:0 2px 8px rgba(0,0,0,.18); }
+  .hcv3-tip small{ font-weight:400; opacity:.8; margin-left:6px; }
+  .hcv3-tip[hidden]{ display:none; }
   .hcv3-msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.85rem; color:var(--text-muted,#888); pointer-events:none; }`;
   const VIEWS = { front: [0, 0.12], quarter: [0.7, 0.22], side: [Math.PI / 2, 0.08], back: [Math.PI, 0.12], top: [0.35, 1.25] };
   const LABELS = [['front', 'Front'], ['quarter', '¾'], ['side', 'Side'], ['back', 'Back'], ['top', 'Above']];
+  const GHOST_MAX = 24, GHOST_OP = 0.4, GHOST_TINT = '#8fb8ff';   // onion skin: how many, how solid and what colour by default
+  // what changes with the pose, not with who they are or what they wear
+  const POSE_KEYS = ['joints', 'torsoOrientation', 'pelvisOrientation', 'head', 'headNod', 'back', 'flipped', 'eyebrows', 'eyes', 'mouth', 'lift', 'shift', 'x3', 'name', 'schema', 'pose3d', 'cast'];
 
   function create(THREE, host, opts) {
     opts = opts || {};
@@ -53,27 +67,91 @@
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 3), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
     arrow.rotation.set(Math.PI / 2, 0, 0); arrow.position.set(0, 0.001, 1.62); rings.add(arrow);
     scene.add(rings);
-    const crowd = global.HouseCharacterThree.crowd(THREE, { scene, renderer, max: 4, heads: 8 });
+    const HCT = global.HouseCharacterThree;
+    const crowd = HCT.crowd(THREE, { scene, renderer, max: 4, heads: 8 });
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
     const cam = { yaw: 0, pitch: 0.12, dist: 4.4, tx: 0, ty: 0.85, tz: 0 };
-    let pose = { j: {}, turn: 0, head: 'front', nod: 0, x3: {} }, person = null, lookKey = '', dirty = true, raf = 0, curView = 'front';
+    let person = null, lookKey = '', pose = null, dirty = true, raf = 0, curView = 'front';
 
-    /* ── the character ── */
-    const POSE_KEYS = ['joints', 'torsoOrientation', 'pelvisOrientation', 'head', 'headNod', 'back', 'flipped', 'eyebrows', 'eyes', 'mouth', 'lift', 'shift', 'x3', 'name', 'schema', 'pose3d', 'cast'];
-    function set(character, o) {
+    /* ── a character and its pose, as the crowd takes them ── */
+    function posed(character, o) {
       o = o || {};
       const HC = global.HouseCharacter, d = HC.normalize(character);
       const look = JSON.stringify(Object.keys(d).filter(k => !POSE_KEYS.includes(k)).sort().map(k => [k, d[k]]));
-      if (!person) person = crowd.add(d, { action: () => pose, x: 0, z: 0 });
-      else if (look !== lookKey) person.set({ character: d });
-      lookKey = look;
-      // the face changes without rebuilding the head (only its markings are repainted)
-      person.data.eyebrows = d.eyebrows; person.data.eyes = d.eyes; person.data.mouth = d.mouth;
       const x3 = Object.assign({}, o.x3 || character.x3 || {});
-      pose = { j: Object.assign({}, d.joints), turn: d.torsoOrientation || 0, head: character.head || d.head, nod: d.headNod || 0, x3 };
-      person.facing = d.back ? 180 : 0;   // a back view: the body turned away from the picture's viewer
-      person.y = Math.max(0, +o.lift || +character.lift || 0) / 100;
-      person.x = (+o.shift || +character.shift || 0) / 100; person.ground = 0;
+      return {
+        d, look,
+        pose: { j: Object.assign({}, d.joints), turn: d.torsoOrientation || 0, head: character.head || d.head, nod: d.headNod || 0, x3 },
+        facing: d.back ? 180 : 0,   // a back view: the body turned away from the picture's viewer
+        y: Math.max(0, +o.lift || +character.lift || 0) / 100,
+        x: (+o.shift || +character.shift || 0) / 100
+      };
+    }
+    // put a posed character on a crowd's person (made the first time); the face changes without rebuilding the head
+    function apply(entry, c, r) {
+      if (!entry.p) { entry.p = c.add(r.d, { action: () => entry.pose, x: 0, z: 0 }); entry.look = r.look; }
+      else if (r.look !== entry.look) { entry.p.set({ character: r.d }); entry.look = r.look; }
+      const p = entry.p;
+      p.data.eyebrows = r.d.eyebrows; p.data.eyes = r.d.eyes; p.data.mouth = r.d.mouth;
+      entry.pose = r.pose;
+      p.facing = r.facing; p.y = r.y; p.x = r.x; p.ground = 0;
+    }
+    const main = { p: null, look: '', pose: null };
+    function set(character, o) {
+      main.char = character; main.opts = o || {};   // kept for posing by hand (below)
+      apply(main, crowd, posed(character, o));
+      person = main.p; pose = main.pose; lookKey = main.look;
+      touch();
+    }
+
+    /* ── onion skin: ghosts, each in a crowd of its own (a crowd's materials are shared by everyone in it) whose
+          materials are see-through and washed with the ghost's colour; opacity and colour can change at any time ── */
+    const ghostCrowds = [], ghostOf = [];
+    function ghostCrowd(i) {
+      if (ghostCrowds[i]) return ghostCrowds[i];
+      const c = HCT.crowd(THREE, { scene, renderer, max: 1, heads: 1, atlas: 512 });
+      const mats = { toon: [], lines: [], shadow: [] };
+      c.group.traverse(ob => {
+        const m = ob.material; if (!m || m._hcvGhost) return;
+        m._hcvGhost = true; m.transparent = true;
+        if (m.isShaderMaterial) {   // the outlines: their alpha from a uniform of their own
+          m.uniforms.uGhostA = { value: 1 };
+          m.fragmentShader = 'uniform float uGhostA;\n' + m.fragmentShader.replace('vCol * 0.42, 1.0)', 'vCol * 0.42, uGhostA)');
+          mats.lines.push(m);
+        } else if (m.isMeshBasicMaterial) mats.shadow.push(m);
+        else {
+          mats.toon.push(m);
+          if (ob.isBatchedMesh) {   // heads and trunks: their outline pass too
+            const ob0 = m.onBeforeCompile;
+            m.onBeforeCompile = (sh, r) => { ob0.call(m, sh, r); sh.fragmentShader = sh.fragmentShader.replace('vColor.rgb * 0.42, 1.0)', 'vColor.rgb * 0.42, opacity)'); };
+            m.customProgramCacheKey = () => 'hc3-head-geo-ghost';
+          }
+        }
+        m.needsUpdate = true;
+      });
+      c._mats = mats; c._look = '';
+      return (ghostCrowds[i] = c);
+    }
+    const tintCol = new THREE.Color(), white = new THREE.Color(1, 1, 1);
+    function paintGhost(c, op, tint) {
+      const look = op.toFixed(3) + tint; if (c._look === look) return; c._look = look;
+      tintCol.set(tint);
+      c._mats.toon.forEach(m => { m.opacity = op; m.color.copy(white).lerp(tintCol, 0.55); if (m.emissive) m.emissive.copy(tintCol).multiplyScalar(0.22); });
+      c._mats.lines.forEach(m => { m.uniforms.uGhostA.value = op; });
+      c._mats.shadow.forEach(m => { m.opacity = 0.16 * op; });
+    }
+    function ghosts(list) {
+      list = (list || []).filter(g => g && g.character).slice(0, GHOST_MAX);
+      const n = Math.max(list.length, ghostOf.length);
+      for (let i = 0; i < n; i++) {
+        const g = list[i];
+        if (!g) { if (ghostOf[i] && ghostOf[i].p) ghostOf[i].p.visible = false; continue; }
+        const c = ghostCrowd(i);
+        paintGhost(c, g.opacity != null ? Math.max(0.02, Math.min(1, +g.opacity)) : GHOST_OP, g.tint || GHOST_TINT);
+        if (!ghostOf[i]) ghostOf[i] = { p: null, look: '', pose: null };
+        apply(ghostOf[i], c, posed(g.character, g));
+        ghostOf[i].p.visible = true;
+      }
       touch();
     }
 
@@ -87,14 +165,20 @@
       const w = box.clientWidth || 300, h = box.clientHeight || 300;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); touch();
     }
+    const pending = () => crowd.stats().pending + ghostCrowds.reduce((s, c) => s + (c ? c.stats().pending : 0), 0);
+    function updateAll() { crowd.update(camera, 0); ghostCrowds.forEach(c => c && c.update(camera, 0)); }
+    let busy = false;   // a head was still being made at the last frame
     function frame() {
       raf = 0;
-      if (!dirty && !crowd.stats().pending) return;
+      const now = pending() > 0;
+      // a frame after the last head is done too: it is what puts the new head (and its face) on the stage
+      if (!dirty && !now && !busy) return;
       dirty = false;
-      place(); crowd.update(camera, 0); renderer.render(scene, camera);
-      if (crowd.stats().pending) raf = requestAnimationFrame(frame);   // keep going while the head is being made
+      place(); updateAll(); renderer.render(scene, camera);
+      busy = pending() > 0;
+      if (busy || now) raf = requestAnimationFrame(frame);   // keep going while a head is being made, and once more after
     }
-    function renderNow() { place(); crowd.update(camera, 0); renderer.render(scene, camera); }
+    function renderNow() { place(); updateAll(); renderer.render(scene, camera); }
 
     /* ── camera buttons ── */
     const bar = document.createElement('div'); bar.className = 'hcv3-views'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Camera');
@@ -108,18 +192,141 @@
       markView(id); touch();
     }
 
+    /* ── posing by hand ──
+       opts.joints = { anatomy() → the page's body pose sliders [{ id, label, k, f, o, lo, hi }] (shown value = f × the
+       setting k + o; k a joint id, 'x3.…' or 'headNod'), set(k, value, id) to change a setting, enabled() (optional),
+       end() (optional: a drag is over) }. Hovering a part of the character rings the joint it turns about and names
+       the movement (the one that moves it most as the camera sees it; with Alt held, the part's rotation about its own
+       length); dragging moves that setting so the part follows the pointer. */
+    const JD = opts.joints || null, K = HCT.METRES_PER_PX;
+    const PARTS = [   // a: b: the capsule picked (b omitted: a ball); pivot → end: what the movement swings; probe: what a rotation swings
+      { a: 'shoulder', b: 'elbow', r: R => R.arm[0], pivot: 'shoulder', end: 'elbow', probe: 'wrist', moves: ['shFlex', 'shAbd'], twist: 'armRot', side: 1 },
+      { a: 'elbow', b: 'wrist', r: R => R.arm[1], pivot: 'elbow', end: 'wrist', probe: 'hand', moves: ['elbow'], twist: 'wristRot', side: 1 },
+      { a: 'wrist', b: 'hand', r: R => R.arm[2] + 3, pivot: 'wrist', end: 'hand', probe: 'hand', moves: ['wristFlex', 'wristDev'], twist: 'wristRot', side: 1 },
+      { a: 'hip', b: 'knee', r: R => R.leg[0], pivot: 'hip', end: 'knee', probe: 'ankle', moves: ['hipFlex', 'hipAbd'], twist: 'legRot', side: 1 },
+      { a: 'knee', b: 'ankle', r: R => R.leg[1], pivot: 'knee', end: 'ankle', probe: 'toe', moves: ['knee'], twist: 'legRot', side: 1 },
+      { a: 'heel', b: 'toe', r: R => R.foot + 2, pivot: 'ankle', end: 'toe', probe: 'toe', moves: ['ankleFlex', 'footRot'], twist: 'footRot', side: 1 },
+      { a: 'head', r: R => R.head, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
+      { a: 'neck', b: 'anchor', r: R => R.neck + 2, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
+      { a: 'waist', b: 'neck', r: R => R.chest * 0.9, pivot: 'waist', end: 'neck', probe: 'shoulderL', moves: ['trunk', 'trunkLat'], twist: 'torsoTwist' },
+      { a: 'pelvis', r: R => R.hips * 0.95, pivot: 'root', end: 'neck', probe: 'shoulderL', moves: ['bodyFlex', 'bodyLat'], twist: 'turn' }];
+    const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+    const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 6, 56), new THREE.MeshBasicMaterial({ color: 0x2a7de1, depthTest: false, transparent: true, opacity: 0.9 }));
+    ringMesh.renderOrder = 999; ringMesh.visible = false; scene.add(ringMesh);
+    const tip = document.createElement('div'); tip.className = 'hcv3-tip'; tip.hidden = true; box.appendChild(tip);
+    let hover = null, jd = null;
+    const wrapD = v => ((v + 180) % 360 + 360) % 360 - 180;
+    const rawOf = (k, d, x3) => k.startsWith('x3.') ? +(x3[k.slice(3)] || 0) : k === 'headNod' ? +(d.headNod || 0) : +((d.joints || {})[k] || 0);
+    const isJ = k => !k.startsWith('x3.') && k !== 'headNod';
+    const valueOf = (row, d, x3) => { const v = row.f * rawOf(row.k, d, x3) + row.o; return isJ(row.k) ? wrapD(v) : v; };
+    function state() { const d = global.HouseCharacter.normalize(main.char); return { d, x3: Object.assign({}, main.opts.x3 || main.char.x3 || {}) }; }
+    // where everything would go with setting k at raw value v
+    function probeWith(st, k, v) {
+      const d = JSON.parse(JSON.stringify(st.d)), x3 = Object.assign({}, st.x3);
+      if (k.startsWith('x3.')) x3[k.slice(3)] = v; else if (k === 'headNod') d.headNod = v; else d.joints[k] = v;
+      const r = posed(d, Object.assign({}, main.opts, { x3 }));
+      return crowd.probe(main.p, r.pose);
+    }
+    const W = (P, name) => HCT.toWorld(P, P.g.pts[name]);
+    function screen(w) { const v = v3(w).project(camera); return [(v.x + 1) / 2 * box.clientWidth, (1 - v.y) / 2 * box.clientHeight]; }
+    function pick(e) {
+      const P = main.p && main.p.placed; if (!P || !P.g.pts || !P.g.pts.head) return null;
+      place(); camera.updateMatrixWorld();
+      const r = box.getBoundingClientRect(), ndc = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
+      const O = ray.ray.origin, D = ray.ray.direction; let best = null;
+      for (const part of PARTS) for (const s of part.side ? ['L', 'R'] : ['']) {
+        const a = v3(W(P, part.a + s)), b = part.b ? v3(W(P, part.b + s)) : a.clone(), rad = part.r(P.g.pts.R) * K;
+        // the closest points of the ray and the segment a–b
+        const u = b.clone().sub(a), w0 = O.clone().sub(a), A = D.dot(D), B = D.dot(u), C = u.dot(u), Dd = D.dot(w0), E = u.dot(w0);
+        const den = A * C - B * B; let sc, tc;
+        if (C < 1e-9) { sc = -Dd / A; tc = 0; } else { sc = den > 1e-9 ? (B * E - C * Dd) / den : 0; tc = (A * E - B * Dd) / den; if (den <= 1e-9) tc = E / C; }
+        tc = Math.max(0, Math.min(1, tc)); sc = Math.max(0, (u.dot(D) * tc - Dd) / A);
+        const p1 = O.clone().addScaledVector(D, sc), p2 = a.clone().addScaledVector(u, tc), dist = p1.distanceTo(p2);
+        if (dist < rad && (!best || sc < best.t)) best = { part, s, t: sc };
+      }
+      return best;
+    }
+    // the slider a hovered part moves, and how its end moves on screen per degree of it
+    function intent(h, alt) {
+      const rows = JD.anatomy(), byId = id => rows.find(r => r.id === id);
+      const st = state(), P0 = crowd.probe(main.p, posed(st.d, Object.assign({}, main.opts, { x3: st.x3 })).pose);   // as it is now (the last frame drawn may be older)
+      const grad = (row, pt) => { const raw = rawOf(row.k, st.d, st.x3), P1 = probeWith(st, row.k, raw + 1 / row.f);
+        const s0 = screen(W(P0, pt)), s1 = screen(W(P1, pt)); return { g: [s1[0] - s0[0], s1[1] - s0[1]], P1 }; };
+      const ids = alt && h.part.twist ? [h.part.twist] : h.part.moves;
+      let best = null;
+      for (const id of ids) { const row = byId(id + (h.part.side && !/[LR]$/.test(id) ? h.s : '')); if (!row) continue;
+        const pt = (alt ? h.part.probe : h.part.end) + h.s, G = grad(row, pt), m = Math.hypot(G.g[0], G.g[1]);
+        if (!best || m > best.m) best = { row, pt, G, m, twist: !!alt, P0 }; }
+      return best;
+    }
+    function showRing(h, it) {
+      if (!it) { ringMesh.visible = false; tip.hidden = true; return; }
+      const P0 = it.P0, piv = v3(W(P0, h.part.pivot + h.s)), end0 = v3(W(P0, it.pt)), end1 = v3(W(it.G.P1, it.pt));
+      let axis = end0.clone().sub(piv).cross(end1.clone().sub(end0)), centre = piv, rad = Math.min(0.32, Math.max(0.07, end0.distanceTo(piv) * 0.55));
+      const along = v3(W(P0, (h.part.b || h.part.end) + (h.part.b ? h.s : ''))).sub(v3(W(P0, h.part.a + h.s)));
+      if (it.twist || axis.length() < 1e-7) {   // a rotation: a ring round the part, halfway along it
+        axis = along.lengthSq() > 1e-9 ? along.clone() : new THREE.Vector3(0, 1, 0);
+        centre = v3(W(P0, h.part.a + h.s)).addScaledVector(along, 0.5); rad = h.part.r(P0.g.pts.R) * K * 2.2;
+      }
+      ringMesh.position.copy(centre); ringMesh.scale.setScalar(rad);
+      ringMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis.normalize()); ringMesh.visible = true;
+      tip.innerHTML = it.row.label.replace(/\s*\(.*\)\s*/, '') + (h.part.twist && !it.twist ? '<small>Alt: rotation</small>' : '');
+      const sc = screen(it.twist ? [centre.x, centre.y, centre.z] : [piv.x, piv.y, piv.z]);
+      tip.style.left = Math.min(box.clientWidth - 160, sc[0] + 14) + 'px'; tip.style.top = Math.max(4, sc[1] - 30) + 'px'; tip.hidden = false;
+    }
+    const posingOn = () => JD && (!JD.enabled || JD.enabled()) && main.p && main.p.placed;
+    let hoverRaf = 0, lastMove = null;
+    function doHover() {
+      hoverRaf = 0; const e = lastMove; if (!e || jd) return;
+      const h = posingOn() ? pick(e) : null;
+      const it = h ? intent(h, e.altKey) : null;
+      hover = h && it ? Object.assign(h, { it }) : null;
+      box.classList.toggle('posing', !!hover); showRing(hover, it); touch();
+    }
+    function hoverMove(e) { lastMove = e; if (!hoverRaf) hoverRaf = requestAnimationFrame(doHover); }
+    box.addEventListener('pointerleave', () => { if (jd) return; hover = null; lastMove = null; box.classList.remove('posing'); showRing(null); touch(); });
+    for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => { if (e.key === 'Alt' && lastMove && !jd) { e.preventDefault(); lastMove = Object.assign({}, { clientX: lastMove.clientX, clientY: lastMove.clientY, altKey: t === 'keydown' }); doHover(); } });
+    function jointDown(e) {
+      if (!posingOn() || e.button !== 0 || e.shiftKey) return false;
+      if (e.pointerType !== 'mouse' || !hover) { lastMove = e; hover = null; doHover(); }   // touch: no hover first
+      if (!hover) return false;
+      jd = { h: hover, id: hover.it.row.id, twist: hover.it.twist, x: e.clientX, y: e.clientY, pid: e.pointerId, v: null };
+      try { box.setPointerCapture(e.pointerId); } catch (_) {}
+      box.classList.add('grabbing'); e.preventDefault(); return true;
+    }
+    function jointMove(e) {
+      const m = [e.clientX - jd.x, e.clientY - jd.y]; jd.x = e.clientX; jd.y = e.clientY;
+      const it = intent(jd.h, jd.twist); if (!it) return;
+      const row = it.row, st = state();
+      if (jd.id !== row.id || jd.v == null) { jd.id = row.id; jd.v = valueOf(row, st.d, st.x3); }   // (the sliders change when the view turns into or out of profile)
+      const g = it.G.g, gg = g[0] * g[0] + g[1] * g[1];
+      let dv = gg > 0.02 ? (m[0] * g[0] + m[1] * g[1]) / gg : m[0] * 0.5;   // follow the pointer; with nothing to follow (a rotation of a straight limb), sideways drags turn it
+      dv = Math.max(-15, Math.min(15, dv));
+      const nv = Math.max(row.lo, Math.min(row.hi, jd.v + dv));   // kept unrounded here, so slow drags add up
+      if (nv === jd.v) return;
+      jd.v = nv;
+      const before = valueOf(row, st.d, st.x3);
+      JD.set(row.k, (nv - row.o) / row.f, row.id);
+      if (Math.round(nv) !== Math.round(before)) showRing(jd.h, intent(jd.h, jd.twist));
+    }
+    function jointUp() { if (!jd) return; jd = null; box.classList.remove('grabbing'); if (JD.end) JD.end(); if (lastMove) doHover(); }
+
     /* ── orbit, pan, zoom ── */
     const pts = new Map(); let drag = null;
     box.addEventListener('contextmenu', e => e.preventDefault());
+    box.addEventListener('pointermove', e => { if (jd) { if (e.pointerId === jd.pid) jointMove(e); return; } if (!e.buttons) hoverMove(e); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) box.addEventListener(t, e => { if (jd && e.pointerId === jd.pid) jointUp(); });
     box.addEventListener('pointerdown', e => {
       if (e.target.closest('.hcv3-views')) return;
+      if (jointDown(e)) return;
       try { box.setPointerCapture(e.pointerId); } catch (_) {}
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       drag = { pan: e.button === 2 || e.button === 1 || e.shiftKey, pinch: null };
       box.classList.add('grabbing');
     });
     box.addEventListener('pointermove', e => {
-      if (!pts.has(e.pointerId) || !drag) return;
+      if (jd || !pts.has(e.pointerId) || !drag) return;
       const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size >= 2) {
         const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -143,26 +350,34 @@
     resize();
 
     return {
-      set, view, touch,
+      set, ghosts, view, touch,
       get camera() { return cam; },
+      screenOf(name) { const P = main.p && main.p.placed; if (!P || !P.g.pts[name]) return null; place(); camera.updateMatrixWorld(); return screen(W(P, name)); },   // where a joint is on screen, px (for tests and tours)
       png() { renderNow(); return renderer.domElement.toDataURL('image/png'); },
       crowd, renderer, scene,
-      dispose() { if (ro) ro.disconnect(); cancelAnimationFrame(raf); crowd.dispose(); renderer.dispose(); box.remove(); }
+      dispose() { if (ro) ro.disconnect(); cancelAnimationFrame(raf); crowd.dispose(); ghostCrowds.forEach(c => c && c.dispose()); renderer.dispose(); box.remove(); }
     };
   }
 
   /* the 3D extras: their ids, labels and ranges, for the pages' sliders and timelines */
   const X3 = [
-    ['turn', 'Whole body turn', -180, 180, 'Body'], ['torsoTwist', 'Torso twist', -90, 90, 'Body'], ['pelvisTwist', 'Pelvis twist', -90, 90, 'Body'],
-    ['headYaw', 'Head turn', -90, 90, 'Head'], ['headTilt', 'Head tilt', -45, 45, 'Head'],
+    ['turn', 'Whole body turn (about its own long axis)', -180, 180, 'Body'], ['bodyTilt', 'Whole body tilt toward the viewer', -90, 90, 'Body'],
+    ['torsoTilt', 'Torso tilt toward the viewer', -90, 90, 'Body'], ['torsoTwist', 'Torso twist', -90, 90, 'Body'], ['pelvisTwist', 'Pelvis twist', -90, 90, 'Body'],
+    ['headYaw', 'Head turn', -90, 90, 'Head'], ['headTilt', 'Head tilt', -75, 75, 'Head'], ['neckFlex', 'Neck flexion (front views)', -75, 75, 'Head'],
     ['shoulderLSwing', 'Left arm out of the picture', -180, 180, 'Left arm'], ['armLRoll', 'Left arm roll', -180, 180, 'Left arm'],
+    ['wristLSwing', 'Left hand out of the picture', -90, 90, 'Left arm'], ['wristLRoll', 'Left wrist roll', -180, 180, 'Left arm'],
     ['shoulderRSwing', 'Right arm out of the picture', -180, 180, 'Right arm'], ['armRRoll', 'Right arm roll', -180, 180, 'Right arm'],
+    ['wristRSwing', 'Right hand out of the picture', -90, 90, 'Right arm'], ['wristRRoll', 'Right wrist roll', -180, 180, 'Right arm'],
     ['hipLSwing', 'Left leg out of the picture', -120, 120, 'Left leg'], ['legLRoll', 'Left leg roll', -90, 90, 'Left leg'],
-    ['hipRSwing', 'Right leg out of the picture', -120, 120, 'Right leg'], ['legRRoll', 'Right leg roll', -90, 90, 'Right leg']];
-  /* the 3D extras of a mirrored pose: left and right swap; turns about an up axis or a limb change direction */
+    ['hipRSwing', 'Right leg out of the picture', -120, 120, 'Right leg'], ['legRRoll', 'Right leg roll', -90, 90, 'Right leg'],
+    ['ankleLFlex', 'Left foot flexion (front views)', -90, 90, 'Left leg'], ['ankleLTurn', 'Left foot rotation', -90, 90, 'Left leg'],
+    ['ankleRFlex', 'Right foot flexion (front views)', -90, 90, 'Right leg'], ['ankleRTurn', 'Right foot rotation', -90, 90, 'Right leg']];
+  /* the 3D extras of a mirrored pose: left and right swap; turns about an up axis or a limb change direction
+     (a tilt toward the viewer stays as it is: forward stays forward, and a profile's sideways tilt changes side
+     with the profile itself) */
   function mirrorX3(x) {
     const o = {}, n = v => (v ? -v : 0);
-    const sw = { shoulderLSwing: 'shoulderRSwing', shoulderRSwing: 'shoulderLSwing', hipLSwing: 'hipRSwing', hipRSwing: 'hipLSwing', armLRoll: 'armRRoll', armRRoll: 'armLRoll', legLRoll: 'legRRoll', legRRoll: 'legLRoll' };
+    const sw = { shoulderLSwing: 'shoulderRSwing', shoulderRSwing: 'shoulderLSwing', hipLSwing: 'hipRSwing', hipRSwing: 'hipLSwing', armLRoll: 'armRRoll', armRRoll: 'armLRoll', wristLSwing: 'wristRSwing', wristRSwing: 'wristLSwing', wristLRoll: 'wristRRoll', wristRRoll: 'wristLRoll', ankleLFlex: 'ankleRFlex', ankleRFlex: 'ankleLFlex', ankleLTurn: 'ankleRTurn', ankleRTurn: 'ankleLTurn', legLRoll: 'legRRoll', legRRoll: 'legLRoll' };
     for (const k in x || {}) {
       if (!x[k]) continue;
       if (sw[k]) o[sw[k]] = /Roll$/.test(k) ? -x[k] : x[k];
