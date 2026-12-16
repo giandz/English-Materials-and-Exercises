@@ -162,8 +162,8 @@
     const shines = (m, k) => { m.userData.night = k || 0; return m; };
 
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 4, 6000);
-    const sky = { light: new THREE.Color('#cfe6f5'), dark: new THREE.Color('#1d2733') };
-    scene.background = sky.light.clone();
+    const sky = new THREE.Color('#cfe6f5');                  // by day; the hour changes it (nightFrame), not the page's light or dark theme
+    scene.background = sky.clone();
     const air = new THREE.HemisphereLight(0xffffff, 0xb9b4a6, 1.75); scene.add(air);
     const sun = new THREE.DirectionalLight(0xffffff, 1.75); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.35;
     scene.add(sun, sun.target);
@@ -187,7 +187,7 @@
     scene.add(world, movers, signalsG);
 
     /* ═══════════════ the ground: the flat map, painted ═══════════════ */
-    let chunks = [], board = null, dims = '', landSig = '', skirt = null;
+    let chunks = [], board = null, dims = '', landSig = '', buildSig = null, skirt = null;
     const LAYERS = ['taxiwayLayer'], NAMES = ['streetLabelLayer', 'labelLayer'];      // (names and routes are laid on the ground by themselves: layNames, layRoutes)
     const ROUTES = ['pathLayer'], MARKS = ['nameLayer', 'gpsMarks', 'routeMarks'];
     const inAny = (n, ids) => ids.some(id => n.closest('#' + id));
@@ -209,7 +209,7 @@
         mesh.receiveShadow = true; board.add(mesh);
         chunks.push({ r, c, nr, nc, cv, ctx, tex, mat, mesh, dirty: true, busy: false, deckMat: null, cells: null, have: new Map(), land: '' });
       }
-      landSig = ''; art3.clear(); tiles.clear(); layers = null;
+      landSig = ''; buildSig = null; art3.clear(); tiles.clear(); layers = null;      // (the new squares have no shape yet: stand() must give them one, even if the rivers and tunnels are as they were)
       edge[0].constant = 0.5; edge[1].constant = W + 0.5; edge[2].constant = 0.5; edge[3].constant = D + 0.5;
       const R = Math.hypot(W, D) / 2 + 30, s = sun.shadow.camera;
       sunR = R; sunAt(); nU.uMapSize.value.set(W, D);
@@ -236,7 +236,7 @@
       }
       if (mouth && a.lastElementChild) a.lastElementChild.remove();                        // (a tunnel's portal is modelled)
       q.ground += css(ser.serializeToString(a));
-      if (q.ground.includes(SIDEWALK_COLOR)) q.mask = maskArt(a);
+      if (q.ground.includes(SIDEWALK_COLOR)) q.mask = maskArt(a, /^(roundabout|culdesac)$/.test(grid[r][c].special || '') ? ISLE : []);
       return q;
     }
     const svgOf = (x, y, w, h, pw, ph, body) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${pw}" height="${ph}" viewBox="${x} ${y} ${w} ${h}">${body}</svg>`;
@@ -616,16 +616,17 @@
     }
 
     /* ═══════════════ the sidewalks ═══════════════
-       Everything the flat map paves in the sidewalk colour stands KERB above the road. Each square of
+       Everything the flat map paves in the sidewalk colour (and the island of a roundabout or a cul-de-sac) stands KERB above the road. Each square of
        ground is drawn once more, small, with the paving white and the rest black; the edge of the white
        is traced, and that shape is laid on top, with a kerb round it. (Bridges and ramps: strips.) */
     let strips = {}, stripSig = '';                          // the tiles whose sidewalks follow a slope
     const MPX = 2;                                           // the small drawing: points in a map unit
-    function maskArt(a) {                                    // a tile's drawing (a copy of it: it is changed), its paving white and the rest black
+    const ISLE = ['#d8d3c5', '#7fbf63', '#5e9e47'];          // the island in the middle of a roundabout or a cul-de-sac: its kerb, the grass, the bushes
+    function maskArt(a, also) {                                    // a tile's drawing (a copy of it: it is changed), its paving white and the rest black
       a.querySelectorAll('line, text, image').forEach(n => n.remove());
       a.querySelectorAll('rect, path, circle, ellipse, polygon, polyline').forEach(n => {
         if (n.closest('defs, clipPath')) return;
-        const f = attr(n, 'fill'), st = attr(n, 'stroke'), w = +(attr(n, 'stroke-width') || 1), col = f === SIDEWALK_COLOR ? '#fff' : '#000';
+        const f = attr(n, 'fill'), st = attr(n, 'stroke'), w = +(attr(n, 'stroke-width') || 1), col = f === SIDEWALK_COLOR || also.includes(f) ? '#fff' : '#000';
         if (f === 'none') { if (st && w >= 6) n.setAttribute('stroke', '#000'); else n.remove(); return; }
         if (/^rgba/.test(f || '')) { n.remove(); return; }
         n.setAttribute('fill', col); if (st) n.setAttribute('stroke', col);
@@ -1030,7 +1031,7 @@
     const pinCol = { red: '#e02f2f', orange: '#fb8c00', yellow: '#fdd835', green: '#34a853', blue: '#1e88e5', purple: '#8e24aa' };
     const pinGeo = [new THREE.ConeGeometry(5.4, 15, 20).rotateX(Math.PI).translate(0, 7.5, 0), new THREE.SphereGeometry(6.6, 22, 16).translate(0, 17, 0), new THREE.SphereGeometry(2.7, 14, 10)];
 
-    let buildSig = null; const standing = new Map(), placesG = new THREE.Group(); world.add(placesG);      // standing: 'r,c' → a place and its pin, as they stand
+    const standing = new Map(), placesG = new THREE.Group(); world.add(placesG);      // standing: 'r,c' → a place and its pin, as they stand
     function stand() {                                       // put up what stands on the map, where it has changed
       /* the bridges, tunnels, piers and the shape of the land */
       const water = dims + codesNear(0, 0, ROWS - 1, COLS - 1); if (water !== waterSig) {
@@ -1263,8 +1264,8 @@
         const p = poseOf(el); if (!p) return;
         if (!el.m3) {                                            // on foot
           if (first) return; first = p; p.foot = true;
-          const op = driverOpts(), W = walker || (walker = { x: p.x, z: p.z, ph: 0, st: 0, key: '' }), key = JSON.stringify(op.walker || op.pedestrian || op.color || '');
-          if (W.key !== key) { W.key = key; const f = [...el.querySelectorAll('ellipse[fill], circle[fill]')].map(q => attr(q, 'fill')).filter(q => /^#[0-9a-f]{6}$/i.test(q)); W.look = HousePeople3D.look(7, { shirt: f[f.length - 2], hair: f[f.length - 1] }); }
+          const W = walker || (walker = { x: p.x, z: p.z, ph: 0, st: 0, el: null });
+          if (W.el !== el) { W.el = el; W.look = el.person ? HousePeople3D.person(el.person) : HousePeople3D.look(7); }      // (house-drive.js says who it is)
           const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z; W.st += ((v > 0.5 ? clamp(v / 7, 0.6, 1.7) : 0) - W.st) * 0.25; W.ph += d * 0.75;
           W.y = surf(p.x, p.z, Math.cos(p.a), Math.sin(p.a), 'ped') * 0.4 + (W.y || 0) * 0.6;
           crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return;
@@ -1379,7 +1380,7 @@
       if (act || two) fp.hold = 0.5; else if ((fp.hold -= dt) < 0) { const e = Math.exp(-dt * 5); fp.yaw *= e; fp.pitch *= e; }
       const m = drive.m, e = smooth(fp.k); let up = 0;
       if (m) { const v = EYES[drive.kind] || EYES.car; m.updateMatrixWorld(); eyeP.set(v[0], v[1], v[2]).applyMatrix4(m.matrixWorld); up = m.rotation.z; }
-      else eyeP.set(drive.x + Math.cos(drive.a) * 0.5, (walker ? walker.y : 0) + 6.4, drive.z + Math.sin(drive.a) * 0.5);
+      else eyeP.set(drive.x + Math.cos(drive.a) * 0.5, (walker ? walker.y + 6.4 * walker.look.size : 6.4), drive.z + Math.sin(drive.a) * 0.5);
       fp.tip += (up - fp.tip) * (1 - Math.exp(-dt * 12));
       eyeQ.setFromEuler(eyeE.set(clamp(fp.tip - 0.06 + fp.pitch, -1.4, 1.4), -drive.a - Math.PI / 2 + fp.yaw, 0));
       camera.position.lerp(eyeP, e); camera.quaternion.slerp(eyeQ, e);
@@ -1408,6 +1409,7 @@
       else { const soft = Math.min(k, 1 - Math.exp(-dt * 14)); cur.yaw += dy * (F && !cam.carUp && !(D && D.ang != null) ? soft : k); cur.pitch += (T.pitch - cur.pitch) * soft; ['tx', 'tz', 'dist'].forEach(q => { cur[q] += (T[q] - cur[q]) * k; }); }
       cur.y = (cur.y || 0) + (sink - (cur.y || 0)) * (dt ? 1 - Math.exp(-dt * 6) : 1);                    // down in a deep tunnel with the car
       const c = Math.cos(cur.pitch) * cur.dist;
+      HouseCity.viewYaw = cur.yaw;                           // (which way up the screen is: the walker's arrows go by it)
       camera.position.set(cur.tx + Math.sin(cur.yaw) * c, Math.sin(cur.pitch) * cur.dist + cur.y, cur.tz + Math.cos(cur.yaw) * c); camera.lookAt(cur.tx, 4 + cur.y, cur.tz);
       camera.near = Math.max(2, cur.dist * 0.04); camera.far = cur.dist + 4000;
       /* full screen: the controls cover part of the map, so the picture moves over by half of that */
@@ -1457,7 +1459,7 @@
     const panBy = (x0, y0, x1, y1) => { if (fp.on) { orbit(x1 - x0, y1 - y0); return; } const a = ground(x0, y0), b = ground(x1, y1); if (!a || !b) return; const l = Math.hypot(a.x - b.x, a.y - b.y), m = cur.dist * 0.12, k = l > m ? m / l : 1, F = cam.follow;
       if (F) { const far = Math.max(COLS, ROWS) * CELL; if (!drive) return; F.px = clamp((F.px || 0) + (a.x - b.x) * k, -far, far); F.pz = clamp((F.pz || 0) + (a.y - b.y) * k, -far, far); F.ax = drive.x; F.az = drive.z; cur.tx += (a.x - b.x) * k; cur.tz += (a.y - b.y) * k; return; }
       cam.tx = clamp(cam.tx + (a.x - b.x) * k, 0, COLS * CELL); cam.tz = clamp(cam.tz + (a.y - b.y) * k, 0, ROWS * CELL); cur.tx = cam.tx; cur.tz = cam.tz; place(0); };
-    const orbit = (dx, dy) => { if (fp.on) { fp.yaw = clamp(fp.yaw + dx * 0.005, -2.7, 2.7); fp.pitch = clamp(fp.pitch + dy * 0.004, -0.8, 0.8); return; } if (cam.follow && Math.abs(dy) > 0) cam.follow.tilted = true; cam.yaw -= dx * 0.007; cam.pitch = clamp(cam.pitch + dy * 0.005, 0.2, 1.45); };
+    const orbit = (dx, dy) => { if (fp.on) { fp.yaw = clamp(fp.yaw - dx * 0.005, -2.7, 2.7); fp.pitch = clamp(fp.pitch - dy * 0.004, -0.8, 0.8); return; }      /* through the driver's eyes: one looks the way one drags */ if (cam.follow && Math.abs(dy) > 0) cam.follow.tilted = true; cam.yaw -= dx * 0.007; cam.pitch = clamp(cam.pitch + dy * 0.005, 0.2, 1.45); };
     const begin = () => { if (act && act.mode === 'wait') { clearTimeout(act.timer); act.mode = 'edit'; pass('pointerdown', act.el, act.e0); } };
     const pair = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x) }; };
     canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -1548,7 +1550,7 @@
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
         const g = grid[r][c], k = r + ',' + c, x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; if (sinks[k] || isOverpass(g)) continue;
         const put = (dx, dz, ax, az, o) => { const q = Object.assign({ x: x + dx, z: z + dz, ax, az, y: 0, tall: LAMP_H, r: 54 }, o); (lifts[k] || []).forEach(l => { if (l.cls !== 'foot') q.y = Math.max(q.y, l.h(l.ew ? dx : dz)); }); if (!q.y && onKerb(q.x, q.z)) q.y = KERB; L.push(q); };
-        if (g.kind === 'special' && g.special === 'roundabout') { put(0, 0, 1, 0, { two: true, r: 52 }); continue; }
+        if (g.kind === 'special' && g.special === 'roundabout') { put(0, 0, 1, 0, { two: true, r: 52, y: KERB }); continue; }
         if (g.kind === 'special' && /^bridge-[hv]$/.test(g.special)) { const ew = g.special === 'bridge-h', s = (r + c) % 2 ? 1 : -1; put(ew ? 0 : s * 17.4, ew ? s * 17.4 : 0, ew ? 0 : -s, ew ? -s : 0); continue; }
         if (g.kind === 'highway') { const n = roadNeighbors(r, c), ew = n.E || n.W, ns = n.N || n.S; if (!(ew && ns) && (ew ? c : r) % 2 === 0) put(0, 0, ew ? 0 : 1, ew ? 1 : 0, { two: true, tall: 18, r: 62 }); continue; }
         if (g.kind !== 'road') continue;
@@ -1741,7 +1743,7 @@
       refresh(now); place(dtNow); turnNames(); turnMarks(now);
       lightUp(); moveAll(); eyes(dtNow); seaT.value = clock;
       if (dayRun && (dayShown += dtNow) > 0.1) { view.setHour(hour + dayShown / 10); dayShown = 0; }                    // (24 hours in 240 seconds)
-      scene.background.copy(document.documentElement.getAttribute('data-theme') === 'dark' ? sky.dark : sky.light);
+      scene.background.copy(sky);
       nightFrame();
       renderer.render(scene, camera);
       /* the tunnel the driver is in, over the top of everything: the ground lets it show */

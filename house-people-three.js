@@ -13,6 +13,8 @@
 
    look   HousePeople3D.look(seed, { shirt, hair })  who they are: worked out once, always the
           same for the same number; shirt and hair colours can be given
+          HousePeople3D.person(spec)  one person as described (the walker of house-drive.js, see
+          its readCharacter): clothes, hair, hat, glasses and beard of a character file, simplified
    yaw    radians, as the map turns: 0 = +x, π/2 = +z
    phase  the walk cycle (radians); stride 0 (standing) … 1 (walking) … 1.8 (running)
    pose   null · 'hail' (one arm up) · 'talk' (hands moving)
@@ -41,6 +43,19 @@
     if (rnd() < 0.15) { L.cap = lin(pick(TOP)); if (L.style === 'bun' || L.style === 'afro') L.style = 'short'; }
     L.bag = rnd() < 0.18 ? lin(pick(['#cc6600', '#1a3c5e', '#37474f', '#8e24aa'])) : null;
     return L;
+  }
+  /* the skirt of a dress, a skirt or a coat: how far down from the hips it goes (0: none) */
+  const hemOf = L => L.hem != null ? L.hem : L.bottom === 'dress' ? 74 : L.bottom === 'skirt' ? 58 : 0;
+
+  /* spec: { fem, kid, size, w, skin, hair, style, beard, hat: { kind, col }, glasses: { col }, bag, scarf, tie,
+     upper: { col, arm (how much of the arm it covers, 0 … 1), bare ('top': a band across the chest, 'belly': a crop top), hem (how far it
+     hangs below the hips), hood }, lower: { col, leg: 'long' | 'short' | 'bare', hem }, shoe: { col, boot } }; colours as #rrggbb */
+  function person(q) {
+    const c = h => (h ? lin(h) : null), u = q.upper || {}, l = q.lower || {}, s = q.shoe || {};
+    return { fem: !!q.fem, kid: !!q.kid, w: q.w || 1, size: q.size || 1, skin: c(q.skin || '#deb08a'), hair: c(q.hair || '#2e1f18'), shirt: c(u.col || '#5d6b7a'), legs: c(l.col || '#5d6b7a'), shoe: c(s.col || q.skin || '#deb08a'),
+      boot: !!s.boot, bottom: l.leg === 'short' ? 'shorts' : 'trousers', bareLegs: l.leg === 'bare', arm: u.arm == null ? 0.5 : u.arm, bare: u.bare || null, hood: !!u.hood,
+      hem: Math.max(u.hem || 0, l.hem || 0), hemTop: (u.hem || 0) > (l.hem || 0), hipTop: !!u.onepiece || (u.hem || 0) > 50, style: q.style || 'short', beard: q.beard || null, hat: q.hat ? { kind: q.hat.kind, col: c(q.hat.col) } : null,
+      glasses: q.glasses ? c(q.glasses.col) : null, bag: c(q.bag), scarf: c(q.scarf), tie: c(q.tie) };
   }
 
   function crowd(THREE, o) {
@@ -122,24 +137,28 @@
       };
       const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = -low;      // the hips' height: the lower foot on the floor
       oy = p.y;
-      const up = v => [v[0], v[1] + H, v[2]], lean = (run ? 14 : 3 * Math.min(1, st)) * D, skirt = L.bottom === 'skirt' || L.bottom === 'dress';
+      const up = v => [v[0], v[1] + H, v[2]], lean = (run ? 14 : 3 * Math.min(1, st)) * D, hemL = hemOf(L), hemC = L.bottom === 'dress' || L.hemTop ? L.shirt : L.legs, skirt = L.hem != null ? !!L.bareLegs : hemL > 0;
       [[1, R], [-1, Q]].forEach(([sd, g]) => {
         const hip = [sd * hx, H, 0], kn = up(g[0]), an = up(g[1]), bare = skirt || L.bottom === 'shorts', c = skirt ? L.skin : L.legs;
         if (L.bottom === 'shorts') { const m = [(hip[0] + kn[0]) / 2, (hip[1] + kn[1]) / 2 - 12, hip[2] + (kn[2] - hip[2]) * 0.64]; tube(hip, m, 17 * W, 15.5 * W, L.legs); tube(m, kn, 13 * W, 11.5 * W, L.skin); }
         else tube(hip, kn, 16 * W, 12.5 * W, c);
         ball(kn[0], kn[1], kn[2], 12 * W, 12 * W, 12 * W, bare ? L.skin : L.legs);
         tube(kn, an, 12 * W, 9 * W, bare ? L.skin : L.legs);
+        if (L.boot) tube([kn[0] + (an[0] - kn[0]) * 0.6, kn[1] + (an[1] - kn[1]) * 0.6, kn[2] + (an[2] - kn[2]) * 0.6], an, 13 * W, 11 * W, L.shoe);
         const f = Math.max(-0.5, Math.min(0.5, g[2])), hy = an[1] - 11;
         put(balls, [10.5, 0, 0], [0, 9 * Math.cos(f), 9 * Math.sin(f)], [0, -20 * Math.sin(-f), 20 * Math.cos(f)], [an[0], hy, an[2] + 10], L.shoe);
       });
       /* the trunk, leaning a little into the walk */
       const tz = y => Math.sin(lean) * (y - H), WA = H + 30, SHO = H + 112, cw = (L.fem ? 29 : 34) * W, ww = (L.fem ? 23 : 29) * W, hw = (L.fem ? 32 : 30) * W;
-      const low2 = L.bottom === 'dress' ? L.shirt : L.legs;
+      const low2 = L.bottom === 'dress' || L.hipTop ? L.shirt : L.legs, belly = L.bare ? L.skin : L.shirt;
       ball(0, H + 4, 0, hw, 20, hw * 0.68, low2);
       tube([0, H + 4, 0], [0, WA + 8, tz(WA)], hw, ww, low2, 0.66);
-      if (skirt) { const hem = H - (L.bottom === 'dress' ? 74 : 58), sw = hw + 10 + 12 * Math.min(1, st); tube([0, H + 12, 0], [0, hem, 0], hw, sw, low2, 0.8); }
-      tube([0, WA - 4, tz(WA)], [0, SHO - 12, tz(SHO)], ww + 1, cw, L.shirt, 0.66);
-      ball(0, SHO - 12, tz(SHO), cw + 2, 14, cw * 0.66, L.shirt);
+      if (hemL) { const hem = Math.max(6, H - hemL), sw = hw + (hemL < 45 ? 5 : 10 + Math.max(0, hemL - 74) * 0.08) + 12 * Math.min(1, st) * Math.min(1, hemL / 58); tube([0, H + 12, 0], [0, hem, 0], hw + (hemL < 45 ? 2 : 0), sw, hemC, 0.8); }
+      tube([0, WA - 4, tz(WA)], [0, SHO - 12, tz(SHO)], ww + 1, cw, belly, 0.66);
+      if (L.bare) tube([0, WA + (L.bare === 'top' ? 42 : 30), tz(WA + 35)], [0, WA + (L.bare === 'top' ? 60 : 72), tz(SHO)], cw + 0.5, cw + 1.5, L.shirt, 0.67);
+      ball(0, SHO - 12, tz(SHO), cw + 2, 14, cw * 0.66, L.bare === 'top' ? L.skin : L.shirt);
+      if (L.tie) { const y = SHO - 8, f = cw * 0.66 + 3; tube([0, y, tz(y) + f - 2], [0, y - 62, tz(y - 62) + f], 3.2, 6, L.tie, 0.4); }
+      if (L.scarf) ball(0, SHO + 4, tz(SHO) + 1, 19, 9, 18, L.scarf);
       if (L.bag) { const y = WA + 46; put(balls, [24, 0, 0], [0, 34, 0], [0, 0, 14], [0, y, tz(y) - cw * 0.66 - 9], L.bag); }
       /* arms: swinging against the legs; hailing a taxi; talking */
       const sh = (L.fem ? 34 : 40) * W, t = p.t || 0;
@@ -153,10 +172,11 @@
           el = [S[0] + sd * 58 * Math.sin(out), S[1] - 58 * Math.cos(a), S[2] + 58 * Math.sin(a)];
           ha = [el[0] + sd * 2, el[1] - 52 * Math.cos(a + e), el[2] + 52 * Math.sin(a + e)];
         }
-        ball(S[0], S[1], S[2], 12.5 * W, 12.5 * W, 12.5 * W, L.shirt);
-        tube(S, el, 12 * W, 10 * W, L.shirt);
-        ball(el[0], el[1], el[2], 9.8 * W, 9.8 * W, 9.8 * W, L.sleeve ? L.shirt : L.skin);
-        tube(el, ha, 9.6 * W, 7.6 * W, L.sleeve ? L.shirt : L.skin);
+        const arm = L.arm == null ? (L.sleeve ? 1 : 0.5) : L.arm, up2 = arm > 0 ? L.shirt : L.skin, lo2 = arm > 0.6 ? L.shirt : L.skin;
+        ball(S[0], S[1], S[2], 12.5 * W, 12.5 * W, 12.5 * W, up2);
+        tube(S, el, 12 * W, 10 * W, up2);
+        ball(el[0], el[1], el[2], 9.8 * W, 9.8 * W, 9.8 * W, lo2);
+        tube(el, ha, 9.6 * W, 7.6 * W, lo2);
         ball(ha[0], ha[1], ha[2], 10, 11, 9, L.skin);
       });
       /* neck, head, hair (a little bigger than life, so faces read from far away) */
@@ -167,13 +187,34 @@
       ball(0, hy - 13, hz + r * 0.78, 7.5, 2.2, 3, LIP); ball(0, hy - 4, hz + r * 0.9, 3.6, 4.5, 4.5, L.skin);
       const h = L.hair, S = L.style;
       if (S !== 'bald') {
-        const t2 = S === 'crew' ? 1.5 : 4.5;
+        const t2 = S === 'crew' || L.hat && L.hat.kind !== 'band' ? 1.5 : 4.5;
         ball(0, hy + 8, hz - 6, r * 0.92 + t2, r * 0.86 + t2, r * 0.9 + t2, h);
         if (S === 'long') { tube([0, hy + 4, hz - 15], [0, hy - 72, hz - 21], 33, 29, h, 0.52); ball(0, hy - 72, hz - 21, 29, 9, 15, h); }
         if (S === 'bob') { tube([0, hy + 6, hz - 10], [0, hy - 28, hz - 12], 37, 35, h, 0.74); ball(0, hy - 28, hz - 12, 35, 8, 26, h); }
         if (S === 'bun') ball(0, hy + 38, hz - 18, 15, 14, 15, h);
         if (S === 'tail') { ball(0, hy + 10, hz - 40, 9, 9, 9, h); tube([0, hy + 10, hz - 42], [0, hy - 44, hz - 48], 10, 5, h); }
-        if (S === 'afro') ball(0, hy + 15, hz - 10, r * 1.28, r * 1.16, r * 1.14, h);
+        if (S === 'afro') ball(0, hy + (L.hat ? 4 : 15), hz - 10, r * 1.28, r * (L.hat ? 0.85 : 1.16), r * 1.14, h);
+        if (S === 'curly') { ball(0, hy + 12, hz - 8, r * 1.1, r * (L.hat ? 0.8 : 1), r * 1.04, h); }
+        if (S === 'quiff' && !L.hat) ball(0, hy + 32, hz + 6, 24, 14, 24, h);
+        if (S === 'pigtails') [1, -1].forEach(sd => { ball(sd * 34, hy + 4, hz - 8, 8, 8, 8, h); tube([sd * 35, hy + 4, hz - 9], [sd * 39, hy - 62, hz - 6], 9, 5, h); });
+      }
+      if (L.beard) {
+        if (L.beard !== 'beard') ball(0, hy - 8.5, hz + r * 0.86, 10, 3, 3.5, h);
+        if (L.beard === 'goatee') ball(0, hy - 27, hz + r * 0.6, 9, 9, 8, h);
+        if (L.beard === 'beard' || L.beard === 'full') { ball(0, hy - 18, hz + 6, r * 0.9, r * (L.beard === 'full' ? 0.72 : 0.52), r * 0.86, h); ball(0, hy - 14, hz + r * 0.93, 8, 2.4, 3, LIP); ball(0, hy - 7, hz + r * 0.86, 12, 3.4, 4, h); }
+      }
+      if (L.glasses) [1, -1].forEach(sd => { ball(sd * 12.5, hy + 3, hz + r * 0.88, 9.5, 7.5, 3.4, L.glasses); tube([sd * 20, hy + 4, hz + r * 0.78], [sd * r * 0.92, hy + 3, hz - 4], 1.6, 1.6, L.glasses); });
+      if (L.hood) { ball(0, hy + 4, hz - 9, r + 8, r + 9, r + 4, L.shirt); ball(0, hy - 34, hz - 10, r, 16, r * 0.8, L.shirt); }
+      if (L.hat) {
+        const K2 = L.hat.kind, C2 = L.hat.col, brim = (w, d, y) => ball(0, hy + (y || 13), hz - 3, r + w, 2.6, r + d, C2);
+        if (K2 === 'cap') { ball(0, hy + 13, hz - 4, r + 5, r * 0.86 + 5, r + 4, C2); ball(0, hy + 14, hz + r + 4, 23, 3, 17, C2); }
+        else if (K2 === 'beanie') { ball(0, hy + 13, hz - 4, r + 4, r + 4, r + 4, C2); tube([0, hy + 9, hz - 4], [0, hy + 19, hz - 4], r + 5, r + 5, C2); }
+        else if (K2 === 'wide') { brim(26, 26); ball(0, hy + 15, hz - 3, r + 2, r * 0.82, r + 2, C2); }
+        else if (K2 === 'hard') { brim(8, 12); ball(0, hy + 14, hz - 3, r + 5, r * 0.95, r + 5, C2); }
+        else if (K2 === 'fedora') { brim(17, 18); tube([0, hy + 13, hz - 3], [0, hy + 43, hz - 3], r + 2, r - 6, C2); ball(0, hy + 43, hz - 3, r - 6, 4, r - 6, C2); }
+        else if (K2 === 'band') tube([0, hy + 13, hz - 3], [0, hy + 20, hz - 3], r + 5, r + 4, C2);
+        else if (K2 === 'phones') { [1, -1].forEach(sd => { ball(sd * (r + 3), hy, hz - 2, 7, 12, 11, C2); tube([sd * (r + 4), hy + 4, hz - 2], [sd * r * 0.72, hy + 34, hz - 2], 3.5, 3.5, C2); }); tube([-r * 0.74, hy + 34, hz - 2], [r * 0.74, hy + 34, hz - 2], 3.5, 3.5, C2); }
+        else if (K2 === 'mask') { ball(0, hy + 17, hz - 1, r + 3, r - 8, r + 2, C2); ball(0, hy - 16, hz, r + 1, r - 12, r + 2.5, C2); ball(0, hy, hz - 10, r + 3, r + 3, r - 3, C2); }
       }
       if (L.cap) { ball(0, hy + 13, hz - 4, r + 5, r * 0.86 + 5, r + 4, L.cap); ball(0, hy + 14, hz + r + 4, 23, 3, 17, L.cap); }
       const si = nS++, a2 = shade.instanceMatrix.array, j = si * 16, rr = 44 * K;
@@ -191,5 +232,5 @@
       get count() { return nS; }
     };
   }
-  global.HousePeople3D = { crowd, look, SKIN, HAIR, TOP };
+  global.HousePeople3D = { crowd, look, person, SKIN, HAIR, TOP };
 })(typeof window !== 'undefined' ? window : globalThis);

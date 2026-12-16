@@ -880,19 +880,72 @@
   // 🚶 the walker's hair colours (the clothes use COLORS)
   const HAIR_COLORS = [['black', '#212121'], ['brown', '#6d4c41'], ['blond', '#f2c94c'], ['red', '#c0392b'], ['grey', '#9e9e9e'], ['white', '#f0f0f0'],
     ['pink', '#ec407a'], ['blue', '#1e88e5'], ['green', '#43a047'], ['purple', '#8e24aa']];
-  const hairHex = () => (HAIR_COLORS.find(c => c[0] === opts.hair) || HAIR_COLORS[1])[1];
-  const clothesHex = () => (COLORS.find(c => c[0] === opts.clothes) || COLORS[1])[1];
+  const hairHex = () => (!opts.hair && opts.person.hair) || (HAIR_COLORS.find(c => c[0] === opts.hair) || HAIR_COLORS[1])[1];
+  const clothesHex = () => (!opts.clothes && opts.person.upper.col) || (COLORS.find(c => c[0] === opts.clothes) || COLORS[1])[1];
   const WALKER_SCALE = 0.95 / 0.85;  // the same size as the people in the traffic (house-city.js PED_SCALE)
+  /* who the walker is: { fem, kid, size, w, skin, style (of the hair), beard, hat, glasses, bag, scarf, tie, upper, lower, shoe }, and, from a
+     character file, name, and the file's own hair and upper.col. house-people-three.js (person) says what each is. The
+     colours of the hair and the clothes are opts.hair and opts.clothes; '' is the character file's own. */
+  const SKINS = ['#f7e0d2', '#f0cdb0', '#deb08a', '#bf8a5e', '#8e5d3d', '#553625'];      // (house-character.js: skin 1 … 6)
+  const STYLES = { f: ['long', 'bob', 'bun', 'tail', 'pigtails', 'curly', 'long'], m: ['short', 'crew', 'quiff', 'curly', 'afro', 'bald', 'short'] };
+  const PERSON0 = { fem: false, size: 1, w: 1, skin: '#deb08a', style: 'short', upper: { arm: 0.5 }, lower: { col: '#000066', leg: 'long' }, shoe: { col: '#f5f5f5' } };
+  function randomPerson(fem) {
+    const any = a => a[Math.floor(Math.random() * a.length)], p = x => Math.random() < x, kid = p(0.12), cloth = () => any(COLORS)[1], low = any(['#000066', '#37474f', '#212121', '#6d4c41', '#cccc66', '#1a3c5e']), q = Math.random();
+    const u = { arm: any([0, 0.5, 0.5, 1]) }, l = { col: low, leg: 'long' };
+    if (fem && q < 0.2) { u.hem = 69; u.onepiece = true; l.leg = 'bare'; } else if (fem && q < 0.42) { l.hem = any([40, 58, 76]); l.leg = 'bare'; l.col = cloth(); } else if (q < 0.62) l.leg = 'short'; else if (q > 0.88) { u.arm = 1; u.hem = 36; }
+    const o = { fem, kid, size: kid ? 0.74 : 0.93 + Math.random() * 0.16, w: 0.88 + Math.random() * 0.3, skin: any(SKINS), style: any(fem ? STYLES.f : STYLES.m), upper: u, lower: l, shoe: { col: any(['#212121', '#f5f5f5', '#663300', '#c62828']), boot: p(0.15) } };
+    if (p(0.25)) o.hat = { kind: any(['cap', 'cap', 'beanie', fem ? 'wide' : 'fedora']), col: cloth() };
+    if (p(0.25)) o.glasses = { col: any(['#2b2b2b', '#15171a', '#8a5a2b']) };
+    if (!fem && !kid && p(0.35)) o.beard = any(['moustache', 'goatee', 'beard', 'full']);
+    if (p(0.2)) o.bag = cloth();
+    return o;
+  }
+  /* A character made with the Character Poser (house-character.js, JSON), simplified: the body, the hair, the kind of
+     clothes and their colours, hat, glasses, beard, bag. Not its pose, what it holds, the patterns or the face. null: it is not one. */
+  const HAIR_HEX = { '1-0': '#17120f', '3-0': '#2e1f18', '4-0': '#46301f', '5-0': '#5e4128', '6-0': '#7b5a38', '7-0': '#9a7648', '8-0': '#b9955c', '9-0': '#d6b77c', '10-0': '#ead7a4', '9-1': '#cfc3a8', '8-4': '#c2a172', '5-6': '#5a3524', '5-7': '#7a4526', '7-77': '#b5551f', '6-88': '#8f1f1c', '5-99': '#5a2540', grey: '#9a9a98', white: '#e6e4de' };
+  const HAIR_AS = { bald: 'bald', buzz: 'crew', crew: 'crew', short: 'short', sidepart: 'short', pompadour: 'quiff', curly: 'curly', afro: 'afro', bob: 'bob', long: 'long', ringlets: 'long', dreadlocks: 'long', ponytail: 'tail', bun: 'bun', pigtails: 'pigtails', braids: 'pigtails' };
+  const BEARD_AS = { moustache: 'moustache', handlebar: 'moustache', soulpatch: 'goatee', goatee: 'goatee', chinstrap: 'beard', chops: 'beard', beard: 'beard', fullbeard: 'full' };
+  const HAT_AS = { cap: ['cap', '#0066CC'], beanie: ['beanie', '#CC0000'], sunhat: ['wide', '#FFFFCC'], hardhat: ['hard', '#FFCC00'], fedora: ['fedora', '#666666'], bikehelmet: ['hard', '#CC0000'], headband: ['band', '#FF66CC'], bow: ['band', '#CC0000'], headphones: ['phones', '#333333'], headset: ['phones', '#333333'], skimask: ['mask', '#333333'] };
+  const EYE_AS = { glasses: '#2b2b2b', round: '#8a5a2b', sunglasses: '#15171a', aviators: '#4d4a12', cycling: '#FF6600', sports: '#0066CC' };
+  const UPPER_AS = {                                          // [its colour, how much of the arm it covers, the rest]
+    tshirt: ['#CC0000', 0.5], polo: ['#00CC66', 0.5], shirt: ['#FFFFFF', 1], tank: ['#FFCC00', 0], coat: ['#0066CC', 1, { hem: 36 }], blouse: ['#CCCCFF', 1], sportstop: ['#FF66CC', 0], bikinitop: ['#FF66CC', 0, { bare: 'top' }],
+    swimsuit: ['#0066CC', 0, { onepiece: true }], croptop: ['#FFCC00', 0.5, { bare: 'belly' }], croptank: ['#FF66CC', 0, { bare: 'belly' }], dress: ['#00CCCC', 0, { hem: 69, onepiece: true }], hoodie: ['#666666', 1], hoodieup: ['#666666', 1, { hood: true }],
+    gown: ['#660066', 0, { hem: 150, onepiece: true }], vest: ['#666666', 1], jacket: ['#000066', 1, { hem: 21 }], jacketopen: ['#000066', 1, { hem: 21 }] };
+  const LOWER_AS = { jeans: ['#000066', 'long'], trousers: ['#666666', 'long'], chinos: ['#CCCC66', 'long'], shorts: ['#000000', 'short'], cargopants: ['#666600', 'long'], trackpants: ['#000066', 'long'], bellbottoms: ['#0066CC', 'long'], bikinibottom: ['#FF66CC', 'bare'],
+    swimbriefs: ['#000066', 'bare'], swimshorts: ['#00CCCC', 'short'], pleatedskirt: ['#FFFFFF', 'bare', 40], leggings: ['#000000', 'long'], skirt: ['#660066', 'bare', 76] };
+  const SHOE_AS = { socks: ['#FFFFFF'], sneakers: ['#FFFFFF'], shoes: ['#000000'], boots: ['#663300', 1], hikingboots: ['#CC6600', 1], sandals: ['#CC6600'], platforms: ['#660066'], heels: ['#CC0000'] };
+  function readCharacter(o) {
+    if (Array.isArray(o)) o = o[0];
+    if (o && typeof o === 'object' && o.character && typeof o.character === 'object') o = o.character;
+    if (!o || typeof o !== 'object' || !(/^house-character\//.test(o.schema) || (o.bodyType && (o.hairStyle || o.skin)))) return null;
+    const has = (t, k) => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(t, k) ? t[k] : null), col = (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v : d), n = (v, lo, hi, d) => { v = Math.round(Number(v)); return v >= lo && v <= hi ? v : d; };
+    const acc = Array.isArray(o.accessories) ? o.accessories : [], h = n(o.height, 0, 5, 3), U = has(UPPER_AS, o.upperGarment), Lo = has(LOWER_AS, o.lowerGarment), F = has(SHOE_AS, o.footwear), hat = has(HAT_AS, o.headwear), eye = has(EYE_AS, o.eyewear);
+    const swim = /^(bikini|swim)/.test(o.upperGarment || '') || /^(bikini|swim)/.test(o.lowerGarment || ''), skin = SKINS[n(o.skin, 1, 6, 3) - 1], SUIT = '#5d6b7a';
+    const p = { name: typeof o.name === 'string' ? o.name.slice(0, 40) : '', file: true, fem: o.bodyType === 'female', kid: h === 0, size: h ? [0.86, 0.93, 1, 1.07, 1.14][h - 1] : 0.76, w: [0.82, 0.91, 1, 1.14, 1.3][n(o.weight, 1, 5, 3) - 1], skin,
+      hair: has(HAIR_HEX, String(o.hairColor)) || '#46301f', style: has(HAIR_AS, o.hairStyle) || 'short', beard: h ? has(BEARD_AS, o.facialHair) : null };
+    p.upper = U ? Object.assign({ col: col(o.upperColor, U[0]), arm: U[1] }, U[2]) : swim ? (p.fem && !U ? { col: col(o.lowerColor, Lo ? Lo[0] : SUIT), arm: 0, bare: 'top' } : { col: skin, arm: 0 }) : { col: SUIT, arm: 0.5 };
+    p.lower = Lo ? { col: col(o.lowerColor, Lo[0]), leg: Lo[1], hem: Lo[2] || 0 } : { col: swim ? p.upper.col : SUIT, leg: swim || (U && U[2] && U[2].onepiece) ? 'bare' : 'short' };
+    p.shoe = F ? { col: col(o.footwearColor, F[0]), boot: !!F[1] } : { col: skin };
+    if (hat) p.hat = { kind: hat[0], col: col(o.headwearColor, hat[1]) };
+    if (eye) p.glasses = { col: col(/^(glasses|round)$/.test(o.eyewear) ? null : o.eyewearColor, eye) };
+    if (acc.includes('backpack')) p.bag = col(o.packColor, '#CC6600');
+    if (acc.includes('scarf')) p.scarf = col(o.scarfColor, '#CC0000');
+    if (acc.includes('tie')) p.tie = col(o.tieColor, '#CC0000');
+    return p;
+  }
   // seen from above, as the engine draws the city's people: shoulders (the clothes), head (the hair), two feet
   function makeWalkerEl() {
-    const g = svgEl('g', {}), body = svgEl('g', { transform: 'scale(' + WALKER_SCALE + ')' });
+    const who = opts.person, skin = who.skin, g = svgEl('g', {}), body = svgEl('g', { transform: 'scale(' + (WALKER_SCALE * (who.kid ? 0.82 : 1)).toFixed(3) + ')' });
+    g.person = Object.assign({}, who, { hair: hairHex(), upper: Object.assign({}, who.upper, { col: clothesHex() }) });      // (for the 3D map)
     body.appendChild(svgEl('ellipse', { cx: 0.5, cy: 0.6, rx: 1.4, ry: 1.9, fill: 'rgba(0,0,0,0.2)' }));
-    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0, cy: sd * 0.75, rx: 0.75, ry: 0.42, fill: '#263238', 'data-foot': sd })));
+    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0, cy: sd * 0.75, rx: 0.75, ry: 0.42, fill: who.shoe.col, stroke: 'rgba(0,0,0,0.35)', 'stroke-width': 0.12, 'data-foot': sd })));
     const shirt = clothesHex();
     body.appendChild(svgEl('ellipse', { cx: 0, cy: 0, rx: 0.95, ry: 1.65, fill: shirt, stroke: shirt === '#263238' ? '#000' : 'rgba(0,0,0,0.35)', 'stroke-width': 0.25 }));
-    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0.15, cy: sd * 1.45, rx: 0.42, ry: 0.32, fill: '#f1c27d', stroke: 'rgba(0,0,0,0.25)', 'stroke-width': 0.15, 'data-hand': sd })));   // hands
-    body.appendChild(svgEl('circle', { cx: 0.1, cy: 0, r: 0.85, fill: hairHex(), stroke: 'rgba(0,0,0,0.3)', 'stroke-width': 0.15 }));
-    body.appendChild(svgEl('ellipse', { cx: 0.62, cy: 0, rx: 0.22, ry: 0.42, fill: '#f1c27d' }));                            // the face, looking ahead
+    [-1, 1].forEach(sd => body.appendChild(svgEl('ellipse', { cx: 0.15, cy: sd * 1.45, rx: 0.42, ry: 0.32, fill: skin, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': 0.15, 'data-hand': sd })));   // hands
+    body.appendChild(svgEl('circle', { cx: 0.1, cy: 0, r: 0.85, fill: who.style === 'bald' ? skin : hairHex(), stroke: 'rgba(0,0,0,0.3)', 'stroke-width': 0.15 }));
+    if (/^(long|tail|bun|bob)$/.test(who.style)) body.appendChild(svgEl('ellipse', { cx: -0.75, cy: 0, rx: 0.5, ry: who.style === 'tail' || who.style === 'bun' ? 0.32 : 0.72, fill: hairHex(), stroke: 'rgba(0,0,0,0.25)', 'stroke-width': 0.12 }));
+    if (who.hat) body.appendChild(svgEl('circle', { cx: 0, cy: 0, r: who.hat.kind === 'wide' ? 1.25 : 0.78, fill: who.hat.col, stroke: 'rgba(0,0,0,0.35)', 'stroke-width': 0.15 }));
+    body.appendChild(svgEl('ellipse', { cx: 0.62, cy: 0, rx: 0.22, ry: 0.42, fill: skin }));                            // the face, looking ahead
     g.appendChild(body);
     return g;
   }
@@ -1457,7 +1510,7 @@
 
   /* ── 🚶 on foot: a walking pad (➡️⬅️⬇️⬆️↗️↘️↙️↖️, or drag from it to walk any
      way), or the arrow keys / WASD (two at once for the diagonals). The walker
-     goes where it is told, on the sidewalks, the grass and across the streets;
+     goes where it is told, as one sees it: up is up the screen, however the map is turned; on the sidewalks, the grass and across the streets;
      buildings, water and the edge of the map are in the way. ── */
   const walk = { pad: null, keys: { up: false, down: false, left: false, right: false }, phase: 0, v: 0, run: false };
   const RUN = 2.1;                     // 🏃 running: this many times walking speed
@@ -1466,6 +1519,8 @@
     const k = walk.keys, x = (k.right ? 1 : 0) - (k.left ? 1 : 0), y = (k.down ? 1 : 0) - (k.up ? 1 : 0), l = Math.hypot(x, y);
     return l ? { x: x / l, y: y / l, m: 1 } : null;
   }
+  // which way up the screen is on the map: how far the view is turned (radians; 0: north is up)
+  function viewYaw() { const a = HouseCity.view3d ? HouseCity.viewYaw : viewTurns() && camState.ang != null ? camState.ang * Math.PI / 180 : 0; return isFinite(a) ? a : 0; }
   function walkerBlocked(x, y) {
     const r = 1.5;
     return [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => groundAt(x + a, y + b) === 'wall');
@@ -1476,6 +1531,13 @@
       free.th = wrapA(free.th + v.x * v.m * dt * 2.4);
       const m = Math.abs(v.y) < 0.2 ? 0 : -v.y * v.m; v = null;
       if (m) { walk.dir = { x: Math.cos(free.th) * Math.sign(m), y: Math.sin(free.th) * Math.sign(m) }; go = Math.abs(m) * (m < 0 ? 0.6 : 1); }
+    }
+    if (HouseCity.firstPerson || walk.head == null || !viewTurns()) walk.head = free.th;
+    if (v) {                                                    // from the screen to the map
+      const a = viewYaw(), c = Math.cos(a), s = Math.sin(a);
+      /* with the view that turns with the walker, only a step to the side turns it: going back, the walker comes toward us */
+      walk.head = wrapA(walk.head + v.x * v.m * dt * 1.5);
+      v = { x: v.x * c + v.y * s, y: v.y * c - v.x * s, m: v.m };
     }
     const target = (v ? v.m : go) * p.vmax * (walk.run ? RUN : 1);
     walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
@@ -1510,7 +1572,7 @@
     // off the roadway, onto the sidewalk on the right, if there is one
     const sx = p.x - p.hy * 10, sy = p.y + p.hx * 10;
     if (!walkerBlocked(sx, sy)) { free.x = sx; free.y = sy; }
-    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; car.signal = null; car.waiting = false;
+    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; car.signal = null; car.waiting = false;
     input.gas = input.brake = input.left = input.right = false;
     if (mapView.z < 3.4) { mapView.z = 3.4; }
     wayKey = ''; hideWay();
@@ -1654,6 +1716,7 @@
         if ((roadConnectsToward(cell, 'E') || roadConnectsToward(cell, 'W')) && Math.abs(oy) <= band) return 'road';
         if ((roadConnectsToward(cell, 'N') || roadConnectsToward(cell, 'S')) && Math.abs(ox) <= band) return 'road';
         if (tunnelDir(cell)) return 'wall';                                             // the bank over the tunnel
+        if (sp === 'roundabout' || sp === 'culdesac') return 'grass';                   // the corners outside the ring
         if (/^bridge-/.test(sp)) return inWater(r, c, x, y) ? 'wall' : 'danger';     // off the bridge: the water, or the bank
         return /^railcross-/.test(sp) ? 'danger' : 'wall';                            // beside the road: the tracks
       }
@@ -2570,7 +2633,8 @@
     const p = carPose();
     if (walking()) {
       car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${(free.th * 180 / Math.PI).toFixed(1)})`);
-      camera(p);
+      const a = walk.head == null ? free.th : walk.head;
+      camera(Object.assign({}, p, { hx: Math.cos(a), hy: Math.sin(a) }));
       return;
     }
     const ang = Math.atan2(p.hy, p.hx) * 180 / Math.PI;
@@ -2746,15 +2810,16 @@
     square: { label: 'Squared',           f: u => u * u },
     sqrt:   { label: 'Square root',       f: u => Math.sqrt(u) }
   };
-  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, zoomAmt: 2, panAmt: 2, rotAmt: 2, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
+  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, zoomAmt: 2, panAmt: 2, rotAmt: 2, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', person: PERSON0, steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
   const OPT_KEY = 'backseat-options';
   const opts = (() => {
     let o = {};
     try { o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}') || {}; } catch (e) { o = {}; }
     o = Object.assign({}, OPT_DEFAULTS, o);
     if (!VEHICLES[o.vehicle] || NOT_DEFAULT.includes(o.vehicle)) o.vehicle = 'car';
-    if (!HAIR_COLORS.some(c => c[0] === o.hair)) o.hair = 'brown';
-    if (!COLORS.some(c => c[0] === o.clothes)) o.clothes = 'blue';
+    if (!o.person || typeof o.person !== 'object' || !o.person.upper || !o.person.lower || !o.person.shoe || !o.person.skin) o.person = PERSON0;
+    if (!HAIR_COLORS.some(c => c[0] === o.hair) && !(o.hair === '' && o.person.file)) o.hair = 'brown';
+    if (!COLORS.some(c => c[0] === o.clothes) && !(o.clothes === '' && o.person.file)) o.clothes = 'blue';
     if (!CURVES[o.steerCurve]) o.steerCurve = 'linear';
     if (!CURVES[o.gasCurve]) o.gasCurve = 'linear';
     o.steerSens = Math.max(1, Math.min(10, +o.steerSens || 5));
@@ -2799,12 +2864,35 @@
     // the boxes only a vehicle needs: hidden on foot
     [colBox, $('optGasSens').closest('.opt-box'), $('modeSeg').closest('.opt-box'), $('optSteerSens').closest('.opt-box')]
       .forEach(b => { if (b && b.classList) b.classList.add('car-only'); });
-    box.innerHTML = '<div class="opt-label">Hair and clothes</div>' +
+    box.innerHTML = '<div class="opt-label">Pedestrian</div>' +
+      '<div class="seg" id="genderSeg" role="radiogroup" aria-label="Man or woman"><button type="button" role="radio" data-g="m">👨 Man</button><button type="button" role="radio" data-g="f">👩 Woman</button></div>' +
+      '<div class="look-btns"><button type="button" id="lookRoll" title="Somebody new: hair, clothes and all">🎲 New pedestrian</button><button type="button" id="lookLoad" title="A character saved from the Character Poser (.json)">📂 Load character</button>' +
+      '<input type="file" id="lookFile" accept=".json,application/json" hidden></div><div class="look-name" id="lookName" hidden></div>' +
       '<label class="row look-row"><span class="look-word">💇 Hair</span><span class="swatch" id="hairSwatch"></span><select id="optHair" aria-label="Hair colour"></select></label>' +
       '<label class="row look-row"><span class="look-word">👕 Clothes</span><span class="swatch" id="clothesSwatch"></span><select id="optClothes" aria-label="Clothes colour"></select></label>';
     colBox.parentNode.insertBefore(box, colBox.nextSibling);
-    $('optHair').innerHTML = HAIR_COLORS.map(c => '<option value="' + c[0] + '">' + c[0] + '</option>').join('');
-    $('optClothes').innerHTML = COLORS.map(c => '<option value="' + c[0] + '">' + c[0] + '</option>').join('');
+    const names = list => '<option value="" hidden>as in the file</option>' + list.map(c => '<option value="' + c[0] + '">' + c[0] + '</option>').join('');
+    $('optHair').innerHTML = names(HAIR_COLORS);
+    $('optClothes').innerHTML = names(COLORS);
+    const wear = (person, hair, clothes) => { opts.person = person; opts.hair = hair; opts.clothes = clothes; saveOpts(); syncOptions(); restyleCar(); };
+    box.querySelectorAll('#genderSeg button').forEach(b => b.addEventListener('click', () => {
+      const fem = b.dataset.g === 'f', p = opts.person; if (!!p.fem === fem) return;
+      const q = Object.assign({}, p, { fem });
+      if (!p.file) { q.style = (fem ? STYLES.f : STYLES.m).includes(p.style) ? p.style : (fem ? 'long' : 'short'); if (fem) delete q.beard; else if (p.lower.leg === 'bare') { q.lower = Object.assign({}, p.lower, { leg: 'long', hem: 0 }); q.upper = { arm: p.upper.arm }; } }
+      else if (fem) delete q.beard;
+      wear(q, opts.hair, opts.clothes);
+    }));
+    $('lookRoll').addEventListener('click', () => {            // somebody else, of the same gender
+      const any = a => a[Math.floor(Math.random() * a.length)]; wear(randomPerson(!!opts.person.fem), any(HAIR_COLORS.slice(0, Math.random() < 0.85 ? 5 : HAIR_COLORS.length))[0], any(COLORS)[0]);
+    });
+    $('lookLoad').addEventListener('click', () => $('lookFile').click());
+    $('lookFile').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+      const r = new FileReader();
+      r.onerror = () => toast('📂 Sorry, I couldn’t read that file.');
+      r.onload = () => { let p = null; try { p = readCharacter(JSON.parse(r.result)); } catch (err) { p = null; } if (!p) { toast('📂 That isn’t a character file. Save one from the Character Poser (JSON).'); return; } wear(p, '', ''); toast('🚶 ' + (p.name || 'Your character') + ' is here!'); };
+      r.readAsText(f);
+    });
     $('optHair').addEventListener('change', e => setOpt('hair', e.target.value));
     $('optClothes').addEventListener('change', e => setOpt('clothes', e.target.value));
     if (!document.getElementById('walkStyle')) {
@@ -2812,6 +2900,8 @@
       st.id = 'walkStyle';
       st.textContent = '#optLookBox .look-row{ display:flex; align-items:center; gap:6px; margin-top:4px; }' +
         '#optLookBox .look-word{ min-width:5.2em; font-size:.8rem; }' +
+        '#optLookBox .look-btns{ display:flex; flex-wrap:wrap; gap:6px; margin:7px 0 2px; } #optLookBox .look-btns button{ font:600 .8rem/1.2 inherit; font-family:inherit; padding:7px 11px; border-radius:999px; border:1px solid #555c6a; background:#3a3f4a; color:#fff; cursor:pointer; }' +
+        '#carDrawer.walking #optVehicle{ flex:0 0 auto; } #optLookBox .look-btns button:hover{ background:#4a505d; } #optLookBox .look-btns input[hidden]{ display:none; } #optLookBox .look-name{ font-size:.78rem; opacity:.85; margin-top:4px; } #optLookBox .look-name[hidden]{ display:none; }' +
         '.walk-note{ grid-column:1 / -1; font-size:.75rem; line-height:1.4; opacity:.85; }' +
         /* on foot: only the walking pad, the options and the mode pill */
         '#dash.walking{ grid-template-columns:auto !important; grid-template-areas:"steer" "extra" !important; }' +
@@ -2839,6 +2929,8 @@
     const wk = !!VEHICLES[opts.vehicle].walker;
     if ($('optLookBox')) {
       $('optHair').value = opts.hair; $('optClothes').value = opts.clothes;
+      document.querySelectorAll('#genderSeg button').forEach(b => b.setAttribute('aria-checked', String((b.dataset.g === 'f') === !!opts.person.fem)));
+      $('lookName').hidden = !opts.person.file; $('lookName').textContent = opts.person.file ? '📄 ' + (opts.person.name || 'A character') + ', from a file' : '';
       $('hairSwatch').style.background = hairHex(); $('clothesSwatch').style.background = clothesHex();
     }
     $('carDrawer').classList.toggle('walking', wk);
@@ -3057,5 +3149,5 @@
   }
 
   // for the tests
-  window.BackseatDriver = { generateCity: s => generate(s, LEVEL), state: S, car, input, free, walk, walking, opts, setOpt: (k, v) => setOpt(k, v), LEVEL, legManeuvers, park: () => ({ mode: parkMode, target: parkTarget && parkTarget.place, list: parkList.map(t => t.place) }), parkNow, nextParkTarget, _park: { levelOf: (...a) => levelOf(...a), trafficHit: () => trafficHit(), ghost: () => ({ ghost, blockedFor }), findParkTarget, planPark, spaceTarget, curveTo, clear, freeBlocked, groundAt } };
+  window.BackseatDriver = { generateCity: s => generate(s, LEVEL), state: S, car, input, free, walk, walking, readCharacter, opts, setOpt: (k, v) => setOpt(k, v), LEVEL, legManeuvers, park: () => ({ mode: parkMode, target: parkTarget && parkTarget.place, list: parkList.map(t => t.place) }), parkNow, nextParkTarget, _park: { levelOf: (...a) => levelOf(...a), trafficHit: () => trafficHit(), ghost: () => ({ ghost, blockedFor }), findParkTarget, planPark, spaceTarget, curveTo, clear, freeBlocked, groundAt } };
 })();

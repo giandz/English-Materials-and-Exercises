@@ -1867,6 +1867,7 @@
         if ((roadConnectsToward(cell, 'E') || roadConnectsToward(cell, 'W')) && Math.abs(oy) <= band) return 'road';
         if ((roadConnectsToward(cell, 'N') || roadConnectsToward(cell, 'S')) && Math.abs(ox) <= band) return 'road';
         if (tunnelDir(cell)) return 'wall';                                             // the bank over the tunnel
+        if (sp === 'roundabout' || sp === 'culdesac') return 'grass';                   // the corners outside the ring
         if (/^bridge-/.test(sp)) return inWater(r, c, x, y) ? 'wall' : 'danger';     // off the bridge: the water, or the bank
         return /^railcross-/.test(sp) ? 'danger' : 'wall';                            // beside the road: the tracks
       }

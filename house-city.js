@@ -1834,6 +1834,7 @@
     const on = preview ? (special === 'roundabout' ? { N: true, S: true, E: true, W: true } : { N: false, S: true, E: false, W: false }) : roadNeighbors(r, c);
     if (!preview && special === 'culdesac' && !['N', 'S', 'E', 'W'].some(d => on[d])) on.S = true;
     drawArmSet(art, cx, cy, r, c, on, ARM_W, ROAD_COLOR, { sidewalk: true, laneLines: true, crossings: false });
+    const mid = special === 'culdesac' && [...art.children].find(n => n.getAttribute('fill') === SIDEWALK_COLOR); if (mid) mid.remove();       // (the square of pavement in the middle: its corners stuck out past the ring)
     const R = special === 'roundabout' ? RB_OUT : CDS_R;
     // the pavement round the ring stays inside the square (it used to show on the squares beside it)
     const clipId = 'circClip' + (++circClipN);
