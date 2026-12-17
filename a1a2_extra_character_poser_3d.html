@@ -40,13 +40,7 @@
     .cp-stage-col{ position:sticky; top:14px; }
   }
   .cp-stage{ background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; color:var(--text-muted); }
-  /* the 3D view fills the stage; the 2D drawing sits in its corner (3D + 2D), fills the stage (2D) or is put away (3D) */
   .cp-3d{ position:relative; aspect-ratio:600/640; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
-  .cp-3d .cp-inset{ position:absolute; right:8px; bottom:8px; width:34%; z-index:3; border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,.14); background:var(--surface-2); }
-  .cp-3d.m-3d .cp-inset{ display:none; }
-  .cp-3d.m-2d{ aspect-ratio:auto; }
-  .cp-3d.m-2d .hcv3, .cp-3d.m-2d .hcv3-msg{ display:none; }
-  .cp-3d.m-2d .cp-inset{ position:relative; right:auto; bottom:auto; width:auto; z-index:1; border:0; border-radius:0; box-shadow:none; background:var(--surface-1); }
   .cp-3dbar{ position:absolute; right:8px; top:8px; z-index:4; display:flex; gap:2px; padding:3px; border-radius:100px;
     background:var(--color-background-primary); border:1px solid var(--color-border-secondary,var(--border)); box-shadow:0 2px 8px rgba(0,0,0,.12); }
   .cp-3dbar button{ height:26px; padding:0 9px; border:0; border-radius:100px; background:transparent; font:600 .7333rem/1 var(--font-sans); cursor:pointer; color:var(--text-primary); }
@@ -54,19 +48,11 @@
   .cp-3dbar button[hidden]{ display:none; }
   .cp-3dbar .cp-sep{ width:1px; margin:3px 2px; background:var(--border); }
   .cp-3dbar .cp-sep[hidden]{ display:none; }
-  /* fullscreen: the stage fills the screen, whatever it shows */
+  /* the 3D view fills the stage; fullscreen: the stage fills the screen */
   .cp-3d:fullscreen{ aspect-ratio:auto; width:100vw; height:100vh; border:0; border-radius:0; }
   .cp-3d:-webkit-full-screen{ aspect-ratio:auto; width:100vw; height:100vh; border:0; border-radius:0; }
-  .cp-3d.m-2d:fullscreen .cp-inset{ height:100%; display:flex; align-items:center; justify-content:center; }
-  .cp-3d.m-2d:fullscreen .cp-inset svg{ width:auto; height:100%; max-width:100%; }
-  .cp-3d.m-2d:-webkit-full-screen .cp-inset{ height:100%; display:flex; align-items:center; justify-content:center; }
-  .cp-3d.m-2d:-webkit-full-screen .cp-inset svg{ width:auto; height:100%; max-width:100%; }
-  .cp-3d:fullscreen .cp-inset{ width:28%; }
   .cp-x3 .cp-joint{ grid-template-columns:11.2rem minmax(0,1fr) 3.6rem; }
   .cp-joint small{ display:block; font-size:0.68rem; color:var(--text-muted); line-height:1.25; }
-  .cp-stage svg{ display:block; width:100%; height:auto; touch-action:none; -webkit-user-select:none; user-select:none; }
-  .cp-stage [data-joint]{ cursor:grab; }
-  .cp-stage.dragging [data-joint]{ cursor:grabbing; }
   .cp-caption{ font-size:1.05rem; font-weight:600; text-align:center; margin:10px 0 2px; min-height:1.5em; }
   .cp-hint{ font-size:0.8rem; color:var(--text-muted); text-align:center; margin:0; }
 
@@ -112,19 +98,14 @@
 <div class="page" id="page">
   <span class="cefr-tag cefr-a1a2">A1–A2 · Elementary</span>
   <h1>Character poser 3D</h1>
-  <p class="subtitle">The character poser with a 3D view: build a person, pose them, look at them from any side, and move their arms, legs, body and head in 3D. Show the 3D view, the 2D drawing, or both (the 2D drawing in the corner of the 3D view).</p>
+  <p class="subtitle">Build a person, pose them, look at them from any side, and move their arms, legs, body and head. Drag any part of the character to pose it.</p>
 
   <div class="cp-layout">
     <div class="cp-stage-col">
       <div class="cp-3d" id="cp3d">
         <div class="cp-3dbar" id="cpMode" role="group" aria-label="What to show">
-          <button type="button" data-m="3d" aria-pressed="false" title="The 3D view only">3D</button>
-          <button type="button" data-m="pip" aria-pressed="true" title="The 3D view, with the 2D drawing in its corner (drag its joints to bend them)">3D + 2D</button>
-          <button type="button" data-m="2d" aria-pressed="false" title="The 2D drawing only">2D</button>
-          <span class="cp-sep" aria-hidden="true"></span>
           <button type="button" id="cpFull" aria-pressed="false" title="Fullscreen (F; Esc to leave)" aria-label="Fullscreen">⛶</button>
         </div>
-        <div class="cp-stage cp-inset" id="cpStage"></div>
       </div>
       <p class="cp-caption" id="cpCaption"></p>
       <p class="cp-hint" id="cpHint"></p>
@@ -142,8 +123,6 @@
 
       <div class="cp-panel">
         <h2>Head</h2>
-        <div class="cp-row"><span class="cp-lab">Facing</span><div class="cp-seg" id="cpHead"></div></div>
-        <div class="cp-row" id="cpNodRow"><label for="cpNod">Head nod<small id="cpNodLab"></small></label><input id="cpNod" type="range" min="-30" max="30" step="1"></div>
         <div class="cp-row"><span class="cp-lab">Eyes<small id="cpEyeLab"></small></span><div class="cp-swatches" id="cpEye"></div></div>
         <div class="cp-row"><span class="cp-lab">Hair colour<small id="cpHairLab"></small></span><div class="cp-swatches" id="cpHairCol"></div></div>
         <div class="cp-row"><label for="cpHairStyle">Hair style</label><select class="cp-sel" id="cpHairStyle"></select></div>
@@ -163,10 +142,12 @@
         <div class="cp-row"><label for="cpHeldL">Left hand</label><div class="cp-pick"><select class="cp-sel" id="cpHeldL"></select><button type="button" class="cp-sw cp-col" data-key="heldLeftColor" aria-label="Choose item colour"></button></div></div>
         <div class="cp-pal" data-key="heldLeftColor" hidden></div>
         <div class="cp-row"><label for="cpGripL">Left grip</label><select class="cp-sel" id="cpGripL"></select></div>
+        <div class="cp-row"><label for="cpRotL">Left item rotation</label><select class="cp-sel" id="cpRotL"></select></div>
         <div class="cp-row"><span class="cp-lab">Left thumb</span><div class="cp-checks"><label><input type="checkbox" id="cpThumbL"> Reverse thumb position</label></div></div>
         <div class="cp-row"><label for="cpHeldR">Right hand</label><div class="cp-pick"><select class="cp-sel" id="cpHeldR"></select><button type="button" class="cp-sw cp-col" data-key="heldRightColor" aria-label="Choose item colour"></button></div></div>
         <div class="cp-pal" data-key="heldRightColor" hidden></div>
         <div class="cp-row"><label for="cpGripR">Right grip</label><select class="cp-sel" id="cpGripR"></select></div>
+        <div class="cp-row"><label for="cpRotR">Right item rotation</label><select class="cp-sel" id="cpRotR"></select></div>
         <div class="cp-row"><span class="cp-lab">Right thumb</span><div class="cp-checks"><label><input type="checkbox" id="cpThumbR"> Reverse thumb position</label></div></div>
         <div class="cp-row"><label for="cpOutfit">Outfit</label><select class="cp-sel" id="cpOutfit"></select></div>
         <div class="cp-row"><label for="cpUpper">Upper body</label><div class="cp-pick"><select class="cp-sel" id="cpUpper"></select><button type="button" class="cp-sw cp-col" data-key="upperColor" aria-label="Choose colour"></button></div></div>
@@ -207,18 +188,16 @@
         <div class="cp-row"><label for="cpProp">Prop</label><div class="cp-pick"><select class="cp-sel" id="cpProp"></select><button type="button" class="cp-sw cp-col" data-key="propColor" aria-label="Choose prop colour"></button></div></div>
         <div class="cp-pal" data-key="propColor" hidden></div>
         <div class="cp-row"><label for="cpPreset">Preset</label><select class="cp-sel" id="cpPreset"></select></div>
-        <div class="cp-row"><span class="cp-lab">View</span><div class="cp-checks"><label><input type="checkbox" id="cpBack"> Back view (seen from behind)</label></div></div>
         <div class="cp-row"><label for="cpTurn">Torso orientation<small id="cpTurnLab"></small></label><input id="cpTurn" type="range" min="-90" max="90" step="5"></div>
         <div class="cp-row"><label for="cpPTurn">Pelvis orientation<small id="cpPTurnLab"></small></label><input id="cpPTurn" type="range" min="-90" max="90" step="5"></div>
         <div class="cp-btns"><button id="cpMirror" type="button">⇄ Mirror pose</button><button id="cpResetPose" type="button">Reset pose</button></div>
-        <details class="cp-det" id="cpJointsDet"><summary>Joint angles</summary><div id="cpJoints"></div></details>
       </div>
 
       <div class="cp-panel cp-x3" id="cpX3Panel">
         <h2>Body pose</h2>
-        <p class="cp-note">Every joint, in 3D, named as in anatomy. Flexion moves a limb forward (a knee or an elbow bends), abduction takes it out to the side, rotation turns it about its own length. Which of these the 2D drawing shows depends on the torso orientation: facing front it shows the side-to-side moves, in profile the forward-and-back ones; the rest are saved in the JSON as the <code>pose3d</code> block, which the 2D pages ignore. Left and right are the character’s own.</p>
+        <p class="cp-note">Every joint, named as in anatomy. Flexion moves a limb forward (a knee or an elbow bends), abduction takes it out to the side, rotation turns it about its own length. The turns are saved in the JSON with the character, partly as its joint angles and partly as the <code>pose3d</code> block. Left and right are the character’s own.</p>
         <div id="cpAnat"></div>
-        <div class="cp-btns"><button id="cpX3Reset" type="button">Reset 3D-only turns</button><button id="cpPng" type="button">🖼️ Export 3D picture</button></div>
+        <div class="cp-btns"><button id="cpPng" type="button">🖼️ Export picture</button></div>
       </div>
 
       <div class="cp-panel">
@@ -237,7 +216,6 @@
           <button id="cpSave" type="button">💾 Save JSON</button>
           <button id="cpLoad" type="button">📂 Load JSON</button>
           <button id="cpCopy" type="button">Copy</button>
-          <button id="cpSvg" type="button">Export SVG</button>
           <button id="cpNew" type="button">New character</button>
         </div>
         <input id="cpFile" type="file" accept=".json,application/json" hidden>
@@ -268,7 +246,6 @@
 (function(){
   const HC=HouseCharacter, $=id=>document.getElementById(id);
   let ch=HC.defaults();
-  const stage=$('cpStage');
 
   function opts(sel,list,noneLabel){
     sel.innerHTML=(noneLabel?`<option value="">${noneLabel}</option>`:'')+list.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
@@ -306,6 +283,12 @@
     $(id).innerHTML='<option value="">Default for the item</option>'+HC.GRIPS.map(v=>`<option value="${v}">${gripLabel(v)}</option>`).join('');
     $(id).addEventListener('change',e=>{ch[key]=e.target.value===''?null:+e.target.value;update();});
   });
+  /* item rotation per hand: what the hand holds, turned about its own length (saved with the 3D turns, in pose3d) */
+  const rotLabel=v=>v===0?'0° · as held':`${v>0?'+':''}${v}°${Math.abs(v)===180?' · turned round':''}`;
+  [['cpRotL','itemLRot'],['cpRotR','itemRRot']].forEach(([id,key])=>{
+    $(id).innerHTML=HC.GRIPS.map(v=>`<option value="${v}">${rotLabel(v)}</option>`).join('');
+    $(id).addEventListener('change',e=>{const v=+e.target.value||0; if(v) x3[key]=v; else delete x3[key]; update();});
+  });
   $('cpThumbL').addEventListener('change',e=>{ch.thumbFlipL=e.target.checked;update();}); $('cpThumbR').addEventListener('change',e=>{ch.thumbFlipR=e.target.checked;update();});
   function syncGrips(){
     $('cpThumbL').checked=!!ch.thumbFlipL; $('cpThumbR').checked=!!ch.thumbFlipR;
@@ -313,6 +296,10 @@
       const it=HC.ITEMS[ch.held[hand]], free=it&&!it.upright&&!it.cane&&!it.hand, sel=$(id);
       sel.disabled=!free; sel.value=ch[key]===null?'':String(ch[key]);
       sel.options[0].textContent=free?`Default (${gripLabel(it.grip||0)})`:it?'Hangs upright — no grip angle':'Default for the item';
+    });
+    [['cpRotL','itemLRot','left'],['cpRotR','itemRRot','right']].forEach(([id,key,hand])=>{
+      const it=HC.ITEMS[ch.held[hand]], sel=$(id), v=x3[key]||0;
+      sel.disabled=!(it&&!it.hand); sel.value=String(HC.GRIPS.includes(v)?v:Math.round(v/45)*45);
     });
   }
   const colDefault={mascaraColor:()=>ch.accessories.includes('mascara')?HC.MASCARA_COL:undefined, blushColor:()=>ch.accessories.includes('blush')?HC.BLUSH_COL:undefined, lipstickColor:()=>ch.accessories.includes('lipstick')?HC.LIPSTICK_COL:undefined,
@@ -359,10 +346,6 @@
     const grouped=HC.ITEM_CATS.map(([g,ids])=>`<optgroup label="${g}">${g==='Hand shapes'?'<option value="">Hand: resting</option>':''}${ids.map(id=>`<option value="${id}">${HC.ITEMS[id].label}</option>`).join('')}</optgroup>`).join('');
     $('cpHeldL').innerHTML=grouped; $('cpHeldR').innerHTML=grouped; }
   opts($('cpPreset'),HC.POSES.map(p=>[p.id,p.label]),'Choose a pose…');
-  $('cpHead').innerHTML=HC.HEADS.map(h=>`<button type="button" data-v="${h}">${h[0].toUpperCase()+h.slice(1)}</button>`).join('');
-  $('cpJoints').innerHTML=HC.JOINTS.map(([k,l],i)=>
-    (i===0?'<div class="cp-group">Body</div>':i===4?'<div class="cp-group">Arms</div>':i===10?'<div class="cp-group">Legs</div>':'')
-    +`<div class="cp-joint"><label for="cpJ_${k}">${l}</label><input id="cpJ_${k}" data-j="${k}" type="range" min="-180" max="180" step="1"><input data-j="${k}" type="number" min="-180" max="180" step="1" aria-label="${l} angle"></div>`).join('');
 
   const bind=(id,fn)=>$(id).addEventListener('change',e=>{fn(e.target.value);update();});
   $('cpName').addEventListener('input',e=>{ch.name=e.target.value;update(true);});
@@ -382,19 +365,15 @@
   bind('cpHat',v=>ch.headwear=v||null); bind('cpEyewear',v=>ch.eyewear=v||null);
   bind('cpUpper',v=>ch.upperGarment=v||null); bind('cpLower',v=>ch.lowerGarment=v||null); bind('cpFoot',v=>ch.footwear=v||null);
   bind('cpHeldL',v=>ch.held.left=v||null); bind('cpHeldR',v=>ch.held.right=v||null);
-  /* back view: the drawing is a mirror image, so the left/right head buttons and the orientation sliders swap to stay true on screen */
-  const viewSide=v=>ch.back&&v!=='front'?(v==='left'?'right':'left'):v;
-  $('cpHead').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){ch.head=viewSide(b.dataset.v);update();}});
-  $('cpBack').addEventListener('change',e=>{ch.back=e.target.checked;update();});
-  $('cpPreset').addEventListener('change',e=>{ if(e.target.value){HC.applyPose(ch,e.target.value);update();} });
-  $('cpPTurn').addEventListener('input',e=>{const v=(ch.back?-1:1)*e.target.value||0; ch.pelvisOrientation=v;
+  /* a preset brings its own head facing and nod (2D settings): fold() turns them into 3D turns. Item rotations stay. */
+  const keepItems=()=>{ const o={}; for(const k of ['itemLRot','itemRRot']) if(x3[k]) o[k]=x3[k]; return o; };
+  const folded=()=>{ const f=V3.fold(ch,x3); ch=f.d; x3=f.x3; };
+  $('cpPreset').addEventListener('change',e=>{ if(e.target.value){HC.applyPose(ch,e.target.value); x3=keepItems(); folded(); update();} });
+  $('cpPTurn').addEventListener('input',e=>{const v=+e.target.value||0; ch.pelvisOrientation=v;
     ch.torsoOrientation=Math.max(v-90,Math.min(v+90,ch.torsoOrientation)); $('cpPreset').value=''; update();});
-  $('cpNod').addEventListener('input',e=>{ch.headNod=+e.target.value||0;update();});
-  $('cpTurn').addEventListener('input',e=>{ch.torsoOrientation=(ch.back?-1:1)*e.target.value||0;$('cpPreset').value='';update();});
+  $('cpTurn').addEventListener('input',e=>{ch.torsoOrientation=+e.target.value||0;$('cpPreset').value='';update();});
   $('cpMirror').addEventListener('click',()=>{HC.mirror(ch);x3=V3.mirrorX3(x3);$('cpPreset').value='';update();});
-  $('cpResetPose').addEventListener('click',()=>{HC.applyPose(ch,'standing');x3={};$('cpPreset').value='standing';update();});
-  $('cpJoints').addEventListener('input',e=>{const k=e.target.dataset.j; if(!k) return;
-    ch.joints[k]=+e.target.value||0; $('cpPreset').value=''; update();});
+  $('cpResetPose').addEventListener('click',()=>{HC.applyPose(ch,'standing');x3=keepItems();folded();$('cpPreset').value='standing';update();});
 
 
   /* ── 3D pose: the extras on top of the 2D angles (house-character-three.js), kept beside the character
@@ -422,13 +401,12 @@
   const J=(k,lim)=>({get:()=>ch.joints[k]||0, set:v=>{ ch.joints[k]=wrap(v); }, lo:-(lim||180), hi:lim||180, k, f:1, o:0});
   const X=k=>({get:()=>x3[k]||0, set:v=>{ if(v) x3[k]=v; else delete x3[k]; }, lo:AX3[k][0], hi:AX3[k][1], k:'x3.'+k, f:1, o:0});
   const by=(b,f)=>({get:()=>f*b.get(), set:v=>b.set(f*v), lo:f>0?b.lo:-b.hi, hi:f>0?b.hi:-b.lo, k:b.k, f:b.f*f, o:b.o*f});
-  const NOD={get:()=>ch.headNod||0, set:v=>{ ch.headNod=v; }, lo:-30, hi:30, k:'headNod', f:1, o:0};
   // the ankle in profile: 90° in the 2D angle is the foot flat on the floor, square to the shin
   const ANKLE=(L,S)=>({get:()=>wrap(90-S*(ch.joints['ankle'+L]||0)), set:v=>{ ch.joints['ankle'+L]=wrap(S*(90-v)); }, lo:-90, hi:90, k:'ankle'+L, f:-S, o:90});
   function anatomy(){
     const P=isProf(), S=profSign(), out=[];
     const add=(group,id,label,b,note)=>out.push({group,id,label,b,note:note||''});
-    const twoD=' · in the 2D drawing', threeD=' · 3D only';
+    const twoD='', threeD='';   /* (once: which turns the 2D drawing shows; the 3D editors show them all) */
     /* flexion / extension (forward, backward) and lateral flexion (to a side), for the whole body and the trunk:
        one of each pair is the 2D angle (in the drawing's plane), the other the 3D tilt toward the viewer */
     add('Whole body','bodyFlex','Whole-body flexion / extension (+ forward)',P?by(J('root'),-S):X('bodyTilt'),P?twoD:threeD);
@@ -439,7 +417,7 @@
     add('Trunk','torsoTwist','Trunk rotation',X('torsoTwist'),threeD);
     add('Trunk','pelvis',P?'Pelvic tilt (+ forward)':'Pelvic obliquity (+ left hip up)',P?by(J('pelvis'),-S):by(J('pelvis'),-1),twoD);
     add('Trunk','pelvisTwist','Pelvis rotation',X('pelvisTwist'),threeD);
-    /* the neck bends at most 75° each way (front views: the 3D neck flexion; the 2D head nod is in the Head panel) */
+    /* the neck bends at most 75° each way */
     add('Head and neck','neckFlex','Neck flexion (+ chin down)',P?by(J('neck',75),-S):X('neckFlex'),P?twoD:threeD);
     add('Head and neck','neckLat','Neck lateral flexion (+ to the left)',P?X('headTilt'):J('neck',75),P?threeD:twoD);
     add('Head and neck','neckRot','Neck rotation',X('headYaw'),threeD);
@@ -458,7 +436,7 @@
       add(gl,'knee'+L,'Knee flexion',P?by(J('knee'+L),-S):by(J('knee'+L),sd),twoD);
       add(gl,'ankleFlex'+L,'Ankle plantar flexion (+ toes down)',P?ANKLE(L,S):X('ankle'+L+'Flex'),P?twoD:threeD);
       add(gl,'footRot'+L,'Foot rotation (+ toes out)',X('ankle'+L+'Turn'),threeD+' · turns the foot about the shin');
-      if(!P) add(gl,'ankle'+L,'Foot turn-out',by(J('ankle'+L),-sd),twoD+' only');
+      if(!P) add(gl,'ankle'+L,'Foot turn-out',by(J('ankle'+L),-sd));
     }
     return out;
   }
@@ -479,28 +457,25 @@
     $('cpAnat').querySelectorAll('[data-a]').forEach(inp=>{ const a=anat[+inp.dataset.a]; if(!a) return;
       if(inp!==document.activeElement||inp.type==='range') inp.value=Math.round(Math.max(a.b.lo,Math.min(a.b.hi,a.b.get()))); });
   }
-  $('cpX3Reset').addEventListener('click',()=>{ x3={}; update(); });
   $('cpPng').addEventListener('click',()=>{ if(!view3d){ msg('The 3D view isn’t ready yet.','err'); return; }
     const a=document.createElement('a'); a.href=view3d.png(); a.download=slug()+'-3d.png'; document.body.appendChild(a); a.click(); a.remove(); msg('Exported '+slug()+'-3d.png','ok'); });
 
-  /* ── what the stage shows: 3D, 3D with the 2D drawing in its corner, or 2D (remembered) ── */
+  /* ── the stage: the 3D view ── */
   const MODE_KEY='character-poser-3d-mode', HINTS={
-    pip:'3D view: drag to turn round the character, right-drag or Shift + drag to move, wheel or pinch to zoom. In the small 2D drawing, drag any body part to turn its joint. Left and right are the character’s own.',
-    '3d':'Drag to turn round the character, right-drag or Shift + drag to move, wheel or pinch to zoom; pose them with the Body pose sliders. Left and right are the character’s own.',
-    '2d':'Drag any body part to turn its joint. Left and right are the character’s own.'};
-  let mode=(()=>{ try{ const m=localStorage.getItem(MODE_KEY); return HINTS[m]?m:'pip'; }catch(e){ return 'pip'; } })();
+    '3d':'Drag a part of the character to turn its joint (hover to see which; hold Shift for its other movement, such as abduction at the shoulder, or Alt to rotate it about its length). Drag the background to turn round the character, right-drag or Shift + drag on the background to move, wheel or pinch to zoom. Left and right are the character’s own.'
+  };
+  let mode='3d';
   function setMode(m){
-    mode=HINTS[m]?m:'pip'; try{ localStorage.setItem(MODE_KEY,mode); }catch(e){}
-    const box=$('cp3d'); box.classList.toggle('m-3d',mode==='3d'); box.classList.toggle('m-2d',mode==='2d');
+    mode='3d';
+    const box=$('cp3d'); box.classList.toggle('m-3d',mode==='3d'); box.classList.remove('m-2d');
     $('cpMode').querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===mode)));
     $('cpHint').textContent=HINTS[mode];
-    // 2D: the 2D joint angles (the 3D sliders would turn things the drawing can't show); 3D: one set of sliders for everything
-    $('cpJointsDet').hidden=mode!=='2d'; $('cpX3Panel').hidden=mode==='2d'; $('cpNodRow').hidden=mode!=='2d';
+    $('cpX3Panel').hidden=false;
     if(view3d) view3d.touch();
   }
   $('cpMode').addEventListener('click',e=>{ const b=e.target.closest('[data-m]'); if(b) setMode(b.dataset.m); });
 
-  /* ── fullscreen: the stage alone fills the screen (the 3D view, the 2D drawing, or both); F or the button, Esc to leave ── */
+  /* ── fullscreen: the 3D view fills the screen; F or the button, Esc to leave ── */
   const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
   function toggleFull(){
     const box=$('cp3d');
@@ -516,12 +491,13 @@
   const URL3=document.documentElement.getAttribute('data-h3d-three')||'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
   /* posing by hand in the 3D view: drag a part of the character; it moves the Body pose sliders' settings */
   const joints={ anatomy:()=>{ buildAnat(); return anat.map(a=>({id:a.id,label:a.label,k:a.b.k,f:a.b.f,o:a.b.o,lo:a.b.lo,hi:a.b.hi})); },
-    enabled:()=>mode!=='2d',
-    set:(k,raw)=>{ if(k.startsWith('x3.')){ const v=Math.round(raw); if(v) x3[k.slice(3)]=v; else delete x3[k.slice(3)]; x3=V3.cleanX3(x3); }
-      else if(k==='headNod') ch.headNod=Math.round(raw); else ch.joints[k]=wrap(Math.round(raw));
-      $('cpPreset').value=''; update(); } };
+    enabled:()=>true,
+    put:(k,raw)=>{ if(k.startsWith('x3.')){ const v=Math.round(raw); if(v) x3[k.slice(3)]=v; else delete x3[k.slice(3)]; x3=V3.cleanX3(x3); }
+      else ch.joints[k]=wrap(Math.round(raw)); },
+    set:(k,raw)=>{ joints.put(k,raw); $('cpPreset').value=''; update(); },
+    setMany:list=>{ for(const o of list) joints.put(o.k,o.raw); $('cpPreset').value=''; update(); } };   /* a three-way joint moves several settings at once */
   import(URL3).then(THREE=>{ view3d=V3.create(THREE,$('cp3d'),{joints}); update(); })
-    .catch(err=>{ console.error(err); const m=document.createElement('div'); m.className='hcv3-msg'; m.textContent='three.js could not load (are you offline?). The 2D drawing still works.'; $('cp3d').appendChild(m); });
+    .catch(err=>{ console.error(err); const m=document.createElement('div'); m.className='hcv3-msg'; m.textContent='three.js could not load (are you offline?), so the character can’t be shown.'; $('cp3d').appendChild(m); });
 
   /* ── scene casting: the optional "cast" block read by the folder-based people-scene pages.
         The engine doesn't keep it, so it lives beside the character and is added back on save. ── */
@@ -577,7 +553,8 @@
   }
   function update(skipName){
     ch=HC.normalize(ch);
-    stage.innerHTML=HC.render(ch,{ground:true});
+    /* no head facing, nod or back view here: the head faces the body's own way (see fold() for presets and files) */
+    ch.head=V3.neutralHead(ch.torsoOrientation); ch.headNod=0; ch.back=false;
     $('cpCaption').textContent=HC.describe(ch);
     if(!skipName) $('cpName').value=ch.name;
     $('cpBody').value=ch.bodyType; $('cpHeight').value=ch.height; $('cpWeight').value=ch.weight;
@@ -591,50 +568,21 @@
     $('cpAcc').querySelectorAll('input').forEach(i=>i.checked=ch.accessories.includes(i.value));
     $('cpUpper').value=ch.upperGarment||''; $('cpLower').value=ch.lowerGarment||''; $('cpFoot').value=ch.footwear||''; syncOutfit();
     $('cpHeldL').value=ch.held.left||''; $('cpHeldR').value=ch.held.right||'';
-    const sg=ch.back?-1:1; $('cpBack').checked=!!ch.back;
-    { const n=ch.headNod||0; $('cpNod').value=n; $('cpNod').disabled=ch.head!=='front'; $('cpNodLab').textContent=n===0?'Level':`${Math.abs(n)}° ${n>0?'chin down':'chin up'}`; }
-    $('cpTurn').value=sg*ch.torsoOrientation; const t=sg*ch.torsoOrientation;
-    const turnLab=t=>t===0?(ch.back?'Back':'Front'):Math.abs(t)===90?(t<0?'Profile, facing left':'Profile, facing right'):`${Math.abs(t)}° ${t<0?'left':'right'}`;
-    $('cpTurnLab').textContent=turnLab(t); $('cpPTurn').value=sg*ch.pelvisOrientation; $('cpPTurnLab').textContent=turnLab(sg*ch.pelvisOrientation||0);
+    const t=ch.torsoOrientation; $('cpTurn').value=t;
+    const turnLab=t=>t===0?'Front':Math.abs(t)===90?(t<0?'Profile, facing left':'Profile, facing right'):`${Math.abs(t)}° ${t<0?'left':'right'}`;
+    $('cpTurnLab').textContent=turnLab(t); $('cpPTurn').value=ch.pelvisOrientation; $('cpPTurnLab').textContent=turnLab(ch.pelvisOrientation||0);
     ['cpSkin','cpEye','cpHairCol'].forEach(i=>$(i)._sync());
-    $('cpHead').querySelectorAll('button').forEach(b=>{const v=viewSide(b.dataset.v); b.setAttribute('aria-pressed',String(v===ch.head));
-      if(b.dataset.v==='front') b.textContent=ch.back?'Back':'Front';
-      b.disabled=(v==='left'&&ch.torsoOrientation>0)||(v==='right'&&ch.torsoOrientation<0);});
-    $('cpJoints').querySelectorAll('[data-j]').forEach(i=>{ if(i!==document.activeElement||i.type==='range') i.value=ch.joints[i.dataset.j]; });
     syncCast(); syncAnat();
     if(view3d) view3d.set(ch,{x3});
-    if(document.activeElement!==$('cpJson')) $('cpJson').value=castJSON();
+    const json=castJSON();
+    if(document.activeElement!==$('cpJson')) $('cpJson').value=json;
+    remember(json);
   }
-
-  /* drag a body part to rotate its joint */
-  let drag=null;
-  function pointer(e){
-    const svg=stage.querySelector('svg'), m=svg.getScreenCTM().inverse();
-    return {x:e.clientX*m.a+e.clientY*m.c+m.e, y:e.clientX*m.b+e.clientY*m.d+m.f};
-  }
-  function angleAt(joint,e){
-    const pv=HC.pivots(ch)[joint], p=pointer(e), dx=(pv.mirror?-1:1)*(p.x-pv.x), dy=p.y-pv.y;   /* back view is drawn mirrored */
-    return (pv.up?Math.atan2(dx,-dy):Math.atan2(-dx,dy))*180/Math.PI;
-  }
-  stage.addEventListener('pointerdown',e=>{
-    const g=e.target.closest('[data-joint]'); if(!g) return;
-    const joint=g.dataset.joint;
-    drag={joint,start:ch.joints[joint],a0:angleAt(joint,e),id:e.pointerId};
-    try{stage.setPointerCapture(e.pointerId);}catch(_){}
-    stage.classList.add('dragging'); e.preventDefault();
-  });
-  stage.addEventListener('pointermove',e=>{
-    if(!drag||e.pointerId!==drag.id) return;
-    /* a0 is re-read against the live pivot, so re-grounding can't make the limb jump */
-    const now=angleAt(drag.joint,e);
-    ch.joints[drag.joint]=drag.start+(now-drag.a0);
-    drag.start=ch.joints[drag.joint]; drag.a0=now;
-    $('cpPreset').value=''; update();
-    drag.a0=angleAt(drag.joint,e);
-  });
-  function endDrag(){ if(!drag) return; try{stage.releasePointerCapture(drag.id);}catch(_){ } drag=null; stage.classList.remove('dragging'); }
-  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>stage.addEventListener(t,endDrag));
-  window.addEventListener('blur',endDrag);
+  /* the poser's state is kept in this browser, so a refresh (or closing the tab) loses nothing */
+  const STORE='character-poser-3d-state';
+  let saveT=0;
+  function remember(json){ clearTimeout(saveT); saveT=setTimeout(()=>{ try{ localStorage.setItem(STORE,json); }catch(e){} },250); }
+  window.addEventListener('pagehide',()=>{ clearTimeout(saveT); try{ localStorage.setItem(STORE,castJSON()); }catch(e){} });
 
   /* JSON in / out */
   const msg=(t,cls)=>{const m=$('cpMsg'); m.textContent=t; m.className='cp-msg'+(cls?' '+cls:'');};
@@ -646,11 +594,10 @@
   function load(text){
     let o; try{o=JSON.parse(text);}catch(e){msg('That isn’t valid JSON — nothing was changed.','err');return;}
     if(!o||typeof o!=='object'||Array.isArray(o)){msg('That JSON isn’t a character object — nothing was changed.','err');return;}
-    ch=HC.normalize(o); readCast(o); $('cpPreset').value=''; $('cpJson').blur(); update();
+    ch=HC.normalize(o); readCast(o); folded(); $('cpPreset').value=''; $('cpJson').blur(); update();
     msg(`Loaded ${ch.name||'character'}.`+(o.schema&&o.schema!==HC.SCHEMA?' (Different schema version — unknown fields were reset.)':''),'ok');
   }
   $('cpSave').addEventListener('click',()=>{download(slug()+'.json',castJSON(),'application/json');msg('Saved '+slug()+'.json','ok');});
-  $('cpSvg').addEventListener('click',()=>{download(slug()+'.svg',HC.render(ch,{fit:true}),'image/svg+xml');msg('Exported '+slug()+'.svg','ok');});
   $('cpLoad').addEventListener('click',()=>$('cpFile').click());
   $('cpFile').addEventListener('change',e=>{const f=e.target.files[0]; if(!f) return;
     const r=new FileReader(); r.onload=()=>load(r.result); r.onerror=()=>msg('Couldn’t read that file.','err'); r.readAsText(f); e.target.value='';});
@@ -663,6 +610,10 @@
   $('cpNew').addEventListener('click',()=>{ch=HC.defaults(); cast={}; x3={};$('cpPreset').value='standing';update();msg('Started a new character.');});
 
   $('cpPreset').value='standing';
+  { /* where the poser was left */
+    let o=null; try{ o=JSON.parse(localStorage.getItem(STORE)||'null'); }catch(e){}
+    if(o&&typeof o==='object'&&!Array.isArray(o)){ ch=HC.normalize(o); readCast(o); folded(); $('cpPreset').value=''; }
+  }
   update();
   setMode(mode);
 })();

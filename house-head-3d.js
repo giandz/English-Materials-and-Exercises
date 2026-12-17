@@ -335,6 +335,20 @@
   }
   const bumps = (n, amp) => (th, ph) => amp * (0.5 + 0.5 * Math.cos(n * th) * Math.cos(n * 0.8 * ph * 2));
 
+  /* hair that hangs (as the 2D drawing's hanging pieces: tails, plaits, curls, the lengths below the jaw) is marked
+     with the point it hangs from, pin (head units): it moves with the head but always hangs straight down
+     (house-character-three.js places it so) */
+  const hangs = (P, pin) => { P.hang = pin; return P; };
+  /* a curtain that follows the head down to the jaw and hangs below it, bending smoothly in between: each vertex has
+     a weight (hangW: 0 follows the head, 1 hangs straight down from pin), and the head's shader (house-character-
+     three.js) turns it that far toward hanging, so the hair stretches round a tilt with no seam */
+  const curtains = (S, col, o) => {
+    const q = S.slice(o.jaw) || { zf: 0, zb: 0 }, P = curtain(S, col, o), w = [];
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 1; i < P.pos.length; i += 3) w.push(sm(o.jaw - 4, o.jaw + 16, -P.pos[i]));
+    P.hangW = w; P.pin = [0, -o.jaw, (q.zf + q.zb) / 2];
+    return [P];
+  };
   function hair(S, d, col, colHex, hat) {
     const out = [], st = d.hairStyle, big = !hat;
     const A = o => hat ? capPiece(S, col, Object.assign({}, o, { t: Math.min(o.t, 2.5), lift: 0, wave: null, from: -(HAT_LOW[hat] || 6) })) : capPiece(S, col, o);   // under a hat, only what shows below it
@@ -358,21 +372,21 @@
         break;
       case 'bob':
         out.push(A({ t: 3.4, hf: 13, hs: -6, hb: -10, lift: 0.3 }));
-        out.push(curtain(S, col, { from: C0, to: C1, y0: -12, y1: 32, off: 2.5, thick: 4.5, jaw: 4, flare: 0.06, tuck: 0.15 }));
+        out.push(...curtains(S, col, { from: C0, to: C1, y0: -12, y1: 32, off: 2.5, thick: 4.5, jaw: 4, flare: 0.06, tuck: 0.15 }));
         break;
       case 'long':
         out.push(A({ t: 3.4, hf: 13, hs: -6, hb: -10, lift: 0.3 }));
-        out.push(curtain(S, col, { from: C0 - 0.05, to: C1 + 0.05, y0: -14, y1: 76, off: 2.5, thick: 4.5, jaw: 2, flare: 0.05, back: -3, tuck: 0.6 }));
+        out.push(...curtains(S, col, { from: C0 - 0.05, to: C1 + 0.05, y0: -14, y1: 76, off: 2.5, thick: 4.5, jaw: 2, flare: 0.05, back: -3, tuck: 0.6 }));
         break;
       case 'ponytail':
         out.push(A({ t: 2.4, hf: 24, hs: -2, hb: -14 }));
         out.push(ellipsoid([0, 2, -31], [6.5, 6.5, 6.5], col));
-        out.push(tube([[0, 2, -33], [0, -8, -40], [0, -24, -42], [0, -40, -40], [0, -54, -36]], [6, 7, 6.5, 5, 2.5], col));
+        out.push(hangs(tube([[0, 2, -33], [0, -8, -40], [0, -24, -42], [0, -40, -40], [0, -54, -36]], [6, 7, 6.5, 5, 2.5], col), [0, 2, -33]));
         break;
       case 'bun': out.push(A({ t: 2.4, hf: 24, hs: -2, hb: -14 })); if (big) out.push(ellipsoid([0, 36, -18], [12, 11.5, 12], col)); break;
       case 'pigtails':
         out.push(A({ t: 2.6, hf: 22, hs: -4, hb: -14, part: 0 }));
-        for (const k of [1, -1]) { out.push(ellipsoid([k * 29, 8, -8], [6, 6, 6], col)); out.push(tube([[k * 31, 6, -9], [k * 38, -10, -11], [k * 41, -30, -12], [k * 40, -52, -12], [k * 36, -74, -11]], [5.5, 6.5, 6, 5, 2.5], col)); }
+        for (const k of [1, -1]) { out.push(ellipsoid([k * 29, 8, -8], [6, 6, 6], col)); out.push(hangs(tube([[k * 31, 6, -9], [k * 38, -10, -11], [k * 41, -30, -12], [k * 40, -52, -12], [k * 36, -74, -11]], [5.5, 6.5, 6, 5, 2.5], col), [k * 31, 6, -9])); }
         break;
       case 'ringlets':
         out.push(A({ t: 5, hf: 18, hs: -2, hb: -10, wave: (th, y) => 1.6 * Math.cos(th * 10) }));
@@ -380,19 +394,19 @@
           const th = C0 + (C1 - C0) * i / 11, p = S.point(th, 0), q = S.slice(0);
           const dd = norm([p[0] - q.xc, 0, p[2]]), r0 = add(p, mul(dd, 7)), pts = [], rs = [];
           for (let k = 0; k <= 14; k++) { const a = k * 1.5, rr = 2.5; pts.push([r0[0] + dd[0] * k * 0.5 + Math.cos(a) * rr, 2 - k * 4.2, r0[2] + dd[2] * k * 0.5 + Math.sin(a) * rr]); rs.push(3.8 - k * 0.12); }
-          out.push(tube(pts, rs, col, 8));
+          out.push(hangs(tube(pts, rs, col, 8), pts[0]));
         }
         break;
       case 'braids':
         out.push(A({ t: 2.6, hf: 24, hs: -2, hb: -16, part: 0 }));
-        for (const k of [1, -1]) for (let i = 0; i < 9; i++) out.push(ellipsoid([k * (28 - Math.max(0, 2 - i) * 1.5), -12 - i * 8, -6], [4.8 - i * 0.12, 5.2, 4.4], col, 0, 0));
+        for (const k of [1, -1]) for (let i = 0; i < 9; i++) out.push(hangs(ellipsoid([k * (28 - Math.max(0, 2 - i) * 1.5), -12 - i * 8, -6], [4.8 - i * 0.12, 5.2, 4.4], col, 0, 0), [k * 28, -7, -6]));
         break;
       case 'dreadlocks':
         out.push(A({ t: 2.6, hf: 24, hs: -2, hb: -14 }));
         for (let i = 0; i < 13; i++) {
           const th = C0 + (C1 - C0) * i / 12, p = S.point(th, -4), q = S.slice(-4), dd = norm([p[0] - q.xc, 0, p[2]]);
           const r0 = add(p, mul(dd, 3)), L = 48;
-          out.push(tube([r0, add(r0, add(mul(dd, 3), [0, -L * 0.5, 0])), add(r0, add(mul(dd, 5), [0, -L, 0]))], [3.6, 3.4, 3], col, 8));
+          out.push(hangs(tube([r0, add(r0, add(mul(dd, 3), [0, -L * 0.5, 0])), add(r0, add(mul(dd, 5), [0, -L, 0]))], [3.6, 3.4, 3], col, 8), r0));
         }
         break;
     }

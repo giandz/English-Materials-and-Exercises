@@ -32,10 +32,12 @@
                  to the side in a profile one — the plane the 2D lean and torso angles don't reach),
                  torsoTwist, pelvisTwist, shoulderLSwing, shoulderRSwing, hipLSwing, hipRSwing
                  (a limb out of the picture plane, + toward the picture's viewer), armLRoll, armRRoll,
-                 legLRoll, legRRoll (a limb turned about its length), headYaw, headTilt
+                 legLRoll, legRRoll (a limb turned about its length), headYaw, headTilt; itemLRot, itemRRot (what a
+                 hand holds, turned about its own length: house-items-three.js)
      speed       animation speed (1)
      visible     false hides the person
-   options: scene, renderer, max (people, 600), heads (420), line (outline px, 1.4), atlas (face-markings
+   options: scene, renderer, max (people, 600), heads (420), items (people holding an instrument or with a
+   prop at once, 12: house-items-three.js, load it too to see them), line (outline px, 1.4), atlas (face-markings
    texture size, 4096: 512 is plenty for a crowd of one or two, and 64 times smaller on the GPU)
    crowd.people          everyone added
    crowd.stats()         { people, parts, heads, pending }
@@ -63,7 +65,17 @@
   const SUIT = '#5d6b7a';
   const ATLAS_PX = 4096;            // the face-markings atlas, px (o.atlas: smaller, for a crowd of a few)
 
+  /* the instruments and props (house-items-three.js): loaded from this file's own folder if the page hasn't loaded it */
+  const ITEMS_SRC = (() => { try { const s = document.currentScript && document.currentScript.src; return s ? s.replace(/[^/]*$/, 'house-items-three.js') : null; } catch (e) { return null; } })();
+  function loadItems() {
+    if (global.HouseItems3D || !ITEMS_SRC || typeof document === 'undefined') return;
+    if ([...document.scripts].some(s => /house-items-three\.js/.test(s.src))) return;
+    const el = document.createElement('script'); el.src = ITEMS_SRC;
+    el.onload = () => global.dispatchEvent(new Event('house-items-ready'));   // views that draw only on change redraw then
+    document.head.appendChild(el);
+  }
   function crowd(THREE, o) {
+    loadItems();
     o = o || {};
     const HC = global.HouseCharacter;
     if (!HC) throw new Error('HouseCharacterThree needs house-character.js loaded first.');
@@ -73,6 +85,17 @@
     /* ── shapes ── */
     const tubeGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true); tubeGeo.translate(0, 0.5, 0);
     const ballGeo = new THREE.SphereGeometry(1, 14, 10);
+    /* the palm (with the fingers, for a resting hand or a fist): one smooth piece. A unit sphere made fuller toward its
+       ends (a superellipse of power 2.6 along y, so it reads as a flat slab with rounded ends, not an egg), a little
+       narrower toward the fingertips (−y). Scaled like a ball (rx, ry, rz). */
+    const palmGeo = new THREE.SphereGeometry(1, 16, 14);
+    { const P = palmGeo.attributes.position;
+      for (let i = 0; i < P.count; i++) {
+        const y = P.getY(i), rs = Math.sqrt(Math.max(0, 1 - y * y)), rq = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(y), 2.6)), 1 / 2.6);
+        const k = (rs > 1e-6 ? rq / rs : 0) * (1 + 0.07 * y);
+        P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * k);
+      }
+      palmGeo.computeVertexNormals(); }
     const grad = new THREE.DataTexture(new Uint8Array([150, 150, 150, 255, 215, 215, 215, 255, 255, 255, 255, 255]), 3, 1);
     grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.needsUpdate = true;
 
@@ -120,10 +143,11 @@
       return m;
     }
     const TUBES = MAX * 36, BALLS = MAX * 40;   // (the hand shapes: up to 5 tubes and 8 balls a hand)
-    const tubes = instanced(tubeGeo, bodyMat(true), TUBES, true), balls = instanced(ballGeo, bodyMat(false), BALLS, false);
+    const PALMS = MAX * 2;
+    const tubes = instanced(tubeGeo, bodyMat(true), TUBES, true), balls = instanced(ballGeo, bodyMat(false), BALLS, false), palms = instanced(palmGeo, bodyMat(false), PALMS, false);
     // outlines share the body's buffers: same matrices, colours and taper
-    const tubesL = new THREE.InstancedMesh(tubes.geometry, lineMat(true), TUBES), ballsL = new THREE.InstancedMesh(ballGeo, lineMat(false), BALLS);
-    [[tubesL, tubes], [ballsL, balls]].forEach(([l, b]) => { l.instanceMatrix = b.instanceMatrix; l.instanceColor = b.instanceColor; l.frustumCulled = false; l.count = 0; });
+    const tubesL = new THREE.InstancedMesh(tubes.geometry, lineMat(true), TUBES), ballsL = new THREE.InstancedMesh(ballGeo, lineMat(false), BALLS), palmsL = new THREE.InstancedMesh(palmGeo, lineMat(false), PALMS);
+    [[tubesL, tubes], [ballsL, balls], [palmsL, palms]].forEach(([l, b]) => { l.instanceMatrix = b.instanceMatrix; l.instanceColor = b.instanceColor; l.frustumCulled = false; l.count = 0; });
 
     /* soft shadows under the feet */
     const shadowGeo = new THREE.CircleGeometry(0.3, 20); shadowGeo.rotateX(-Math.PI / 2);
@@ -140,10 +164,34 @@
     atlas.needsUpdate = true;   // allocated on the GPU now (no pixels yet); pictures are copied in cell by cell
     if (renderer) renderer.initTexture(atlas);
     const headMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: grad, vertexColors: true });
+    const HANG_MAX = 35 * Math.PI / 180;
+    const HANG_IN = Math.sin(12 * Math.PI / 180);   // tails, plaits and curls: how far they may swing inward, toward the head   // long hair below the jaw: how far it may swing from the head toward hanging straight down
     headMat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, lineUni, { uAtlas: { value: atlas }, uCell: { value: new THREE.Vector2(FT.pw / ATLAS, FT.ph / ATLAS) }, uCols: { value: FCOLS }, uF: { value: new THREE.Vector4(FT.x0, FT.y0, FT.w, FT.h) } });
-      sh.vertexShader = 'attribute float aDecal; attribute float aCell; attribute float aHull; uniform float uLine, uPx, uOrtho; varying vec3 vLoc; varying vec3 vNo; varying float vDecal; varying float vCell; varying float vHull;\n' +
-        sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLoc = position; vNo = normal; vDecal = aDecal; vCell = aCell; vHull = aHull;')
+      sh.vertexShader = 'attribute float aDecal; attribute float aCell; attribute float aHull; attribute float aHang; attribute vec3 aPin; uniform float uLine, uPx, uOrtho; varying vec3 vLoc; varying vec3 vNo; varying float vDecal; varying float vCell; varying float vHull;\n' +
+        sh.vertexShader
+          /* hair that hangs (aHang: how much, 0–1; aPin: where from, in the head's own units): the head's turn is undone
+             about the pin except its turn about the vertical, by that much, so long hair stays hanging and stretches
+             between the head and its hanging part as the head nods or tilts */
+          .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          mat3 hangQ = mat3(1.0);
+          #ifdef USE_BATCHING
+          if (aHang > 0.0) {
+            mat3 M = mat3(modelMatrix * batchingMatrix);
+            mat3 Mn = mat3(normalize(M[0]), normalize(M[1]), normalize(M[2]));
+            // which way is down, in the head's own frame; the hair turns from hanging along the head's −y toward it,
+            // but never more than HANG_MAX from the head, so it can't swing into it
+            vec3 r = vec3(0.0, -1.0, 0.0), dn = normalize(transpose(Mn) * r);
+            float c = clamp(dot(r, dn), -1.0, 1.0);
+            if (c < ${Math.cos(HANG_MAX).toFixed(6)}) { vec3 pp = dn - r * c; pp = length(pp) > 1e-5 ? normalize(pp) : vec3(0.0, 0.0, 1.0);
+              dn = r * ${Math.cos(HANG_MAX).toFixed(6)} + pp * ${Math.sin(HANG_MAX).toFixed(6)}; c = dot(r, dn); }
+            vec3 k = cross(r, dn);
+            mat3 Kx = mat3(0.0, k.z, -k.y, -k.z, 0.0, k.x, k.y, -k.x, 0.0);
+            hangQ = mat3(1.0) + Kx + Kx * Kx * (1.0 / (1.0 + c));
+            objectNormal = normalize(mix(objectNormal, hangQ * objectNormal, aHang));
+          }
+          #endif`)
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\n if (aHang > 0.0) transformed = mix(transformed, aPin + hangQ * (transformed - aPin), aHang);\n vLoc = position; vNo = normal; vDecal = aDecal; vCell = aCell; vHull = aHull;')
           .replace('#include <project_vertex>', `#include <project_vertex>
           if (aHull > 0.5) {   // the outline: pushed out along the normal by uLine screen pixels
             #ifdef USE_BATCHING
@@ -151,8 +199,8 @@
             #else
               mat4 mm = modelMatrix;
             #endif
-            vec4 wp = mm * vec4(position, 1.0);
-            vec3 n = normalize(mat3(mm) * normal);
+            vec4 wp = mm * vec4(transformed, 1.0);
+            vec3 n = normalize(mat3(mm) * objectNormal);
             float d = uOrtho > 0.5 ? 1.0 : length(cameraPosition - wp.xyz);
             wp.xyz += n * uLine * uPx * d;
             gl_Position = projectionMatrix * viewMatrix * wp;
@@ -171,7 +219,8 @@
     };
     headMat.customProgramCacheKey = () => 'hc3-head-geo';
     const NH = o.heads || 420;
-    const heads = new THREE.BatchedMesh(NH * 3, NH * 13600, NH * 62000, headMat);   // heads, and each person's trunk (two smooth meshes)
+    const NI = o.items != null ? o.items : Math.min(NH, 12);   // people who may hold instruments or have a prop at once (house-items-three.js)
+    const heads = new THREE.BatchedMesh(NH * 18 + NI * 3, NH * 13600 + NI * 9000, NH * 62000 + NI * 32000, headMat);   // heads (and their hanging hair: up to 13 pieces), each person's trunk (two smooth meshes), and what they hold
     heads.perObjectFrustumCulled = false; heads.frustumCulled = false; heads.sortObjects = false;
     /* A new instance starts with no transform (the identity) and visible: drawn like that it is the head
        (or trunk) at the size of its model units — stage px as metres, a giant — at the scene's origin.
@@ -205,9 +254,19 @@
       try {
         const built = h.id == null ? H3.build(p.data) : { features: H3.features(p.data) };   // a new face only: just its markings
         if (h.id == null) {
-          const geo = headGeometry(THREE, built.pieces, h.cell);
-          try { h.geo = heads.addGeometry(geo); } catch (e) { heads.optimize(); h.geo = heads.addGeometry(geo); }   // space of dropped heads is reclaimed when needed
-          h.id = addHidden(h.geo); geo.dispose();   // (shown once update() has placed it on the neck)
+          const addGeo = pieces => { const geo = headGeometry(THREE, pieces, h.cell); let gid;
+            try { gid = heads.addGeometry(geo); } catch (e) { heads.optimize(); gid = heads.addGeometry(geo); }   // space of dropped heads is reclaimed when needed
+            geo.dispose(); return gid; };
+          /* hanging hair (pieces with a pin, house-head-3d.js): one mesh per pin, its origin at the pin, placed apart
+             so it always hangs straight down (update()) */
+          const groups = new Map(), fixed = [];
+          for (const P of built.pieces) { if (!P.hang) { fixed.push(P); continue; } const key = P.hang.map(v => v.toFixed(2)).join(); if (!groups.has(key)) groups.set(key, { pin: P.hang, pieces: [] }); groups.get(key).pieces.push(P); }
+          h.geo = addGeo(fixed);
+          h.id = addHidden(h.geo);   // (shown once update() has placed it on the neck)
+          h.hang = [...groups.values()].map(gp => {
+            const pieces = gp.pieces.map(P => { const Q = Object.assign({}, P, { pos: P.pos.slice() }); for (let i = 0; i < Q.pos.length; i += 3) { Q.pos[i] -= gp.pin[0]; Q.pos[i + 1] -= gp.pin[1]; Q.pos[i + 2] -= gp.pin[2]; } return Q; });
+            const geo = addGeo(pieces); return { pin: gp.pin, geo, id: addHidden(geo) };
+          });
         }
         await paint(built.features, h.cell);
         if (h.dead) return;
@@ -226,16 +285,141 @@
       }
       return (p.trunk = t);
     }
+    /* what the hands hold and the prop (house-items-three.js, if it is loaded): one mesh each, in the same BatchedMesh,
+       made when the item, its colour or (for things sized to the floor: a microphone stand, a piano bench, a drum throne,
+       a keyboard's stand) the height above the floor changes, and placed every frame:
+         in the hand   in the hand's frame at the 2D grip point (10 px down the hand), turned about the palm's normal by
+                       the grip angle (heldLeftGrip / heldRightGrip, or the item's own), as the 2D drawing turns it in the
+                       picture; a handed instrument (guitar, violin …) in the right hand is its mirror image, as in 2D
+         upright       standing straight up at the grip point, across the body (the box, the bongos, the accordion …)
+         a stand       (cane items: the microphone stand) down to the floor when the hand is at a height a stand can
+                       reach, otherwise across the fist, its base toward the floor, as in 2D
+         a prop        on the floor under the hips, the person facing it (piano, drums, keyboard, microphone stand) */
+    function itemPlan(p, g, held, x3) {
+      const I = global.HouseItems3D; if (!I) return [];
+      const d = p.data, S = p.spec, out = [], maxLen = (S.TH + S.SH + S.FT * 0.8 + S.WA + S.CH + 2 + 86 * S.HS) / 2;
+      for (const [L, side, hk] of [['L', 1, 'left'], ['R', -1, 'right']]) {
+        const id = held && held[hk], hf = g.hands && g.hands[L];
+        if (!id || !hf || !I.has(id)) continue;
+        const it = (HC.ITEMS && HC.ITEMS[id]) || {}, m = I.META[id] || {}, own = k => it[k] != null ? it[k] : m[k];
+        const col = d[side > 0 ? 'heldLeftColor' : 'heldRightColor'] || own('col');
+        const gs = d[side > 0 ? 'heldLeftGrip' : 'heldRightGrip'], grip = gs == null ? (own('grip') || 0) : gs;
+        const mirror = !!own('handed') && side < 0;
+        let mode = own('upright') ? 'up' : 'hand', phi = side * grip, len = 0;
+        if (own('cane')) {
+          len = hf.grip[1] - g.low;
+          if (len <= maxLen && len >= maxLen * 0.35) { mode = 'up'; len = Math.round(len / 6) * 6; }
+          else { mode = 'hand'; len = Math.round(maxLen); phi = hf.R[0][1] <= 0 ? 90 : -90; }
+        }
+        const rot = +((x3 || {})['item' + L + 'Rot'] || 0);   // the item turned about its own length (the 3D editors' item rotation)
+        const nz = mode === 'hand' ? +(own('neck') || 0) : 0;   // a string instrument: its neck in the middle of the fist (house-items-three.js META)
+        out.push({ k: L, key: [id, col, side, mirror, mode, len].join(), id, col, side, mirror, len, mode, phi, hf, rot, nz });
+      }
+      if (d.prop && I.hasProp(d.prop)) {
+        const hipH = Math.max(0, Math.round(-g.low / 8) * 8), col = d.propColor || ((HC.PROPS && HC.PROPS[d.prop]) || {}).col || (I.META[d.prop] || {}).col;
+        out.push({ k: 'P', key: ['prop', d.prop, col, hipH].join(), id: d.prop, col, hipH, mode: 'prop' });
+      }
+      return out;
+    }
+    function itemsOf(p, plan) {
+      const I = global.HouseItems3D, st = p.items || (p.items = {}), want = new Set(plan.map(e => e.k));
+      for (const k in st) if (!want.has(k)) { dropItem(st[k]); delete st[k]; }
+      for (const e of plan) {
+        let q = st[e.k];
+        if (q && q.key !== e.key) { dropItem(q); q = null; delete st[e.k]; }
+        if (!q) {
+          const pieces = e.mode === 'prop' ? I.prop(THREE, e.id, { col: e.col, hipH: e.hipH }) : I.item(THREE, e.id, { col: e.col, side: e.side, mirror: e.mirror, len: e.len });
+          if (!pieces) continue;
+          const geo = headGeometry(THREE, pieces, 0);
+          let gid; try { gid = heads.addGeometry(geo); } catch (err) { heads.optimize(); try { gid = heads.addGeometry(geo); } catch (err2) { gid = null; } }
+          geo.dispose();
+          if (gid == null) continue;   // no room left (raise the crowd's `items` option)
+          // some of its points, for keeping it out of the body (itemFrame)
+          const all = []; for (const P of pieces) if (!P.noHull) for (let i = 0; i < P.pos.length; i += 3) all.push([P.pos[i], P.pos[i + 1], P.pos[i + 2]]);
+          const step = Math.max(1, Math.floor(all.length / 160)), samp = all.filter((_, i) => i % step === 0);
+          q = st[e.k] = { key: e.key, geo: gid, id: addHidden(gid), samp };
+        }
+        q.e = e;
+      }
+      return st;
+    }
+    /* an item's frame (columns, and its origin), in the person's own stage px */
+    function itemFrame(e, g, S, samp) {
+      if (e.mode === 'prop') return { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1], o: [0, g.low, 0] };
+      const R = e.hf.R, o = e.hf.grip;
+      let F;
+      if (e.mode === 'up') {   // upright, across the body (the torso's left–right, level)
+        const t = e.hf.torso[0], l = Math.hypot(t[0], t[2]), X = l > 1e-3 ? [t[0] / l, 0, t[2] / l] : [1, 0, 0];
+        F = { X, Y: [0, 1, 0], Z: [-X[2], 0, X[0]], o };
+      } else {
+        const r = e.phi * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+        F = { X: [0, 1, 2].map(i => R[0][i] * c + R[1][i] * s), Y: [0, 1, 2].map(i => -R[0][i] * s + R[1][i] * c), Z: R[2], o };
+      }
+      if (e.rot) {   // turned about its own length (its y axis: along the fingers at grip 0, upright for an upright item), the same way in either hand
+        const r = e.side * e.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), X = F.X, Z = F.Z;
+        F = { X: [0, 1, 2].map(i => X[i] * c - Z[i] * s), Y: F.Y, Z: [0, 1, 2].map(i => X[i] * s + Z[i] * c), o: F.o };
+      }
+      if (e.nz) {   // the neck through the fist: back by the neck's height over the instrument's face, to the fist's middle (0.2 px behind the palm's plane)
+        const z = e.nz + 0.2; F = { X: F.X, Y: F.Y, Z: F.Z, o: [0, 1, 2].map(i => F.o[i] - F.Z[i] * z) };
+      }
+      return e.len === 0 && samp ? clearOfBody(F, g, S, samp) : F;
+    }
+    /* In 2D a held thing is simply drawn over the body (a cello or a guitar in front of the chest, a box or an accordion
+       held at the hips, a boombox beside the thigh). Here, where it would go into the trunk or a thigh, it is first
+       turned about the grip, its far end toward the front (so the hand stays on the neck of a cello), by as little as
+       clears the body; if no turn up to 60° does (it is in the body right at the hand), it is moved forward instead, the
+       torso's way (or back, if most of what is inside is behind the body's middle: an arm reaching behind). */
+    function clearOfBody(F, g, S, samp) {
+      const Rc = g.torsoR, w = g.torsoAt, Xt = Rc[0], Yt = Rc[1], Zt = Rc[2], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const B = Math.max(S.hw + S.lo, S.cw + S.ao) + 3, D = S.cw * DR * (S.td || 1) + S.ao + 3, y0 = -S.WA - 16, y1 = S.CH + 2;
+      const thighs = ['L', 'R'].map(L => [g.pts['hip' + L], g.pts['knee' + L]]), TR = S.leg[0] + S.lo + 2.5;
+      const test = F => {
+        let fw = 0, bk = 0, n = 0, sumF = 0; const cen = [0, 0, 0];
+        for (const v of samp) {
+          const p = [F.o[0] + F.X[0] * v[0] + F.Y[0] * v[1] + F.Z[0] * v[2], F.o[1] + F.X[1] * v[0] + F.Y[1] * v[1] + F.Z[1] * v[2], F.o[2] + F.X[2] * v[0] + F.Y[2] * v[1] + F.Z[2] * v[2]];
+          const d = [p[0] - w[0], p[1] - w[1], p[2] - w[2]], a = dot(d, Xt), h = dot(d, Yt), f = dot(d, Zt);
+          let hit = false;
+          if (h > y0 && h < y1 && Math.abs(a) < B) {   // the trunk: an ellipse across, front to back
+            const e = D * Math.sqrt(1 - (a / B) * (a / B));
+            if (Math.abs(f) < e) { hit = true; sumF += f; fw = Math.max(fw, e - f); bk = Math.max(bk, e + f); }
+          }
+          for (const [A, Bp] of thighs) {   // the thighs: round, hip to knee
+            const ax = [Bp[0] - A[0], Bp[1] - A[1], Bp[2] - A[2]], L2 = dot(ax, ax) || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * ax[0] + (p[1] - A[1]) * ax[1] + (p[2] - A[2]) * ax[2]) / L2));
+            const q = [p[0] - A[0] - ax[0] * t, p[1] - A[1] - ax[1] * t, p[2] - A[2] - ax[2] * t], qf = dot(q, Zt), side2 = dot(q, q) - qf * qf;
+            if (side2 + qf * qf < TR * TR) { const e = Math.sqrt(TR * TR - side2); hit = true; sumF += qf; fw = Math.max(fw, e - qf); bk = Math.max(bk, e + qf); }
+          }
+          if (hit) { n++; cen[0] += p[0]; cen[1] += p[1]; cen[2] += p[2]; }
+        }
+        return { n, fw, bk, sumF, cen: n ? cen.map(c => c / n) : null };
+      };
+      const r0 = test(F);
+      if (!r0.n) return F;
+      // turn about the grip: the axis takes the far part toward the front
+      const L = [r0.cen[0] - F.o[0], r0.cen[1] - F.o[1], r0.cen[2] - F.o[2]], ll = Math.hypot(L[0], L[1], L[2]);
+      if (ll > 12 && r0.sumF / r0.n > -D * 0.3) {
+        const ax = norm(cross(L, Zt));   // rotating L about this axis (right-handed) swings it toward +Zt
+        const rotv = (v, A) => { const c = Math.cos(A), s = Math.sin(A), k = dot(ax, v), x = cross(ax, v); return [v[0] * c + x[0] * s + ax[0] * k * (1 - c), v[1] * c + x[1] * s + ax[1] * k * (1 - c), v[2] * c + x[2] * s + ax[2] * k * (1 - c)]; };
+        for (let deg = 5; deg <= 60; deg += 5) {
+          const A = deg * Math.PI / 180, G = { X: rotv(F.X, A), Y: rotv(F.Y, A), Z: rotv(F.Z, A), o: F.o };
+          if (!test(G).n) return G;
+        }
+      }
+      const k = r0.sumF / r0.n < -D * 0.3 ? -(r0.bk + 1) : r0.fw + 1;
+      return Object.assign({}, F, { o: [F.o[0] + Zt[0] * k, F.o[1] + Zt[1] * k, F.o[2] + Zt[2] * k] });
+    }
+    function dropItem(q) { heads.deleteInstance(q.id); heads.deleteGeometry(q.geo); }
+    function dropItems(p) { if (!p.items) return; for (const k in p.items) dropItem(p.items[k]); p.items = null; }
     function dropTrunk(p) { const t = p.trunk; if (!t) return; t.ids.forEach(i => heads.deleteInstance(i)); t.geos.forEach(g => heads.deleteGeometry(g)); p.trunk = null; }
     function dropHead(p) {
       const h = p.head; if (!h) return;
       h.dead = true;
       if (h.id != null) { heads.deleteInstance(h.id); heads.deleteGeometry(h.geo); }
+      for (const q of h.hang || []) { heads.deleteInstance(q.id); heads.deleteGeometry(q.geo); }
       freeCells.push(h.cell); p.head = null;
     }
 
     const group = new THREE.Group(); group.name = 'house-characters';
-    group.add(shadows, tubes, balls, tubesL, ballsL, heads);
+    group.add(shadows, tubes, balls, palms, tubesL, ballsL, palmsL, heads);
     if (scene) scene.add(group);
 
     const people = [];
@@ -244,17 +428,18 @@
         set(v) { Object.assign(p, v); if (v.character) setChar(v.character); return p; }, head: null };
       setChar(character); Object.assign(p, opts || {});
       people.push(p); return p;
-      function setChar(c) { p.data = HC.normalize(c); p.spec = bodySpec(HC, p.data); p.art = {}; dropHead(p); dropTrunk(p); }
+      function setChar(c) { p.data = HC.normalize(c); p.spec = bodySpec(HC, p.data); p.art = {}; dropHead(p); dropTrunk(p); dropItems(p); }
     }
-    function remove(p) { const i = people.indexOf(p); if (i >= 0) people.splice(i, 1); dropHead(p); dropTrunk(p); }
+    function remove(p) { const i = people.indexOf(p); if (i >= 0) people.splice(i, 1); dropHead(p); dropTrunk(p); dropItems(p); }
 
     /* ── every frame ── */
     const cam = new THREE.Vector3(), camDir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    let nT = 0, nB = 0, nS = 0;
+    let nT = 0, nB = 0, nS = 0, nP = 0;
     const TM = tubes.instanceMatrix.array, TC = tubes.instanceColor.array, TT = tubes.geometry.attributes.aTaper.array;
+    const PM = palms.instanceMatrix.array, PC = palms.instanceColor.array;
     const BM = balls.instanceMatrix.array, BC = balls.instanceColor.array, SM = shadows.instanceMatrix.array;
     function update(camera, time) {
-      frame++; nT = nB = nS = 0;
+      frame++; nT = nB = nS = nP = 0;
       camera.updateMatrixWorld(); camera.getWorldPosition(cam); camera.getWorldDirection(camDir);
       right.crossVectors(camDir, up).normalize();
       const ortho = !!camera.isOrthographicCamera, H = renderer ? renderer.getSize(new THREE.Vector2()).y : 600;
@@ -281,6 +466,11 @@
             writeMat(TM, i, a, b, c, tr, s.r, s.len, s.r * (s.dr || 1));
             TT[i * 2] = s.t1; TT[i * 2 + 1] = s.t2 != null ? s.t2 : s.t1;
             setCol(TC, i, s.col);
+          } else if (s.palm) {
+            if (nP >= PALMS) continue;
+            const i = nP++;
+            writeMat(PM, i, a, b, c, tr, s.rx, s.ry, s.rz);
+            setCol(PC, i, s.col);
           } else {
             if (nB >= BALLS) continue;
             const i = nB++;
@@ -297,6 +487,17 @@
           heads.setMatrixAt(trk.ids[k], hm); heads.setVisibleAt(trk.ids[k], true);
         });
         trk.shown = frame;
+        // what the hands hold, and the prop
+        const plan = itemPlan(p, g, pose.held || p.data.held, pose.x3);
+        if (plan.length || p.items) {
+          const st = itemsOf(p, plan);
+          for (const k in st) {
+            const q = st[k], F = itemFrame(q.e, g, p.spec, q.samp), c0 = W(F.o, [0, 0, 0], K);
+            W(F.X, a, K); W(F.Y, b, K); W(F.Z, c, K);
+            hm.set(a[0], b[0], c[0], c0[0] + ox, a[1], b[1], c[1], c0[1] + oy, a[2], b[2], c[2], c0[2] + oz, 0, 0, 0, 1);
+            heads.setMatrixAt(q.id, hm); heads.setVisibleAt(q.id, true); q.shown = frame;
+          }
+        }
         // shadow
         const si = nS++; writeMat(SM, si, [1, 0, 0], [0, 1, 0], [0, 0, 1], [ox, (p.ground != null ? p.ground : (p.y || 0)) + 0.004, oz], 1, 1, 1);   // ground: where the shadow falls, if not under the feet
         // the head: placed on the neck, turned with the trunk and the head tilt
@@ -311,6 +512,32 @@
             W(R[0], a, hs); W(R[1], b, hs); W(R[2], c, hs);
             hm.set(a[0], b[0], c[0], c0[0] + ox, a[1], b[1], c[1], c0[1] + oy, a[2], b[2], c[2], c0[2] + oz, 0, 0, 0, 1);
             heads.setMatrixAt(h.id, hm); heads.setVisibleAt(h.id, true); h.shown = frame;
+            if (h.hang && h.hang.length) {
+              /* hanging hair (tails, plaits, curls): pinned to the head, turned from hanging along the head's own −y toward
+                 straight down — but not into the head: the part of that swing that would take it inward (toward the head's
+                 middle, from where it is pinned) is held to HANG_IN; outward it swings freely */
+              const an = [a[0] / hs, a[1] / hs, a[2] / hs], bn = [b[0] / hs, b[1] / hs, b[2] / hs], cn = [c[0] / hs, c[1] / hs, c[2] / hs];
+              const dl = [-an[1], -bn[1], -cn[1]];   // down, in the head's frame
+              for (const q of h.hang) {
+                const pn = q.pin, oh = Math.hypot(pn[0], pn[2] + 4) || 1, out = [pn[0] / oh, 0, (pn[2] + 4) / oh];   // outward from the head's middle, level
+                let d = dl.slice(); const inw = -(d[0] * out[0] + d[2] * out[2]);
+                if (inw > HANG_IN) { d[0] += (inw - HANG_IN) * out[0]; d[2] += (inw - HANG_IN) * out[2]; const l = Math.hypot(d[0], d[1], d[2]) || 1; d = d.map(v => v / l); }
+                // the turn taking −y to d (Rodrigues), as columns in the head's frame
+                const cc = -d[1], k = [-d[2], 0, d[0]];   // −y × d
+                let Rc;
+                if (cc < -0.9999) Rc = [[1, 0, 0], [0, -1, 0], [0, 0, -1]];
+                else {
+                  const f = 1 / (1 + cc), Km = [[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]];
+                  const R = [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? 1 : 0) + Km[i][j] + f * (Km[i][0] * Km[0][j] + Km[i][1] * Km[1][j] + Km[i][2] * Km[2][j])));
+                  Rc = [0, 1, 2].map(j => [R[0][j], R[1][j], R[2][j]]);   // its columns
+                }
+                const col = v => [a[0] * v[0] + b[0] * v[1] + c[0] * v[2], a[1] * v[0] + b[1] * v[1] + c[1] * v[2], a[2] * v[0] + b[2] * v[1] + c[2] * v[2]];
+                const X = col(Rc[0]), Y = col(Rc[1]), Z = col(Rc[2]);
+                const px = c0[0] + ox + a[0] * pn[0] + b[0] * pn[1] + c[0] * pn[2], py = c0[1] + oy + a[1] * pn[0] + b[1] * pn[1] + c[1] * pn[2], pz = c0[2] + oz + a[2] * pn[0] + b[2] * pn[1] + c[2] * pn[2];
+                hm.set(X[0], Y[0], Z[0], px, X[1], Y[1], Z[1], py, X[2], Y[2], Z[2], pz, 0, 0, 0, 1);
+                heads.setMatrixAt(q.id, hm); heads.setVisibleAt(q.id, true);
+              }
+            }
           }
         }
         if (!h || h.id == null || h.face === null) {   // while it is being made: a plain round head
@@ -319,8 +546,9 @@
         }
       }
       for (const p of people) {
-        if (p.head && p.head.id != null && p.head.shown !== frame) heads.setVisibleAt(p.head.id, false);
+        if (p.head && p.head.id != null && p.head.shown !== frame) { heads.setVisibleAt(p.head.id, false); for (const q of p.head.hang || []) heads.setVisibleAt(q.id, false); }
         if (p.trunk && p.trunk.shown !== frame) p.trunk.ids.forEach(i => heads.setVisibleAt(i, false));
+        if (p.items) for (const k in p.items) if (p.items[k].shown !== frame) heads.setVisibleAt(p.items[k].id, false);
       }
       // make the heads still missing (or with a new expression), nearest first, a few a frame
       if (wants.length) queue.push(...wants);
@@ -336,11 +564,12 @@
       tubes.count = tubesL.count = nT; balls.count = ballsL.count = nB; shadows.count = nS;
       tubes.instanceMatrix.needsUpdate = tubes.instanceColor.needsUpdate = tubes.geometry.attributes.aTaper.needsUpdate = true;
       balls.instanceMatrix.needsUpdate = balls.instanceColor.needsUpdate = true;
+      palms.count = palmsL.count = nP; palms.instanceMatrix.needsUpdate = palms.instanceColor.needsUpdate = true;
       tubesL.geometry.attributes.aTaper.needsUpdate = true;
       shadows.instanceMatrix.needsUpdate = true;
     }
     function stats() { return { people: people.length, parts: nT + nB, heads: people.filter(p => p.head && p.head.id != null).length, pending: queue.length + loading, drawCalls: 6 }; }
-    function dispose() { group.removeFromParent(); [tubes, balls, tubesL, ballsL, shadows].forEach(m => { m.geometry.dispose(); m.material.dispose(); }); heads.dispose(); headMat.dispose(); atlas.dispose(); cellTex.dispose(); grad.dispose(); }
+    function dispose() { group.removeFromParent(); [tubes, balls, palms, tubesL, ballsL, palmsL, shadows].forEach(m => { m.geometry.dispose(); m.material.dispose(); }); heads.dispose(); headMat.dispose(); atlas.dispose(); cellTex.dispose(); grad.dispose(); }
     /* probe(p, pose): where p's parts would go in that pose (as p.placed: local stage px, and how they map to the
        world), without drawing anything — for working out how a joint moves before moving it */
     function probe(p, pose) {
@@ -399,6 +628,7 @@
       foot: FW && FW.kind !== 'sandal' && FW.kind !== 'pump' ? C(FW.col) : C(skin), shoeOff: FW ? (FW.off || 0) : 0,
       pump: FW && FW.kind === 'pump' ? C(FW.col) : null,   // high heels: the shoe's colour (the foot itself is bare on top)
       hand: glove && /gloves/.test(d.accessories.join()) ? C(glove) : C(skin),
+      thumbFlip: { L: !!d.thumbFlipL, R: !!d.thumbFlipR },   // the poser's "Reverse thumb position": the thumb on the hand's other edge
       skirts: [LG && LG.skirt ? { len: LG.skirt, flare: LG.flare || 0, col: C(LG.col), off: LG.off } : null,
                UG && UG.tails ? { len: UG.tails, flare: UG.flare || 0, col: C(UG.col), off: UG.off, tails: 1 } : null].filter(Boolean),
       bare
@@ -457,11 +687,14 @@
     const mv = (R, p) => [R[0][0] * p[0] + R[1][0] * p[1] + R[2][0] * p[2], R[0][1] * p[0] + R[1][1] * p[1] + R[2][1] * p[2], R[0][2] * p[0] + R[1][2] * p[1] + R[2][2] * p[2]];
     const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], neg = a => [-a[0], -a[1], -a[2]];
     const parts = [], pts = [], PTS = {};   // PTS: the joints and the ends of the limbs, for picking (see probe)
+    const FR = {};   // the parts' own frames (3×3 columns, local), for working out how a joint turns them (house-character-view3d.js)
+    const HF = {};   // each hand's frame and grip point (for what it holds: house-items-three.js)
     // a tube from `at` along R's y (up) or −y (down), radius r1 → r2 (taper r2/r1), depth ratio dr
     const tube = (R, at, len, r1, r2, col, down, dr, t2) => parts.push(down
       ? { tube: 1, X: R[0], Y: neg(R[1]), Z: neg(R[2]), at, len, r: r1, t1: r2 / r1, t2: t2 != null ? t2 : r2 / r1, dr, col }
       : { tube: 1, X: R[0], Y: R[1], Z: R[2], at, len, r: r1, t1: r2 / r1, t2: t2 != null ? t2 : r2 / r1, dr, col });
     const ball = (R, at, rx, ry, rz, col) => parts.push({ X: R[0], Y: R[1], Z: R[2], at, rx, ry, rz, col });
+    const palm = (R, at, rx, ry, rz, col) => parts.push({ palm: 1, X: R[0], Y: R[1], Z: R[2], at, rx, ry, rz, col });
     const mark = (p, r) => pts.push(p[1] - r);
 
     /* 3D extras (pose.x3, degrees; see the top): turns the 2D angles can't express */
@@ -512,9 +745,11 @@
       /* the thumb belongs to the hand: a left hand's thumb on its left edge, a right hand's on its right (palm toward
          the picture's viewer, fingers down), and it turns with the hand. No automatic flip as in 2D (where the thumb is
          moved to whichever edge faces the body): in 3D the wrist roll and the arm roll put it where it should be. */
-      hand(Rh, wrist, hands[L] || 'rest', sd, S.hand);
+      hand(Rh, wrist, hands[L] || 'rest', sd, S.hand, L);
       mark(wrist, 12);
+      HF[L] = { R: Rh, grip: add(wrist, mv(Rh, [0, -10, 0])), torso: Rc };   // the 2D grip point: 10 px down the hand from the wrist
       Object.assign(PTS, { ['shoulder' + L]: sh, ['elbow' + L]: elbow, ['wrist' + L]: wrist, ['hand' + L]: add(wrist, mv(Rh, [0, -20, 0])) });
+      Object.assign(FR, { ['upperArm' + L]: Ru, ['foreArm' + L]: Rf, ['hand' + L]: (hands[L] || 'rest') === 'rest' ? cmp(Rh, axis(UP, -sd * 90)) : Rh });   // (as the hand is drawn: a resting one turned palm in, see hand())
     }
     // legs
     for (const [sd, L] of [[1, 'L'], [-1, 'R']]) {
@@ -578,6 +813,7 @@
       }
       mark(heel, fa); mark(toe, 6.8 + fo); mark(knee, r2);
       Object.assign(PTS, { ['hip' + L]: hip, ['knee' + L]: knee, ['ankle' + L]: ankle, ['heel' + L]: heel, ['toe' + L]: toe });
+      Object.assign(FR, { ['thigh' + L]: Rt, ['shin' + L]: Rs });
       (S._k = S._k || {})[L] = { hip, knee, ankle };
     }
     // skirts, dresses, coat tails: a flared tube from the hips that keeps the legs inside it.
@@ -623,9 +859,15 @@
          closed    a fist (an empty 'closed' hand, or one holding something)
          open      palm out, fingers spread, the thumb out to the side
          point / pointback   a fist with the index finger out (pointback: the back of the hand turned the other way) */
-    function hand(Rh, wrist, kind, tx, col) {
-      const hw = Math.min(S.W, 1.12), at = (x, y, z) => add(wrist, mv(Rh, [x * hw, y, z]));
+    function hand(Rh, wrist, kind, tx, col, L) {
+      const sd = tx;
+      if (S.thumbFlip && S.thumbFlip[L]) tx = -tx;
       if (kind === 'pointback') { kind = 'point'; tx = -tx; }
+      /* an empty, resting hand hangs as a relaxed hand does: palm toward the body, thumb forward. The hand's frame (as the
+         2D drawing has it, and as items are held) has the palm toward the body's front at rest, in any view, so the
+         resting hand turns a quarter turn inward about the forearm */
+      if (kind === 'rest') Rh = cmp(Rh, axis(UP, -sd * 90));
+      const hw = Math.min(S.W, 1.12), at = (x, y, z) => add(wrist, mv(Rh, [x * hw, y, z]));
       const finger = (x, y, z, len, r, spread, curl) => {   // a tube from (x, y, z) down the hand, turned out by spread, curled by curl (+: toward the palm)
         let R = Rh; if (spread) R = cmp(R, axis(AZ, spread)); if (curl) R = cmp(R, axis(AX, -curl));
         tube(R, at(x, y, z), len, r, r * 0.85, col, true);
@@ -633,18 +875,17 @@
       };
       const thumb = (y, len, out, curl) => finger(tx * 5.2, y, 0.5, len, 2.3 * hw, tx * out, curl);
       if (kind === 'closed' || kind === 'point') {
-        ball(Rh, at(0, -9, 0.6), 6.6 * hw, 8.6, 5.2, col);                  // the fist: palm and folded fingers
-        ball(Rh, at(0, -14, -1.2), 6 * hw, 4.2, 4.6, col);                  // the knuckles
+        palm(Rh, at(0, -9.2, -0.2), 6.6 * hw, 9, 5.4, col);                 // the fist: palm, folded fingers and knuckles, one piece
         thumb(-5, 7, 25, 35);
         if (kind === 'point') finger(tx * 3.2, -14, -1, 13, 1.9 * hw, -tx * 4, 0);
       } else if (kind === 'open') {
-        ball(Rh, at(0, -8, 0), 6.4 * hw, 7.8, 3.4, col);                    // the palm, flat
-        [[-4.5, 9, 12], [-1.5, 11, 4], [1.5, 10.5, -4], [4.5, 8.5, -12]].forEach(([x, len, sp]) =>
-          finger(tx * x, -14, 0, len, 1.75 * hw, -tx * sp, 0));
+        palm(Rh, at(0, -8, 0), 6.4 * hw, 7.8, 3.4, col);                    // the palm, flat
+        // the outer two (index, pinky) start further into the palm, where it is narrower, so no gap opens at their roots
+        [[-4.5, 12.5, 12, -10.5], [-1.5, 11, 4, -14], [1.5, 10.5, -4, -14], [4.5, 12, -12, -10.5]].forEach(([x, len, sp, y]) =>
+          finger(tx * x, y, 0, len, 1.75 * hw, -tx * sp, 0));
         thumb(-4, 9, 55, 0);
       } else {   // rest
-        ball(Rh, at(0, -8, 0), 6.4 * hw, 7.8, 3.6, col);                    // the palm
-        ball(Rh, at(0, -17, 0.9), 5.8 * hw, 6.2, 3.1, col);                 // the fingers together, a little curled
+        palm(Rh, at(0, -11.6, 0.4), 6.4 * hw, 11.4, 3.6, col);              // the palm and the fingers together, one piece
         thumb(-4, 9, 12, 10);
       }
       mark(at(0, -24, 0), 0);
@@ -686,7 +927,8 @@
     mark(head, 40 * S.HS);
     Object.assign(PTS, { root: [0, 0, 0], pelvis: pb, waist, neck, anchor, head, crown: add(head, mv(Rh, [0, 36 * S.HS, 0])),
       R: { arm: S.arm, leg: S.leg, foot: S.footR, chest: S.cw, hips: S.hw, neck: S.nw, head: 31 * S.HS } });
-    return { parts, pts: PTS, neck, head, headR: Rh, low: Math.min.apply(null, pts), torsoR: Rc, torsoAt: waist, pelvisR: Rp, pelvisAt: [0, 0, 0] };
+    Object.assign(FR, { body: R0, chest: Rc, pelvis: Rp, head: Rh });
+    return { parts, pts: PTS, frames: FR, hands: HF, neck, head, headR: Rh, low: Math.min.apply(null, pts), torsoR: Rc, torsoAt: waist, pelvisR: Rp, pelvisAt: [0, 0, 0] };
   }
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -811,9 +1053,10 @@
      Normals per piece (pieces keep hard edges where they meet), then the outline: the same
      mesh again, reversed, marked aHull (the shader pushes it out and colours it dark). */
   function headGeometry(THREE, pieces, cell) {
-    const pos = [], col = [], dec = [], idx = [];
+    const pos = [], col = [], dec = [], idx = [], hw = [], pin = [];
     for (const P of pieces) {
       const o = pos.length / 3;
+      for (let i = 0; i < P.pos.length / 3; i++) { hw.push(P.hangW ? P.hangW[i] : 0); const q = P.pin || [0, 0, 0]; pin.push(q[0], q[1], q[2]); }   // hair that hangs (see the shader)
       for (let i = 0; i < P.pos.length; i++) pos.push(P.pos[i]);
       for (let i = 0; i < P.col.length; i++) col.push(P.col[i]);
       for (let i = 0; i < P.pos.length / 3; i++) dec.push(P.decal);
@@ -836,6 +1079,9 @@
     geo.setAttribute('aDecal', new THREE.BufferAttribute(D2, 1));
     geo.setAttribute('aHull', new THREE.BufferAttribute(H2, 1));
     geo.setAttribute('aCell', new THREE.BufferAttribute(new Float32Array(n * 2).fill(cell), 1));
+    const HW = new Float32Array(n * 2), PN = new Float32Array(n * 6); HW.set(hw); HW.set(hw, n); PN.set(pin); PN.set(pin, n * 3);
+    geo.setAttribute('aHang', new THREE.BufferAttribute(HW, 1));
+    geo.setAttribute('aPin', new THREE.BufferAttribute(PN, 3));
     geo.setIndex(I2); g.dispose();
     return geo;
   }

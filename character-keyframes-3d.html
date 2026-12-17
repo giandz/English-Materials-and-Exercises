@@ -144,7 +144,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 }
 
 #len{ width:6.6em; }
-/* the 3D view is the stage; the 2D stage, with its joint dots, sits in its corner */
+/* the 3D view is the stage (the old drawing stage, #stage, stays hidden) */
 .ke-stage3{ position:relative; width:100%; margin:0 auto; aspect-ratio:600/560; background:var(--surface-1);
   border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
 .ke-stage3 > #stage{ position:absolute; right:8px; bottom:8px; width:34%; min-width:170px; max-width:300px; z-index:3; margin:0;
@@ -159,12 +159,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 .ke-3dbar button{ height:26px; padding:0 9px; border:0; border-radius:100px; background:transparent; font:600 .7333rem/1 var(--font-sans); cursor:pointer; color:var(--text-primary); }
 .ke-3dbar button[aria-pressed="true"]{ background:var(--color-background-info); color:var(--color-text-info, var(--text-accent)); }
 .ke-3dbar .ct-sep{ margin:3px 2px; }
-/* what the stage shows: the 3D view with the 2D stage in its corner (3D + 2D), the 3D view alone (3D), or the 2D stage filling it (2D) */
 .ke-stage3.m-3d > #stage{ display:none; }
-.ke-stage3.m-2d .hcv3, .ke-stage3.m-2d .hcv3-msg{ display:none; }
-.ke-stage3.m-2d > #stage{ left:0; top:0; right:0; bottom:0; width:auto; min-width:0; max-width:none; height:auto; aspect-ratio:auto;
-  border:0; border-radius:0; box-shadow:none; background:var(--surface-1); z-index:1; }
-.ke-stage3.m-2d > #stage .zoom-tools{ transform:none; left:10px; bottom:10px; }
 /* the onion skin settings hang under the bar at the top right, whatever the stage shows */
 .ke-stage3 > .onion-pop{ left:auto; right:8px; top:78px; bottom:auto; z-index:5; }
 .ke-stage3:fullscreen .ctransport[hidden], .ke-stage3:-webkit-full-screen .ctransport[hidden]{ display:flex; }
@@ -397,17 +392,13 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 <body>
 <div class="ke-page" id="page">
   <h1>Character Keyframes 3D</h1>
-  <p class="subtitle">Pose the house character in 3D, set keyframes on the timeline, and play the animation. Show the 3D view, the 2D stage, or both (the 2D stage in the corner); ⛶ fills the screen with it. Drag the 3D view to look round; drag the dots on the 2D stage to turn joints, or use the Body pose sliders.</p>
+  <p class="subtitle">Pose the house character in 3D, set keyframes on the timeline, and play the animation. ⛶ fills the screen with the 3D view. Drag a part of the character in the 3D view to turn its joint (hold Shift for its other movement, Alt to rotate it about its length), or use the Body pose sliders; drag the background to look round.</p>
 
   <div class="ke-layout">
     <div class="ke-main" id="keMain">
       <div class="ke-stage3" id="stage3">
       <div class="ke-3dbar" id="modeBar" role="group" aria-label="What the stage shows">
-        <button type="button" data-m="3d" aria-pressed="false" title="The 3D view only">3D</button>
-        <button type="button" data-m="pip" aria-pressed="true" title="The 3D view, with the 2D stage in its corner (drag its dots to turn joints)">3D + 2D</button>
-        <button type="button" data-m="2d" aria-pressed="false" title="The 2D stage only">2D</button>
-        <span class="ct-sep" aria-hidden="true"></span>
-        <button type="button" id="bOnion" aria-pressed="false" aria-expanded="false" title="Onion skin: ghosts of the frames before and after this one, in 3D and in 2D" aria-label="Onion skin">🧅</button>
+        <button type="button" id="bOnion" aria-pressed="false" aria-expanded="false" title="Onion skin: ghosts of the frames before and after this one" aria-label="Onion skin">🧅</button>
         <button type="button" id="bFull" aria-pressed="false" title="Fullscreen (F; Esc to leave)" aria-label="Fullscreen">⛶</button>
       </div>
       <div class="ke-stage" id="stage" title="Drag around a dot to turn that joint. Changing anything on a frame without a keyframe adds one.">
@@ -422,7 +413,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 
       </div>
         <div class="ke-onion onion-pop" id="onionBar" role="dialog" aria-label="Onion skin" hidden>
-          <span class="ttl" title="Ghosts of the frames before and after this one, in the 3D view and on the 2D stage: tick a side, choose how many frames, the opacity of the nearest one and a colour">🧅 Onion skin</span>
+          <span class="ttl" title="Ghosts of the frames before and after this one: tick a side, choose how many frames, the opacity of the nearest one and a colour">🧅 Onion skin</span>
           <span class="side" id="on_pre"><label><input type="checkbox" id="on_pre_on"> Before</label>
             <select id="on_pre_n" aria-label="Frames before"><option value="1">1 fr</option><option value="2">2 fr</option><option value="3">3 fr</option><option value="4">4 fr</option><option value="5">5 fr</option><option value="6">6 fr</option><option value="7">7 fr</option><option value="8">8 fr</option><option value="9">9 fr</option><option value="10">10 fr</option><option value="11">11 fr</option><option value="12">12 fr</option></select>
             <input type="range" id="on_pre_op" min="5" max="90" step="5" aria-label="Opacity of the nearest before frame" title="Opacity of the nearest frame; farther frames fade from this"><span class="pct" id="on_pre_pct"></span>
@@ -491,7 +482,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 
     <aside class="ke-side">
       <details open>
-        <summary>🦴 Pose, rotation and facing</summary>
+        <summary>🦴 Pose and rotation</summary>
         <div class="ke-body" id="joints"></div>
       </details>
       <details open>
@@ -621,30 +612,27 @@ const HC = HouseCharacter;
 const SCHEMA = 'house-animation/1';
 const JOINT_IDS = HC.JOINTS.map(j => j[0]);
 /* numbers that ease between keyframes besides the joint angles */
-const TURNS = [['torsoOrientation','Torso rotation'],['pelvisOrientation','Pelvis rotation'],['lift','Lift (cm)'],['shift','Sideways (cm)'],['headNod','Head nod']];
-const RANGE = {torsoOrientation:[-90,90], pelvisOrientation:[-90,90], lift:[0,60], shift:[-120,120], headNod:[-30,30]};   /* more would push the head off the top of the stage */
+const TURNS = [['torsoOrientation','Torso rotation'],['pelvisOrientation','Pelvis rotation'],['lift','Lift (cm)'],['shift','Sideways (cm)']];
+const RANGE = {torsoOrientation:[-90,90], pelvisOrientation:[-90,90], lift:[0,60], shift:[-120,120]};
+/* No head facing, head nod or back view here: the head always faces the body's own way, and the 3D turns (head turn,
+   neck flexion, whole-body rotation) do what those did. Files and presets that have them are folded into those turns
+   (foldAnim, V3.fold). */
+const FOLDED = ['head','headNod','back'];
 const PX_PER_CM = 2.27;   /* the engine draws about 227 px to the metre */
 const cap = h => h[0].toUpperCase() + h.slice(1);
 /* stepped (held) settings shown with the turns */
-const FACING = [['head','Head facing',HC.HEADS.map(h => [h, cap(h)])],
-                ['back','Body facing',[['false','Toward the viewer'],['true','Away (back view)']]],
-                ['flipped','Mirror image',[['false','No'],['true','Yes']]]];
+const FACING = [['flipped','Mirror image',[['false','No'],['true','Yes']]]];
 const STEPS = [['eyebrows','Eyebrows',HC.BROWS],['eyes','Eyes',HC.EYE_SHAPES],['mouth','Mouth',HC.MOUTHS]];
 /* the 3D extras (house-character-three.js), each a number with its own timeline: 'x3.turn', 'x3.torsoTwist' …
-   kept in pose.x3. The 2D editor ignores them, so a 3D animation still opens there. */
+   kept in pose.x3. */
 const V3 = HouseCharacterView3D;
-const X3P = V3.X3.map(([k, l, lo, hi]) => ['x3.' + k, '3D · ' + l, lo, hi]);
+const X3P = V3.X3.map(([k, l, lo, hi]) => ['x3.' + k, l, lo, hi]);
 for(const [k, , lo, hi] of X3P) RANGE[k] = [lo, hi];
 const isX3 = k => typeof k === 'string' && k.startsWith('x3.');
-/* the side panel's sliders: Rotation and lift in every mode; then in 2D the drawing's own joint angles (GROUPS_2D),
-   and in 3D (and 3D + 2D) one set for everything, the 2D angles and the 3D extras together, named as in anatomy
-   (anatomy(), below) */
+/* the side panel's sliders: Rotation and lift, then the body pose (anatomy(), below): every joint, named as in anatomy */
 const GROUPS = [['Rotation and lift',['torsoOrientation','pelvisOrientation','lift','shift']]];
-const GROUPS_2D = [['Lean and tilt',['root','torso','pelvis','neck','headNod']],
-  ['Left arm',['shoulderL','elbowL','wristL']],['Right arm',['shoulderR','elbowR','wristR']],
-  ['Left leg',['hipL','kneeL','ankleL']],['Right leg',['hipR','kneeR','ankleR']]];
-const LABEL = {...Object.fromEntries([...HC.JOINTS, ...TURNS, ...X3P.map(([k, l]) => [k, l.replace('3D · ', '')])]), root:'Whole body tilt', torso:'Torso lean', pelvis:'Pelvis lean'};
-const STORE = 'house-keyframes3d-autosave', STORE_2D = 'house-keyframes-autosave';   /* its own autosave; the first time, it starts from the 2D editor's */
+const LABEL = {...Object.fromEntries([...HC.JOINTS, ...TURNS, ...X3P.map(([k, l]) => [k, l])]), root:'Whole body tilt', torso:'Torso lean', pelvis:'Pelvis lean'};
+const STORE = 'house-keyframes3d-autosave';
 const $ = id => document.getElementById(id);
 
 /* ── state ─────────────────────────────────────────────────────────────── */
@@ -660,7 +648,7 @@ function starterCharacter(){
 }
 /* a keyframe holds every field of the character except its name */
 const FIELDS = Object.keys(HC.defaults()).filter(k => k !== 'schema' && k !== 'name');
-const POSE_FIELDS = ['joints','torsoOrientation','pelvisOrientation','lift','shift','headNod','head','back','flipped','eyebrows','eyes','mouth'];
+const POSE_FIELDS = ['joints','torsoOrientation','pelvisOrientation','lift','shift','headNod','head','back','flipped','eyebrows','eyes','mouth'];   /* (head, headNod, back: kept neutral, see FOLDED) */
 const LOOK_FIELDS = FIELDS.filter(k => !POSE_FIELDS.includes(k));
 function poseOf(c){
   const n = HC.normalize(c), p = {};
@@ -716,7 +704,7 @@ function sanitize(a){
       const f = int(x && x.frame, 0, 100000, null); if(f === null || tk.some(y => y.frame === f)) continue;
       const tmp = poseOf(c); setP(tmp, k, x.value);
       let v = getP(poseOf(tmp), k);
-      if(k === 'head' && HC.HEADS.includes(x.value)) v = x.value;
+      if(k === 'head' && HC.HEADS.includes(x.value)) v = x.value;   /* (folded into the head turn: foldAnim) */
       if(k === 'lift') v = Math.max(0, Math.min(60, Number(x.value) || 0));
       tk.push({frame:f, easeIn:ez(x.easeIn), easeOut:ez(x.easeOut), value:v});
     }
@@ -728,7 +716,37 @@ function sanitize(a){
   const length = Math.max(int(a.length, 1, 100000, 48), lastT, 1), mark = v => v === null || v === undefined || v === '' ? null : int(v, 0, length, null);
   let loopIn = mark(a.loopIn), loopOut = mark(a.loopOut);
   if(loopIn !== null && loopOut !== null && loopIn >= loopOut) loopOut = null;
-  return liftMain({character:c, fps:int(a.fps, 1, 60, 24), length, loop:a.loop !== false, pingpong:a.pingpong === true, loopIn, loopOut, keys, tracks, off});
+  return foldAnim(liftMain({character:c, fps:int(a.fps, 1, 60, 24), length, loop:a.loop !== false, pingpong:a.pingpong === true, loopIn, loopOut, keys, tracks, off}));
+}
+/* an animation with head facing, head nod or back view (an older file, or one from a 2D page): the same movement with
+   3D turns instead. Their own timelines are sampled at each of their keyframes and become timelines of the turns that
+   replace them (head turn, neck flexion or the neck angle, whole-body rotation); the keyframes' own values are folded
+   in place. */
+function foldAnim(a){
+  const conv = a.tracks.filter(t => FOLDED.includes(t.param));
+  let samples = [];
+  if(conv.length){
+    const keep = S; S = a;
+    const frames = [...new Set(conv.flatMap(t => t.keys.map(k => k.frame)))].sort((x, y) => x - y);
+    samples = frames.map(f => { const p = poseAt(f, true); return [f, V3.fold(p, p.x3)]; });
+    S = keep;
+    a.tracks = a.tracks.filter(t => !FOLDED.includes(t.param));
+  }
+  a.off = (a.off || []).filter(k => !FOLDED.includes(k));
+  for(const mk of a.keys){ const r = V3.fold(mk.pose, mk.pose.x3); mk.pose = Object.assign(mk.pose, {joints:r.d.joints, head:r.d.head, headNod:0, back:false, x3:r.x3}); }
+  { const r = V3.fold(a.character, {}); a.character = Object.assign(a.character, {head:r.d.head, headNod:0, back:false}); }
+  if(samples.length){
+    const base = a.keys[0].pose;
+    for(const k of ['x3.headYaw', 'x3.neckFlex', 'x3.turn', 'neck']){
+      const val = r => k === 'neck' ? r.d.joints.neck || 0 : r.x3[k.slice(3)] || 0;
+      if(samples.every(([, r]) => val(r) === (getP(base, k) || 0))) continue;
+      let t = a.tracks.find(x => x.param === k);
+      if(!t){ t = {param:k, keys:[]}; a.tracks.push(t); }
+      for(const [f, r] of samples){ t.keys = t.keys.filter(x => x.frame !== f); t.keys.push({frame:f, easeIn:'linear', easeOut:'linear', value:val(r)}); }
+      t.keys.sort((x, y) => x.frame - y.frame);
+    }
+  }
+  return a;
 }
 /* Main is not shown any more: each setting that changes between its keyframes moves to a timeline of its own
    (same frames and easings, so nothing moves), and Main keeps one keyframe with the resting values */
@@ -781,10 +799,11 @@ function trackValue(t, f){
   const e = ease((f - A.frame) / (B.frame - A.frame), A.easeOut, B.easeIn);
   return isJoint(t.param) ? wrap(A.value) + HC.jointDelta(t.param, A.value, B.value) * e : A.value + (B.value - A.value) * e;
 }
-function poseAt(f){
+function poseAt(f, raw){
   const p = mainPoseAt(f);
   for(const k of S.off || []) setP(p, k, baseVal(k));
   for(const t of liveTracks()) setP(p, t.param, trackValue(t, f));
+  if(!raw){ p.head = V3.neutralHead(p.torsoOrientation); p.headNod = 0; p.back = false; }   /* the head faces the body's way */
   return p;
 }
 function mainPoseAt(f){
@@ -938,10 +957,14 @@ function mirrorPose(){   /* the engine's mirror: joints, turns, head, and whatev
 function paramList(){   /* [param, label] for everything that can have a timeline of its own */
   const out = [...TURNS.map(([k]) => [k, LABEL[k]]), ...X3P.map(([k, l]) => [k, l]), ...FACING.map(([k, l]) => [k, l]),
     ...JOINT_IDS.map(j => [j, LABEL[j]]), ...STEPS.map(([k, l]) => [k, l])];
-  for(const r of ROWS) if(r.k && r.k !== 'name') out.push([r.k, r.full]);
+  for(const r of ROWS) if(r.k && r.k !== 'name' && !r.x3) out.push([r.k, r.full]);   /* (an item rotation is among the 3D turns already) */
   out.push(['accessories', 'Accessories']);
-  return out;
+  /* the joints and 3D turns named as the Body pose sliders name them (anatomy(), for the view at the playhead: in profile
+     the same setting can be another movement than seen from the front), so the dope sheet, the graph and the sliders agree */
+  return out.map(([k, l]) => { const a = anatRows().find(x => x.k === k);
+    return [k, a ? `${a.group} · ${a.label.replace(/\s*\(.*\)\s*/, '')}` : l]; });
 }
+function anatRows(){ try{ return anat; }catch(e){ return []; } }   /* (before the Body pose sliders are made: none yet) */
 const plabel = k => (paramList().find(x => x[0] === k) || [k, k])[1];
 function splitTrack(k){
   if(trackOf(k)){ lane = k; changed(); return; }
@@ -1026,14 +1049,12 @@ function changed(){ fixLane(); syncSelUI(); autosave(); drawStage(); drawTimelin
 const fig = $('figure'), hsv = $('handles'), stage = $('stage');
 function drawStage(){
   const d = dataAt(frame);
-  fig.innerHTML = lifted(HC.render(d, {ground:true}), d);
   applyCam();
   $('caption').textContent = HC.describe(d);
   if(view3d) view3d.set(d, {x3:d.x3, lift:d.lift, shift:d.shift});
   const k = (lane ? laneKeys() : allTrackKeys()).some(x => x.frame === frame);
   $('badge').textContent = k ? '◆ Keyframe' : 'In-between';
   $('badge').className = 'ke-badge' + (k ? ' key' : '');
-  if(!playing) drawHandles(d);
   if(!playing || ON.play) drawOnion();
 }
 /* ── onion skin ──────────────────────────────────────────────────────────
@@ -1046,23 +1067,11 @@ try{ const o = JSON.parse(localStorage.getItem('house-keyframes-onion') || 'null
   if(o) ON.play = o.play === true;
   if(o) for(const w of ['pre','post']) if(o[w]) ON[w] = {on:!!o[w].on, n:Math.max(1, Math.min(12, +o[w].n || 3)), op:Math.max(5, Math.min(90, +o[w].op || 40)), col:/^#[0-9a-f]{6}$/i.test(o[w].col) ? o[w].col : ONION_DEF[w].col}; }catch(e){}
 function drawOnion(){
-  const box = $('onion'); if(!box || !S) return;
-  let h = '';
-  /* farthest first, so nearer ghosts sit on top of farther ones */
-  for(const w of ['pre','post']){
-    const o = ON[w]; if(!o.on) continue;
-    for(let k = o.n; k >= 1; k--){
-      const f = frame + (w === 'pre' ? -k : k); if(f < 0 || f > S.length) continue;
-      const d = dataAt(f), op = o.op / 100 * (o.n - k + 1) / o.n;
-      h += `<div style="position:absolute;inset:0;opacity:${op.toFixed(3)};filter:url(#onionTint_${w})">${lifted(HC.render(d), d)}</div>`;
-    }
-  }
-  box.innerHTML = h;
-  applyCam();
-  /* and the same frames as ghost figures in the 3D view, each washed with its side's colour */
+  if(!S) return;
+  /* the frames as ghost figures in the 3D view, each washed with its side's colour (farthest first) */
   if(view3d){
     const g = [];
-    if(mode !== '2d') for(const w of ['pre','post']){
+    for(const w of ['pre','post']){
       const o = ON[w]; if(!o.on) continue;
       for(let k = o.n; k >= 1; k--){
         const f = frame + (w === 'pre' ? -k : k); if(f < 0 || f > S.length) continue;
@@ -1927,8 +1936,7 @@ $('keybar').addEventListener('click', e => {
 const tkBtn = k => `<button type="button" class="tk" data-param="${k}" title="Move to a timeline of its own">⧉</button>`;
 function buildPanel(){
   let h = '';
-  for(const [g, ids] of [...GROUPS, ...GROUPS_2D]){
-    if(g === GROUPS_2D[0][0]) h += '<div id="j2d">';
+  for(const [g, ids] of GROUPS){
     h += `<div class="jgroup">${g}</div>`;
     for(const id of ids){
       const [lo, hi] = RANGE[id] || [-180, 180];
@@ -1938,10 +1946,9 @@ function buildPanel(){
     }
     if(g === 'Rotation and lift') h += FACING.map(([k, label, list]) =>
       `<div class="frow"><label for="s_${k}">${label}</label><select id="s_${k}">`
-      + list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') + `</select>${tkBtn(k)}</div>`).join('')
-      + `<p class="note" id="facingNote" hidden>The head can’t face away from the way the torso is turned, so it shows facing front.</p>`;
+      + list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') + `</select>${tkBtn(k)}</div>`).join('');
   }
-  h += '</div><div id="jA"></div>';
+  h += '<div id="jA"></div>';
   $('joints').innerHTML = h;
   $('face').innerHTML = STEPS.map(([k, label, list]) =>
     `<div class="frow"><label for="s_${k}">${label}</label><select id="s_${k}">`
@@ -1960,7 +1967,7 @@ function buildPanel(){
 function syncPanel(){
   const p = poseAt(frame);
   syncAnat(p);
-  for(const [, ids] of [...GROUPS, ...GROUPS_2D]) for(const id of ids){
+  for(const [, ids] of GROUPS) for(const id of ids){
     const v = Math.round(getP(p, id) || 0);
     const r = $('r_'+id), n = $('n_'+id);
     if(document.activeElement !== r) r.value = v;
@@ -1969,7 +1976,6 @@ function syncPanel(){
   }
   for(const [k] of STEPS) $('s_'+k).value = p[k];
   for(const [k] of FACING) $('s_'+k).value = String(p[k]);
-  $('facingNote').hidden = HC.normalize(p).head === p.head;
   syncLook(p);
 }
 $('joints').addEventListener('change', e => {
@@ -1998,7 +2004,9 @@ $('face').addEventListener('change', e => {
 $('bPreset').onclick = () => {
   const id = $('preset').value, c = HC.applyPose(HC.normalize(dataAt(frame)), id);
   const pr = [...HC.POSES, ...(HC.EMOTION_POSES || [])].find(x => x.id === id) || {};
-  const p = {joints:c.joints, torsoOrientation:c.torsoOrientation, pelvisOrientation:c.pelvisOrientation, headNod:c.headNod, head:c.head};
+  /* its head facing and nod become the head turn and neck flexion (or, in profile, the neck angle) */
+  const fo = V3.fold(c, {});
+  const p = {joints:fo.d.joints, torsoOrientation:c.torsoOrientation, pelvisOrientation:c.pelvisOrientation, x3:{headYaw:fo.x3.headYaw || 0, neckFlex:fo.x3.neckFlex || 0}};
   if(pr.held) p.held = Object.fromEntries(Object.keys(pr.held).map(h => [h, c.held[h]]));   /* only the hands the preset sets */
   if(pr.face) Object.assign(p, pr.face);
   if(pr.extra) Object.assign(p, pr.extra);
@@ -2017,6 +2025,9 @@ function hand(side, L){
     {k:'held'+L+'Color', t:'col', l:'Colour', show:p => itemOn(p, side), def:p => itemOn(p, side).col},
     {k:'held'+L+'Grip', l:'Grip', grip:1, none:'Default', o:HC.GRIPS.map(g => [g, g + '°']),
       show:p => { const it = itemOn(p, side); return it && !it.upright && !it.cane; }},
+    /* the item turned about its own length: a 3D turn (x3.itemLRot / itemRRot), so it eases between keyframes */
+    {k:'x3.item'+L[0]+'Rot', l:'Item rotation', x3:1, o:HC.GRIPS.map(g => [g, g === 0 ? '0° · as held' : (g > 0 ? '+' : '') + g + '°']),
+      show:p => itemOn(p, side)},
     {k:'thumbFlip'+L[0], t:'chk', l:'Thumb on other side'}];
 }
 const LOOK = [
@@ -2120,6 +2131,7 @@ function syncLook(p){
         c.innerHTML = `<option value="">Choose…</option>` + HC.OUTFITS[p.bodyType].map(o => `<option value="${o.id}">${esc(o.label)}</option>`).join(''); }
       c.value = '';
     }
+    else if(r.x3){ const v = Math.round((getP(p, r.k) || 0) / 45) * 45; c.value = String(v === -180 ? 180 : v); }
     else { const v = getPath(p, r.k); c.value = v === null || v === undefined ? '' : String(v); }
   }
 }
@@ -2136,6 +2148,7 @@ $('look').addEventListener('change', e => {
     if(o.makeup){ ch['acc:mascara'] = true; ch['acc:lipstick'] = true; }
     return setLooks(ch);
   }
+  if(r.x3) return setParam(r.k, Number(t.value) || 0);
   let v = t.value === '' ? null : t.value;
   if(v !== null && (r.num || r.grip)) v = Number(v);
   setLook(r.k, v);
@@ -2477,7 +2490,10 @@ function bakeProsody(text, sp, a, b){
     for(const [f, v] of keep) t.keys.push({frame:f, easeIn:'linear', easeOut:'linear', value:clean(k, v)});
     t.keys.sort((x, y) => x.frame - y.frame); switchOn(k); out.push(k);
   };
-  numeric('headNod', 'nod');
+  /* the nods: neck flexion from the front; in profile the neck angle (+ is back when facing left) */
+  const tv = poseAt(a).torsoOrientation || 0;
+  if(Math.abs(tv) < 45) numeric('x3.neckFlex', 'nod');
+  else { fx.forEach((o, i) => { fx[i] = {...o, nodN:(tv < 0 ? -1 : 1) * (o.nod || 0)}; }); numeric('neck', 'nodN'); }
   numeric('neck', 'tilt');
   const stepped = (k, pick) => {
     const vals = base.map((p, i) => pick(getP(p, k), fx[i]));
@@ -2510,9 +2526,8 @@ function anatomy(p){
   const P = Math.abs(p.torsoOrientation || 0) >= 45, S = (p.torsoOrientation || 0) < 0 ? 1 : -1, out = [];
   const J = (k, f, lim) => ({k, f:f || 1, o:0, lo:-(lim || 180), hi:lim || 180});
   const X = (k, f) => { const [lo, hi] = RANGE['x3.' + k]; f = f || 1; return {k:'x3.' + k, f, o:0, lo:f > 0 ? lo : -hi, hi:f > 0 ? hi : -lo}; };
-  const NOD = {k:'headNod', f:1, o:0, lo:-30, hi:30};
   const ANK = L => ({k:'ankle' + L, f:-S, o:90, lo:-90, hi:90});   /* in profile 90° is the foot flat, square to the shin */
-  const two = 'in the 2D drawing', three = '3D only';
+  const two = '', three = '';   /* (once: which turns the 2D drawing shows; here every turn shows) */
   const add = (group, id, label, b, note) => out.push({group, id, label, note, ...b});
   add('Whole body', 'bodyFlex', 'Whole-body flexion / extension (+ forward)', P ? J('root', -S) : X('bodyTilt'), P ? two : three);
   add('Whole body', 'bodyLat', 'Whole-body lateral flexion (+ to the left)', P ? X('bodyTilt', S) : J('root'), P ? three : two);
@@ -2522,7 +2537,7 @@ function anatomy(p){
   add('Trunk', 'torsoTwist', 'Trunk rotation', X('torsoTwist'), three);
   add('Trunk', 'pelvis', P ? 'Pelvic tilt (+ forward)' : 'Pelvic obliquity (+ left hip up)', P ? J('pelvis', -S) : J('pelvis', -1), two);
   add('Trunk', 'pelvisTwist', 'Pelvis rotation', X('pelvisTwist'), three);
-  /* the neck bends at most 75° each way (front views: the 3D neck flexion; the 2D head nod is in the 2D sliders) */
+  /* the neck bends at most 75° each way */
   add('Head and neck', 'neckFlex', 'Neck flexion (+ chin down)', P ? J('neck', -S, 75) : X('neckFlex'), P ? two : three);
   add('Head and neck', 'neckLat', 'Neck lateral flexion (+ to the left)', P ? X('headTilt') : J('neck', 1, 75), P ? three : two);
   add('Head and neck', 'neckRot', 'Neck rotation', X('headYaw'), three);
@@ -2541,7 +2556,7 @@ function anatomy(p){
     add(gl, 'knee' + L, 'Knee flexion', P ? J('knee' + L, -S) : J('knee' + L, sd), two);
     add(gl, 'ankleFlex' + L, 'Ankle plantar flexion (+ toes down)', P ? ANK(L) : X('ankle' + L + 'Flex'), P ? two : three);
     add(gl, 'footRot' + L, 'Foot rotation (+ toes out)', X('ankle' + L + 'Turn'), three + ' · turns the foot about the shin');
-    if(!P) add(gl, 'ankle' + L, 'Foot turn-out', J('ankle' + L, -sd), two + ' only');
+    if(!P) add(gl, 'ankle' + L, 'Foot turn-out', J('ankle' + L, -sd), two);
   }
   return out;
 }
@@ -2550,10 +2565,11 @@ function syncAnat(p){
   const key = (Math.abs(p.torsoOrientation || 0) >= 45) + '|' + ((p.torsoOrientation || 0) < 0);
   if(key !== anatKey){
     anatKey = key; anat = anatomy(p);
+    if(S && typeof drawTimeline === 'function'){ syncGraphBar(); drawTimeline(); }   /* the timelines take the sliders' names */
     let g = '', h = '';
     for(const a of anat){
       if(a.group !== g){ g = a.group; h += `<div class="jgroup">${g}</div>`; }
-      h += `<div class="jrow anat" data-k="${a.k}" data-f="${a.f}" data-o="${a.o}"><label for="r_A_${a.id}" title="${esc(a.label)} · ${esc(plabel(a.k))}">${a.label}<small>${a.note}</small></label>`
+      h += `<div class="jrow anat" data-k="${a.k}" data-f="${a.f}" data-o="${a.o}"><label for="r_A_${a.id}" title="${esc(a.label)}">${a.label}<small>${a.note.replace(/^ · /, '')}</small></label>`
         + `<input type="range" id="r_A_${a.id}" min="${a.lo}" max="${a.hi}" step="1">`
         + `<input type="number" id="n_A_${a.id}" min="${a.lo}" max="${a.hi}" step="1" aria-label="${esc(a.label)}">${tkBtn(a.k)}</div>`;
     }
@@ -2571,23 +2587,19 @@ function syncAnat(p){
   }
 }
 
-/* ── what the stage shows: 3D, 3D with the 2D stage in its corner, or 2D (remembered) ── */
-const MODE_STORE = 'house-keyframes3d-mode', MODES = ['3d', 'pip', '2d'];
-let mode = 'pip';
-try{ const m = localStorage.getItem(MODE_STORE); if(MODES.includes(m)) mode = m; }catch(e){}
+/* ── the stage: the 3D view ── */
+let mode = '3d';
 function setMode(m){
-  mode = MODES.includes(m) ? m : 'pip';
-  try{ localStorage.setItem(MODE_STORE, mode); }catch(e){}
-  $('stage3').classList.toggle('m-3d', mode === '3d'); $('stage3').classList.toggle('m-2d', mode === '2d');
+  mode = '3d';
+  $('stage3').classList.toggle('m-3d', mode === '3d'); $('stage3').classList.remove('m-2d');
   for(const b of $('modeBar').querySelectorAll('[data-m]')) b.setAttribute('aria-pressed', String(b.dataset.m === mode));
-  /* 2D: the drawing's own joint angles; 3D: the body pose sliders, one set for everything */
-  $('j2d').hidden = mode !== '2d'; $('jA').hidden = mode === '2d';
-  if(mode === '2d' && view3d) view3d.ghosts([]); else drawOnion();
+  $('jA').hidden = false;
+  drawOnion();
   drawStage();
 }
 $('modeBar').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if(b) setMode(b.dataset.m); });
 
-/* ── fullscreen: the stage alone (3D, 2D or both) fills the screen, with the compact transport on it ── */
+/* ── fullscreen: the 3D view fills the screen, with the compact transport on it ── */
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
 function toggleFull(){
   const box = $('stage3');
@@ -2606,14 +2618,16 @@ let view3d = null;
 import(document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js')
   .then(THREE => { view3d = V3.create(THREE, $('stage3'), {
       /* posing by hand in the 3D view: it moves the body pose sliders' settings, keyed on this frame like the sliders */
-      joints:{ anatomy:() => anat, enabled:() => !playing && mode !== '2d', set:(k, raw) => { pause(); setParam(k, raw); } } });
+      joints:{ anatomy:() => anat, enabled:() => !playing, set:(k, raw) => { pause(); setParam(k, raw); },
+        /* a three-way joint moves several settings at once: one undo step for the drag */
+        setMany:list => { pause(); pushUndo('drag3d'); for(const o of list) writeParam(o.k, o.raw); changed(); } } });
     drawStage(); drawOnion(); })
-  .catch(err => { console.error(err); const m = document.createElement('div'); m.className = 'hcv3-msg'; m.textContent = 'three.js could not load (are you offline?). The 2D stage still works.'; $('stage3').appendChild(m); });
+  .catch(err => { console.error(err); const m = document.createElement('div'); m.className = 'hcv3-msg'; m.textContent = 'three.js could not load (are you offline?), so the character can’t be shown.'; $('stage3').appendChild(m); });
 
 /* ── start ─────────────────────────────────────────────────────────────── */
 function refreshAll(){ syncGraphBar(); syncTransport(); changed(); syncTimeUI(); }
 buildPanel();
-try{ S = sanitize(JSON.parse(localStorage.getItem(STORE) || localStorage.getItem(STORE_2D) || 'null')); }catch(e){ S = null; }
+try{ S = sanitize(JSON.parse(localStorage.getItem(STORE) || 'null')); }catch(e){ S = null; }
 if(!S) S = sanitize(fresh());
 setCompact(compact);
 setMode(mode);

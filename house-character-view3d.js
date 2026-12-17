@@ -40,6 +40,7 @@
   .hcv3-tip{ position:absolute; z-index:3; pointer-events:none; padding:3px 9px; border-radius:100px; white-space:nowrap;
     font:600 .7333rem/1.3 var(--font-sans,sans-serif); color:#fff; background:rgba(24,95,165,.92); box-shadow:0 2px 8px rgba(0,0,0,.18); }
   .hcv3-tip small{ font-weight:400; opacity:.8; margin-left:6px; }
+  .hcv3-tip .hcv3-deg{ display:inline-block; min-width:2.6em; margin-left:6px; padding:0 5px; border-radius:100px; background:rgba(255,255,255,.22); font-variant-numeric:tabular-nums; text-align:center; }
   .hcv3-tip[hidden]{ display:none; }
   .hcv3-msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:.85rem; color:var(--text-muted,#888); pointer-events:none; }`;
   const VIEWS = { front: [0, 0.12], quarter: [0.7, 0.22], side: [Math.PI / 2, 0.08], back: [Math.PI, 0.12], top: [0.35, 1.25] };
@@ -157,6 +158,7 @@
 
     /* ── drawing ── */
     function touch() { dirty = true; if (!raf) raf = requestAnimationFrame(frame); }
+    global.addEventListener('house-items-ready', touch);   // the instruments arrived (house-character-three.js loads them): draw them
     function place() {
       const p = [cam.tx + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw), cam.ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
       camera.position.set(p[0], p[1], p[2]); camera.lookAt(cam.tx, cam.ty, cam.tz);
@@ -196,23 +198,40 @@
        opts.joints = { anatomy() → the page's body pose sliders [{ id, label, k, f, o, lo, hi }] (shown value = f × the
        setting k + o; k a joint id, 'x3.…' or 'headNod'), set(k, value, id) to change a setting, enabled() (optional),
        end() (optional: a drag is over) }. Hovering a part of the character rings the joint it turns about and names
-       the movement (the one that moves it most as the camera sees it; with Alt held, the part's rotation about its own
-       length); dragging moves that setting so the part follows the pointer. */
+       the movement (the one that moves it most as the camera sees it; with Shift held, the joint's other movement — for a
+       joint that turns three ways, such as the shoulder, the wrist, the hip or the neck; with Alt held, the part's rotation
+       about its own length); dragging moves that setting so the part follows the pointer. With Shift the movement is kept
+       for the whole drag. Shift + drag on the background still moves the camera. */
     const JD = opts.joints || null, K = HCT.METRES_PER_PX;
     const PARTS = [   // a: b: the capsule picked (b omitted: a ball); pivot → end: what the movement swings; probe: what a rotation swings
-      { a: 'shoulder', b: 'elbow', r: R => R.arm[0], pivot: 'shoulder', end: 'elbow', probe: 'wrist', moves: ['shFlex', 'shAbd'], twist: 'armRot', side: 1 },
+      { fr: { f: 'upperArm', p: 'chest' }, a: 'shoulder', b: 'elbow', r: R => R.arm[0], pivot: 'shoulder', end: 'elbow', probe: 'wrist', moves: ['shFlex', 'shAbd'], twist: 'armRot', side: 1 },
       { a: 'elbow', b: 'wrist', r: R => R.arm[1], pivot: 'elbow', end: 'wrist', probe: 'hand', moves: ['elbow'], twist: 'wristRot', side: 1 },
-      { a: 'wrist', b: 'hand', r: R => R.arm[2] + 3, pivot: 'wrist', end: 'hand', probe: 'hand', moves: ['wristFlex', 'wristDev'], twist: 'wristRot', side: 1 },
-      { a: 'hip', b: 'knee', r: R => R.leg[0], pivot: 'hip', end: 'knee', probe: 'ankle', moves: ['hipFlex', 'hipAbd'], twist: 'legRot', side: 1 },
+      { fr: { f: 'hand', own: 1, r: 'foreArm' }, a: 'wrist', b: 'hand', r: R => R.arm[2] + 3, pivot: 'wrist', end: 'hand', probe: 'hand', moves: ['wristFlex', 'wristDev'], twist: 'wristRot', side: 1 },
+      { fr: { f: 'thigh', p: 'pelvis' }, a: 'hip', b: 'knee', r: R => R.leg[0], pivot: 'hip', end: 'knee', probe: 'ankle', moves: ['hipFlex', 'hipAbd'], twist: 'legRot', side: 1 },
       { a: 'knee', b: 'ankle', r: R => R.leg[1], pivot: 'knee', end: 'ankle', probe: 'toe', moves: ['knee'], twist: 'legRot', side: 1 },
       { a: 'heel', b: 'toe', r: R => R.foot + 2, pivot: 'ankle', end: 'toe', probe: 'toe', moves: ['ankleFlex', 'footRot'], twist: 'footRot', side: 1 },
-      { a: 'head', r: R => R.head, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
-      { a: 'neck', b: 'anchor', r: R => R.neck + 2, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
-      { a: 'waist', b: 'neck', r: R => R.chest * 0.9, pivot: 'waist', end: 'neck', probe: 'shoulderL', moves: ['trunk', 'trunkLat'], twist: 'torsoTwist' },
-      { a: 'pelvis', r: R => R.hips * 0.95, pivot: 'root', end: 'neck', probe: 'shoulderL', moves: ['bodyFlex', 'bodyLat'], twist: 'turn' }];
+      { fr: { f: 'head', p: 'chest' }, a: 'head', r: R => R.head, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
+      { fr: { f: 'head', p: 'chest' }, a: 'neck', b: 'anchor', r: R => R.neck + 2, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
+      { fr: { f: 'chest', p: 'body' }, a: 'waist', b: 'neck', r: R => R.chest * 0.9, pivot: 'waist', end: 'neck', probe: 'shoulderL', moves: ['trunk', 'trunkLat'], twist: 'torsoTwist' },
+      { fr: { f: 'body', own: 1 }, a: 'pelvis', r: R => R.hips * 0.95, pivot: 'root', end: 'neck', probe: 'shoulderL', moves: ['bodyFlex', 'bodyLat'], twist: 'turn' }];
     const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
-    const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 6, 56), new THREE.MeshBasicMaterial({ color: 0x2a7de1, depthTest: false, transparent: true, opacity: 0.9 }));
-    ringMesh.renderOrder = 999; ringMesh.visible = false; scene.add(ringMesh);
+    /* the ring round the joint, with a gauge: a tick every 5°, a longer one every 45°, the longest at 0 (the setting's
+       0, or for a swing the limb where all three settings are 0), and a needle where the part is now */
+    const GBLUE = 0x2a7de1, gmat = o => Object.assign(new THREE.LineBasicMaterial({ color: GBLUE, depthTest: false, transparent: true, opacity: o }), {});
+    const gauge = new THREE.Group(); gauge.matrixAutoUpdate = false; gauge.visible = false; scene.add(gauge);
+    const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 6, 72), new THREE.MeshBasicMaterial({ color: GBLUE, depthTest: false, transparent: true, opacity: 0.9 }));
+    const tickGeo = (major) => { const v = [];
+      for (let a = 0; a < 360; a += 5) { const isM = a % 45 === 0; if (isM !== major) continue; const r0 = a === 0 ? 0.62 : isM ? 0.8 : 0.9, r1 = a === 0 ? 1.14 : 1, t = a * Math.PI / 180;
+        v.push(Math.cos(t) * r0, Math.sin(t) * r0, 0, Math.cos(t) * r1, Math.sin(t) * r1, 0); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); return g; };
+    const ticksMinor = new THREE.LineSegments(tickGeo(false), gmat(0.55)), ticksMajor = new THREE.LineSegments(tickGeo(true), gmat(1));
+    const needle = new THREE.Group();
+    { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1.2, 0, 0], 3));
+      needle.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xe8590c, depthTest: false })));
+      const tipM = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: 0xe8590c, depthTest: false })); tipM.position.x = 1.2; needle.add(tipM); }
+    const gTurn = new THREE.Group(); gTurn.add(ticksMinor, ticksMajor);   // the ticks turn so 0 is where it should be
+    gauge.add(ringMesh, gTurn, needle);
+    gauge.traverse(o => { o.renderOrder = 999; });
     const tip = document.createElement('div'); tip.className = 'hcv3-tip'; tip.hidden = true; box.appendChild(tip);
     let hover = null, jd = null;
     const wrapD = v => ((v + 180) % 360 + 360) % 360 - 180;
@@ -221,11 +240,92 @@
     const valueOf = (row, d, x3) => { const v = row.f * rawOf(row.k, d, x3) + row.o; return isJ(row.k) ? wrapD(v) : v; };
     function state() { const d = global.HouseCharacter.normalize(main.char); return { d, x3: Object.assign({}, main.opts.x3 || main.char.x3 || {}) }; }
     // where everything would go with setting k at raw value v
-    function probeWith(st, k, v) {
+    function probeWith(st, k, v) { return probeMany(st, { [k]: v }); }
+    function probeMany(st, kv) {
       const d = JSON.parse(JSON.stringify(st.d)), x3 = Object.assign({}, st.x3);
-      if (k.startsWith('x3.')) x3[k.slice(3)] = v; else if (k === 'headNod') d.headNod = v; else d.joints[k] = v;
+      for (const k in kv) { const v = kv[k]; if (k.startsWith('x3.')) x3[k.slice(3)] = v; else if (k === 'headNod') d.headNod = v; else d.joints[k] = v; }
       const r = posed(d, Object.assign({}, main.opts, { x3 }));
       return crowd.probe(main.p, r.pose);
+    }
+    /* ── joints that turn three ways (shoulder, wrist, hip, neck, trunk, whole body) ──
+       Their three settings are angles applied one after another, so once a limb is out at an angle a setting no longer
+       moves it the way its name says (with the arm straight forward, the shoulder's 2D angle only turns it about its
+       length). So dragging moves the part about anatomical axes instead, and works out how much of each setting that
+       takes: flexion about the parent's side-to-side axis, abduction (or lateral flexion, deviation) about its
+       front-to-back one, both kept square to the limb (where one of them would run along the limb, the horizontal
+       movement about the up axis takes its place: horizontal flexion or abduction), and rotation about the limb's own
+       length. The wrist and the whole body use their own axes: the wrist bends toward the palm or the thumb whichever
+       way the hand is turned. */
+    const V = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+      sc: (a, k) => [a[0] * k, a[1] * k, a[2] * k], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+      len: a => Math.hypot(a[0], a[1], a[2]) };
+    V.n = a => V.sc(a, 1 / (V.len(a) || 1));
+    // the small turn that takes frame F0 to F1 (columns), as a rotation vector, radians
+    function turnOf(F1, F0) {
+      const M = (a, b) => F1[0][a] * F0[0][b] + F1[1][a] * F0[1][b] + F1[2][a] * F0[2][b];
+      return [(M(2, 1) - M(1, 2)) / 2, (M(0, 2) - M(2, 0)) / 2, (M(1, 0) - M(0, 1)) / 2];
+    }
+    // the settings' amounts (raw units) that turn the part by 1° about axis t: damped least squares on the three turns
+    function solve3(J, t) {
+      const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
+      for (let i = 0; i < 3; i++) { b[i] = V.dot(J[i], t); for (let k = 0; k < 3; k++) A[i][k] = V.dot(J[i], J[k]); }
+      const lam = 1e-4 * (A[0][0] + A[1][1] + A[2][2]) / 3 + 1e-14;   // just enough to stay solvable at a gimbal lock for (let i = 0; i < 3; i++) A[i][i] += lam;
+      const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+      const D = det(A); if (!D) return [0, 0, 0];
+      const d = [0, 1, 2].map(c => det(A.map((r, i) => r.map((v, k) => k === c ? b[i] : v))) / D);
+      const big = Math.max(...d.map(Math.abs)); return big > 12 ? d.map(v => v * 12 / big) : d;   // near a lock: no wild jumps
+    }
+    const strip = l => l.replace(/\s*\(.*\)\s*/, '');
+    function intent3(h, md, alt, shift) {
+      const rows = JD.anatomy(), byId = id => rows.find(r => r.id === id + (h.part.side && !/[LR]$/.test(id) ? h.s : ''));
+      const R3 = [byId(h.part.moves[0]), byId(h.part.moves[1]), byId(h.part.twist)];
+      if (R3.some(r => !r)) return null;
+      const st = state(), P0 = crowd.probe(main.p, posed(st.d, Object.assign({}, main.opts, { x3: st.x3 })).pose);
+      const FR = P0.g.frames || {}, fr = h.part.fr, side = n => n + (['head', 'chest', 'body', 'pelvis'].includes(n) ? '' : h.s), F = FR[side(fr.f)];
+      if (!F) return null;
+      const u = V.n(F[1]), rotAx = V.n((FR[side(fr.r || fr.f)] || F)[1]);
+      // the two swing axes, and whether each has become the horizontal movement
+      let ax, horiz = [false, false];
+      if (fr.own) ax = [V.n(F[0]), V.n(F[2])];
+      else {
+        const Pf = FR[side(fr.p)], pr = v => V.sub(v, V.sc(u, V.dot(v, u)));
+        let a1 = pr(Pf[0]), a2 = pr(Pf[2]); const l1 = V.len(a1), l2 = V.len(a2);
+        if (l1 < 0.4 && l1 < l2) { a2 = V.n(a2); a1 = V.n(V.cross(u, a2)); } else if (l2 < 0.4) { a1 = V.n(a1); a2 = V.n(V.cross(u, a1)); } else { a1 = V.n(a1); a2 = V.n(a2); }
+        ax = [a1, a2]; horiz = ax.map(a => Math.abs(V.dot(a, V.n(Pf[1]))) > 0.75);
+      }
+      // how each setting turns the part (per raw unit)
+      const raw0 = R3.map(r => rawOf(r.k, st.d, st.x3)), DL = 2;
+      const J = R3.map((r, i) => { const P = probeWith(st, r.k, raw0[i] + DL); const Fk = P.g.frames[side(fr.f)]; return V.sc(turnOf(Fk, F), 1 / DL); });
+      const cand = (slot, a, pt) => {
+        const d = solve3(J, V.sc(a, Math.PI / 180)), kv = {};
+        R3.forEach((r, i) => { kv[r.k] = raw0[i] + d[i]; });
+        const P1 = probeMany(st, kv), s0 = screen(W(P0, pt)), s1 = screen(W(P1, pt)), g = [s1[0] - s0[0], s1[1] - s0[1]];
+        const row = slot === 2 ? R3[2] : R3[slot];
+        let label = strip(row.label);
+        const hz = slot < 2 && (md.axis ? md.horiz : horiz[slot]);
+        if (hz) label = label.replace(/(lateral flexion|flexion|abduction|deviation)/, 'horizontal $1');
+        const ri = slot === 2 ? 2 : slot;
+        /* + is the movement's anatomical + (flexion forward, abduction out, lateral flexion to the left, wrist flexion
+           toward the palm, deviation toward the thumb), as the turn about a that takes the part's resting direction that way */
+        let sgnA = 1;
+        if (slot < 2) {
+          const B = fr.own ? F : Pf0, up = ['head', 'neck', 'waist', 'pelvis'].includes(h.part.a), sx = h.s === 'R' ? -1 : 1;
+          const rest = V.sc(B[1], up ? 1 : -1), lat = V.sc(B[0], sx), fwd = B[2], tow = slot === 0 ? fwd : (h.part.a === 'wrist' ? lat : (up ? B[0] : lat));
+          const ref = hz ? (slot === 0 ? V.cross(lat, fwd) : V.cross(fwd, lat)) : V.cross(rest, tow);
+          sgnA = Math.sign(V.dot(a, ref)) || 1;
+        }
+        return { row, label, pt, G: { g, P1 }, m: Math.hypot(g[0], g[1]), twist: slot === 2, other: false, base: 's' + slot, P0, ax: a, horiz: hz,
+          multi: { rows: R3, d }, dShown: slot < 2 ? sgnA : row.f * d[ri], rest: slot < 2 ? Pr : null, fwd: hz && Pf0 ? Pf0[2] : null };
+      };
+      // the pose with all three settings at 0: where the gauge's 0 is for a swing
+      const Pr = probeMany(st, Object.fromEntries(R3.map(r => [r.k, (0 - r.o) / r.f]))), Pf0 = fr.own ? null : FR[side(fr.p)];
+      // dragging: the axis chosen when the drag began, kept to the end (or until Alt or Shift changes)
+      if (md.axis) { const sl = +md.lock.slice(1), c = cand(sl, md.axis, sl === 2 ? h.part.probe + h.s : h.part.end + h.s); c.other = !!md.shift; return c; }
+      if (alt) return cand(2, rotAx, h.part.probe + h.s);
+      const pt = h.part.end + h.s;
+      const all = [cand(0, ax[0], pt), cand(1, ax[1], pt)].sort((a, b) => b.m - a.m);
+      if (shift) { all[1].other = true; return all[1]; }
+      return all[0];
     }
     const W = (P, name) => HCT.toWorld(P, P.g.pts[name]);
     function screen(w) { const v = v3(w).project(camera); return [(v.x + 1) / 2 * box.clientWidth, (1 - v.y) / 2 * box.clientHeight]; }
@@ -248,20 +348,26 @@
       return best;
     }
     // the slider a hovered part moves, and how its end moves on screen per degree of it
-    function intent(h, alt) {
+    // md: { alt, shift, lock } — Alt: the rotation; Shift: the movement plain dragging would not pick; lock: that movement's id, kept while dragging
+    function intent(h, md) {
+      md = md || {}; const alt = !!md.alt && !!h.part.twist, shift = !alt && !!md.shift && h.part.moves.length > 1;
+      if (h.part.fr && JD) { const r = intent3(h, md, alt, shift); if (r) return r; }
       const rows = JD.anatomy(), byId = id => rows.find(r => r.id === id);
       const st = state(), P0 = crowd.probe(main.p, posed(st.d, Object.assign({}, main.opts, { x3: st.x3 })).pose);   // as it is now (the last frame drawn may be older)
       const grad = (row, pt) => { const raw = rawOf(row.k, st.d, st.x3), P1 = probeWith(st, row.k, raw + 1 / row.f);
         const s0 = screen(W(P0, pt)), s1 = screen(W(P1, pt)); return { g: [s1[0] - s0[0], s1[1] - s0[1]], P1 }; };
-      const ids = alt && h.part.twist ? [h.part.twist] : h.part.moves;
-      let best = null;
+      const ids = alt ? [h.part.twist] : md.lock ? [md.lock] : h.part.moves;
+      const all = [];
       for (const id of ids) { const row = byId(id + (h.part.side && !/[LR]$/.test(id) ? h.s : '')); if (!row) continue;
         const pt = (alt ? h.part.probe : h.part.end) + h.s, G = grad(row, pt), m = Math.hypot(G.g[0], G.g[1]);
-        if (!best || m > best.m) best = { row, pt, G, m, twist: !!alt, P0 }; }
-      return best;
+        all.push({ row, pt, G, m, twist: alt, other: shift, base: id, P0, dShown: 1 }); }
+      if (!all.length) return null;
+      all.sort((a, b) => b.m - a.m);
+      return shift && !md.lock && all.length > 1 ? all[1] : all[0];
     }
+    let lastGeo = null;   // the gauge as last drawn, kept by a drag (see showRing)
     function showRing(h, it) {
-      if (!it) { ringMesh.visible = false; tip.hidden = true; return; }
+      if (!it) { gauge.visible = false; tip.hidden = true; return; }
       const P0 = it.P0, piv = v3(W(P0, h.part.pivot + h.s)), end0 = v3(W(P0, it.pt)), end1 = v3(W(it.G.P1, it.pt));
       let axis = end0.clone().sub(piv).cross(end1.clone().sub(end0)), centre = piv, rad = Math.min(0.32, Math.max(0.07, end0.distanceTo(piv) * 0.55));
       const along = v3(W(P0, (h.part.b || h.part.end) + (h.part.b ? h.s : ''))).sub(v3(W(P0, h.part.a + h.s)));
@@ -269,35 +375,103 @@
         axis = along.lengthSq() > 1e-9 ? along.clone() : new THREE.Vector3(0, 1, 0);
         centre = v3(W(P0, h.part.a + h.s)).addScaledVector(along, 0.5); rad = h.part.r(P0.g.pts.R) * K * 2.2;
       }
-      ringMesh.position.copy(centre); ringMesh.scale.setScalar(rad);
-      ringMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis.normalize()); ringMesh.visible = true;
-      tip.innerHTML = it.row.label.replace(/\s*\(.*\)\s*/, '') + (h.part.twist && !it.twist ? '<small>Alt: rotation</small>' : '');
-      const sc = screen(it.twist ? [centre.x, centre.y, centre.z] : [piv.x, piv.y, piv.z]);
-      tip.style.left = Math.min(box.clientWidth - 160, sc[0] + 14) + 'px'; tip.style.top = Math.max(4, sc[1] - 30) + 'px'; tip.hidden = false;
+      axis.normalize();
+      /* while dragging, the ring keeps the axis and the face it had when the drag began (it follows the joint, but never
+         turns), so it doesn't wobble as the part moves; only the needle turns */
+      const F0 = jd && jd.ring && jd.h === h ? jd.ring : null;
+      if (F0) axis = F0.axis.clone();
+      /* the gauge: the needle along the part now (square to the axis), 0 where the angle shown would be 0 */
+      const perp = v => v.clone().addScaledVector(axis, -v.dot(axis));
+      const pRef = it.twist ? v3(W(P0, h.part.probe + h.s)).sub(centre) : end0.clone().sub(piv);
+      let cur = perp(pRef);
+      if (cur.length() < 1e-6) { cur = perp(new THREE.Vector3(0, 1, 0)); if (cur.length() < 1e-6) cur = perp(new THREE.Vector3(1, 0, 0)); }
+      cur.normalize();
+      const curNow = cur.clone();
+      if (F0) cur = F0.b1.clone();   // the ring's own 0° direction, kept
+      const e2c = axis.clone().cross(cur);   // a right-handed basis (cur, e2c, axis): angles counted about +axis
+      const phi = Math.atan2(curNow.dot(e2c), curNow.dot(cur));   // where the needle is in that basis (0 when not dragging)
+      // which way a + change of the shown angle turns the part about +axis
+      const mv1 = (it.twist ? v3(W(it.G.P1, h.part.probe + h.s)).sub(centre) : end1.clone().sub(piv)).sub(pRef);
+      const wsg = Math.sign(mv1.dot(axis.clone().cross(curNow))) || 1;
+      const dir = F0 ? F0.dir : wsg * (Math.sign(it.dShown || 1) || 1);
+      let shown, zeroAng;   // the angle written in the tip; where 0 is, from the needle (radians, about +axis)
+      let restV = null;
+      if (it.rest) { restV = perp(v3(W(it.rest, it.pt)).sub(v3(W(it.rest, h.part.pivot + h.s)))); if (restV.length() < 0.25 * end0.distanceTo(piv)) restV = null; }
+      if (it.rest && (it.horiz || !restV) && it.fwd) {   // a horizontal movement: counted from straight forward
+        const pv = P0.g.pts[h.part.pivot + h.s], f = v3(HCT.toWorld(P0, [pv[0] + it.fwd[0] * 50, pv[1] + it.fwd[1] * 50, pv[2] + it.fwd[2] * 50])).sub(piv);
+        const fp = perp(f); restV = fp.length() > 1e-6 ? fp : restV;
+      }
+      if (F0) {   // the 0 stays where it was; the angle is how far the needle is from it
+        zeroAng = F0.zero; rad = F0.rad;
+        shown = F0.fromRest ? Math.round((phi - zeroAng) * 180 / Math.PI * dir) : (() => { const st = state(); return Math.round(valueOf(it.row, st.d, st.x3)); })();
+      } else if (restV) { restV.normalize(); zeroAng = Math.atan2(restV.dot(e2c), restV.dot(cur)); shown = Math.round(-zeroAng * 180 / Math.PI * dir); }
+      else { const st = state(); shown = Math.round(valueOf(it.row, st.d, st.x3)); zeroAng = -shown * Math.PI / 180 * dir; }
+      lastGeo = { axis: axis.clone(), b1: cur.clone(), zero: zeroAng, dir, rad, fromRest: F0 ? F0.fromRest : !!restV };
+      const M = new THREE.Matrix4().makeBasis(cur, e2c, axis); M.scale(new THREE.Vector3(rad, rad, rad)); M.setPosition(centre);
+      gauge.matrix.copy(M); gauge.matrixWorldNeedsUpdate = true;
+      gTurn.rotation.set(0, 0, zeroAng); needle.rotation.set(0, 0, phi);
+      gauge.visible = true;
+      const keys = [!it.other && !it.twist && h.part.moves.length > 1 ? 'Shift: ' + otherName(h) : '', h.part.twist && !it.twist ? 'Alt: rotation' : ''].filter(Boolean);
+      tip.innerHTML = (it.label || it.row.label.replace(/\s*\(.*\)\s*/, '')) + ` <b class="hcv3-deg">${shown}°</b>` + (keys.length ? '<small>' + keys.join(' · ') + '</small>' : '');
+      const sc = screen([centre.x, centre.y, centre.z]);
+      tip.hidden = false;
+      // beside the gauge, clear of it: past its edge as the camera sees it
+      const sR = Math.max(...[cur, e2c].map(v => { const q = screen([centre.x + v.x * rad, centre.y + v.y * rad, centre.z + v.z * rad]); return Math.hypot(q[0] - sc[0], q[1] - sc[1]); }));
+      const tw = tip.offsetWidth, th = tip.offsetHeight, bw = box.clientWidth;
+      let tx, ty;
+      if (sc[0] + sR + 10 + tw <= bw - 6) { tx = sc[0] + sR + 10; ty = sc[1] - sR - th / 2; }        // to the right of the ring
+      else if (sc[0] - sR - 10 - tw >= 4) { tx = sc[0] - sR - 10 - tw; ty = sc[1] - sR - th / 2; }   // to its left
+      else { tx = Math.max(4, Math.min(bw - tw - 6, sc[0] - tw / 2)); ty = sc[1] - sR - th - 6; if (ty < 4) ty = sc[1] + sR + 6; }   // above it, or under it
+      tip.style.left = tx + 'px'; tip.style.top = Math.max(4, ty) + 'px';
     }
+    // the name of the movement Shift would give (the one plain dragging doesn't), short
+    function otherName(h) {
+      const it = intent(h, { shift: true }); if (!it) return '';
+      return (it.label || it.row.label).replace(/\s*\(.*\)\s*/, '').replace(/\s*\(.*\)\s*/, '').replace(/^(Shoulder|Thigh|Wrist|Neck|Trunk|Whole-body|Hip|Ankle|Foot)\s+/i, '').toLowerCase();
+    }
+    const md = e => ({ alt: !!e.altKey, shift: !!e.shiftKey });
     const posingOn = () => JD && (!JD.enabled || JD.enabled()) && main.p && main.p.placed;
     let hoverRaf = 0, lastMove = null;
     function doHover() {
       hoverRaf = 0; const e = lastMove; if (!e || jd) return;
       const h = posingOn() ? pick(e) : null;
-      const it = h ? intent(h, e.altKey) : null;
+      const it = h ? intent(h, md(e)) : null;
       hover = h && it ? Object.assign(h, { it }) : null;
       box.classList.toggle('posing', !!hover); showRing(hover, it); touch();
     }
     function hoverMove(e) { lastMove = e; if (!hoverRaf) hoverRaf = requestAnimationFrame(doHover); }
     box.addEventListener('pointerleave', () => { if (jd) return; hover = null; lastMove = null; box.classList.remove('posing'); showRing(null); touch(); });
-    for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => { if (e.key === 'Alt' && lastMove && !jd) { e.preventDefault(); lastMove = Object.assign({}, { clientX: lastMove.clientX, clientY: lastMove.clientY, altKey: t === 'keydown' }); doHover(); } });
+    for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => { if ((e.key === 'Alt' || e.key === 'Shift') && lastMove && !jd) { if (e.key === 'Alt') e.preventDefault(); lastMove = { clientX: lastMove.clientX, clientY: lastMove.clientY, altKey: e.key === 'Alt' ? t === 'keydown' : !!lastMove.altKey, shiftKey: e.key === 'Shift' ? t === 'keydown' : !!lastMove.shiftKey }; doHover(); } });
+    /* a drag keeps the movement it began with, whatever the pose turns into (a plain drag no longer switches between
+       flexion and abduction halfway); pressing or letting go of Alt or Shift during the drag picks again */
+    const lockOf = it => ({ alt: !!it.twist, shift: !!it.other, lock: it.base, axis: it.ax || null, horiz: !!it.horiz });
+    function rePick(alt, shift) {
+      if (!jd) return;
+      const it = intent(jd.h, { alt, shift }); if (!it) return;
+      jd.md = lockOf(it); jd.id = it.row.id; jd.v = null; jd.raw = null;
+      jd.ring = null; showRing(jd.h, it); jd.ring = lastGeo; touch();
+    }
+    for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => {
+      if (!jd || (e.key !== 'Alt' && e.key !== 'Shift') || e.repeat) return;
+      if (e.key === 'Alt') e.preventDefault();
+      const alt = e.key === 'Alt' ? t === 'keydown' : !!jd.altNow, shift = e.key === 'Shift' ? t === 'keydown' : !!jd.shiftNow;
+      jd.altNow = alt; jd.shiftNow = shift; rePick(alt, shift);
+    });
     function jointDown(e) {
-      if (!posingOn() || e.button !== 0 || e.shiftKey) return false;
-      if (e.pointerType !== 'mouse' || !hover) { lastMove = e; hover = null; doHover(); }   // touch: no hover first
-      if (!hover) return false;
-      jd = { h: hover, id: hover.it.row.id, twist: hover.it.twist, x: e.clientX, y: e.clientY, pid: e.pointerId, v: null };
+      if (!posingOn() || e.button !== 0) return false;
+      if (e.pointerType !== 'mouse' || !hover || !!hover.it.other !== (!!e.shiftKey && !e.altKey && hover.part.moves.length > 1)) { lastMove = e; hover = null; doHover(); }   // touch: no hover first
+      if (!hover) return false;   // (Shift on the background: the camera pans)
+      const it0 = hover.it;
+      jd = { h: hover, id: it0.row.id, md: lockOf(it0), x: e.clientX, y: e.clientY, pid: e.pointerId, v: null };
+      jd.altNow = !!e.altKey; jd.shiftNow = !!e.shiftKey;
+      showRing(hover, it0); jd.ring = lastGeo;   // the ring's axis and face, kept for the whole drag
       try { box.setPointerCapture(e.pointerId); } catch (_) {}
       box.classList.add('grabbing'); e.preventDefault(); return true;
     }
     function jointMove(e) {
       const m = [e.clientX - jd.x, e.clientY - jd.y]; jd.x = e.clientX; jd.y = e.clientY;
-      const it = intent(jd.h, jd.twist); if (!it) return;
+      const it = intent(jd.h, jd.md); if (!it) return;
+      if (it.multi) return jointMove3(it, m);
       const row = it.row, st = state();
       if (jd.id !== row.id || jd.v == null) { jd.id = row.id; jd.v = valueOf(row, st.d, st.x3); }   // (the sliders change when the view turns into or out of profile)
       const g = it.G.g, gg = g[0] * g[0] + g[1] * g[1];
@@ -308,7 +482,28 @@
       jd.v = nv;
       const before = valueOf(row, st.d, st.x3);
       JD.set(row.k, (nv - row.o) / row.f, row.id);
-      if (Math.round(nv) !== Math.round(before)) showRing(jd.h, intent(jd.h, jd.twist));
+      if (Math.round(nv) !== Math.round(before)) showRing(jd.h, intent(jd.h, jd.md));
+    }
+    // a three-way joint: every setting moves by its share of the anatomical turn (kept unrounded, so slow drags add up)
+    function jointMove3(it, m) {
+      const st = state(), { rows, d } = it.multi;
+      if (!jd.raw) jd.raw = {};
+      for (const r of rows) if (jd.raw[r.k] == null) jd.raw[r.k] = rawOf(r.k, st.d, st.x3);
+      const g = it.G.g, gg = g[0] * g[0] + g[1] * g[1];
+      let dv = gg > 0.002 ? (m[0] * g[0] + m[1] * g[1]) / gg : m[0] * 0.5;   // (a short part, such as the hand, moves little per degree)
+      dv = Math.max(-15, Math.min(15, dv)); if (!dv) return;
+      const out = [];
+      rows.forEach((r, i) => {
+        let raw = jd.raw[r.k] + d[i] * dv;
+        if (!(isJ(r.k) && r.lo <= -180 && r.hi >= 180)) {   // a setting with limits: kept inside them (as the slider shows it)
+          const shown = Math.max(r.lo, Math.min(r.hi, r.f * raw + r.o)); raw = (shown - r.o) / r.f;
+        }
+        jd.raw[r.k] = raw;
+        if (Math.round(raw) !== Math.round(rawOf(r.k, st.d, st.x3))) out.push({ k: r.k, raw, id: r.id });
+      });
+      if (!out.length) return;
+      if (JD.setMany) JD.setMany(out); else out.forEach(o => JD.set(o.k, o.raw, o.id));
+      showRing(jd.h, intent(jd.h, jd.md));
     }
     function jointUp() { if (!jd) return; jd = null; box.classList.remove('grabbing'); if (JD.end) JD.end(); if (lastMove) doHover(); }
 
@@ -355,7 +550,7 @@
       screenOf(name) { const P = main.p && main.p.placed; if (!P || !P.g.pts[name]) return null; place(); camera.updateMatrixWorld(); return screen(W(P, name)); },   // where a joint is on screen, px (for tests and tours)
       png() { renderNow(); return renderer.domElement.toDataURL('image/png'); },
       crowd, renderer, scene,
-      dispose() { if (ro) ro.disconnect(); cancelAnimationFrame(raf); crowd.dispose(); ghostCrowds.forEach(c => c && c.dispose()); renderer.dispose(); box.remove(); }
+      dispose() { global.removeEventListener('house-items-ready', touch); if (ro) ro.disconnect(); cancelAnimationFrame(raf); crowd.dispose(); ghostCrowds.forEach(c => c && c.dispose()); renderer.dispose(); box.remove(); }
     };
   }
 
@@ -371,16 +566,17 @@
     ['hipLSwing', 'Left leg out of the picture', -120, 120, 'Left leg'], ['legLRoll', 'Left leg roll', -90, 90, 'Left leg'],
     ['hipRSwing', 'Right leg out of the picture', -120, 120, 'Right leg'], ['legRRoll', 'Right leg roll', -90, 90, 'Right leg'],
     ['ankleLFlex', 'Left foot flexion (front views)', -90, 90, 'Left leg'], ['ankleLTurn', 'Left foot rotation', -90, 90, 'Left leg'],
-    ['ankleRFlex', 'Right foot flexion (front views)', -90, 90, 'Right leg'], ['ankleRTurn', 'Right foot rotation', -90, 90, 'Right leg']];
+    ['ankleRFlex', 'Right foot flexion (front views)', -90, 90, 'Right leg'], ['ankleRTurn', 'Right foot rotation', -90, 90, 'Right leg'],
+    ['itemLRot', 'Left hand item rotation', -180, 180, 'Left arm'], ['itemRRot', 'Right hand item rotation', -180, 180, 'Right arm']];
   /* the 3D extras of a mirrored pose: left and right swap; turns about an up axis or a limb change direction
      (a tilt toward the viewer stays as it is: forward stays forward, and a profile's sideways tilt changes side
      with the profile itself) */
   function mirrorX3(x) {
     const o = {}, n = v => (v ? -v : 0);
-    const sw = { shoulderLSwing: 'shoulderRSwing', shoulderRSwing: 'shoulderLSwing', hipLSwing: 'hipRSwing', hipRSwing: 'hipLSwing', armLRoll: 'armRRoll', armRRoll: 'armLRoll', wristLSwing: 'wristRSwing', wristRSwing: 'wristLSwing', wristLRoll: 'wristRRoll', wristRRoll: 'wristLRoll', ankleLFlex: 'ankleRFlex', ankleRFlex: 'ankleLFlex', ankleLTurn: 'ankleRTurn', ankleRTurn: 'ankleLTurn', legLRoll: 'legRRoll', legRRoll: 'legLRoll' };
+    const sw = { shoulderLSwing: 'shoulderRSwing', shoulderRSwing: 'shoulderLSwing', hipLSwing: 'hipRSwing', hipRSwing: 'hipLSwing', armLRoll: 'armRRoll', armRRoll: 'armLRoll', wristLSwing: 'wristRSwing', wristRSwing: 'wristLSwing', wristLRoll: 'wristRRoll', wristRRoll: 'wristLRoll', ankleLFlex: 'ankleRFlex', ankleRFlex: 'ankleLFlex', ankleLTurn: 'ankleRTurn', ankleRTurn: 'ankleLTurn', legLRoll: 'legRRoll', legRRoll: 'legLRoll', itemLRot: 'itemRRot', itemRRot: 'itemLRot' };
     for (const k in x || {}) {
       if (!x[k]) continue;
-      if (sw[k]) o[sw[k]] = /Roll$/.test(k) ? -x[k] : x[k];
+      if (sw[k]) o[sw[k]] = /Roll$/.test(k) ? -x[k] : x[k];   // (an item's rotation is each hand's own, so it mirrors as it is)
       else o[k] = ['turn', 'torsoTwist', 'pelvisTwist', 'headYaw', 'headTilt'].includes(k) ? n(x[k]) : x[k];
     }
     return o;
@@ -392,5 +588,23 @@
     for (const [k, , lo, hi] of X3) { const v = Math.round(Number(x[k])); if (v && isFinite(v)) o[k] = Math.max(lo, Math.min(hi, v)); }
     return o;
   }
-  global.HouseCharacterView3D = { create, X3, mirrorX3, cleanX3 };
+  /* The 3D editors have no head facing, head nod or back view (2D settings): each pose's head faces the way its own
+     body does (neutralHead: front for a front view, the profile's own side in profile), and fold() turns a character
+     that has them (a preset, an older file) into the same pose with 3D turns instead: head facing → head turn,
+     head nod → neck flexion (front views) or the neck angle (profile), back view → a half turn of the whole body.
+     d is a HouseCharacter object; returns { d, x3 }, copies. */
+  const neutralHead = t => Math.abs(t || 0) < 45 ? 'front' : t < 0 ? 'left' : 'right';
+  function fold(d, x3) {
+    d = JSON.parse(JSON.stringify(d || {})); x3 = Object.assign({}, x3 || {});
+    const t = d.torsoOrientation || 0, prof = Math.abs(t) >= 45, cl = (v, a) => Math.max(-a, Math.min(a, Math.round(v)));
+    const wrap = v => ((v + 180) % 360 + 360) % 360 - 180;
+    const yaw = !prof ? ({ left: -90, right: 90 }[d.head] || 0) : t < 0 ? ({ right: 180, front: 90 }[d.head] || 0) : ({ left: 180, front: -90 }[d.head] || 0);
+    if (yaw) x3.headYaw = cl(wrap((x3.headYaw || 0) + yaw), 90);
+    const nod = d.headNod || 0;
+    if (nod) { if (!prof) x3.neckFlex = cl((x3.neckFlex || 0) + nod, 75); else { d.joints = d.joints || {}; d.joints.neck = wrap(Math.round((d.joints.neck || 0) + (t < 0 ? -nod : nod))); } }
+    if (d.back) x3.turn = wrap((x3.turn || 0) + 180);
+    d.head = neutralHead(t); d.headNod = 0; d.back = false;
+    return { d, x3: cleanX3(x3) };
+  }
+  global.HouseCharacterView3D = { create, X3, mirrorX3, cleanX3, fold, neutralHead };
 })(typeof window !== 'undefined' ? window : globalThis);
