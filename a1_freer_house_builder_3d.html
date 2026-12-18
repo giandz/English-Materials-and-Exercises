@@ -280,6 +280,17 @@
   .brush.side-brush{ width:auto; min-width:72px; padding:7px 10px 6px; }
   .side-cat{ display:block; font-size:0.7143rem; font-weight:500; opacity:.8; }
   .apply-row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+  /* a sign's words and emoji (wall sign, post sign, sandwich board, storefront) */
+  .sign-edit{ display:flex; gap:8px; flex-wrap:wrap; }
+  .sign-field{ display:flex; flex-direction:column; gap:3px; flex:1 1 9rem; font-size:0.7857rem; color:var(--text-secondary); }
+  .sign-field.sign-emo{ flex:0 0 5.2rem; }
+  .sign-field input{ font:inherit; font-size:0.9286rem; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--color-background-primary, #fff); color:var(--text-primary); min-width:0; }
+  .sign-field input:focus{ outline:none; border-color:var(--slot-accent); box-shadow:0 0 0 2px var(--slot-accent-soft); }
+  .sign-field.sign-emo input{ font-size:1.2rem; text-align:center; padding:3px 6px; }
+  .sign-emojis{ margin-top:6px; gap:3px !important; }
+  .emoji-pick{ width:2.1rem; height:2.1rem; padding:0; font-size:1.15rem; line-height:1; border-radius:8px; background:var(--surface-1); border:1px solid var(--border); cursor:pointer; }
+  .emoji-pick:hover{ background:var(--surface-2); }
+  .emoji-pick[aria-pressed="true"]{ background:var(--slot-accent-soft); box-shadow:inset 0 0 0 2px var(--slot-accent); border-color:transparent; }
   .apply-note{ font-size:0.7857rem; color:var(--text-muted); }
   button.action-btn:disabled{ opacity:.45; cursor:default; }
   @media (max-width:420px){ .brush.style-brush{ width:70px; } }
@@ -465,6 +476,12 @@
     <div class="brush-row" id="applRow" role="radiogroup" aria-label="Appliances"></div>
     <p class="drawer-label">🪴 Objects</p>
     <div class="brush-row" id="objRow" role="radiogroup" aria-label="Objects"></div>
+    <p class="drawer-label">🏪 Shop</p>
+    <div class="brush-row" id="shopRow" role="radiogroup" aria-label="Shop"></div>
+    <p class="drawer-label">🌳 Trees</p>
+    <div class="brush-row" id="treeRow" role="radiogroup" aria-label="Trees"></div>
+    <p class="drawer-label">⛲ Park</p>
+    <div class="brush-row" id="parkRow" role="radiogroup" aria-label="Park"></div>
     <p class="drawer-hint" id="pieceHint"></p>
     <p class="drawer-hint">You can also drag a column, furniture or an appliance to move it, and drag a door or window along its wall.</p>
   </section>
@@ -589,6 +606,9 @@
     <li><strong>🚿 Bathroom</strong>: a 🚽 toilet, a washbasin and a 🛁 bathtub stand on the floor like furniture, and a 🪞 mirror cabinet hangs on a wall. A 🚿 shower (a hot and a cold valve and the shower head) hangs on a wall, like a shelf: tap the wall on the side you want. It can go over a bathtub. A window or split air conditioner, an exhaust fan and a heating radiator mount on a wall the same way, from the Appliances row.</li>
     <li><strong>📺 Appliances</strong> (television, monitor, game console, stereo, laptop, computer case, a table lamp and a stand lamp, microwave, an oven, a toaster, a blender, stove, kitchen sink, a refrigerator, a chest freezer, a washing machine, a clothes dryer, an over-under washer-dryer, and a tankless water heater — the stove and sink only go on a countertop, and the oven and the other big appliances only go on the floor). A window or split air conditioner (evaporator and condenser), an exhaust fan, a heating radiator and a tankless water heater all mount on a wall, like the shower. A chair, office chair, armchair, loveseat or couch can hold one appliance on its seat (a loveseat or couch also takes two side by side), and something small (about the size of a laptop) can go under a table or an ordinary chair.</li>
     <li><strong>🪴 Objects</strong> (a rug, a planter, a book, four standing books): a rug lies on the floor, under furniture; the others go anywhere an appliance can — on the floor, on furniture, on a seat or under a table or chair — to show things like “the book is under the table”. In the 3D view, point at the floor under the table; on the plan, hold <strong>Shift</strong> while you tap the table to put it underneath. tap the floor, or a level of a table, bookshelf, shelf or countertop. Each level takes one appliance in the middle or two side by side, if they fit. A television only goes on the floor or on top of a piece. Tap an appliance to turn it, drag it to move it.</li>
+    <li><strong>🏪 Shop</strong>: a shop counter, a checkout (a belt and a till), a display case, store shelves, a drinks cooler, a cash register and a shopping cart, and three signs: a 🪧 wall sign (tap a wall, on the side it should face), a post sign and a sandwich board. With 🎨 Style, tap a sign to type its <strong>words</strong>, pick or type its <strong>emoji</strong> and choose its colour. For a shop front, pick the <strong>Storefront</strong> window style (big glass with a sign band above it, styled the same way) and the <strong>Revolving</strong> door style; poured concrete, concrete block and metal cladding are wall finishes.</li>
+    <li><strong>🌳 Trees</strong>: a 🌲 pine, an 🌳 oak and a 🌴 palm. Tap the ground to plant one.</li>
+    <li><strong>⛲ Park</strong>: a park bench (people can sit on it), a fountain and a 🗽 statue. Every statue is someone new on a stone pedestal, painted stone grey, verdigris green or bronze brown. With 🎨 Style, tap a statue to change its paint or to put <strong>another figure</strong> on it.</li>
     <li><strong>🏊 Swimming pool</strong>: on the ground floor, drag across the squares where the pool should go. Pools are dug into the ground, so nothing can be built under them in the basement, and nothing can stand in the water.</li>
     <li><strong>Moving things</strong>: with 🏗️ Build, drag a column or a piece of furniture to move it, or drag a door or window along its wall. With 🏠 Roof picked, drag a roof's corner handles to resize it.</li>
     <li><strong>🎨 Style</strong>: tap a wall, door, window, fence, column, roof or floor (a floor picks the whole room). Drag a box to pick many walls, fences or floor squares at once: start the drag on a wall to pick walls, on a fence to pick fences, or anywhere else to pick floor. It lights up, and the drawer shows the styles for it. Walls can be styled on one side or both. Roofs can be flat, box gable, open gable, box shed or open shed, in clay tile, concrete or corrugated metal. Open roofs carry the outside walls up to meet the roof. Floors can be hardwood, ceramic tile or carpet, walls can be tiled for a bathroom or kitchen (tile comes in white and in pastel pink, peach, lemon, mint, baby blue and lilac, on walls and floors alike), or papered inside with striped, floral, polka dot, trellis or gingham wallpaper — each also half-panelled, with painted wood panelling and a chair rail under the paper. A toilet, washbasin or bathtub can be white or one of the same pastels, and the big appliances white or black. <strong>Apply to all</strong> gives the same style to every one in the house.</li>
@@ -664,7 +684,7 @@
   });
   const state = engine.state;
   const {
-    APPL, APPL_ORDER, COL_W, FURN, FURN_ORDER, HH, HW, LEVELS, LEVEL_INFO, MAX_LEVEL, MAX_SIZE, MIN_LEVEL, MIN_SIZE, PIECES, PIECE_ORDER, PX, STAIR_PIECE, STAIR_TYPES, STYLABLE_APPL, STYLABLE_FIX, STYLE_SETS, LAMPS, AUTO_LIGHTS, WALL_LAMP_STYLES, SWITCH_SLOT, isDressing, roomCellsAt: roomCellsIn, roomLit, setRoomLight, lampLitRoom, switchPt, winSpan, SWATCH, T, WALL_H, ZS, applFrame, applRect, applValid, baseZ, blockedEdges, colKey, colValid, colXY, computeAreas, computeRooms, cur, cutH, defaultSwing, displayState, edgeEnds, emptyLevel, frameRect, furnIndexAt, furnPt, furnRect, furnValid, hung, isGable, isIndoorEdge, isShed, isSofa, itemFrame, key, levelUsed, nearestColSpot, onLine, parseKey, pickRoofScreen, poolIndexAt, poolValid, renderIso, renderPlan, roofAtWorld, roofCorners, sType, scr, serializeHouse, shiftContent, sidesOf, slotFits, slotFree, slotU, stairIndexAt, stairValid, styleOf, unrot, validEdge, validateHouse
+    APPL, APPL_ORDER, COL_W, FURN, FURN_ORDER, HH, HW, LEVELS, LEVEL_INFO, MAX_LEVEL, MAX_SIZE, MIN_LEVEL, MIN_SIZE, PIECES, PIECE_ORDER, PX, STAIR_PIECE, STAIR_TYPES, SIGN_TYPES, SIGN_COLORS, SIGN_TEXT_MAX, signOf, cleanSign, signEmoji, STATUE_COLORS, STYLABLE_APPL, STYLABLE_FIX, STYLE_SETS, LAMPS, AUTO_LIGHTS, WALL_LAMP_STYLES, SWITCH_SLOT, isDressing, roomCellsAt: roomCellsIn, roomLit, setRoomLight, lampLitRoom, switchPt, winSpan, SWATCH, T, WALL_H, ZS, applFrame, applRect, applValid, baseZ, blockedEdges, colKey, colValid, colXY, computeAreas, computeRooms, cur, cutH, defaultSwing, displayState, edgeEnds, emptyLevel, frameRect, furnIndexAt, furnPt, furnRect, furnValid, hung, isGable, isIndoorEdge, isShed, isSofa, itemFrame, key, levelUsed, nearestColSpot, onLine, parseKey, pickRoofScreen, poolIndexAt, poolValid, renderIso, renderPlan, roofAtWorld, roofCorners, sType, scr, serializeHouse, shiftContent, sidesOf, slotFits, slotFree, slotU, stairIndexAt, stairValid, styleOf, unrot, validEdge, validateHouse
   } = engine;
   /* Railings round stair holes: the staircases on floor L went from `before` to `after` (a list
      each). On the floor above, take away the railings that only edged the holes of the ones that
@@ -689,6 +709,15 @@
     return `<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="${x0}" y="5" width="${w}" height="10" rx="2.5" fill="#6f9a90"/><rect x="${x0 - 1}" y="11" width="4" height="9" rx="1.5" fill="#577f76"/><rect x="${x0 + w - 3}" y="11" width="4" height="9" rx="1.5" fill="#577f76"/>${cush}<rect x="${x0 + 2}" y="18" width="${w - 4}" height="2.5" fill="#577f76"/></svg>`;
   };
   const ICON_SVG = {
+    parkbench: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="3" y="5" width="24" height="3" rx="1" fill="#b07a4a" stroke="#6e4728" stroke-width=".6"/><rect x="3" y="9.5" width="24" height="3" rx="1" fill="#b07a4a" stroke="#6e4728" stroke-width=".6"/><rect x="2" y="14" width="26" height="3.2" rx="1" fill="#c48d5b" stroke="#6e4728" stroke-width=".6"/><path d="M5 4V21M25 4V21M3 13.5H8M22 13.5H27" stroke="#3a3f45" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    shopcounter: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="2" y="5" width="26" height="3" fill="#8c8f94"/><rect x="3" y="8" width="24" height="14" fill="#d7c2a3" stroke="#9c8667"/><rect x="5.5" y="10.5" width="8" height="9" fill="none" stroke="#9c8667"/><rect x="16.5" y="10.5" width="8" height="9" fill="none" stroke="#9c8667"/></svg>',
+    checkout: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="2" y="9" width="26" height="13" fill="#f2efe8" stroke="#b7b0a2"/><rect x="2" y="6" width="17" height="3" fill="#24272b"/><path d="M5 6.2V8.8M8 6.2V8.8M11 6.2V8.8M14 6.2V8.8M17 6.2V8.8" stroke="#4b5056" stroke-width=".8"/><rect x="21" y="2" width="6" height="5" rx="1" fill="#3a3f45"/><rect x="22" y="3" width="4" height="2" fill="#2fd0c0"/></svg>',
+    displaycase: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="3" y="13" width="24" height="9" fill="#d7c2a3" stroke="#9c8667"/><rect x="3" y="4" width="24" height="9" fill="#cfe8f7" stroke="#8d959b"/><ellipse cx="9" cy="10.5" rx="3.5" ry="2.2" fill="#f2c230"/><ellipse cx="16" cy="11" rx="3" ry="1.8" fill="#f4e9d8" stroke="#c9b68f" stroke-width=".5"/><ellipse cx="22" cy="10.3" rx="3" ry="2.4" fill="#2f6fb5"/></svg>',
+    storeshelf: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="3" y="2" width="24" height="21" fill="#e6e8ea" stroke="#a5abb1"/><path d="M3 8H27M3 14H27M3 20H27" stroke="#a5abb1" stroke-width="1.2"/><rect x="5" y="4" width="3" height="4" fill="#d2453b"/><rect x="9" y="5" width="4" height="3" fill="#f2c230"/><rect x="14" y="3.5" width="3" height="4.5" fill="#2f8a4e"/><rect x="18" y="5" width="6" height="3" fill="#2f6fb5"/><rect x="5" y="10" width="5" height="4" fill="#e8833a"/><rect x="11" y="11" width="3" height="3" fill="#8a5cb8"/><rect x="15" y="10" width="4" height="4" fill="#d2453b"/><rect x="20" y="11" width="5" height="3" fill="#f2c230"/><rect x="6" y="16" width="4" height="4" fill="#2f6fb5"/><rect x="12" y="17" width="6" height="3" fill="#2f8a4e"/><rect x="20" y="16" width="3" height="4" fill="#e8833a"/></svg>',
+    cooler: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="6" y="1" width="18" height="22" rx="1" fill="#eef0f1" stroke="#a9afb4"/><rect x="7" y="2" width="16" height="3" fill="#d2453b"/><rect x="7.5" y="6" width="7" height="16" fill="#cde8f6" stroke="#a9afb4" stroke-width=".6"/><rect x="15.5" y="6" width="7" height="16" fill="#cde8f6" stroke="#a9afb4" stroke-width=".6"/><path d="M8.5 11h5M8.5 16h5M16.5 11h5M16.5 16h5" stroke="#9aa3aa" stroke-width=".7"/><rect x="9" y="7.5" width="1.5" height="3" fill="#2f8a4e"/><rect x="11.5" y="7.5" width="1.5" height="3" fill="#d2453b"/><rect x="17" y="7.5" width="1.5" height="3" fill="#f2c230"/><rect x="19.5" y="7.5" width="1.5" height="3" fill="#2f6fb5"/></svg>',
+    standsign: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="7" y="10" width="2" height="13" fill="#3a3f45"/><rect x="21" y="10" width="2" height="13" fill="#3a3f45"/><rect x="3" y="2" width="24" height="10" rx="1.5" fill="#d2453b" stroke="#932f28"/><text x="15" y="9.6" font-size="6" font-weight="900" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">STORE</text></svg>',
+    aframe: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><path d="M9 23L12 3H18L21 23" fill="none" stroke="#b07a4b" stroke-width="1.6"/><path d="M10.5 20L12.6 5H17.4L19.5 20Z" fill="#2b2e33"/><text x="15" y="13.5" font-size="4.4" font-weight="900" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">OPEN</text></svg>',
+    cashregister: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="5" y="15" width="20" height="7" rx="1" fill="#3a3f45"/><rect x="11" y="18" width="8" height="2" fill="#1f2226"/><path d="M6 15L9 8H23L24 15Z" fill="#4a5057"/><path d="M10 10.5h12M9.5 12.5h13" stroke="#2c3035" stroke-width="1"/><rect x="14.5" y="4" width="1" height="4" fill="#2c3035"/><rect x="10" y="1" width="10" height="4" rx="1" fill="#3a3f45"/><rect x="11" y="2" width="8" height="2" fill="#2fd0c0"/></svg>',
     lamppost: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="11" y="21" width="8" height="2.5" rx="1" fill="#3a3f45"/><rect x="14.2" y="7" width="1.6" height="14.5" fill="#3a3f45"/><rect x="11.5" y="2.5" width="7" height="5" fill="#ffe9a8" stroke="#3a3f45"/><rect x="10.5" y="1" width="9" height="2" fill="#3a3f45"/></svg>',
     lawnlight: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="2" y="19" width="26" height="4" rx="2" fill="#8bc47a"/><rect x="13.5" y="10" width="3" height="10" fill="#3a3f45"/><rect x="12.5" y="7" width="5" height="3.5" fill="#ffe9a8" stroke="#3a3f45" stroke-width=".8"/><rect x="12" y="5.5" width="6" height="2" rx="1" fill="#3a3f45"/></svg>',
     walllamp: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="2" y="2" width="5" height="20" fill="#d9d0c0"/><rect x="7" y="8" width="3" height="8" fill="#3a3f45"/><circle cx="16" cy="12" r="6" fill="#ffe9a8" stroke="#f2c96b"/></svg>',
@@ -740,7 +769,7 @@
     sink: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="3" y="9" width="24" height="12" rx="2" fill="#d3d9dd" stroke="#9aa2a8"/><rect x="6.5" y="11.5" width="17" height="7" rx="2" fill="#8f989f"/><path d="M15 9V3.5H19.5V6" fill="none" stroke="#9aa2a8" stroke-width="2" stroke-linecap="round"/></svg>',
     microwave: '<svg class="piece-svg" viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><rect x="2" y="5" width="26" height="15" rx="2" fill="#eceff1" stroke="#9aa0a5"/><rect x="4.5" y="7.5" width="15" height="10" rx="1" fill="#2a3138"/><rect x="21.5" y="8" width="4.5" height="9" rx="1" fill="#5d656c"/></svg>'
   };
-  const pieceIcon = p => p === 'fence' ? `<span class="fence-emoji">${PIECES[p].emoji}</span>` : isSofa(p) ? SOFA_ICON(FURN[p].seats) : ICON_SVG[p] || PIECES[p].emoji;
+  const pieceIcon = p => p === 'fence' ? `<span class="fence-emoji">${PIECES[p].emoji}</span>` : ICON_SVG[p] ? ICON_SVG[p] : isSofa(p) ? SOFA_ICON(FURN[p].seats) : PIECES[p].emoji;
 
   let piece = 'wall';
   let stairDir = 0, stairHand = 0, stairStyleDefault = 'solid';
@@ -870,10 +899,62 @@
     });
     return out.join('|') + '#' + people.filter(p => (p.swim || isWet(p.id)) && !walkers.has(p.id)).map(p => p.id).join(',');
   }
+  /* ── statues: a person on each statue's pedestal, all in its paint ──
+     Each statue keeps a seed (its figure: who it is, what they wear, how they stand) and a paint (color).
+     The figure is drawn by the people's code (in 3D: house-three-people.js's statue crowds; in the SVG:
+     the person drawn through a colour filter), standing on top of the pedestal and facing its front. */
+  const STATUE_HEX = Object.fromEntries(STATUE_COLORS.map(([id, , c]) => [id, c]));
+  const STATUE_POSES = ['standing', 'standing', 'hips', 'pointing', 'waving', 'reaching', 'profile'];
+  const newStatueSeed = old => { let s2; do { s2 = 1 + Math.floor(Math.random() * 2147483646); } while (s2 === old); return s2; };
+  let nextStatue = null;
+  function rollStatue() { nextStatue = { seed: newStatueSeed(), color: STATUE_COLORS[Math.floor(Math.random() * STATUE_COLORS.length)][0] }; }
+  rollStatue();
+  const statueChars = new Map();
+  function statueCharacter(seed) {
+    if (statueChars.has(seed)) return statueChars.get(seed);
+    let t = seed >>> 0;
+    const rnd = () => { t += 0x6D2B79F5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
+    const pick = a => a[Math.floor(rnd() * a.length)];
+    const female = rnd() < 0.5;
+    // light and dark clothes, so the paint shows them apart
+    const tones = ['#f2efe8', '#d9d2c3', '#b7ab94', '#8d8a84', '#6b6f78', '#4a4f58', '#3b3630'];
+    const d = HC.normalize({
+      name: 'Statue', bodyType: female ? 'female' : 'male', skin: 1 + Math.floor(rnd() * 6), height: 2 + Math.floor(rnd() * 3), weight: 2 + Math.floor(rnd() * 3),
+      hairColor: pick(HC.HAIR).id,
+      hairStyle: female ? pick(['bob', 'long', 'ponytail', 'bun', 'curly', 'ringlets', 'braids', 'sidepart']) : pick(['short', 'sidepart', 'crew', 'curly', 'buzz', 'pompadour', 'bald', 'afro']),
+      facialHair: female ? 'none' : pick(['none', 'none', 'moustache', 'beard', 'fullbeard', 'goatee', 'handlebar', 'chops']),
+      upperGarment: female ? pick(['dress', 'gown', 'blouse', 'coat', 'jacket', 'shirt']) : pick(['coat', 'jacket', 'jacketopen', 'shirt', 'vest', 'polo']),
+      lowerGarment: pick(['trousers', 'chinos', 'trousers']), footwear: pick(['shoes', 'boots', 'shoes']),
+      headwear: rnd() < 0.22 ? pick(female ? ['sunhat', 'bow', 'headband'] : ['fedora', 'cap']) : null,
+      upperColor: pick(tones), lowerColor: pick(tones), footwearColor: pick(tones.slice(3)), headwearColor: pick(tones),
+      eyes: 'open', mouth: pick(['rest', 'smile', 'rest']), eyebrows: 'neutral'
+    });
+    if (/^(dress|gown)$/.test(d.upperGarment)) d.lowerGarment = null;
+    if (female && rnd() < 0.4 && d.upperGarment !== 'dress' && d.upperGarment !== 'gown') d.lowerGarment = pick(['skirt', 'pleatedskirt']);
+    HC.applyPose(d, pick(STATUE_POSES));
+    if (rnd() < 0.5) HC.mirror(d);   // (the raised arm on either side)
+    statueChars.set(seed, d);
+    return d;
+  }
+  // the statues to draw: on the floor shown and below it, as the people (being erased: not; being placed or moved: there)
+  function statuePictures() {
+    if (!HC) return [];
+    const out = [];
+    LEVELS.forEach(L => {
+      if (L > state.level || (L < 0 && state.level >= 0)) return;
+      (displayState(L).appliances || []).forEach(({ a, cls }, i) => {
+        if (a.type !== 'statue' || cls === 'gone') return;
+        const seed = a.seed != null ? a.seed : nextStatue.seed, color = a.seed != null ? a.color : nextStatue.color;
+        out.push({ character: statueCharacter(seed), level: L, key: 'st' + L + ':' + i + ':' + seed, x: a.X / 2, y: a.Y / 2, z: APPL.statue.top, ground: APPL.statue.top,
+          facing: (a.dir | 0) * 90, statue: STATUE_HEX[color] || STATUE_HEX.gray, paint: color in STATUE_HEX ? color : 'gray' });
+      });
+    });
+    return out;
+  }
   // the people to show in the three.js view: those on the floor shown and below it (nobody in the basement from above it)
   function syncPeople3d() {
     const list = HC ? shownPeople().filter(p => !(p.L < 0 && state.level >= 0) && p.L <= state.level) : [];
-    people3d.sync(list.map(p => toPicture(p, list)));
+    people3d.sync(list.map(p => toPicture(p, list)).concat(statuePictures()));
   }
   function renderLive() {
     if (people3d) {
@@ -1258,9 +1339,9 @@
         const side = [['h', r + 1, c], ['v', r, c], ['h', r, c], ['v', r, c + 1]];   // the edge behind a piece facing N, E, S, W
         const back = side[d], left = side[(d + 1) % 4];   // the edge on a side = the one behind a piece facing away from it
         return [back, left].every(([o, rr, cc]) => (F_.edges.get(key(o, rr, cc)) || {}).type === 'wall'); };
-      const dirs = [0, 1, 2, 3].map(k => (state.furnDir + k) % 4), fits = d => furnValid({ X, Y, type, dir: d, items: [] }, state.level);
+      const dirs = [0, 1, 2, 3].map(k => ((state.furnDir | 0) + k) % 4), fits = d => furnValid({ X, Y, type, dir: d, items: [] }, state.level);
       const d = dirs.find(d2 => walled(d2) && fits(d2)) ?? dirs.find(fits);
-      return d != null ? { furnAdd: { f: { X, Y, type, dir: d, items: [] } } } : { furnAdd: { f: { X, Y, type, dir: state.furnDir, items: [] }, bad: true } };
+      return d != null ? { furnAdd: { f: { X, Y, type, dir: d, items: [] } } } : { furnAdd: { f: { X, Y, type, dir: state.furnDir | 0, items: [] }, bad: true } };
     }
     if (type === 'countertop') {
       const ne = nearestEdge(w.x, w.y); if (!ne) return null;
@@ -1269,8 +1350,8 @@
     }
     const spot = nearestColSpot(w.x, w.y); if (!spot) return null;
     const [X, Y] = colXY(spot);
-    for (let k = 0; k < 4; k++) { const cand = { X, Y, type, dir: (state.furnDir + k) % 4 }; if (furnValid(cand, state.level)) return { furnAdd: { f: cand } }; }
-    return { furnAdd: { f: { X, Y, type, dir: state.furnDir }, bad: true } };
+    for (let k = 0; k < 4; k++) { const cand = { X, Y, type, dir: ((state.furnDir | 0) + k) % 4 }; if (furnValid(cand, state.level)) return { furnAdd: { f: cand } }; }
+    return { furnAdd: { f: { X, Y, type, dir: state.furnDir | 0 }, bad: true } };
   }
   /* Appliances. The target under the pointer is a free slot on furniture
      where the appliance fits (in the 3D view: the slot drawn nearest the
@@ -1424,12 +1505,20 @@
     if (p.roofDel != null) F.roofs.splice(p.roofDel, 1);
     if (p.poolAdd && !p.poolAdd.bad) F.pools.push(p.poolAdd.q);
     if (p.poolDel != null) F.pools.splice(p.poolDel, 1);
-    if (p.furnAdd && !p.furnAdd.bad) { F.furniture.push(p.furnAdd.f); state.furnDir = p.furnAdd.f.dir; }
-    if (p.furnSet && !p.furnSet.bad) { F.furniture[p.furnSet.idx] = p.furnSet.f; state.furnDir = p.furnSet.f.dir; }
+    if (p.furnAdd && !p.furnAdd.bad) {
+      // a new sign comes in the sign colour picked last (if one was)
+      F.furniture.push(SIGN_TYPES.has(p.furnAdd.f.type) && signColorDefault && !p.furnAdd.f.sign ? { ...p.furnAdd.f, sign: { color: signColorDefault } } : p.furnAdd.f);
+      keepFurnDir(p.furnAdd.f.dir);
+    }
+    if (p.furnSet && !p.furnSet.bad) { F.furniture[p.furnSet.idx] = p.furnSet.f; keepFurnDir(p.furnSet.f.dir); }
     if (p.furnSets) p.furnSets.forEach(fs => { F.furniture[fs.idx] = fs.f; });
     if (p.furnAdds) p.furnAdds.forEach(fa => { if (!fa.bad) F.furniture.push(fa.f); });
     if (p.furnDel != null) F.furniture.splice(p.furnDel, 1);
-    if (p.applAdd && !p.applAdd.bad) { F.appliances.push(AUTO_LIGHTS.has(p.applAdd.a.type) ? { ...p.applAdd.a, on: true } : p.applAdd.a); state.applDir = p.applAdd.a.dir; }
+    if (p.applAdd && !p.applAdd.bad) {
+      F.appliances.push(AUTO_LIGHTS.has(p.applAdd.a.type) ? { ...p.applAdd.a, on: true } : p.applAdd.a.type === 'statue' && p.applAdd.a.seed == null ? { ...p.applAdd.a, ...nextStatue } : p.applAdd.a);
+      if (p.applAdd.a.type === 'statue') rollStatue();   // the next one is someone else
+      state.applDir = p.applAdd.a.dir;
+    }
     if (p.applSet && !p.applSet.bad) { F.appliances[p.applSet.idx] = p.applSet.a; state.applDir = p.applSet.a.dir; }
     if (p.applDel != null) F.appliances.splice(p.applDel, 1);
     // a shelf goes with its wall
@@ -1480,8 +1569,8 @@
       case 'col': return F.columns.has(state.selection.k) ? { type: 'column' } : null;
       case 'roof': return F.roofs[state.selection.k] ? { type: 'roof', r: F.roofs[state.selection.k] } : null;
       case 'stair': return F.stairs[state.selection.k] ? { type: 'stair', st: F.stairs[state.selection.k] } : null;
-      case 'appl': return F.appliances[state.selection.k] ? { type: 'appliance', a: F.appliances[state.selection.k] } : null;
-      case 'fix': { const o = F.furniture[state.selection.k]; return o && STYLABLE_FIX.has(o.type) ? { type: 'fixture', f: o } : o && isDressing(o.type) ? { type: 'drape', f: o } : o && o.type === 'walllamp' ? { type: 'walllamp', f: o } : null; }
+      case 'appl': { const a = F.appliances[state.selection.k]; return a ? { type: a.type === 'statue' ? 'statue' : 'appliance', a } : null; }
+      case 'fix': { const o = F.furniture[state.selection.k]; return o && STYLABLE_FIX.has(o.type) ? { type: 'fixture', f: o } : o && isDressing(o.type) ? { type: 'drape', f: o } : o && o.type === 'walllamp' ? { type: 'walllamp', f: o } : o && SIGN_TYPES.has(o.type) ? { type: 'sign', f: o } : null; }
       case 'edge': return F.edges.get(state.selection.k) || null;
       case 'edges': { const n = selEdges().length; return n ? { type: state.selection.sub === 'fence' ? 'fences' : 'walls', n } : null; }
       case 'floor': return state.selection.cells.length ? { type: 'floor', n: state.selection.cells.length } : null;
@@ -1533,7 +1622,7 @@
   function styleApplAt(w) {
     const list = state.floors[state.level].appliances;
     for (let i = list.length - 1; i >= 0; i--) {
-      if (!STYLABLE_APPL.has(list[i].type)) continue;
+      if (!STYLABLE_APPL.has(list[i].type) && list[i].type !== 'statue') continue;   // (a statue: its paint, or another figure)
       const R_ = applRect(list[i]);
       if (w.x > R_.x0 - 0.04 && w.x < R_.x1 + 0.04 && w.y > R_.y0 - 0.04 && w.y < R_.y1 + 0.04) return i;
     }
@@ -1544,12 +1633,12 @@
     const list = state.floors[state.level].furniture;
     // curtains and blinds hang high: in the 3D view pick them where they are drawn
     if (w.sp) for (let i = list.length - 1; i >= 0; i--) {
-      if (!isDressing(list[i].type) && list[i].type !== 'walllamp') continue;
-      const [cx, cy] = furnPt(list[i], 0, 0), [sx, sy] = scr(cx, cy, baseZ(state.level) + FURN[list[i].type].pickZ);
+      if (!isDressing(list[i].type) && list[i].type !== 'walllamp' && !SIGN_TYPES.has(list[i].type)) continue;
+      const [cx, cy] = furnPt(list[i], 0, 0), [sx, sy] = scr(cx, cy, baseZ(state.level) + (FURN[list[i].type].pickZ || FURN[list[i].type].h * 0.75));
       if (Math.hypot(sx - w.sp.x, sy - w.sp.y) < 26) return i;
     }
     for (let i = list.length - 1; i >= 0; i--) {
-      if (!STYLABLE_FIX.has(list[i].type) && !((isDressing(list[i].type) || list[i].type === 'walllamp') && !w.sp)) continue;
+      if (!STYLABLE_FIX.has(list[i].type) && !((isDressing(list[i].type) || list[i].type === 'walllamp' || SIGN_TYPES.has(list[i].type)) && !w.sp)) continue;
       const R_ = furnRect(list[i]);
       if (w.x > R_.x0 - 0.04 && w.x < R_.x1 + 0.04 && w.y > R_.y0 - 0.04 && w.y < R_.y1 + 0.04) return i;
     }
@@ -1634,6 +1723,8 @@
     if (set === 'appliance') return v.a.color || 'white';
     if (set === 'fixture' || set === 'drape') return v.f.color || 'white';
     if (set === 'walllamp') return v.f.style || 'round';
+    if (set === 'statuecolor') return v.a && v.a.color || 'gray';
+    if (set === 'signcolor') return signTarget() ? signOf(signTarget().kind, signTarget().get()).color : null;
     if (set === 'floor') return uniq(state.selection.cells.map(k => F.floorStyles.get(k) || 'hardwood'));
     if (set === 'wall') {
       const rooms = computeRooms(F.edges, isIndoorEdge), vals = [];
@@ -1662,6 +1753,8 @@
       if (furnValid(cand, state.level, k)) F.furniture[k] = cand;   // (a long lamp that something on the wall is in the way of stays as it is)
       wallLampStyle = val; try { localStorage.setItem('house-builder-walllamp', val); } catch (e) { /* ignore */ }
     }
+    else if (set === 'signcolor') { const t = signTarget(); if (t) t.set({ ...(t.get() || {}), color: val }); signColorDefault = val; }
+    else if (set === 'statuecolor') F.appliances[k] = { ...F.appliances[k], color: val };
     else if (set === 'fixture' || set === 'drape') {
       const o = F.furniture[k];
       if (val === 'white') { const { color, ...rest } = o; F.furniture[k] = rest; } else F.furniture[k] = { ...o, color: val };
@@ -1694,6 +1787,12 @@
       }
       if (set === 'walllamp') {
         F.furniture = F.furniture.map((o, i) => { if (o.type !== 'walllamp') return o; const { style, ...rest } = o, cand = val === 'round' ? rest : { ...rest, style: val }; return furnValid(cand, L, i) ? cand : o; });
+        return;
+      }
+      if (set === 'statuecolor') { F.appliances = F.appliances.map(a => a.type === 'statue' ? { ...a, color: val } : a); return; }
+      if (set === 'signcolor') {   // every sign and storefront
+        F.furniture = F.furniture.map(o => SIGN_TYPES.has(o.type) ? { ...o, sign: { ...(o.sign || {}), color: val } } : o);
+        F.edges.forEach((v, k) => { if (v.type === 'window' && v.style === 'storefront') F.edges.set(k, { ...v, sign: { ...(v.sign || {}), color: val } }); });
         return;
       }
       if (set === 'fixture' || set === 'drape') {
@@ -1748,13 +1847,19 @@
         `<div style="height:6px"></div>` + row('wall') +
         applyBtn('wall', multiSide === 'both' ? 'Apply to all walls' : `Apply to all ${catWord(multiSide)} wall faces`);
     } else {
-      const title = { wall: 'Wall', door: 'Door', window: 'Window', fence: 'Fence', column: 'Column', roof: 'Roof', stair: STAIR_TYPES[sType(v.st || {})], appliance: v.a ? PIECES[v.a.type].word : '', fixture: v.f ? PIECES[v.f.type].word : '', drape: v.f ? PIECES[v.f.type].word : '', walllamp: v.f ? PIECES[v.f.type].word : '' }[type];
+      const title = { wall: 'Wall', door: 'Door', window: 'Window', fence: 'Fence', column: 'Column', roof: 'Roof', stair: STAIR_TYPES[sType(v.st || {})], appliance: v.a ? PIECES[v.a.type].word : '', statue: 'Statue', fixture: v.f ? PIECES[v.f.type].word : '', drape: v.f ? PIECES[v.f.type].word : '', walllamp: v.f ? PIECES[v.f.type].word : '', sign: v.f ? PIECES[v.f.type].word : '' }[type];
       html = `<p class="style-what">Selected: <strong>${title}</strong> ${where}</p>`;
       if (type === 'roof') {
         html += `<p class="drawer-label">Roof type</p>` + row('roof') + `<p class="drawer-label">Roof material</p>` + row('roofmat');
         html += `<div class="apply-row">${v.r.type !== 'flat' ? '<button type="button" class="action-btn" data-turn="1">⟳ Turn roof</button>' : ''}<button type="button" class="action-btn primary" data-apply="roof">Apply to all roofs</button><span class="apply-note">type and material, on every floor</span></div>`;
+      } else if (type === 'sign') {
+        html += signEditor();
+      } else if (type === 'statue') {
+        html += `<p class="drawer-label">Paint</p>` + row('statuecolor') +
+          `<div class="apply-row"><button type="button" class="action-btn" data-reroll="1">🎲 Another figure</button><button type="button" class="action-btn primary" data-apply="statuecolor">Apply to all statues</button><span class="apply-note">paint, on every floor</span></div>`;
       } else if (type !== 'wall') {
         html += `<p class="drawer-label">${STYLE_SETS[type].label}</p>` + row(type) + applyBtn(type, `Apply to all ${STYLE_SETS[type].plural}`);
+        if (type === 'window' && v.style === 'storefront') html += signEditor();
       }
       if (type === 'wall' || type === 'door' || type === 'window') {
         const info = sideInfo(state.level, state.selection.k);
@@ -1765,7 +1870,47 @@
       }
     }
     styleBody.innerHTML = html;
+    function signEditor() {
+      const t = signTarget(); if (!t) return '';
+      const sg = signOf(t.kind, t.get()), esc2 = x => String(x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      return `<p class="drawer-label">Sign</p>` +
+        `<div class="sign-edit"><label class="sign-field"><span>Words</span><input type="text" id="signText" maxlength="${SIGN_TEXT_MAX}" value="${esc2(sg.text)}" autocomplete="off" spellcheck="false"></label>` +
+        `<label class="sign-field sign-emo"><span>Emoji</span><input type="text" id="signEmoji" value="${esc2(sg.emoji)}" autocomplete="off"></label></div>` +
+        `<div class="brush-row sign-emojis" aria-label="Pick an emoji">${SIGN_EMOJIS.map(e => `<button type="button" class="emoji-pick" data-emoji="${e}" aria-pressed="${e === sg.emoji}">${e}</button>`).join('')}</div>` +
+        `<p class="drawer-label">Sign colour</p>` + row('signcolor') + applyBtn('signcolor', 'Apply to all signs');
+    }
   }
+  /* ── signs: a wall sign, post sign or sandwich board, or a storefront window's fascia ──
+     signTarget() → { kind, get(), set(sign) } for what is selected; typing in the panel changes it as you type
+     (one undo step for the whole edit). */
+  const SIGN_EMOJIS = ['🛍️', '🏪', '🛒', '☕', '🍔', '🍕', '🍞', '🍰', '🍦', '💊', '🏦', '✂️', '📚', '👕', '👟', '💐', '🔧', '⛽', '🏨', '🎬', '🍺', '🍣', '🥖', '📮'];
+  // the way the next free-standing piece faces: the last one placed or turned. A piece on a wall (a shelf, a sign,
+  // curtains, a countertop) has no dir of its own (its wall side sets it), so it leaves this as it was.
+  function keepFurnDir(d) { if ([0, 1, 2, 3].includes(d)) state.furnDir = d; }
+  let signColorDefault = null;   // the colour last picked for a sign: new signs take it
+  function signTarget() {
+    const v = selectedValue(); if (!v || !state.selection) return null;
+    const F = state.floors[state.selection.L], k = state.selection.k;
+    if (v.type === 'sign') return { kind: v.f.type, get: () => F.furniture[k].sign, set: sg => { F.furniture[k] = { ...F.furniture[k], sign: cleanSign(sg) }; } };
+    if (v.type === 'window' && v.style === 'storefront' && state.selection.kind === 'edge')
+      return { kind: 'storefront', get: () => (F.edges.get(k) || {}).sign, set: sg => { F.edges.set(k, { ...F.edges.get(k), sign: cleanSign(sg) }); } };
+    return null;
+  }
+  let signEditing = false;
+  function signInput(field, value) {
+    const t = signTarget(); if (!t) return;
+    if (!signEditing) { pushHistory(); signEditing = true; }
+    t.set({ ...signOf(t.kind, t.get()), [field]: value });
+    render();
+    if (field === 'emoji') styleBody.querySelectorAll('.emoji-pick').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.emoji === value)));
+  }
+  styleBody.addEventListener('input', e => {
+    if (e.target.id === 'signText') signInput('text', e.target.value.slice(0, SIGN_TEXT_MAX));
+    else if (e.target.id === 'signEmoji') signInput('emoji', signEmoji(e.target.value));
+  });
+  styleBody.addEventListener('focusout', e => { if (e.target.id === 'signText' || e.target.id === 'signEmoji') signEditing = false; });
+  // keys typed in the sign's boxes are words, not the builder's shortcuts
+  styleBody.addEventListener('keydown', e => { if (e.target.id === 'signText' || e.target.id === 'signEmoji') e.stopPropagation(); });
   styleBody.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.side) {
@@ -1779,6 +1924,12 @@
     } else if (b.dataset.turn) {
       const F = state.floors[state.selection.L], t = turnedRoof(F.roofs[state.selection.k]);
       if (t) { pushHistory(); F.roofs[state.selection.k] = t; render(); renderStylePanel(); }
+    } else if (b.dataset.reroll) {   // the same pedestal and paint, someone else on it
+      const F = state.floors[state.selection.L], a = F.appliances[state.selection.k];
+      if (a && a.type === 'statue') { pushHistory(); F.appliances[state.selection.k] = { ...a, seed: newStatueSeed(a.seed) }; render(); }
+    } else if (b.dataset.emoji) {
+      signEditing = false; signInput('emoji', b.dataset.emoji); signEditing = false;
+      const inp = document.getElementById('signEmoji'); if (inp) inp.value = b.dataset.emoji;
     } else if (b.dataset.apply) applyToAll(b.dataset.apply);
     else if (b.dataset.set) applyStyle(b.dataset.set, b.dataset.val);
   });
@@ -2329,7 +2480,8 @@
     b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false');
     b.innerHTML = `<span class="brush-emoji" aria-hidden="true">${pieceIcon(p)}</span><span class="brush-word">${PIECES[p].word}</span>`;
     b.addEventListener('click', () => selectPiece(p));
-    (FURN[p] ? document.getElementById(FURN[p].bath ? 'bathRow' : FURN[p].appl ? 'applRow' : 'furnRow') : APPL[p] ? document.getElementById(APPL[p].obj ? 'objRow' : 'applRow') : pieceRow).appendChild(b);
+    (FURN[p] ? document.getElementById(FURN[p].park ? 'parkRow' : FURN[p].shop ? 'shopRow' : FURN[p].bath ? 'bathRow' : FURN[p].appl ? 'applRow' : 'furnRow')
+      : APPL[p] ? document.getElementById(APPL[p].park ? 'parkRow' : APPL[p].shop ? 'shopRow' : APPL[p].tree ? 'treeRow' : APPL[p].obj ? 'objRow' : 'applRow') : pieceRow).appendChild(b);
   });
   function updatePieceHint() {
     pieceHint.textContent = (STAIR_PIECE[piece] && state.level >= MAX_LEVEL)
@@ -2591,7 +2743,7 @@
     if (k === 'n') { setNight(!nightShown); return; }
     if (k === 'r' && state.currentTool === 'people') { personTurn = (personTurn + 45) % 360; refreshHover(); return; }
     if (k === 'r') {
-      if (FURN[piece]) state.furnDir = (state.furnDir + 1) % 4;
+      if (FURN[piece]) state.furnDir = ((state.furnDir | 0) + 1) % 4;
       else if (APPL[piece]) state.applDir = (state.applDir + 1) % 4;
       else if (piece === 'stairs') stairDir = (stairDir + 1) % 4;
       else { const st = ((stairHand ? 4 : 0) + stairDir + 1) % 8; stairDir = st % 4; stairHand = st >> 2; }   // turning stairs: 4 ways × 2 hands
@@ -2903,9 +3055,23 @@
   function isoWithPeople(stBy, rmBy) {
     // the basement is underground: nobody down there shows from the ground floor or above
     const list = HC && HC3D && !people3d ? shownPeople().filter(p => !(p.L < 0 && state.level >= 0)) : [];   // (in 3D: house-three-people.js)
-    if (!list.length) return renderIso(stBy, rmBy) + `<g class="hb-iso-marks">${walkMarks(true)}</g>`;
-    const layer = HC3D.layer(engine, stBy, list.map(p => toPicture(p, list)), { quiet: true });
-    return layer.finish(renderIso(stBy, rmBy), 'hbp-') + layer.overs.join('') + `<g class="hb-iso-marks">${walkMarks(true)}</g>`;
+    const statues = HC && HC3D && !people3d ? statuePictures().map(({ statue, ...o }) => o) : [];
+    if (!list.length && !statues.length) return renderIso(stBy, rmBy) + `<g class="hb-iso-marks">${walkMarks(true)}</g>`;
+    const layer = HC3D.layer(engine, stBy, list.map(p => toPicture(p, list)).concat(statues), { quiet: true });
+    // a statue's figure: through its paint's filter (its key says which statue, its paint which filter)
+    const html = layer.finish(renderIso(stBy, rmBy), 'hbp-').replace(/<g\b[^>]*>/g, m0 => {
+      if (!/hc3d-person/.test(m0)) return m0;
+      const k = /data-key="(st[^"]*)"/.exec(m0), st = k && statues.find(o => o.key === k[1]);
+      return st ? m0.slice(0, -1) + ` filter="url(#hb-statue-${st.paint})">` : m0;
+    });
+    return statueFilters() + html + layer.overs.join('') + `<g class="hb-iso-marks">${walkMarks(true)}</g>`;
+  }
+  // the SVG filters that paint a statue's figure: all of it the paint's colour (only the outlines, being dark, a little darker)
+  function statueFilters() {
+    return '<defs>' + STATUE_COLORS.map(([id, , c]) => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(c.substr(i, 2), 16) / 255), m = (k, o) => [0.299 * k * 0.22, 0.587 * k * 0.22, 0.114 * k * 0.22, 0, o].map(v => v.toFixed(4)).join(' ');
+      return `<filter id="hb-statue-${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m(r, r * 0.86)} ${m(g, g * 0.86)} ${m(b, b * 0.86)} 0 0 0 1 0"/></filter>`;
+    }).join('') + '</defs>';
   }
   // on the plan: a round badge with the first letter of their name (and an arrow the way a standing person faces)
   const PERSON_COLS = ['#2f6db0', '#c0392b', '#2e8b57', '#8e44ad', '#d35400', '#16a085', '#b8860b', '#7f8c8d'];

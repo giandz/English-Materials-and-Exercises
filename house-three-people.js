@@ -11,6 +11,8 @@
                                  x, y, z, facing, ground, seat, place, bed, side, bunk, swim, sink,
                                  bob, opacity } — see that file. The same list, so the page decides
                                  who is where (and how they are posed) once, for both views.
+                                 A picture with statue: '#rrggbb' is a statue: drawn all in that one
+                                 colour (its shading kept, from how light each part would be).
      people3d.dispose()
 
    Where they go, as in the SVG:
@@ -74,6 +76,44 @@
     }
     const solid = makeCrowd(false);
     let faint = null;
+    /* statues: a crowd for each paint, whose materials draw everything (skin, hair, clothes, face) in that one
+       colour, lit like everyone (its light and shade), its outline a darker shade of it */
+    const statueCrowds = new Map();
+    function statueCrowd(hex) {
+      let c = statueCrowds.get(hex); if (c) return c;
+      c = HCT.crowd(T, { scene: group, renderer, max: 24, heads: 24, atlas: 1024, line: opts.line });
+      const col = new T.Color(hex);
+      c._statueU = { value: new T.Vector3(col.r, col.g, col.b) };   // (linear, as three.js works in)
+      paintStatue(c);
+      statueCrowds.set(hex, c);
+      return c;
+    }
+    // (again whenever the crowd may have made something new: hair, a hat, a held thing come with their own materials)
+    function paintStatue(c) {
+      const u = c._statueU;
+      const PAINT = 'diffuseColor.rgb = uStatue * 0.6;\n';   // after the colours and the face markings, before the light (which brightens it about as much)
+      c.group.traverse(o => {
+        [].concat(o.material || []).forEach(m => paintMat(m));
+      });
+      function paintMat(m) {
+        if (!m || m._hbStatue || m.isMeshBasicMaterial) return;   // (the shadows stay shadows)
+        m._hbStatue = true;
+        if (m.isShaderMaterial) {   // the outlines: a darker shade of the paint
+          m.uniforms = Object.assign({}, m.uniforms, { uStatue: u });
+          m.fragmentShader = 'uniform vec3 uStatue;\n' + m.fragmentShader.replace('vCol * 0.42', 'uStatue * 0.4');
+        } else {
+          const ob = m.onBeforeCompile, ok = m.customProgramCacheKey;
+          m.onBeforeCompile = (sh, r) => {
+            if (ob) ob.call(m, sh, r);
+            sh.uniforms.uStatue = u;
+            sh.fragmentShader = 'uniform vec3 uStatue;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', PAINT + '#include <emissivemap_fragment>')
+              .replace('linearToOutputTexel(vec4(vColor.rgb * 0.42, 1.0))', 'linearToOutputTexel(vec4(uStatue * 0.4, 1.0))');   // (the heads' own outline pass)
+          };
+          m.customProgramCacheKey = () => (ok ? ok.call(m) : '') + '-statue';
+        }
+        m.needsUpdate = true;
+      }
+    }
     const headsOf = c => c.group.children.find(o => o.isBatchedMesh);
 
     /* ── who is where ── */
@@ -144,9 +184,10 @@
         const r = resolve(o); if (!r) return;
         const isFaint = o.opacity != null && o.opacity < 0.95;
         let key = (o.key != null ? String(o.key) : 'i' + i) + (isFaint ? '~' : '');
+        if (o.statue) key = 'statue:' + o.statue + ':' + key;   // (a new paint: a new figure, in that paint's crowd)
         while (seen.has(key)) key += '+';
         seen.add(key);
-        const crowd = isFaint ? (faint || (faint = makeCrowd(true))) : solid;
+        const crowd = o.statue ? statueCrowd(o.statue) : isFaint ? (faint || (faint = makeCrowd(true))) : solid;
         let e = entries.get(key);
         if (e && e.crowd !== crowd) { e.crowd.remove(e.cp); entries.delete(key); e = null; }
         const look = lookOf(r.d);
@@ -177,6 +218,7 @@
       const t = performance.now() / 1000;
       for (let pass = 0; pass < 3; pass++) {
         solid.update(cam, t); if (faint) faint.update(cam, t);
+        statueCrowds.forEach(c => { c.update(cam, t); paintStatue(c); });
         let again = false;
         entries.forEach(e => {
           if (e.root == null || !e.cp.trunk || !e.cp.visible) return;
@@ -187,7 +229,7 @@
         });
         if (!again) break;
       }
-      if (solid.stats().pending || (faint && faint.stats().pending)) view.draw();   // heads still being made: draw again when they are
+      if (solid.stats().pending || (faint && faint.stats().pending) || [...statueCrowds.values()].some(c => c.stats().pending)) view.draw();   // heads still being made: draw again when they are
     });
     // the people's light follows the time of day: dimmer and a little blue at night, a little warm at dusk
     function dim() {
@@ -261,11 +303,11 @@
     function dispose() {
       stop();
       entries.forEach(e => e.crowd.remove(e.cp)); entries.clear();
-      solid.dispose(); if (faint) faint.dispose();
+      solid.dispose(); if (faint) faint.dispose(); statueCrowds.forEach(c => c.dispose());
       props([]); group.removeFromParent(); grad.dispose();
       view.draw();
     }
-    return { sync, dispose, get count() { return entries.size; }, crowds: () => [solid, faint].filter(Boolean) };
+    return { sync, dispose, get count() { return entries.size; }, crowds: () => [solid, faint, ...statueCrowds.values()].filter(Boolean) };
   }
   global.HouseThreePeople = { create };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1602,14 +1602,16 @@
       : '<span class="dpad-mid"><span class="dpad-knob" id="dpadKnob"></span></span>').join('');
     dash.insertBefore(padEl, dash.firstChild);
     noBuzz(padEl);                                   // (held a long time, like the pedals)
-    // 🏃 run: a toggle beside ⚙️ Options, only on foot
+    // 🏃 run: held down (as Shift is), beside ⚙️ Options, only on foot
     const extra = dash.querySelector('.steer-extra');
     if (extra && !document.getElementById('runBtn')) {
       const rb = document.createElement('button');
       rb.type = 'button'; rb.className = 'uturn-btn run-btn'; rb.id = 'runBtn';
-      rb.setAttribute('aria-pressed', 'false'); rb.title = 'Run instead of walking (R)';
+      rb.setAttribute('aria-pressed', 'false'); rb.title = 'Hold to run (or hold Shift)';
       rb.textContent = '🏃 Run';
-      rb.addEventListener('click', () => setRun(!walk.run));
+      const hold = on => e => { if (e.cancelable) e.preventDefault(); setRun(on); };
+      rb.addEventListener('pointerdown', hold(true)); ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => rb.addEventListener(t, hold(false)));
+      rb.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setRun(true); } }); rb.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') setRun(false); });
       extra.insertBefore(rb, extra.firstChild);
     }
     let drag = null;
@@ -1645,7 +1647,7 @@
     return padEl;
   }
   function setRun(on) {
-    walk.run = !!on;
+    walk.run = !!on; HouseCity.walkerRuns = walk.run;
     const rb = document.getElementById('runBtn');
     if (rb) rb.setAttribute('aria-pressed', String(walk.run));
     $('modePill').innerHTML = walk.run ? '🏃<span class="pill-word"> Running</span>' : '🚶<span class="pill-word"> Walking</span>';
@@ -1728,6 +1730,9 @@
     }
     if (isRoadCarrier(cell)) return 'road';
     if (cell.kind === 'building') {
+      // a building of the House Builder's (the 3D map's places, when it has them): its own walls
+      const hw = HouseCity.houseWalls && HouseCity.houseWalls(r, c);
+      if (hw) return hw.some(q => x > q[0] && x < q[2] && y > q[1] && y < q[3]) ? 'wall' : 'grass';
       // the building itself, not its pavement — nor its parking spaces, so a car can park in them
       const ix = x - c * CELL, iy = y - r * CELL, m = 9, park = parkingFor(r, c);
       return ix > (park.W || m) && ix < CELL - (park.E || m) && iy > (park.N || m) && iy < CELL - (park.S || m) ? 'wall' : 'grass';
@@ -2052,12 +2057,12 @@
     if (top) { if (!top.dataset.car) top.dataset.car = top.textContent; top.textContent = wk ? '🚶 Walking' : top.dataset.car; }
     const stopB = document.getElementById('driveStopBtn');
     if (stopB) { if (!stopB.dataset.car) stopB.dataset.car = stopB.textContent; stopB.textContent = wk ? '✕ Stop walking' : stopB.dataset.car; }
-    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · R run · O options · Esc stop' : hint.dataset.car; }
+    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · hold Shift to run · O options · Esc stop' : hint.dataset.car; }
     if (wk) {
       setRun(walk.run);
       $('modePill').title = 'On foot';
       $('modeNote').textContent = '';
-      $('keysNote').textContent = 'Keyboard: ↑ ↓ ← → or W A S D walk (hold two for a diagonal) · R run / walk · O options · Esc stop';
+      $('keysNote').textContent = 'Keyboard: ↑ ↓ ← → or W A S D walk (hold two for a diagonal) · hold Shift to run · O options · Esc stop';
       renderPad();
       return;
     }
@@ -2774,7 +2779,7 @@
       const k = WALK_KEYS[e.key];
       if (k) { e.preventDefault(); walk.keys[k] = true; renderPad(); return; }
       if (!e.repeat && (e.key === 'o' || e.key === 'O')) { e.preventDefault(); openDrawer(!drawerOpen()); }
-      if (!e.repeat && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); setRun(!walk.run); }
+      if (e.key === 'Shift') { setRun(true); return; }
       if (!e.repeat && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
       return;
     }
@@ -2790,9 +2795,11 @@
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nextParkTarget(); }
     else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
   }, MODE === 'playground');
+  window.addEventListener('blur', () => { if (walk.run) setRun(false); });
   window.addEventListener('keyup', e => {
     if (MODE === 'playground' && S.screen === 'game') e.stopImmediatePropagation();
     if (WALK_KEYS[e.key]) { walk.keys[WALK_KEYS[e.key]] = false; renderPad(); }
+    if (e.key === 'Shift' && walk.run) setRun(false);
     if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
     if (STEER[e.key]) { input[STEER[e.key]] = false; renderSignals(); }
   }, MODE === 'playground');

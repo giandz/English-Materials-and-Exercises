@@ -192,7 +192,12 @@
     const ROUTES = ['pathLayer'], MARKS = ['nameLayer', 'gpsMarks', 'routeMarks'];
     const inAny = (n, ids) => ids.some(id => n.closest('#' + id));
     const ser = new XMLSerializer();
-    const css = s => s.replace(/var\((--[\w-]+)[^)]*\)/g, (m, v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim() || 'transparent');
+    /* the page's colours in the map's own art, as the light theme has them: the map looks the same in both themes */
+    const lightVars = {}, lightVar = v => {
+      if (!(v in lightVars)) { const H = document.documentElement, t = H.getAttribute('data-theme'); if (t !== 'light') H.setAttribute('data-theme', 'light'); lightVars[v] = getComputedStyle(H).getPropertyValue(v).trim(); if (t !== 'light') { if (t == null) H.removeAttribute('data-theme'); else H.setAttribute('data-theme', t); } }
+      return lightVars[v];
+    };
+    const css = s => s.replace(/var\((--[\w-]+)[^)]*\)/g, (m, v) => lightVar(v) || 'transparent');
     const byId = id => Element.prototype.querySelector.call(svg, '#' + id);
     function layout() {                                  // a new map: new squares of ground
       dims = COLS + 'x' + ROWS;
@@ -1060,13 +1065,15 @@
       const seen = new Set(); let moved = false;
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
         const t = cellText(r, c), ch = t && t.textContent.trim(), p = grid[r][c].pin; if (!ch && !p) continue;
-        const key = r + ',' + c, id = (ch || '') + '|' + (p || '') + font, now = standing.get(key); seen.add(key); if (now && now.id === id) continue;
+        const key = r + ',' + c, id = (ch || '') + '|' + (p || '') + font + (ch && houses ? houseSig(r, c) : ''), now = standing.get(key); seen.add(key); if (now && now.id === id) continue;
         if (now) takeDown(now); moved = true;
         const G = new THREE.Group(), o = { id, G, emoji: null, pin: null }, x = (c + 0.5) * CELL, z = (r + 0.5) * CELL; let top = 4; placesG.add(G); standing.set(key, o);
         if (ch) {
-          const E = emoji(ch), g = new THREE.Group(); g.position.set(x, 0.3, z); G.add(g);
-          const m = add(g, E.geo, E.mat, 0, 0.1, 0); m.userData = { r, c, W: E.W, H: E.H }; m.receiveShadow = false; o.emoji = m;
-          const b = add(G, blobGeo, MAT.blob, x, 0.32, z); b.scale.set(E.W * 0.44, 1, 7.5); b.receiveShadow = false; m.userData.blob = b; top = E.H + 2;
+          const B = houses ? building(r, c, ch) : null, k = B ? 0.5 : 1;          // (with a building: the emoji floats over its roof, smaller)
+          const E = emoji(ch), g = new THREE.Group(); g.position.set(x, B ? B.top + 3 : 0.3, z); g.scale.setScalar(k); G.add(g);
+          if (B) G.add(B.obj);
+          const m = add(g, E.geo, E.mat, 0, 0.1, 0); m.userData = { r, c, W: E.W, H: E.H, over: !!B }; m.receiveShadow = false; o.emoji = m; if (B) m.visible = iconsOn;
+          const b = add(G, blobGeo, MAT.blob, x, 0.32, z); b.scale.set(E.W * 0.44, 1, 7.5); b.receiveShadow = false; b.visible = !B; m.userData.blob = b; top = (B ? B.top + 3 : 0) + E.H * k + 2;
         }
         if (p) {
           const g = new THREE.Group(); g.position.set(x, top, z); g.userData = { r, c, top }; G.add(g); const m = pinMat[p] || (pinMat[p] = lam(pinCol[p] || pinCol.red));
@@ -1075,6 +1082,49 @@
       }
       for (const [key, o] of standing) if (!seen.has(key)) { takeDown(o); standing.delete(key); moved = true; }
       if (moved) { emojis = []; pins = []; standing.forEach(o => { if (o.emoji) emojis.push(o.emoji); if (o.pin) pins.push(o.pin); }); }
+    }
+    /* ═══════════════ the places as buildings (EXPERIMENTAL: house-places-three.js, with house-engine.js) ═══════════════
+       A place is a House Builder house: its size the one that fits the space the parking leaves, its front to a road. */
+    const houses = global.HousePlaces3D && global.HouseEngine ? global.HousePlaces3D : null, PER_M = CELL / 15;      // (a square of the map is 15 m)
+    const roadSide = (r, c, d) => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; if (!inGrid(a, b)) return false; const n = grid[a][b]; return n.kind === 'road' || n.kind === 'highway' || (n.kind === 'special' && roadConnectsToward(n, OPPOSITE[d])); };
+    const parkOf = (r, c) => (HouseCity.parkingSides ? HouseCity.parkingSides(r, c) : {}) || {};
+    const faceOf = (r, c) => ['S', 'E', 'W', 'N'].find(d => roadSide(r, c, d)) || 'S';
+    const walls = {};
+    let iconsOn = true; try { iconsOn = localStorage.getItem('house-city-icons') !== '0'; } catch (e) {}
+    // the icons over the buildings: shown or not (the 🏷️ button)
+    const setIcons = v => { iconsOn = !!v; try { localStorage.setItem('house-city-icons', iconsOn ? '1' : '0'); } catch (e) {} standing.forEach(o => { if (o.emoji && o.emoji.userData.over) o.emoji.visible = iconsOn; }); const b = document.getElementById('iconsBtn'); if (b) b.setAttribute('aria-pressed', String(iconsOn)); };
+    HouseCity.houseWalls = (r, c) => (HouseCity.view3d && houses && grid[r] && grid[r][c] && grid[r][c].kind === 'building' ? walls[r + ',' + c] : null);
+    function glow(m) {
+      m.userData.glow = true;
+      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+        vec2 cellW = floor(vNight.xz / ${PER_M.toFixed(3)} + 0.001) + floor(vNight.y / ${(2.8 * PER_M).toFixed(3)}) * vec2(7.13, 3.31);
+        float litW = step(0.4, fract(sin(dot(cellW, vec2(12.9898, 78.233))) * 43758.5453));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.8, 0.45), uNight * litW * 0.9);
+        gl_FragColor.a = mix(gl_FragColor.a, 0.94, uNight * litW);`); };
+      m.customProgramCacheKey = () => 'houseglow';
+      nightly(m); m.needsUpdate = true;
+    }
+    function houseSig(r, c) { const p = parkOf(r, c); return '|' + ['N', 'E', 'S', 'W'].map(d => (p[d] ? 'P' : '') + (roadSide(r, c, d) ? 'R' : '-')).join(''); }
+    function building(r, c, ch) {
+      if (grid[r][c].kind !== 'building') return null;
+      const p = parkOf(r, c), x0 = c * CELL + (p.W || 0), x1 = (c + 1) * CELL - (p.E || 0), z0 = r * CELL + (p.N || 0), z1 = (r + 1) * CELL - (p.S || 0);
+      const fit = houses.sizeFor(ch, (x1 - x0) / PER_M, (z1 - z0) / PER_M), seed = ((r * 73856093) ^ (c * 19349663)) >>> 0;
+      const house = houses.design(ch, fit.size, seed); if (!house) return null;
+      const b = houses.build(THREE, house), d = faceOf(r, c), turn = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 }[d];
+      const obj = new THREE.Group(), mid = new THREE.Group(); obj.add(mid); mid.add(b.group); mid.rotation.y = turn;
+      // in the middle of what the parking leaves, squeezed (across only, never in height) where the lot is wider than that
+      obj.position.set((x0 + x1) / 2, onKerb((x0 + x1) / 2, (z0 + z1) / 2) ? KERB : 0, (z0 + z1) / 2);
+      obj.scale.set(PER_M * Math.min(1, (x1 - x0) / (fit.lot * PER_M)), PER_M, PER_M * Math.min(1, (z1 - z0) / (fit.lot * PER_M)));
+      obj.userData.house = { size: fit.size, face: d, lot: fit.lot };
+      // the outlines on the ground, in the map's own units (house-drive.js bumps into them: HouseCity.houseWalls)
+      const cs = Math.round(Math.cos(turn)), sn = Math.round(Math.sin(turn)), kx = obj.scale.x, kz = obj.scale.z;
+      walls[r + ',' + c] = (house.solid || []).map(([a, b, e, f]) => {
+        const pts = [[a, b], [e, f]].map(([x, y]) => { const lx = x - house.cols / 2, lz = y - house.rows / 2; return [obj.position.x + (lx * cs + lz * sn) * kx, obj.position.z + (-lx * sn + lz * cs) * kz]; });
+        return [Math.min(pts[0][0], pts[1][0]), Math.min(pts[0][1], pts[1][1]), Math.max(pts[0][0], pts[1][0]), Math.max(pts[0][1], pts[1][1])];
+      });
+      // the windows light up at night: about three in five of them, the same ones every night
+      b.group.traverse(m => { if (m.isMesh && m.material.userData.glass && !m.material.userData.glow) glow(m.material); });
+      return { obj, top: b.height * PER_M };
     }
     const takeDown = o => placesG.remove(o.G), pinMat = {}, blobGeo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2); let waterSig = null;      // (shapes and colours are shared: nothing to throw away)
 
@@ -1266,9 +1316,9 @@
           if (first) return; first = p; p.foot = true;
           const W = walker || (walker = { x: p.x, z: p.z, ph: 0, st: 0, el: null });
           if (W.el !== el) { W.el = el; W.look = el.person ? HousePeople3D.person(el.person) : HousePeople3D.look(7); }      // (house-drive.js says who it is)
-          const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z; W.st += ((v > 0.5 ? clamp(v / 7, 0.6, 1.7) : 0) - W.st) * 0.25; W.ph += d * 0.75;
+          const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z; W.st += ((v > 0.5 ? clamp(v / 7, 0.6, 1.7) : 0) - W.st) * 0.25; W.ph += d * (HouseCity.walkerRuns ? 0.42 : 0.75);      // (running: longer strides, fewer of them)
           W.y = surf(p.x, p.z, Math.cos(p.a), Math.sin(p.a), 'ped') * 0.4 + (W.y || 0) * 0.6;
-          crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return;
+          crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, run: !!HouseCity.walkerRuns, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return;
         }
         if (el.m3.kind === 'moto') { const two = !!el.querySelector('[data-passenger]') && el.querySelector('[data-passenger]').style.display !== 'none'; if (!!el.m3.two !== two) { el.m3.two = two; const old = models.get(el); if (old) { movers.remove(old); models.delete(el); } } }      // (someone rides behind, or has got off)
         /* in a tunnel? In by a mouth, and till it comes out again (not on a street that crosses over it) */
@@ -1302,6 +1352,7 @@
 
     /* ═══════════════ the camera ═══════════════ */
     const cam = { tx: 0, tz: 0, yaw: 0, pitch: 0.74, dist: 800, follow: null, carUp: false, min: 45, max: 3000 };
+    const ZOOM_MAX = 48, FOLLOW_MIN = 14;                   // following the car or the walker: how close it comes before the view goes through their eyes
     const cur = {};                                          // where it really is: it glides to cam
     let on = true, dtNow = 0.016, base = 800, homeZ = 0;
     const HOME = () => (camera.aspect < 1.25 ? 0.92 : 0.74);      // how steeply it looks down at first: a square map wants it steeper
@@ -1321,16 +1372,16 @@
     let panTool = false;                                     // ✋ a drag moves the map
     function fit(jump) { setFp(false); if (cam.follow) cam.follow.px = cam.follow.pz = 0; base = fitDist(); Object.assign(cam, { tx: COLS * CELL / 2, tz: homeZ, dist: base, pitch: HOME(), yaw: 0, max: base * 1.6 }); if (cam.follow) cam.follow.dist = 150; if (jump) Object.assign(cur, { tx: cam.tx, tz: cam.tz, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist }); pct(); }
     /* house-drive.js says where to look while it drives: { x, y, zoom, ang (how far the map is turned, car up), lift } */
-    const dcam = () => (cam.follow && drive && HouseCity.driveCam) || null, followAt = z => Math.max(cam.min, 0.6 * Math.max(COLS, ROWS) * CELL / z / (2 * Math.tan(camera.fov * Math.PI / 360)));      // how far back for that zoom: about what the flat map shows, a little nearer
+    const dcam = () => (cam.follow && drive && HouseCity.driveCam) || null, followAt = z => Math.max(FOLLOW_MIN, 0.6 * Math.max(COLS, ROWS) * CELL / z / (2 * Math.tan(camera.fov * Math.PI / 360)));      // how far back for that zoom: about what the flat map shows, a little nearer
     const farOut = D => D.zoom < 1.08;                       // zoomed all the way out: the whole map
     function pct() {
       const D = dcam(), e = $('zoomPct'), d = cam.follow ? cam.follow.dist : cam.dist; if (e && on) { e.textContent = fp.on ? '👁' : Math.round((D ? D.zoom : base / d) * 100) + '%'; e.style.fontSize = fp.on ? '17px' : ''; e.title = fp.on ? 'Through the driver’s eyes' : ''; }
       const a = $('zoomInBtn'), b = $('zoomOutBtn'); if (on && a) a.disabled = cam.follow ? fp.on : d <= cam.min + 0.5; if (on && b) b.disabled = fp.on ? false : D ? D.zoom < 1.01 : d >= cam.max - 0.5;
     }
     function zoom(f) {
-      const D = dcam(); if (cam.follow && drive && fpStep(f, D ? D.zoom > 7.9 : cam.follow.dist <= cam.min + 0.5)) return;
-      if (D) { const z = clamp(D.zoom * f, 1, 8); mapView.z *= z / D.zoom; D.zoom = z; pct(); return; }        // (the car's own zoom: it keeps it)
-      if (cam.follow) cam.follow.dist = clamp(cam.follow.dist / f, cam.min, cam.max); else cam.dist = clamp(cam.dist / f, cam.min, cam.max); pct();
+      const D = dcam(); if (cam.follow && drive && fpStep(f, D ? D.zoom > ZOOM_MAX - 0.1 : cam.follow.dist <= FOLLOW_MIN + 0.5)) return;
+      if (D) { const z = clamp(D.zoom * f, 1, ZOOM_MAX); mapView.z *= z / D.zoom; D.zoom = z; pct(); return; }        // (the car's own zoom: it keeps it)
+      if (cam.follow) cam.follow.dist = clamp(cam.follow.dist / f, FOLLOW_MIN, cam.max); else cam.dist = clamp(cam.dist / f, cam.min, cam.max); pct();
     }
     /* ── 👁 through the driver's eyes: one zoom step past the nearest view from behind (zoom out, and it
        is over). fp: { on, k (0: the view from behind … 1: the driver's), yaw, pitch (where the driver
@@ -1677,12 +1728,17 @@
         .nc-ampm{ padding:2px 7px; border-radius:100px; border:1px solid var(--color-border-secondary); background:var(--color-background-primary); color:var(--text-secondary); font-size:0.7143rem; font-weight:700; cursor:pointer; }
         .night-play{ width:28px; height:28px; padding:0; border-radius:50%; border:1px solid var(--color-border-secondary); background:var(--color-background-primary); color:var(--text-primary); cursor:pointer; font-size:13px; line-height:1; } .night-play[aria-pressed="true"]{ background:var(--slot-accent); color:#fff; border-color:var(--slot-accent); }
         #nightBtn{ font-size:17px; line-height:1; } #nightBtn[aria-pressed="true"]{ background:#1f5f8b; }
-        body.is-driving #mapSteps.map-tools{ display:flex; } body.is-driving #mapSteps > :not(#nightBtn){ display:none; } body:not(.city-3d) #nightBtn{ display:none; }
+        body.is-driving #mapSteps.map-tools{ display:flex; } body.is-driving #mapSteps > :not(#nightBtn):not(#iconsBtn){ display:none; } body:not(.city-3d) #nightBtn, body:not(.city-3d) #iconsBtn{ display:none; }
+        #iconsBtn{ font-size:16px; line-height:1; } #iconsBtn[aria-pressed="false"]{ opacity:.55; }
         body.map-full:not(.is-driving) .night-clock{ bottom:calc(92px + env(safe-area-inset-bottom, 0px)); }
         @media (max-width:520px){ .night-clock{ right:6px; bottom:6px; } .night-clock .nc-face{ width:88px; height:88px; } }
         body.is-driving .night-clock{ top:calc(54px + env(safe-area-inset-top, 0px)); left:calc(52px + env(safe-area-inset-left, 0px)); right:auto; bottom:auto; }`;
       document.head.appendChild(css);
       const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'nightBtn'; btn.className = 'only-3d'; btn.title = 'Time of day (N)'; btn.setAttribute('aria-label', 'Time of day'); btn.textContent = '🌗'; bar.appendChild(btn); bar.setAttribute('aria-label', 'Undo, redo and time of day');
+      if (houses) {                                          // (the buildings version: the places' icons over the roofs)
+        const ib = document.createElement('button'); ib.type = 'button'; ib.id = 'iconsBtn'; ib.className = 'only-3d'; ib.title = 'Show or hide the icons over the places'; ib.setAttribute('aria-label', 'Icons over the places'); ib.textContent = '🏷️';
+        ib.setAttribute('aria-pressed', String(iconsOn)); ib.addEventListener('click', () => setIcons(!iconsOn)); bar.appendChild(ib); bar.setAttribute('aria-label', 'Undo, redo, time of day and icons');
+      }
       const box = document.createElement('div'); box.className = 'night-clock'; box.id = 'nightFloat'; box.setAttribute('data-dict', 'off');
       const ticks = Array.from({ length: 60 }, (_, i) => { const a = i * Math.PI / 30, r0 = i % 5 ? 44 : 41.5, q = r => `${(Math.sin(a) * r).toFixed(2)}" y@="${(-Math.cos(a) * r).toFixed(2)}`; return `<line class="nc-tick${i % 5 ? '' : ' big'}" x1="${q(r0).replace('@', 1)}" x2="${q(46.5).replace('@', 2)}"/>`; }).join('');
       const nums = Array.from({ length: 12 }, (_, i) => { const a = (i + 1) * Math.PI / 6; return `<text class="nc-num" x="${(Math.sin(a) * 34).toFixed(2)}" y="${(-Math.cos(a) * 34).toFixed(2)}">${i + 1}</text>`; }).join('');
@@ -1760,7 +1816,7 @@
     }
     function loop(now) { if (on && !document.hidden && !view.manual) { try { frame(now); } catch (e) { if (!loop.told) { loop.told = true; console.error('3D city', e); } } } requestAnimationFrame(loop); }
 
-    const view = { THREE, scene, camera, renderer, canvas, cam, cur, kit, crowd, manual: false, frame, fit, zoom, liftAt, under, cellAt, models,
+    const view = { setIcons: v => setIcons(v), THREE, scene, camera, renderer, canvas, cam, cur, kit, crowd, manual: false, frame, fit, zoom, liftAt, under, cellAt, models,
       get on() { return on; }, get lifts() { return lifts; },
       turn(a) { if (fp.on) { fp.yaw = clamp(fp.yaw + a, -2.7, 2.7); fp.hold = 1.6; } else cam.yaw += a; },      // (in the driver's seat: a look to the side)
       get firstPerson() { return fp.on; }, set firstPerson(v) { setFp(v); }, fp,

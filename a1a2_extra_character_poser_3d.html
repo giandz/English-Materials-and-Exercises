@@ -52,6 +52,7 @@
   .cp-3d:fullscreen{ aspect-ratio:auto; width:100vw; height:100vh; border:0; border-radius:0; }
   .cp-3d:-webkit-full-screen{ aspect-ratio:auto; width:100vw; height:100vh; border:0; border-radius:0; }
   .cp-x3 .cp-joint{ grid-template-columns:11.2rem minmax(0,1fr) 3.6rem; }
+  .cp-joint.cp-hot{ background:var(--color-background-info); outline:2px solid var(--text-accent); outline-offset:1px; border-radius:6px; transition:background .2s; }
   .cp-joint small{ display:block; font-size:0.68rem; color:var(--text-muted); line-height:1.25; }
   .cp-caption{ font-size:1.05rem; font-weight:600; text-align:center; margin:10px 0 2px; min-height:1.5em; }
   .cp-hint{ font-size:0.8rem; color:var(--text-muted); text-align:center; margin:0; }
@@ -436,7 +437,7 @@
       add(gl,'knee'+L,'Knee flexion',P?by(J('knee'+L),-S):by(J('knee'+L),sd),twoD);
       add(gl,'ankleFlex'+L,'Ankle plantar flexion (+ toes down)',P?ANKLE(L,S):X('ankle'+L+'Flex'),P?twoD:threeD);
       add(gl,'footRot'+L,'Foot rotation (+ toes out)',X('ankle'+L+'Turn'),threeD+' · turns the foot about the shin');
-      if(!P) add(gl,'ankle'+L,'Foot turn-out',by(J('ankle'+L),-sd));
+      /* (no 'foot turn-out': seen from the front the 2D ankle angle turns nothing in 3D; foot rotation does it) */
     }
     return out;
   }
@@ -495,6 +496,12 @@
     put:(k,raw)=>{ if(k.startsWith('x3.')){ const v=Math.round(raw); if(v) x3[k.slice(3)]=v; else delete x3[k.slice(3)]; x3=V3.cleanX3(x3); }
       else ch.joints[k]=wrap(Math.round(raw)); },
     set:(k,raw)=>{ joints.put(k,raw); $('cpPreset').value=''; update(); },
+    /* the slider a drag in the 3D view moves: scrolled into view and lit up while the drag lasts */
+    focus:id=>{ clearTimeout(joints._t);
+      const off=()=>document.querySelectorAll('.cp-joint.cp-hot').forEach(e=>e.classList.remove('cp-hot'));
+      if(!id){ joints._t=setTimeout(off,700); return; }
+      off(); const el=$('cpA_'+id); if(!el) return; const row=el.closest('.cp-joint'); row.classList.add('cp-hot');
+      row.scrollIntoView({block:'center',behavior:'smooth'}); },
     setMany:list=>{ for(const o of list) joints.put(o.k,o.raw); $('cpPreset').value=''; update(); } };   /* a three-way joint moves several settings at once */
   import(URL3).then(THREE=>{ view3d=V3.create(THREE,$('cp3d'),{joints}); update(); })
     .catch(err=>{ console.error(err); const m=document.createElement('div'); m.className='hcv3-msg'; m.textContent='three.js could not load (are you offline?), so the character can’t be shown.'; $('cp3d').appendChild(m); });

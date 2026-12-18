@@ -102,6 +102,7 @@
     // a material's three tones; a face the CSS doesn't colour borrows from the others
     function tones(m) {
       const k = 'm-' + m, l = read(k + ' fl'), r = read(k + ' fr'), t = read(k + ' ft');
+      if (m === 'none') { const z = [0, 0, 0, 0]; return { l: z, r: z, t: z, sl: l, sr: r, st: t }; }   // only a carrier for its decorations (a lattice, a shelf's goods)
       const any = (l.fill || r.fill || t.fill || [0.8, 0.8, 0.8, 1]);
       return { l: l.fill || r.fill || any, r: r.fill || l.fill || any, t: t.fill || l.fill || any, sl: l, sr: r, st: t };
     }
@@ -241,7 +242,8 @@
 
   /* ── the finishes that repeat: one repeat of each, [across, up] in metres ── */
   const WALL_TILE = { lap: [0.4, 0.2], vert: [0.15, 0.4], board: [0.12, 0.4], ctile: [0.2, 0.2], brick: [0.3, 0.3],
-    wpstripe: [0.24, 0.24], wpcheck: [0.2, 0.2], wptrellis: [0.24, 0.32], wpdots: [0.16, 0.16], wpfloral: [0.36, 0.36] };
+    wpstripe: [0.24, 0.24], wpcheck: [0.2, 0.2], wptrellis: [0.24, 0.32], wpdots: [0.16, 0.16], wpfloral: [0.36, 0.36],
+    cwall: [1.2, 0.6], cmu: [0.4, 0.4], clad: [0.2, 0.4] };   // commercial finishes: poured concrete, concrete block, metal cladding
   const wallTileOf = m => {
     if (!m) return null;
     if (/^pwp/.test(m)) m = m.slice(1);                    // panelled: the wallpaper above the panels
@@ -544,15 +546,42 @@
         if (!bx.m && !bx.fm) return;                    // only a footprint (a roof's box)
         const { x0, x1, y0, y1, z0, z1 } = bx;
         if (!(x1 > x0 && y1 > y0 && z1 >= z0)) return;
-        if (bx.cyl || bx.plant) {                       // round: a 16-sided prism
+        if (bx.ball) {                                  // a round clump (a tree's crown, a coconut): the ellipsoid in the box, faceted
+          const t = colours.tones(bx.m), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2, rz = (z1 - z0) / 2;
+          const NU = 12, NV = 7, P3 = (i, j) => { const th = i / NU * Math.PI * 2, ph = -Math.PI / 2 + j / NV * Math.PI; return [cx + rx * Math.cos(ph) * Math.cos(th), cy + ry * Math.cos(ph) * Math.sin(th), cz + rz * Math.sin(ph)]; };
+          for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
+            const th = (i + 0.5) / NU * Math.PI * 2, ph = -Math.PI / 2 + (j + 0.5) / NV * Math.PI;
+            const n = [Math.cos(ph) * Math.cos(th) / rx, Math.cos(ph) * Math.sin(th) / ry, Math.sin(ph) / rz], l = Math.hypot(...n);
+            poly('', [P3(i, j), P3(i + 1, j), P3(i + 1, j + 1), P3(i, j + 1)], n.map(v => v / l), t);
+          }
+          return;
+        }
+        if (bx.fronds) {                                // a palm's crown: fronds from the middle of the top out to the edge, arching then drooping
+          const t = colours.tones(bx.m), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = (x1 - x0) / 2, n = bx.fronds | 0, S = 6, h = z1 - z0;
+          for (let i = 0; i < n; i++) {
+            const th = (i + 0.3) / n * Math.PI * 2, ux = Math.cos(th), uy = Math.sin(th), wx = -uy, wy = ux;
+            const at = (tt, side) => { const w = R * 0.17 * Math.sin(Math.PI * Math.min(1, tt * 1.15)) * side, z = z1 - h * tt * tt + 0.35 * h * tt * (1 - tt);
+              return [cx + ux * R * tt + wx * w, cy + uy * R * tt + wy * w, z - Math.abs(w) * 0.25]; };
+            for (let k = 0; k < S; k++) {
+              const a = k / S, b = (k + 1) / S, za = z1 - h * a * a + 0.35 * h * a * (1 - a), zb = z1 - h * b * b + 0.35 * h * b * (1 - b);
+              const slope = (zb - za) / (R / S), nn = [-ux * slope, -uy * slope, 1], ln = Math.hypot(...nn);
+              poly('', [at(a, -1), at(b, -1), at(b, 0), at(a, 0)], nn.map(v => v / ln), t);
+              poly('', [at(a, 0), at(b, 0), at(b, 1), at(a, 1)], nn.map(v => v / ln), t);
+            }
+          }
+          return;
+        }
+        if (bx.cyl || bx.plant) {                       // round: a 16-sided prism (a cone or frustum with bx.k, the top's radius over the bottom's)
           const m = bx.plant ? 'leaf' : bx.cyl === 'mat' ? bx.m : 'col', t = colours.tones(m);
-          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = (x1 - x0) / 2, N = 16, topR = bx.plant ? R * 1.6 : R;
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = (x1 - x0) / 2, N = 16, topR = bx.plant ? R * 1.6 : bx.k != null ? R * Math.max(0, bx.k) : R;
+          const slope = (R - topR) / Math.max(1e-6, z1 - z0), nl = Math.hypot(1, slope);
           for (let i = 0; i < N; i++) {
             const a0 = i / N * Math.PI * 2, a1 = (i + 1) / N * Math.PI * 2, am = (a0 + a1) / 2;
             const A = [cx + R * Math.cos(a0), cy + R * Math.sin(a0), z0], B = [cx + R * Math.cos(a1), cy + R * Math.sin(a1), z0];
             const C = [cx + topR * Math.cos(a1), cy + topR * Math.sin(a1), z1], D = [cx + topR * Math.cos(a0), cy + topR * Math.sin(a0), z1];
-            poly('', [A, B, C, D], [Math.cos(am), Math.sin(am), 0], t);
-            poly('', [[cx, cy, z1], D, C], [0, 0, 1], t);
+            poly('', [A, B, C, D], bx.k != null ? [Math.cos(am) / nl, Math.sin(am) / nl, slope / nl] : [Math.cos(am), Math.sin(am), 0], t);
+            if (topR > 1e-4) poly('', [[cx, cy, z1], D, C], [0, 0, 1], t);
+            if (bx.k > 1) poly('', [[cx, cy, z0], B, A], [0, 0, -1], t);   // widening upward: its underside shows
           }
           return;
         }
@@ -599,13 +628,14 @@
             // the decorations on the faces: on every long face (bx.deco), or only on the front (bx.fdeco)
             const kind = bx.deco && len > 0.3 ? bx.deco : bx.fdeco && bx.front === sd ? bx.fdeco : null;
             if (kind && !hide[sd]) {
-              // u runs left to right as seen from outside the face
-              const right = [-n[1], n[0]], flip = (ta ? right[1] : right[0]) < 0;
+              // u runs left to right as seen from outside the face (the scene is (x, z, y), a mirror of the engine's
+              // right-handed (x, y, z), so the viewer's right is the other way round from the plain cross product)
+              const right = [-n[1], n[0]], flip = (ta ? right[1] : right[0]) > 0;
               const art = engine.decoArt(kind, bx, len);
               if (art) {
                 const a = ta ? [q[0][0], flip ? hi : lo] : [flip ? hi : lo, q[0][1]], b = ta ? [q[0][0], flip ? lo : hi] : [flip ? lo : hi, q[0][1]];
                 const c4 = [[a[0], a[1], z1], [b[0], b[1], z1], [b[0], b[1], z0], [a[0], a[1], z0]];   // top left, top right, bottom right, bottom left
-                addDecal('d:' + kind + ':' + len.toFixed(3) + ':' + z0.toFixed(3) + ':' + z1.toFixed(3),
+                addDecal('d:' + kind + ':' + len.toFixed(3) + ':' + z0.toFixed(3) + ':' + z1.toFixed(3) + (bx.sign ? ':' + JSON.stringify(bx.sign) : ''),
                   `<g transform="translate(0 ${(z1 * K).toFixed(3)}) scale(1 -1)">${art}</g>`, [0, 0, len * K, (z1 - z0) * K], c4, n, len, z1 - z0);
               }
             }

@@ -1154,7 +1154,7 @@
         const side = [['h', r + 1, c], ['v', r, c], ['h', r, c], ['v', r, c + 1]];   // the edge behind a piece facing N, E, S, W
         const back = side[d], left = side[(d + 1) % 4];   // the edge on a side = the one behind a piece facing away from it
         return [back, left].every(([o, rr, cc]) => (F_.edges.get(key(o, rr, cc)) || {}).type === 'wall'); };
-      const dirs = [0, 1, 2, 3].map(k => (state.furnDir + k) % 4), fits = d => furnValid({ X, Y, type, dir: d, items: [] }, state.level);
+      const dirs = [0, 1, 2, 3].map(k => ((state.furnDir | 0) + k) % 4), fits = d => furnValid({ X, Y, type, dir: d, items: [] }, state.level);
       const d = dirs.find(d2 => walled(d2) && fits(d2)) ?? dirs.find(fits);
       return d != null ? { furnAdd: { f: { X, Y, type, dir: d, items: [] } } } : { furnAdd: { f: { X, Y, type, dir: state.furnDir, items: [] }, bad: true } };
     }
@@ -1165,7 +1165,7 @@
     }
     const spot = nearestColSpot(w.x, w.y); if (!spot) return null;
     const [X, Y] = colXY(spot);
-    for (let k = 0; k < 4; k++) { const cand = { X, Y, type, dir: (state.furnDir + k) % 4 }; if (furnValid(cand, state.level)) return { furnAdd: { f: cand } }; }
+    for (let k = 0; k < 4; k++) { const cand = { X, Y, type, dir: ((state.furnDir | 0) + k) % 4 }; if (furnValid(cand, state.level)) return { furnAdd: { f: cand } }; }
     return { furnAdd: { f: { X, Y, type, dir: state.furnDir }, bad: true } };
   }
   /* Appliances. The target under the pointer is a free slot on furniture
@@ -1320,8 +1320,8 @@
     if (p.roofDel != null) F.roofs.splice(p.roofDel, 1);
     if (p.poolAdd && !p.poolAdd.bad) F.pools.push(p.poolAdd.q);
     if (p.poolDel != null) F.pools.splice(p.poolDel, 1);
-    if (p.furnAdd && !p.furnAdd.bad) { F.furniture.push(p.furnAdd.f); state.furnDir = p.furnAdd.f.dir; }
-    if (p.furnSet && !p.furnSet.bad) { F.furniture[p.furnSet.idx] = p.furnSet.f; state.furnDir = p.furnSet.f.dir; }
+    if (p.furnAdd && !p.furnAdd.bad) { F.furniture.push(p.furnAdd.f); if ([0, 1, 2, 3].includes(p.furnAdd.f.dir)) state.furnDir = p.furnAdd.f.dir; }   // (a piece on a wall has no dir of its own)
+    if (p.furnSet && !p.furnSet.bad) { F.furniture[p.furnSet.idx] = p.furnSet.f; if ([0, 1, 2, 3].includes(p.furnSet.f.dir)) state.furnDir = p.furnSet.f.dir; }
     if (p.furnSets) p.furnSets.forEach(fs => { F.furniture[fs.idx] = fs.f; });
     if (p.furnAdds) p.furnAdds.forEach(fa => { if (!fa.bad) F.furniture.push(fa.f); });
     if (p.furnDel != null) F.furniture.splice(p.furnDel, 1);
@@ -2482,7 +2482,7 @@
     if (k === 'n') { setNight(!nightShown); return; }
     if (k === 'r' && state.currentTool === 'people') { personTurn = (personTurn + 45) % 360; refreshHover(); return; }
     if (k === 'r') {
-      if (FURN[piece]) state.furnDir = (state.furnDir + 1) % 4;
+      if (FURN[piece]) state.furnDir = ((state.furnDir | 0) + 1) % 4;
       else if (APPL[piece]) state.applDir = (state.applDir + 1) % 4;
       else if (piece === 'stairs') stairDir = (stairDir + 1) % 4;
       else { const st = ((stairHand ? 4 : 0) + stairDir + 1) % 8; stairDir = st % 4; stairHand = st >> 2; }   // turning stairs: 4 ways × 2 hands

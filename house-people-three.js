@@ -15,7 +15,8 @@
           same for the same number; shirt and hair colours can be given
           HousePeople3D.person(spec)  one person as described (the walker of house-drive.js, see
           its readCharacter): clothes, hair, hat, glasses and beard of a character file, simplified
-   yaw    radians, as the map turns: 0 = +x, π/2 = +z
+   yaw    radians, as the map turns
+   run    true: running with long strides (false: walking, whatever the stride); left out: running when the stride is over 1.2: 0 = +x, π/2 = +z
    phase  the walk cycle (radians); stride 0 (standing) … 1 (walking) … 1.8 (running)
    pose   null · 'hail' (one arm up) · 'talk' (hands moving)
    ══════════════════════════════════════════════════════════════════════════ */
@@ -127,11 +128,11 @@
       const k = L.size * (p.scale == null ? 1 : p.scale);
       if (k < 0.05 || nS >= MAX) return;
       K = U * k; cy = Math.cos(p.yaw); sy = Math.sin(p.yaw); ox = p.x; oz = p.z;
-      const W = L.w, st = Math.min(1.8, p.stride || 0), ph = p.phase || 0, run = st > 1.2, s = Math.sin(ph), D = Math.PI / 180;
+      const W = L.w, st = Math.min(1.8, p.stride || 0), ph = p.phase || 0, run = p.run != null ? !!p.run && st > 0.4 : st > 1.2, long = run && p.run != null, s = Math.sin(ph), D = Math.PI / 180;
       const TH = 86, SH = 82, hx = (L.fem ? 17 : 15.5) * W;
       /* the walk of house-character-three.js: thigh and shin angles, front to back */
-      const A = (run ? 38 : 24) * Math.min(1, st), leg = sd => {
-        const q = ph + (sd > 0 ? 0 : Math.PI), hip = A * Math.sin(q) * D, knee = ((run ? 18 : 5) + (run ? 70 : 34) * Math.max(0, Math.cos(q))) * Math.min(1, st) * D;
+      const A = (long ? 52 : run ? 38 : 24) * Math.min(1, st), leg = sd => {      /* long: a runner's long strides (p.run) */
+        const q = ph + (sd > 0 ? 0 : Math.PI), hip = A * Math.sin(q) * D, knee = ((run ? 18 : 5) + (long ? 95 : run ? 70 : 34) * Math.max(0, Math.cos(q))) * Math.min(1, st) * D;
         const kn = [sd * hx, -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee;
         return [kn, [sd * hx * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a];
       };

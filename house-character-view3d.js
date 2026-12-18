@@ -205,11 +205,14 @@
     const JD = opts.joints || null, K = HCT.METRES_PER_PX;
     const PARTS = [   // a: b: the capsule picked (b omitted: a ball); pivot → end: what the movement swings; probe: what a rotation swings
       { fr: { f: 'upperArm', p: 'chest' }, a: 'shoulder', b: 'elbow', r: R => R.arm[0], pivot: 'shoulder', end: 'elbow', probe: 'wrist', moves: ['shFlex', 'shAbd'], twist: 'armRot', side: 1 },
-      { a: 'elbow', b: 'wrist', r: R => R.arm[1], pivot: 'elbow', end: 'wrist', probe: 'hand', moves: ['elbow'], twist: 'wristRot', side: 1 },
+      { fr: { f: 'foreArm' }, a: 'elbow', b: 'wrist', r: R => R.arm[1], pivot: 'elbow', end: 'wrist', probe: 'hand', moves: ['elbow'], twist: 'wristRot', side: 1 },
       { fr: { f: 'hand', own: 1, r: 'foreArm' }, a: 'wrist', b: 'hand', r: R => R.arm[2] + 3, pivot: 'wrist', end: 'hand', probe: 'hand', moves: ['wristFlex', 'wristDev'], twist: 'wristRot', side: 1 },
       { fr: { f: 'thigh', p: 'pelvis' }, a: 'hip', b: 'knee', r: R => R.leg[0], pivot: 'hip', end: 'knee', probe: 'ankle', moves: ['hipFlex', 'hipAbd'], twist: 'legRot', side: 1 },
-      { a: 'knee', b: 'ankle', r: R => R.leg[1], pivot: 'knee', end: 'ankle', probe: 'toe', moves: ['knee'], twist: 'legRot', side: 1 },
-      { a: 'heel', b: 'toe', r: R => R.foot + 2, pivot: 'ankle', end: 'toe', probe: 'toe', moves: ['ankleFlex', 'footRot'], twist: 'footRot', side: 1 },
+      { fr: { f: 'shin' }, a: 'knee', b: 'ankle', r: R => R.leg[1], pivot: 'knee', end: 'ankle', probe: 'toe', moves: ['knee'], twist: 'legRot', side: 1 },
+      /* the foot turns about the heel when it flexes (house-character-three.js: the heel sits under the ankle, the foot
+         runs forward from it), and about the shin when it rotates: that ring goes round the ankle */
+      { a: 'heel', b: 'toe', r: R => R.foot + 2, pivot: 'heel', end: 'toe', probe: 'toe', moves: ['ankleFlex', 'footRot'], twist: 'footRot', side: 1,
+        rings: { footRot: { c: 'ankle', ax: 'shin', r: R => R.leg[2] * 2.2 } } },
       { fr: { f: 'head', p: 'chest' }, a: 'head', r: R => R.head, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
       { fr: { f: 'head', p: 'chest' }, a: 'neck', b: 'anchor', r: R => R.neck + 2, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
       { fr: { f: 'chest', p: 'body' }, a: 'waist', b: 'neck', r: R => R.chest * 0.9, pivot: 'waist', end: 'neck', probe: 'shoulderL', moves: ['trunk', 'trunkLat'], twist: 'torsoTwist' },
@@ -236,6 +239,10 @@
     let hover = null, jd = null;
     const wrapD = v => ((v + 180) % 360 + 360) % 360 - 180;
     const rawOf = (k, d, x3) => k.startsWith('x3.') ? +(x3[k.slice(3)] || 0) : k === 'headNod' ? +(d.headNod || 0) : +((d.joints || {})[k] || 0);
+    /* past either end of a setting's range, a drag carries on from the other end instead of stopping there
+       (for a full turn, −180° to 180°, that is the same place: the part just keeps turning) */
+    const DEAD = 5;   // degrees past the end of a range that is not a full turn before it carries on from the other end
+    const rollOver = (v, lo, hi) => { const n = hi - lo; return n > 0 && (v > hi || v < lo) ? ((v - lo) % n + n) % n + lo : v; };
     const isJ = k => !k.startsWith('x3.') && k !== 'headNod';
     const valueOf = (row, d, x3) => { const v = row.f * rawOf(row.k, d, x3) + row.o; return isJ(row.k) ? wrapD(v) : v; };
     function state() { const d = global.HouseCharacter.normalize(main.char); return { d, x3: Object.assign({}, main.opts.x3 || main.char.x3 || {}) }; }
@@ -247,15 +254,7 @@
       const r = posed(d, Object.assign({}, main.opts, { x3 }));
       return crowd.probe(main.p, r.pose);
     }
-    /* ── joints that turn three ways (shoulder, wrist, hip, neck, trunk, whole body) ──
-       Their three settings are angles applied one after another, so once a limb is out at an angle a setting no longer
-       moves it the way its name says (with the arm straight forward, the shoulder's 2D angle only turns it about its
-       length). So dragging moves the part about anatomical axes instead, and works out how much of each setting that
-       takes: flexion about the parent's side-to-side axis, abduction (or lateral flexion, deviation) about its
-       front-to-back one, both kept square to the limb (where one of them would run along the limb, the horizontal
-       movement about the up axis takes its place: horizontal flexion or abduction), and rotation about the limb's own
-       length. The wrist and the whole body use their own axes: the wrist bends toward the palm or the thumb whichever
-       way the hand is turned. */
+    /* frames: how a setting turns the part it moves (house-character-three.js g.frames), for the ring's axis */
     const V = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
       sc: (a, k) => [a[0] * k, a[1] * k, a[2] * k], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
       len: a => Math.hypot(a[0], a[1], a[2]) };
@@ -264,68 +263,6 @@
     function turnOf(F1, F0) {
       const M = (a, b) => F1[0][a] * F0[0][b] + F1[1][a] * F0[1][b] + F1[2][a] * F0[2][b];
       return [(M(2, 1) - M(1, 2)) / 2, (M(0, 2) - M(2, 0)) / 2, (M(1, 0) - M(0, 1)) / 2];
-    }
-    // the settings' amounts (raw units) that turn the part by 1° about axis t: damped least squares on the three turns
-    function solve3(J, t) {
-      const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
-      for (let i = 0; i < 3; i++) { b[i] = V.dot(J[i], t); for (let k = 0; k < 3; k++) A[i][k] = V.dot(J[i], J[k]); }
-      const lam = 1e-4 * (A[0][0] + A[1][1] + A[2][2]) / 3 + 1e-14;   // just enough to stay solvable at a gimbal lock for (let i = 0; i < 3; i++) A[i][i] += lam;
-      const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-      const D = det(A); if (!D) return [0, 0, 0];
-      const d = [0, 1, 2].map(c => det(A.map((r, i) => r.map((v, k) => k === c ? b[i] : v))) / D);
-      const big = Math.max(...d.map(Math.abs)); return big > 12 ? d.map(v => v * 12 / big) : d;   // near a lock: no wild jumps
-    }
-    const strip = l => l.replace(/\s*\(.*\)\s*/, '');
-    function intent3(h, md, alt, shift) {
-      const rows = JD.anatomy(), byId = id => rows.find(r => r.id === id + (h.part.side && !/[LR]$/.test(id) ? h.s : ''));
-      const R3 = [byId(h.part.moves[0]), byId(h.part.moves[1]), byId(h.part.twist)];
-      if (R3.some(r => !r)) return null;
-      const st = state(), P0 = crowd.probe(main.p, posed(st.d, Object.assign({}, main.opts, { x3: st.x3 })).pose);
-      const FR = P0.g.frames || {}, fr = h.part.fr, side = n => n + (['head', 'chest', 'body', 'pelvis'].includes(n) ? '' : h.s), F = FR[side(fr.f)];
-      if (!F) return null;
-      const u = V.n(F[1]), rotAx = V.n((FR[side(fr.r || fr.f)] || F)[1]);
-      // the two swing axes, and whether each has become the horizontal movement
-      let ax, horiz = [false, false];
-      if (fr.own) ax = [V.n(F[0]), V.n(F[2])];
-      else {
-        const Pf = FR[side(fr.p)], pr = v => V.sub(v, V.sc(u, V.dot(v, u)));
-        let a1 = pr(Pf[0]), a2 = pr(Pf[2]); const l1 = V.len(a1), l2 = V.len(a2);
-        if (l1 < 0.4 && l1 < l2) { a2 = V.n(a2); a1 = V.n(V.cross(u, a2)); } else if (l2 < 0.4) { a1 = V.n(a1); a2 = V.n(V.cross(u, a1)); } else { a1 = V.n(a1); a2 = V.n(a2); }
-        ax = [a1, a2]; horiz = ax.map(a => Math.abs(V.dot(a, V.n(Pf[1]))) > 0.75);
-      }
-      // how each setting turns the part (per raw unit)
-      const raw0 = R3.map(r => rawOf(r.k, st.d, st.x3)), DL = 2;
-      const J = R3.map((r, i) => { const P = probeWith(st, r.k, raw0[i] + DL); const Fk = P.g.frames[side(fr.f)]; return V.sc(turnOf(Fk, F), 1 / DL); });
-      const cand = (slot, a, pt) => {
-        const d = solve3(J, V.sc(a, Math.PI / 180)), kv = {};
-        R3.forEach((r, i) => { kv[r.k] = raw0[i] + d[i]; });
-        const P1 = probeMany(st, kv), s0 = screen(W(P0, pt)), s1 = screen(W(P1, pt)), g = [s1[0] - s0[0], s1[1] - s0[1]];
-        const row = slot === 2 ? R3[2] : R3[slot];
-        let label = strip(row.label);
-        const hz = slot < 2 && (md.axis ? md.horiz : horiz[slot]);
-        if (hz) label = label.replace(/(lateral flexion|flexion|abduction|deviation)/, 'horizontal $1');
-        const ri = slot === 2 ? 2 : slot;
-        /* + is the movement's anatomical + (flexion forward, abduction out, lateral flexion to the left, wrist flexion
-           toward the palm, deviation toward the thumb), as the turn about a that takes the part's resting direction that way */
-        let sgnA = 1;
-        if (slot < 2) {
-          const B = fr.own ? F : Pf0, up = ['head', 'neck', 'waist', 'pelvis'].includes(h.part.a), sx = h.s === 'R' ? -1 : 1;
-          const rest = V.sc(B[1], up ? 1 : -1), lat = V.sc(B[0], sx), fwd = B[2], tow = slot === 0 ? fwd : (h.part.a === 'wrist' ? lat : (up ? B[0] : lat));
-          const ref = hz ? (slot === 0 ? V.cross(lat, fwd) : V.cross(fwd, lat)) : V.cross(rest, tow);
-          sgnA = Math.sign(V.dot(a, ref)) || 1;
-        }
-        return { row, label, pt, G: { g, P1 }, m: Math.hypot(g[0], g[1]), twist: slot === 2, other: false, base: 's' + slot, P0, ax: a, horiz: hz,
-          multi: { rows: R3, d }, dShown: slot < 2 ? sgnA : row.f * d[ri], rest: slot < 2 ? Pr : null, fwd: hz && Pf0 ? Pf0[2] : null };
-      };
-      // the pose with all three settings at 0: where the gauge's 0 is for a swing
-      const Pr = probeMany(st, Object.fromEntries(R3.map(r => [r.k, (0 - r.o) / r.f]))), Pf0 = fr.own ? null : FR[side(fr.p)];
-      // dragging: the axis chosen when the drag began, kept to the end (or until Alt or Shift changes)
-      if (md.axis) { const sl = +md.lock.slice(1), c = cand(sl, md.axis, sl === 2 ? h.part.probe + h.s : h.part.end + h.s); c.other = !!md.shift; return c; }
-      if (alt) return cand(2, rotAx, h.part.probe + h.s);
-      const pt = h.part.end + h.s;
-      const all = [cand(0, ax[0], pt), cand(1, ax[1], pt)].sort((a, b) => b.m - a.m);
-      if (shift) { all[1].other = true; return all[1]; }
-      return all[0];
     }
     const W = (P, name) => HCT.toWorld(P, P.g.pts[name]);
     function screen(w) { const v = v3(w).project(camera); return [(v.x + 1) / 2 * box.clientWidth, (1 - v.y) / 2 * box.clientHeight]; }
@@ -348,10 +285,11 @@
       return best;
     }
     // the slider a hovered part moves, and how its end moves on screen per degree of it
-    // md: { alt, shift, lock } — Alt: the rotation; Shift: the movement plain dragging would not pick; lock: that movement's id, kept while dragging
+    /* md: { alt, shift, lock } — Alt: the rotation; Shift: the movement plain dragging would not pick; lock: that movement's id, kept while dragging.
+       One ring, one slider: a drag moves only the slider it is named after. Each setting turns the part about an axis that
+       stays put while only that setting changes, so the ring (drawn about that axis) never wobbles. */
     function intent(h, md) {
       md = md || {}; const alt = !!md.alt && !!h.part.twist, shift = !alt && !!md.shift && h.part.moves.length > 1;
-      if (h.part.fr && JD) { const r = intent3(h, md, alt, shift); if (r) return r; }
       const rows = JD.anatomy(), byId = id => rows.find(r => r.id === id);
       const st = state(), P0 = crowd.probe(main.p, posed(st.d, Object.assign({}, main.opts, { x3: st.x3 })).pose);   // as it is now (the last frame drawn may be older)
       const grad = (row, pt) => { const raw = rawOf(row.k, st.d, st.x3), P1 = probeWith(st, row.k, raw + 1 / row.f);
@@ -368,12 +306,25 @@
     let lastGeo = null;   // the gauge as last drawn, kept by a drag (see showRing)
     function showRing(h, it) {
       if (!it) { gauge.visible = false; tip.hidden = true; return; }
-      const P0 = it.P0, piv = v3(W(P0, h.part.pivot + h.s)), end0 = v3(W(P0, it.pt)), end1 = v3(W(it.G.P1, it.pt));
+      const ro = h.part.rings && h.part.rings[it.row.id.replace(/[LR]$/, '')];   // a setting with a ring of its own (where and about what)
+      const P0 = it.P0, piv = v3(W(P0, (ro ? ro.c : h.part.pivot) + h.s)), end0 = v3(W(P0, it.pt)), end1 = v3(W(it.G.P1, it.pt));
       let axis = end0.clone().sub(piv).cross(end1.clone().sub(end0)), centre = piv, rad = Math.min(0.32, Math.max(0.07, end0.distanceTo(piv) * 0.55));
       const along = v3(W(P0, (h.part.b || h.part.end) + (h.part.b ? h.s : ''))).sub(v3(W(P0, h.part.a + h.s)));
       if (it.twist || axis.length() < 1e-7) {   // a rotation: a ring round the part, halfway along it
         axis = along.lengthSq() > 1e-9 ? along.clone() : new THREE.Vector3(0, 1, 0);
         centre = v3(W(P0, h.part.a + h.s)).addScaledVector(along, 0.5); rad = h.part.r(P0.g.pts.R) * K * 2.2;
+      }
+      // the exact axis the slider turns the part about: from the part's frame before and after a 1° step (where the page has it)
+      const fn = h.part.fr && h.part.fr.f, fk = fn && fn + (['head', 'chest', 'body'].includes(fn) ? '' : h.s);
+      const Fa = fk && P0.g.frames && P0.g.frames[fk], Fb = fk && it.G.P1.g.frames && it.G.P1.g.frames[fk];
+      if (Fa && Fb) {
+        const w = turnOf(Fb, Fa), lw = V.len(w);
+        if (lw > 1e-6) { const pl = P0.g.pts[h.part.pivot + h.s]; axis = v3(HCT.toWorld(P0, [pl[0] + w[0] / lw * 50, pl[1] + w[1] / lw * 50, pl[2] + w[2] / lw * 50])).sub(piv); }
+      }
+      if (ro) {   // round the joint, about the axis of the part named (its own length)
+        const Fr = P0.g.frames && P0.g.frames[ro.ax + h.s], pl = P0.g.pts[ro.c + h.s];
+        if (Fr) { const y = Fr[1]; axis = v3(HCT.toWorld(P0, [pl[0] + y[0] * 50, pl[1] + y[1] * 50, pl[2] + y[2] * 50])).sub(piv); }
+        centre = piv; rad = ro.r(P0.g.pts.R) * K;
       }
       axis.normalize();
       /* while dragging, the ring keeps the axis and the face it had when the drag began (it follows the joint, but never
@@ -382,7 +333,7 @@
       if (F0) axis = F0.axis.clone();
       /* the gauge: the needle along the part now (square to the axis), 0 where the angle shown would be 0 */
       const perp = v => v.clone().addScaledVector(axis, -v.dot(axis));
-      const pRef = it.twist ? v3(W(P0, h.part.probe + h.s)).sub(centre) : end0.clone().sub(piv);
+      const pRef = it.twist && !ro ? v3(W(P0, h.part.probe + h.s)).sub(centre) : end0.clone().sub(piv);
       let cur = perp(pRef);
       if (cur.length() < 1e-6) { cur = perp(new THREE.Vector3(0, 1, 0)); if (cur.length() < 1e-6) cur = perp(new THREE.Vector3(1, 0, 0)); }
       cur.normalize();
@@ -391,22 +342,14 @@
       const e2c = axis.clone().cross(cur);   // a right-handed basis (cur, e2c, axis): angles counted about +axis
       const phi = Math.atan2(curNow.dot(e2c), curNow.dot(cur));   // where the needle is in that basis (0 when not dragging)
       // which way a + change of the shown angle turns the part about +axis
-      const mv1 = (it.twist ? v3(W(it.G.P1, h.part.probe + h.s)).sub(centre) : end1.clone().sub(piv)).sub(pRef);
+      const mv1 = (it.twist && !ro ? v3(W(it.G.P1, h.part.probe + h.s)).sub(centre) : end1.clone().sub(piv)).sub(pRef);
       const wsg = Math.sign(mv1.dot(axis.clone().cross(curNow))) || 1;
-      const dir = F0 ? F0.dir : wsg * (Math.sign(it.dShown || 1) || 1);
+      const dir = F0 ? F0.dir : wsg;
       let shown, zeroAng;   // the angle written in the tip; where 0 is, from the needle (radians, about +axis)
-      let restV = null;
-      if (it.rest) { restV = perp(v3(W(it.rest, it.pt)).sub(v3(W(it.rest, h.part.pivot + h.s)))); if (restV.length() < 0.25 * end0.distanceTo(piv)) restV = null; }
-      if (it.rest && (it.horiz || !restV) && it.fwd) {   // a horizontal movement: counted from straight forward
-        const pv = P0.g.pts[h.part.pivot + h.s], f = v3(HCT.toWorld(P0, [pv[0] + it.fwd[0] * 50, pv[1] + it.fwd[1] * 50, pv[2] + it.fwd[2] * 50])).sub(piv);
-        const fp = perp(f); restV = fp.length() > 1e-6 ? fp : restV;
-      }
-      if (F0) {   // the 0 stays where it was; the angle is how far the needle is from it
-        zeroAng = F0.zero; rad = F0.rad;
-        shown = F0.fromRest ? Math.round((phi - zeroAng) * 180 / Math.PI * dir) : (() => { const st = state(); return Math.round(valueOf(it.row, st.d, st.x3)); })();
-      } else if (restV) { restV.normalize(); zeroAng = Math.atan2(restV.dot(e2c), restV.dot(cur)); shown = Math.round(-zeroAng * 180 / Math.PI * dir); }
-      else { const st = state(); shown = Math.round(valueOf(it.row, st.d, st.x3)); zeroAng = -shown * Math.PI / 180 * dir; }
-      lastGeo = { axis: axis.clone(), b1: cur.clone(), zero: zeroAng, dir, rad, fromRest: F0 ? F0.fromRest : !!restV };
+      { const st = state(); shown = Math.round(valueOf(it.row, st.d, st.x3)); }   // the slider's own value
+      if (F0) { zeroAng = F0.zero; rad = F0.rad; }   // while dragging, 0 stays where it was
+      else zeroAng = -shown * Math.PI / 180 * dir;
+      lastGeo = { axis: axis.clone(), b1: cur.clone(), zero: zeroAng, dir, rad };
       const M = new THREE.Matrix4().makeBasis(cur, e2c, axis); M.scale(new THREE.Vector3(rad, rad, rad)); M.setPosition(centre);
       gauge.matrix.copy(M); gauge.matrixWorldNeedsUpdate = true;
       gTurn.rotation.set(0, 0, zeroAng); needle.rotation.set(0, 0, phi);
@@ -444,12 +387,13 @@
     for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => { if ((e.key === 'Alt' || e.key === 'Shift') && lastMove && !jd) { if (e.key === 'Alt') e.preventDefault(); lastMove = { clientX: lastMove.clientX, clientY: lastMove.clientY, altKey: e.key === 'Alt' ? t === 'keydown' : !!lastMove.altKey, shiftKey: e.key === 'Shift' ? t === 'keydown' : !!lastMove.shiftKey }; doHover(); } });
     /* a drag keeps the movement it began with, whatever the pose turns into (a plain drag no longer switches between
        flexion and abduction halfway); pressing or letting go of Alt or Shift during the drag picks again */
-    const lockOf = it => ({ alt: !!it.twist, shift: !!it.other, lock: it.base, axis: it.ax || null, horiz: !!it.horiz });
+    const lockOf = it => ({ alt: !!it.twist, shift: !!it.other, lock: it.base });
     function rePick(alt, shift) {
       if (!jd) return;
       const it = intent(jd.h, { alt, shift }); if (!it) return;
-      jd.md = lockOf(it); jd.id = it.row.id; jd.v = null; jd.raw = null;
+      jd.md = lockOf(it); jd.id = it.row.id; jd.v = null; jd.base = 0;
       jd.ring = null; showRing(jd.h, it); jd.ring = lastGeo; touch();
+      if (JD.focus) JD.focus(it.row.id, it.row.k);
     }
     for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => {
       if (!jd || (e.key !== 'Alt' && e.key !== 'Shift') || e.repeat) return;
@@ -465,47 +409,43 @@
       jd = { h: hover, id: it0.row.id, md: lockOf(it0), x: e.clientX, y: e.clientY, pid: e.pointerId, v: null };
       jd.altNow = !!e.altKey; jd.shiftNow = !!e.shiftKey;
       showRing(hover, it0); jd.ring = lastGeo;   // the ring's axis and face, kept for the whole drag
+      if (JD.focus) JD.focus(it0.row.id, it0.row.k);   // the page shows (and lights up) the slider this drag moves
       try { box.setPointerCapture(e.pointerId); } catch (_) {}
       box.classList.add('grabbing'); e.preventDefault(); return true;
     }
     function jointMove(e) {
       const m = [e.clientX - jd.x, e.clientY - jd.y]; jd.x = e.clientX; jd.y = e.clientY;
       const it = intent(jd.h, jd.md); if (!it) return;
-      if (it.multi) return jointMove3(it, m);
       const row = it.row, st = state();
-      if (jd.id !== row.id || jd.v == null) { jd.id = row.id; jd.v = valueOf(row, st.d, st.x3); }   // (the sliders change when the view turns into or out of profile)
-      const g = it.G.g, gg = g[0] * g[0] + g[1] * g[1];
-      let dv = gg > 0.02 ? (m[0] * g[0] + m[1] * g[1]) / gg : m[0] * 0.5;   // follow the pointer; with nothing to follow (a rotation of a straight limb), sideways drags turn it
-      dv = Math.max(-15, Math.min(15, dv));
-      const nv = Math.max(row.lo, Math.min(row.hi, jd.v + dv));   // kept unrounded here, so slow drags add up
-      if (nv === jd.v) return;
-      jd.v = nv;
+      const full = row.hi - row.lo >= 360;
+      if (jd.id !== row.id || jd.v == null) { jd.id = row.id; jd.v = valueOf(row, st.d, st.x3); jd.base = 0; }   // (the sliders change when the view turns into or out of profile)
+      let g = it.G.g;
+      if (!full && jd.base) {
+        /* past a wrap the part jumped to the other end, so the pointer is followed as if it hadn't: the way the part would
+           move at the angle as dragged (jd.v, beyond the range), so the same movement of the pointer keeps it going */
+        const rv = (jd.v - row.o) / row.f, a = screen(W(probeWith(st, row.k, rv), it.pt)), b = screen(W(probeWith(st, row.k, rv + 1 / row.f), it.pt));
+        g = [b[0] - a[0], b[1] - a[1]];
+      }
+      const gg = g[0] * g[0] + g[1] * g[1];
+      let dv = gg > 0.002 ? (m[0] * g[0] + m[1] * g[1]) / gg : m[0] * 0.5;   // follow the pointer; with nothing to follow (a rotation of a straight limb), sideways drags turn it
+      dv = Math.max(-15, Math.min(15, dv)); if (!dv) return;
+      /* jd.v: the angle as dragged, kept unrounded so slow drags add up. A full turn (−180° to 180°) just carries on round;
+         any other range holds at its end for DEAD degrees more, then carries on from the other end (jd.base: how far the
+         wraps have moved the slider's value from the angle as dragged) */
+      jd.v += dv;
+      let nv;
+      if (full) nv = jd.v = rollOver(jd.v, row.lo, row.hi);
+      else {
+        const P = row.hi - row.lo + DEAD; let val = jd.v - jd.base;
+        if (val > row.hi + DEAD) { jd.base += P; val -= P; } else if (val < row.lo - DEAD) { jd.base -= P; val += P; }
+        nv = Math.max(row.lo, Math.min(row.hi, val));
+      }
       const before = valueOf(row, st.d, st.x3);
+      if (Math.abs(nv - before) < 1e-9) return;
       JD.set(row.k, (nv - row.o) / row.f, row.id);
       if (Math.round(nv) !== Math.round(before)) showRing(jd.h, intent(jd.h, jd.md));
     }
-    // a three-way joint: every setting moves by its share of the anatomical turn (kept unrounded, so slow drags add up)
-    function jointMove3(it, m) {
-      const st = state(), { rows, d } = it.multi;
-      if (!jd.raw) jd.raw = {};
-      for (const r of rows) if (jd.raw[r.k] == null) jd.raw[r.k] = rawOf(r.k, st.d, st.x3);
-      const g = it.G.g, gg = g[0] * g[0] + g[1] * g[1];
-      let dv = gg > 0.002 ? (m[0] * g[0] + m[1] * g[1]) / gg : m[0] * 0.5;   // (a short part, such as the hand, moves little per degree)
-      dv = Math.max(-15, Math.min(15, dv)); if (!dv) return;
-      const out = [];
-      rows.forEach((r, i) => {
-        let raw = jd.raw[r.k] + d[i] * dv;
-        if (!(isJ(r.k) && r.lo <= -180 && r.hi >= 180)) {   // a setting with limits: kept inside them (as the slider shows it)
-          const shown = Math.max(r.lo, Math.min(r.hi, r.f * raw + r.o)); raw = (shown - r.o) / r.f;
-        }
-        jd.raw[r.k] = raw;
-        if (Math.round(raw) !== Math.round(rawOf(r.k, st.d, st.x3))) out.push({ k: r.k, raw, id: r.id });
-      });
-      if (!out.length) return;
-      if (JD.setMany) JD.setMany(out); else out.forEach(o => JD.set(o.k, o.raw, o.id));
-      showRing(jd.h, intent(jd.h, jd.md));
-    }
-    function jointUp() { if (!jd) return; jd = null; box.classList.remove('grabbing'); if (JD.end) JD.end(); if (lastMove) doHover(); }
+    function jointUp() { if (!jd) return; jd = null; if (JD.focus) JD.focus(null); box.classList.remove('grabbing'); if (JD.end) JD.end(); if (lastMove) doHover(); }
 
     /* ── orbit, pan, zoom ── */
     const pts = new Map(); let drag = null;

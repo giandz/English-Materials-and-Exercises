@@ -40,6 +40,66 @@
     const n = parseInt(hex.slice(1), 16), to = k > 0 ? 255 : 0, a = Math.abs(k);
     return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (to - v) * a).toString(16).padStart(2, '0')).join('');
   }
+  /* ── Shops, signs and trees ────────────────────────────────────────────────
+     Commercial finishes (poured concrete, concrete block, metal cladding), the
+     storefront and revolving door's aluminium, store fittings, the sign colours
+     (a sign's board and its lettering) and the trees. */
+  const SIGN_COLORS = [['red', 'Red', '#d2453b'], ['blue', 'Blue', '#2f6fb5'], ['green', 'Green', '#2f8a4e'],
+                       ['yellow', 'Yellow', '#f2c230'], ['black', 'Black', '#2b2e33'], ['white', 'White', '#f4f2ec']];
+  const SIGN_COLOR_IDS = SIGN_COLORS.map(c => c[0]);
+  // a statue's paint: stone grey, verdigris green, bronze brown (the figure is drawn all in it)
+  const STATUE_COLORS = [['gray', 'Stone grey', '#a3a29d'], ['green', 'Verdigris', '#6f9e88'], ['brown', 'Bronze', '#8a6243']];
+  const STATUE_COLOR_IDS = STATUE_COLORS.map(c => c[0]);
+  const SIGN_LIGHT = new Set(['yellow', 'white']);   // these take dark lettering
+  function commerceCSS() {
+    const m3 = (name, l, r, t, st, sw = 0.5) => `.m-${name}.fl{ fill:${l}; stroke:${st || l}; stroke-width:${sw}; }  .m-${name}.fr{ fill:${r}; stroke:${st || r}; stroke-width:${sw}; }  .m-${name}.ft{ fill:${t}; stroke:${st || t}; stroke-width:${sw}; }\n`;
+    let c = '';
+    // wall finishes (their faces; the lines on them are pat-…)
+    c += m3('cwall', '#d3d0ca', '#b9b5ae', '#dedbd5', null, 0);
+    c += m3('cmu', '#cdcac3', '#b2aea6', '#d9d6d0', null, 0);
+    c += m3('clad', '#a9b8c3', '#8c9ba6', '#bcc8d0', null, 0);
+    c += `.pat-cwall{ stroke:#a8a39b; stroke-width:.7; fill:none; }  .wpx-tie{ stroke:#8f8a82; fill:none; stroke-linecap:round; }\n`;
+    c += `.pat-cmu{ stroke:#9e9990; stroke-width:.8; fill:none; }\n`;
+    c += `.pat-clad{ stroke:#6f7f8a; stroke-width:.8; fill:none; }  .pat-cladhi{ stroke:#c9d4db; stroke-width:.6; fill:none; }\n`;
+    c += `html[data-theme="dark"] .m-cwall.fl{ fill:#5a5853; stroke:#5a5853; } html[data-theme="dark"] .m-cwall.fr{ fill:#4a4844; stroke:#4a4844; } html[data-theme="dark"] .m-cwall.ft{ fill:#64625d; stroke:#64625d; }\n`;
+    c += `html[data-theme="dark"] .m-cmu.fl{ fill:#57554f; stroke:#57554f; } html[data-theme="dark"] .m-cmu.fr{ fill:#47453f; stroke:#47453f; } html[data-theme="dark"] .m-cmu.ft{ fill:#615f59; stroke:#615f59; }\n`;
+    c += `html[data-theme="dark"] .m-clad.fl{ fill:#4f5b64; stroke:#4f5b64; } html[data-theme="dark"] .m-clad.fr{ fill:#414c54; stroke:#414c54; } html[data-theme="dark"] .m-clad.ft{ fill:#5a666f; stroke:#5a666f; }\n`;
+    c += `html[data-theme="dark"] .pat-cwall, html[data-theme="dark"] .pat-cmu{ stroke:#3b3a36; } html[data-theme="dark"] .wpx-tie{ stroke:#33322e; } html[data-theme="dark"] .pat-clad{ stroke:#2e363c; } html[data-theme="dark"] .pat-cladhi{ stroke:#66727b; }\n`;
+    // aluminium (storefront frames, revolving doors, shelving), the revolving door's glass
+    c += m3('alum', '#cdd2d6', '#a9b0b6', '#e0e4e7', '#8d959b');
+    c += `.m-rdglass{ fill:rgba(190,224,244,.32); stroke:rgba(120,160,185,.8); stroke-width:.6; }  .m-rdglass.fr{ fill:rgba(170,208,232,.32); }  .m-rdglass.ft{ fill:rgba(205,232,248,.3); }\n`;
+    c += `.m-rdwing{ fill:rgba(180,216,238,.45); stroke:#8d959b; stroke-width:.8; }  .m-rdwing.fr{ fill:rgba(160,200,228,.45); }  .m-rdwing.ft{ fill:#c9ced2; }\n`;
+    c += `.deco-sfframe{ stroke:#8d959b; stroke-width:1.6; fill:none; stroke-linecap:square; }\n`;
+    // store fittings
+    c += m3('shelfmetal', '#e6e8ea', '#c9cdd1', '#f2f3f4', '#a5abb1');
+    c += m3('cooler', '#eef0f1', '#d2d6d9', '#f7f8f8', '#a9afb4');
+    c += m3('counter', '#d7c2a3', '#bea888', '#e9e2d6', '#9c8667');
+    c += m3('register', '#3a3f45', '#2c3035', '#4a5057', '#1f2226');
+    c += `.deco-coolglass{ fill:rgba(205,232,246,.78); stroke:#a9afb4; stroke-width:.8; }  .deco-coolshelf{ stroke:#9aa3aa; stroke-width:.6; fill:none; }\n`;
+    c += ['#d2453b', '#f2c230', '#2f8a4e', '#2f6fb5', '#e8833a', '#8a5cb8', '#f4f2ec'].map((col, i) => `.deco-g${i}{ fill:${col}; stroke:rgba(0,0,0,.25); stroke-width:.4; }`).join(' ') + '\n';
+    ['#d2453b', '#f2c230', '#2f8a4e', '#2f6fb5', '#e8833a', '#8a5cb8', '#f4e9d8'].forEach((col, i) => { c += m3('gd' + i, tint(col, 0.12), col, tint(col, 0.3), tint(col, -0.3)); });
+    c += `.pat-belt{ fill:#24272b; stroke:#3a3e43; stroke-width:.5; }  .pat-beltline{ stroke:#4b5056; stroke-width:.6; fill:none; }\n`;
+    // signs: the board in its colour, and its lettering
+    SIGN_COLORS.forEach(([id, , col]) => { c += m3('sign' + id, tint(col, 0.12), col, tint(col, 0.25), tint(col, -0.3)); });
+    c += `.deco-signtxt{ fill:#ffffff; font-family:"Arial Black","Helvetica Neue",Arial,sans-serif; font-weight:900; }  .deco-signtxt.dark{ fill:#23262a; }\n`;
+    c += `.deco-signemo{ font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif; }\n`;
+    c += `.deco-signedge{ fill:none; stroke:rgba(255,255,255,.55); stroke-width:.9; }  .deco-signedge.dark{ stroke:rgba(0,0,0,.25); }\n`;
+    // trees
+    c += m3('bark', '#8a6a4a', '#6f5338', '#9a7a58', '#5a422c');
+    c += m3('palmbark', '#b59b72', '#987e58', '#c4ab82', '#7b6343');
+    c += m3('pine', '#3f7f52', '#2f6640', '#4f9363', '#1f4a2c');
+    c += m3('oak', '#6aa84f', '#548d3d', '#80bd62', '#3d6e2b');
+    c += m3('palm', '#73b04f', '#5a933c', '#8cc66a', '#3f6f27');
+    c += m3('coconut', '#7a5a35', '#5e4428', '#8c6a42', '#4a3420');
+    // the park: stone (a fountain, a statue's pedestal), a bench's slats, a fountain's water and its jet
+    c += m3('plinth', '#d8d4cc', '#bdb8ae', '#e6e3dc', '#9c978d');
+    c += m3('benchwood', '#b07a4a', '#93623a', '#c48d5b', '#6e4728');
+    c += `.m-fwater.fl, .m-fwater.fr{ fill:#7fc4e6; stroke:#5aa9d2; stroke-width:.5; }  .m-fwater.ft{ fill:var(--water, #8fd0ef); stroke:#5aa9d2; stroke-width:.5; }\n`;
+    c += `.m-jet{ fill:rgba(200,232,248,.7); stroke:rgba(140,190,220,.8); stroke-width:.4; }  .m-jet.ft{ fill:rgba(225,243,252,.8); }\n`;
+    c += `html[data-theme="dark"] .m-plinth.fl{ fill:#6b6862; stroke:#55524c; } html[data-theme="dark"] .m-plinth.fr{ fill:#5a5751; stroke:#55524c; } html[data-theme="dark"] .m-plinth.ft{ fill:#76736c; stroke:#55524c; }\n`;
+    STATUE_COLORS.forEach(([id, , c2]) => { c += m3('statue' + id, tint(c2, 0.1), tint(c2, -0.12), tint(c2, 0.25), tint(c2, -0.35)); });
+    return c;
+  }
   function pastelCSS() {
     let light = '', dark = '';
     const both = (sel, f) => { light += sel + '{' + f(x => x) + '}\n'; dark += 'html[data-theme="dark"] ' + sel.split(', ').join(', html[data-theme="dark"] ') + '{' + f(x => tint(x, -0.32)) + '}\n'; };
@@ -440,6 +500,7 @@ html[data-theme="dark"] .stair-rail{ stroke:#c9a77e; }
 .bp.gone .bp-arrowhead, .bp.gone .bp-stairtxt{ fill:var(--bp-gone); }
 .bp-hov{ fill:none; stroke:var(--bp-hi); stroke-width:6; stroke-linecap:round; opacity:.8; pointer-events:none; }
 .bp-hov.erase{ stroke:var(--bp-gone); }
+${commerceCSS()}
 ${pastelCSS()}
 `;
   function injectStyles() {
@@ -612,6 +673,25 @@ ${pastelCSS()}
       stove:     { emoji: '', word: 'Stove', hint: 'A cooktop with four burners. It only goes on a countertop: tap one. Tap it again to turn it. Drag it to move it.' },
       sink:      { emoji: '', word: 'Kitchen sink', hint: 'A sink with a tap. It only goes on a countertop: tap one. Tap it again to turn it. Drag it to move it.' },
       microwave: { emoji: '', word: 'Microwave', hint: 'Tap the floor, or a level of a table, bookshelf, shelf or countertop where it fits. Tap it again to turn it. Drag it to move it.' },
+      // shops
+      shopcounter: { emoji: '', word: 'Shop counter', hint: 'Tap a grid corner or the middle of a square to put a service counter there (1.6 × 0.6 m, 1 m high), the shop side at the back. Its top takes a cash register or anything small. Tap it again to turn it. Drag it to move it.' },
+      checkout:  { emoji: '', word: 'Checkout counter', hint: 'Tap a grid corner or the middle of a square to put a supermarket checkout there (1.8 × 0.7 m), with a conveyor belt and a place for the cash register at the front end. Tap it again to turn it. Drag it to move it.' },
+      displaycase: { emoji: '', word: 'Display case', hint: 'Tap a grid corner or the middle of a square to put a glass display counter there (1.2 × 0.6 m), with cakes or goods on show inside. Its top takes a cash register or anything small. Tap it again to turn it. Drag it to move it.' },
+      storeshelf: { emoji: '', word: 'Store shelves', hint: 'Tap a grid corner or the middle of a square to put a row of store shelves there (1.2 × 0.5 m, 1.6 m high), full of goods on both sides, as in a supermarket aisle. Tap it again to turn it. Drag it to move it.' },
+      cooler:    { emoji: '', word: 'Drinks cooler', hint: 'Tap a grid corner or the middle of a square to put a glass-door drinks fridge there (1 × 0.7 m, 2 m high). Tap it again to turn it. Drag it to move it.' },
+      wallsign:  { emoji: '🪧', word: 'Wall sign', hint: 'Tap a wall, on the side you want, to hang a sign on it (1 m wide, high up). Give it its words, an emoji and a colour with 🎨 Style. Tap it again to move it to the other side of the wall.' },
+      standsign: { emoji: '', word: 'Post sign', hint: 'Tap a grid corner or the middle of a square to put up a sign on two posts (2.1 m high), readable from both sides. Give it its words, an emoji and a colour with 🎨 Style. Tap it again to turn it. Drag it to move it.' },
+      aframe:    { emoji: '', word: 'Sandwich board', hint: 'Tap a grid corner or the middle of a square to put a sandwich board there, for the pavement outside a shop. Give it its words, an emoji and a colour with 🎨 Style (black is a chalkboard). Tap it again to turn it. Drag it to move it.' },
+      cashregister: { emoji: '', word: 'Cash register', hint: 'Tap a counter, a table or the floor to put a cash register there, its screen to the front. Tap it again to turn it. Drag it to move it.' },
+      shoppingcart: { emoji: '🛒', word: 'Shopping cart', hint: 'A wire shopping cart. Tap the floor. Tap it again to turn it. Drag it to move it.' },
+      // trees
+      pinetree:  { emoji: '🌲', word: 'Pine tree', hint: 'A tall pine (4.3 m): tap the ground. Tap it again to turn it. Drag it to move it.' },
+      oaktree:   { emoji: '🌳', word: 'Oak tree', hint: 'A broad oak (4.3 m, its crown 2.8 m across): tap the ground. Tap it again to turn it. Drag it to move it.' },
+      palmtree:  { emoji: '🌴', word: 'Palm tree', hint: 'A palm with a leaning trunk and coconuts (4.8 m): tap the ground. Tap it again to turn it. Drag it to move it.' },
+      // the park
+      parkbench: { emoji: '', word: 'Park bench', hint: 'Tap a grid corner or the middle of a square to put a slatted park bench there (1.6 m long, for two). People can sit on it. Tap it again to turn it. Drag it to move it.' },
+      fountain:  { emoji: '⛲', word: 'Fountain', hint: 'A round stone fountain (2 m across), with a bowl and a jet of water: tap the ground. Drag it to move it.' },
+      statue:    { emoji: '🗽', word: 'Statue', hint: 'A statue of someone on a stone pedestal: tap the ground. Each one is a new figure, painted stone grey, verdigris green or bronze brown. With 🎨 Style, change its paint or make another figure. Tap it again to turn it. Drag it to move it.' },
       pool:   { emoji: '🏊', word: 'Swimming pool', hint: 'Drag across the squares where the pool should go. Pools are dug into the ground, so they go on the ground floor, and nothing can be built under them in the basement.' },
       roof:   { emoji: '🏠', word: 'Roof',   hint: 'Drag from one corner of the roof to the opposite corner. Corners snap to grid corners and the middles of squares. Drag the white corner handles to resize a roof, or tap a roof to turn it. Pick its type and material with 🎨 Style.' },
       stairsQ: { emoji: '', word: 'Quarter-turn staircase', hint: 'Tap a square to add an L-shaped staircase: two squares up, a landing, then two squares turning a quarter. Tap it again to turn it (it also flips to turn the other way). Pick solid or cantilever with 🎨 Style.' },
@@ -627,10 +707,11 @@ ${pastelCSS()}
     const STYLE_SETS = {
       wall:   { label: 'Wall finish',  def: 'drywall',  plural: 'walls',   list: [['drywall', 'Drywall'], ['masonry', 'Masonry'], ['lap', 'Lap siding'], ['vertical', 'Vertical siding'], ['tile', 'Ceramic tile'], ...PASTELS.map(([id, name]) => ['tile' + id, name + ' tile']),
                 ['wpstripe', 'Striped wallpaper'], ['wpfloral', 'Floral wallpaper'], ['wpdots', 'Polka dot wallpaper'], ['wptrellis', 'Trellis wallpaper'], ['wpcheck', 'Gingham wallpaper'],
-                ['pwpstripe', 'Striped, panelled'], ['pwpfloral', 'Floral, panelled'], ['pwpdots', 'Polka dot, panelled'], ['pwptrellis', 'Trellis, panelled'], ['pwpcheck', 'Gingham, panelled']] },
+                ['pwpstripe', 'Striped, panelled'], ['pwpfloral', 'Floral, panelled'], ['pwpdots', 'Polka dot, panelled'], ['pwptrellis', 'Trellis, panelled'], ['pwpcheck', 'Gingham, panelled'],
+                ['concrete', 'Poured concrete'], ['cmu', 'Concrete block'], ['cladding', 'Metal cladding']] },
       floor:  { label: 'Floor',        def: 'hardwood', plural: 'floors',  list: [['hardwood', 'Hardwood'], ['tile', 'Ceramic tile'], ...PASTELS.map(([id, name]) => ['tile' + id, name + ' tile']), ['carpet', 'Carpet']] },
-      door:   { label: 'Door style',   def: 'flush',    plural: 'doors',   list: [['flush', 'Flush'], ['halfglass', 'Half-glass'], ['fullglass', 'Full-glass'], ['louvered', 'Louvered']] },
-      window: { label: 'Window style', def: 'casement', plural: 'windows', list: [['casement', 'Casement'], ['round', 'Full round'], ['clerestory', 'Clerestory'], ['fullheight', 'Full height']] },
+      door:   { label: 'Door style',   def: 'flush',    plural: 'doors',   list: [['flush', 'Flush'], ['halfglass', 'Half-glass'], ['fullglass', 'Full-glass'], ['louvered', 'Louvered'], ['revolving', 'Revolving']] },
+      window: { label: 'Window style', def: 'casement', plural: 'windows', list: [['casement', 'Casement'], ['round', 'Full round'], ['clerestory', 'Clerestory'], ['fullheight', 'Full height'], ['storefront', 'Storefront']] },
       column: { label: 'Column shape', def: 'square',   plural: 'columns', list: [['square', 'Square'], ['round', 'Round']] },
       fence:  { label: 'Fence style',  def: 'picket',   plural: 'fences',  list: [['picket', 'Picket'], ['board', 'Full board'], ['lattice', 'Lattice'], ['chain', 'Chain-link'],
                                                                                ['boardtall', 'Tall full board'], ['latticetall', 'Tall lattice'], ['chaintall', 'Tall chain-link'], ['railing', 'Stair railing']] },
@@ -640,8 +721,33 @@ ${pastelCSS()}
       appliance: { label: 'Color', def: 'white', plural: 'appliances', list: [['white', 'White'], ['black', 'Black']] },
       fixture: { label: 'Color', def: 'white', plural: 'bathroom fixtures', list: [['white', 'White'], ...PASTELS.map(([id, name]) => [id, name])] },
       walllamp: { label: 'Style', def: 'round', plural: 'wall lamps', list: [['round', 'Round'], ['square', 'Square'], ['long', 'Long']] },
-      drape: { label: 'Color', def: 'white', plural: 'curtains and blinds', list: [['white', 'White'], ...PASTELS.map(([id, name]) => [id, name])] }
+      drape: { label: 'Color', def: 'white', plural: 'curtains and blinds', list: [['white', 'White'], ...PASTELS.map(([id, name]) => [id, name])] },
+      signcolor: { label: 'Sign colour', def: 'red', plural: 'signs', list: SIGN_COLORS.map(([id, name]) => [id, name]) },
+      statuecolor: { label: 'Paint', def: 'gray', plural: 'statues', list: STATUE_COLORS.map(([id, name]) => [id, name]) }
     };
+    /* ── signs: the placards, and a storefront's fascia, carry words and an emoji ──
+       sign = { text, emoji, color } on the piece (a wall sign, post sign or sandwich board) or on the window edge
+       (a storefront); missing parts take the kind's own default. */
+    const SIGN_TYPES = new Set(['wallsign', 'standsign', 'aframe']);
+    const SIGN_DEFAULT = { wallsign: { text: 'SHOP', emoji: '🛍️', color: 'blue' }, standsign: { text: 'STORE', emoji: '🏪', color: 'red' },
+                           aframe: { text: 'OPEN', emoji: '☕', color: 'black' }, storefront: { text: 'SHOP', emoji: '🛍️', color: 'red' } };
+    const SIGN_TEXT_MAX = 24;
+    // a clean sign: words (no markup, at most SIGN_TEXT_MAX), one emoji (a short string), a known colour
+    // a sign's emoji: emoji only (no letters), at most two of them; a flag or a family counts as one
+    function signEmoji(str) {
+      const t = String(str).replace(/[<>&"\s\u0000-\u001f\p{L}\p{N}\p{P}]/gu, m => /[#*0-9]/.test(m) ? m : '').replace(/[#*0-9](?!\uFE0F?\u20E3)/g, '');
+      const g = typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter().segment(t)].map(s => s.segment) : [...t];
+      return g.slice(0, 2).join('').slice(0, 24);
+    }
+    function cleanSign(x) {
+      if (!x || typeof x !== 'object') return null;
+      const o = {};
+      if (typeof x.text === 'string') o.text = x.text.replace(/[<>&"\u0000-\u001f]/g, '').slice(0, SIGN_TEXT_MAX);
+      if (typeof x.emoji === 'string') o.emoji = signEmoji(x.emoji);
+      if (SIGN_COLOR_IDS.includes(x.color)) o.color = x.color;
+      return Object.keys(o).length ? o : null;
+    }
+    const signOf = (kind, sg) => ({ ...SIGN_DEFAULT[kind] || SIGN_DEFAULT.wallsign, ...(sg || {}) });
     // the big "white goods" — the only appliances the Style tool's black finish applies to
     const STYLABLE_APPL = new Set(['fridge', 'freezer', 'washer', 'dryer', 'washdryer', 'oven']);
     // the porcelain bathroom fixtures, which the Style tool can colour (white, or a pastel)
@@ -658,6 +764,7 @@ ${pastelCSS()}
     // half-panelled: the same papers above a painted wood panel and chair rail (finish and material 'p' + paper)
     const PANELLED = WALLPAPERS.map(w => 'p' + w);
     PANELLED.forEach(id => { WALL_MAT[id] = id; });
+    Object.assign(WALL_MAT, { concrete: 'cwall', cmu: 'cmu', cladding: 'clad' });   // commercial finishes
     const FLOOR_MAT = { hardwood: 'fwood', tile: 'ftile', carpet: 'fcarpet' };
     // pastel tile: its own colours, the same tile lines
     PASTEL_IDS.forEach(id => { WALL_MAT['tile' + id] = 'ctile' + id; FLOOR_MAT['tile' + id] = 'ftile' + id; });
@@ -695,7 +802,10 @@ ${pastelCSS()}
           `<g transform="translate(${x} ${y})"><ellipse cx="-2.2" cy="2.8" rx="1.6" ry=".8" fill="#8fb486"/><circle cx="0" cy="-1.6" r="1.4" fill="#d27b88"/><circle cx="1.6" cy="0" r="1.4" fill="#d27b88"/><circle cx="0" cy="1.6" r="1.4" fill="#d27b88"/><circle cx="-1.6" cy="0" r="1.4" fill="#d27b88"/><circle r=".9" fill="#e3b23f"/></g>`).join('')),
         wpdots: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#e6eff5" stroke="#cbd7df"/>' + [[6, 6], [16, 6], [26, 6], [11, 13], [21, 13], [31, 13], [6, 20], [16, 20], [26, 20], [1, 13]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2" fill="#86a6c3"/>`).join('')),
         wptrellis: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#ede8f3" stroke="#d4cddf"/><path d="M1 13L9 1L17 13L25 1L33 13M1 13L9 25L17 13L25 25L33 13" fill="none" stroke="#a593c3" stroke-width="1.2"/>'),
-        wpcheck: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#f6efe2" stroke="#ddd4c4"/><path d="M1 5H33M1 13H33M1 21H33" stroke="rgba(196,86,76,.28)" stroke-width="4"/><path d="M5 1V25M13 1V25M21 1V25M29 1V25" stroke="rgba(196,86,76,.28)" stroke-width="4"/>')
+        wpcheck: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#f6efe2" stroke="#ddd4c4"/><path d="M1 5H33M1 13H33M1 21H33" stroke="rgba(196,86,76,.28)" stroke-width="4"/><path d="M5 1V25M13 1V25M21 1V25M29 1V25" stroke="rgba(196,86,76,.28)" stroke-width="4"/>'),
+        concrete: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#d3d0ca" stroke="#b9b5ae"/><path d="M1 13H33M17 1V25" stroke="#a8a39b" stroke-width="1"/><path d="M6 7h.01M12 7h.01M22 7h.01M28 7h.01M6 19h.01M12 19h.01M22 19h.01M28 19h.01" stroke="#8f8a82" stroke-width="2" stroke-linecap="round"/>'),
+        cmu: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#cdcac3" stroke="#b2aea6"/><path d="M1 7H33M1 13H33M1 19H33M11 1V7M27 1V7M3 7V13M19 7V13M11 13V19M27 13V19M3 19V25M19 19V25" stroke="#9e9990" stroke-width="1.2"/>'),
+        cladding: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#a9b8c3" stroke="#8c9ba6"/><path d="M6 1V25M12 1V25M18 1V25M24 1V25M30 1V25" stroke="#6f7f8a" stroke-width="1.4"/><path d="M7.5 1V25M13.5 1V25M19.5 1V25M25.5 1V25" stroke="#c9d4db" stroke-width=".8"/>')
       },
       floor: {
         hardwood: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#e3c89c"/><path d="M1 6H33M1 11H33M1 16H33M1 21H33M12 1V6M27 6V11M7 11V16M20 16V21M30 16V21M15 21V25" stroke="#c3a170" stroke-width="1"/>'),
@@ -706,13 +816,15 @@ ${pastelCSS()}
         flush: DOORBG(''),
         halfglass: DOORBG('<rect x="12" y="4" width="10" height="8" fill="#9fd0f0" stroke="#fff"/>'),
         fullglass: DOORBG('<rect x="12" y="4" width="10" height="18" fill="#9fd0f0" stroke="#fff"/>'),
-        louvered: DOORBG('<path d="M12 5H22M12 7.5H22M12 10H22M12 12.5H22M12 15H22M12 17.5H22M12 20H22" stroke="#7b5231" stroke-width="1"/>')
+        louvered: DOORBG('<path d="M12 5H22M12 7.5H22M12 10H22M12 12.5H22M12 15H22M12 17.5H22M12 20H22" stroke="#7b5231" stroke-width="1"/>'),
+        revolving: SW('<ellipse cx="17" cy="22" rx="11" ry="3" fill="#cdd2d6" stroke="#8d959b"/><path d="M6 4V22M28 4V22" stroke="#8d959b" stroke-width="1.2"/><rect x="6" y="4" width="22" height="18" fill="#bfe0f5" fill-opacity=".55"/><path d="M17 4V22M9 6L25 20" stroke="#8d959b" stroke-width="1.4"/><ellipse cx="17" cy="4" rx="11" ry="3" fill="#dde1e4" stroke="#8d959b"/>')
       },
       window: {
         casement: SW(WALLBG + '<rect x="9" y="6" width="16" height="13" fill="#9fd0f0" stroke="#fff" stroke-width="1.5"/><path d="M17 6V19" stroke="#fff" stroke-width="1.5"/>'),
         round: SW(WALLBG + '<circle cx="17" cy="12" r="7" fill="#9fd0f0" stroke="#fff" stroke-width="1.5"/>'),
         clerestory: SW(WALLBG + '<rect x="4" y="3.5" width="26" height="5.5" fill="#9fd0f0" stroke="#fff" stroke-width="1.5"/>'),
-        fullheight: SW(WALLBG + '<rect x="10" y="2.5" width="14" height="21" fill="#9fd0f0" stroke="#fff" stroke-width="1.5"/>')
+        fullheight: SW(WALLBG + '<rect x="10" y="2.5" width="14" height="21" fill="#9fd0f0" stroke="#fff" stroke-width="1.5"/>'),
+        storefront: SW('<rect x="1" y="1" width="32" height="24" rx="3" fill="#cdd2d6"/><rect x="2.5" y="2.5" width="29" height="6" rx="1" fill="#d2453b"/><text x="17" y="7.4" font-size="5" font-weight="900" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif">SHOP</text><rect x="3" y="10" width="28" height="13" fill="#9fd0f0" stroke="#8d959b" stroke-width="1.2"/><path d="M17 10V23" stroke="#8d959b" stroke-width="1.2"/>')
       },
       column: {
         square: SW('<path d="M10 5L17 2L24 5V23L17 26V8Z" fill="#8a5d35"/><path d="M10 5L17 8V26L10 23Z" fill="#a8764a"/><path d="M10 5L17 2L24 5L17 8Z" fill="#6e4a2a"/>'),
@@ -731,6 +843,11 @@ ${pastelCSS()}
     };
     // a panelled paper's swatch: its paper, with a panel and chair rail over the lower half
     WALLPAPERS.forEach(w => { SWATCH.wall['p' + w] = SWATCH.wall[w].replace('</svg>', PANEL_SW + '</svg>'); });
+    // a sign's colour: a little board in it, with its lettering
+    SWATCH.statuecolor = {};
+    STATUE_COLORS.forEach(([id, , c]) => { SWATCH.statuecolor[id] = SW(`<rect x="9" y="17" width="16" height="6" rx="1" fill="#d8d4cc" stroke="#9c978d"/><circle cx="17" cy="5" r="2.6" fill="${c}"/><path d="M13 16V9.5Q13 8 14.5 8H19.5Q21 8 21 9.5V16Z" fill="${c}" stroke="${tint(c, -0.35)}" stroke-width=".6"/><path d="M21 9L24 4" stroke="${c}" stroke-width="1.6" stroke-linecap="round"/>`); });
+    SWATCH.signcolor = {};
+    SIGN_COLORS.forEach(([id, , c]) => { SWATCH.signcolor[id] = SW(`<rect x="2" y="5" width="30" height="16" rx="2.5" fill="${c}" stroke="${tint(c, -0.3)}"/><path d="M8 13H26" stroke="${SIGN_LIGHT.has(id) ? '#23262a' : '#fff'}" stroke-width="3" stroke-linecap="round"/>`); });
     SWATCH.roof = {
       flat: SW('<rect x="3" y="11" width="28" height="5" fill="#b85f43"/><rect x="6" y="16" width="22" height="8" fill="#efe9dd" stroke="#c9c0b0"/>'),
       gable: SW('<path d="M2 14L17 3L32 14Z" fill="#efe9dd" stroke="#c9c0b0"/><path d="M2 14L17 3L32 14" fill="none" stroke="#a9553c" stroke-width="2.4" stroke-linejoin="round"/><rect x="7" y="14" width="20" height="10" fill="#efe9dd" stroke="#c9c0b0"/>'),
@@ -821,9 +938,21 @@ ${pastelCSS()}
       walllamp:  { w: 0.22, d: 0.16, h: 2.0, wall: true, slotted: true, appl: true, hangZ: 1.7, pickZ: 1.85 },
       // window dressings: hung in a window (not on a wall), open or closed (closed: true), white or a pastel
       curtains:  { w: 1.0, d: 0.1,  h: 2.4, wall: true, win: true, hangZ: 0.05, pickZ: 1.7 },
-      blinds:    { w: 0.94, d: 0.06, h: 2.3, wall: true, win: true, hangZ: 1.9, pickZ: 2.05 }
+      blinds:    { w: 0.94, d: 0.06, h: 2.3, wall: true, win: true, hangZ: 1.9, pickZ: 2.05 },
+      // shops (the Shop row): counters take a cash register or small things on top; signs carry words and an emoji (sign)
+      shopcounter: { w: 1.6, d: 0.6, h: 1.0, shop: true, levels: [{ z: 1.0, top: true }] },
+      checkout:  { w: 1.8, d: 0.7, h: 0.9, shop: true, levels: [{ z: 0.9, top: true, uw: 0.56, u: 0.6 }] },
+      displaycase: { w: 1.2, d: 0.6, h: 0.95, shop: true, levels: [{ z: 0.95, top: true }] },
+      storeshelf: { w: 1.2, d: 0.5, h: 1.6, shop: true },
+      cooler:    { w: 1.0, d: 0.7, h: 2.0, shop: true },
+      wallsign:  { w: 1.0, d: 0.05, h: 2.22, wall: true, shop: true, hangZ: 1.72, pickZ: 1.97 },
+      standsign: { w: 1.1, d: 0.12, h: 2.1, shop: true },
+      aframe:    { w: 0.62, d: 0.42, h: 0.92, shop: true },
+      // the park: a bench seats two (as a loveseat does)
+      parkbench: { w: 1.6, d: 0.62, h: 0.85, seats: 2, park: true, levels: [{ z: 0.46, v: 0.04 }] }
     };
-    const FURN_ORDER = ['table', 'chair', 'officechair', 'singlebed', 'bed', 'bunkbed', 'nightstand', 'sidetable', 'coffeetable', 'dresser', 'wardrobe', 'armchair', 'loveseat', 'couch', 'bookshelf', 'tvstand', 'wallshelf', 'lightswitch', 'curtains', 'blinds', 'countertop', 'countercorner', 'toilet', 'washbasin', 'bathtub', 'shower', 'poolladder', 'mirrorcab', 'walllamp', 'acwindow', 'acsplit', 'accondenser', 'exhaustfan', 'radiator', 'waterheater', 'wallcabinet'];
+    const FURN_ORDER = ['table', 'chair', 'officechair', 'singlebed', 'bed', 'bunkbed', 'nightstand', 'sidetable', 'coffeetable', 'dresser', 'wardrobe', 'armchair', 'loveseat', 'couch', 'bookshelf', 'tvstand', 'wallshelf', 'lightswitch', 'curtains', 'blinds', 'countertop', 'countercorner', 'toilet', 'washbasin', 'bathtub', 'shower', 'poolladder', 'mirrorcab', 'walllamp', 'acwindow', 'acsplit', 'accondenser', 'exhaustfan', 'radiator', 'waterheater', 'wallcabinet',
+      'shopcounter', 'checkout', 'displaycase', 'storeshelf', 'cooler', 'wallsign', 'standsign', 'aframe', 'parkbench'];
     const hung = o => !!FURN[o.type].wall;          // hangs on a wall (shelf, shower) instead of standing on the floor
     const SHELF_Z = 1.2;   // a wall shelf's board sits this high: anything lower than LOW_ENOUGH can stand under it
     const LOW_ENOUGH = 1.15;
@@ -888,7 +1017,7 @@ ${pastelCSS()}
     // the glass of the window on line ek of floor L: [bottom, top] above the floor
     function winSpan(L, ek) {
       const v = L != null && state.floors[L] ? state.floors[L].edges.get(ek) : null, ws = v ? styleOf(v, 'window') : 'casement';
-      return { casement: [SILL_H, WIN_TOP], clerestory: [1.75, 2.25], fullheight: [0.05, 2.3], round: [1.1, 1.9] }[ws] || [SILL_H, WIN_TOP];
+      return { casement: [SILL_H, WIN_TOP], clerestory: [1.75, 2.25], fullheight: [0.05, 2.3], round: [1.1, 1.9], storefront: [0.3, 1.95] }[ws] || [SILL_H, WIN_TOP];
     }
     function furnParts(f, L) {
       const fr = furnFrame(f);
@@ -922,6 +1051,39 @@ ${pastelCSS()}
         if (f.closed) out.push(P_(-0.45, 0.45, -0.012, 0.004, Math.max(0.04, s0 - 0.03), zt - 0.07, m, { front: SIDE_OF_DIR[fr.dir], fdeco: 'slats' }));
         return out;
       }
+      /* ── shops ── */
+      if (SIGN_TYPES.has(f.type)) {
+        // the board in the sign's colour, its words and emoji drawn on it (deco 'sign': both faces, or only the front of a wall sign)
+        const sg = signOf(f.type, f.sign), m = 'sign' + sg.color, front = SIDE_OF_DIR[fr.dir];
+        if (f.type === 'wallsign') return [P_(-0.5, 0.5, -0.025, 0.025, 1.72, 2.22, m, { front, fdeco: 'sign', sign: sg })];
+        if (f.type === 'standsign') return [P_(-0.5, -0.44, -0.04, 0.04, 0, 1.5, 'lampost'), P_(0.44, 0.5, -0.04, 0.04, 0, 1.5, 'lampost'),
+          P_(-0.55, 0.55, -0.05, 0.05, 1.45, 2.1, m, { deco: 'sign', sign: sg }), P_(-0.56, 0.56, -0.055, 0.055, 2.1, 2.13, 'lampost')];
+        // a sandwich board: a frame on short feet, the board on both faces
+        return [P_(-0.31, -0.27, -0.21, 0.21, 0, 0.06, 'furn'), P_(0.27, 0.31, -0.21, 0.21, 0, 0.06, 'furn'),
+          P_(-0.3, 0.3, -0.1, 0.1, 0.06, 0.92, 'furn'), P_(-0.27, 0.27, -0.105, 0.105, 0.12, 0.86, m, { deco: 'sign', sign: sg })];
+      }
+      if (f.type === 'shopcounter')   // a closed front panel to the customers (the front), a shelf under the top on the shop side, the top
+        return [P_(-0.8, 0.8, 0.22, 0.3, 0, 0.96, 'counter', { front: SIDE_OF_DIR[fr.dir], fdeco: 'panels' }),
+          P_(-0.8, -0.76, -0.3, 0.22, 0, 0.96, 'counter'), P_(0.76, 0.8, -0.3, 0.22, 0, 0.96, 'counter'),
+          P_(-0.76, 0.76, -0.28, 0.22, 0.45, 0.48, 'counter'), P_(-0.82, 0.82, -0.3, 0.3, 0.96, 1.0, 'stone')];
+      if (f.type === 'checkout')   // a cabinet with the conveyor along it, a bagging end, the register's place at the front end
+        return [P_(-0.9, 0.9, -0.35, 0.35, 0, 0.84, 'cab', { front: SIDE_OF_DIR[fr.dir], fdeco: 'cab' }),
+          P_(-0.9, 0.3, -0.3, 0.3, 0.84, 0.88, 'register', { tp: 'belt' }), P_(0.3, 0.9, -0.35, 0.35, 0.84, 0.9, 'stone'),
+          P_(-0.9, 0.3, -0.35, -0.3, 0.84, 0.93, 'steel'), P_(-0.9, 0.3, 0.3, 0.35, 0.84, 0.93, 'steel')];
+      if (f.type === 'displaycase')   // a cabinet base, cakes on show, and the glass over them
+        return [P_(-0.6, 0.6, -0.3, 0.3, 0, 0.55, 'counter', { front: SIDE_OF_DIR[fr.dir], fdeco: 'panels' }),
+          P_(-0.45, -0.2, -0.12, 0.12, 0.55, 0.68, 'gd1', { cyl: 'mat' }), P_(-0.1, 0.12, -0.11, 0.11, 0.55, 0.65, 'gd6', { cyl: 'mat' }),
+          P_(0.24, 0.46, -0.1, 0.1, 0.55, 0.7, 'gd4', { cyl: 'mat' }),
+          P_(-0.6, 0.6, -0.3, 0.3, 0.55, 0.92, 'glass'), P_(-0.6, 0.6, -0.3, 0.3, 0.92, 0.95, 'alum')];
+      if (f.type === 'storeshelf') {
+        // a back board between two uprights, four shelves either side, goods on them (deco 'goods' on both long faces)
+        const parts = [P_(-0.6, -0.57, -0.25, 0.25, 0, 1.6, 'shelfmetal'), P_(0.57, 0.6, -0.25, 0.25, 0, 1.6, 'shelfmetal'),
+          P_(-0.57, 0.57, -0.015, 0.015, 0.05, 1.6, 'shelfmetal'), P_(-0.57, 0.57, -0.24, 0.24, 0, 0.1, 'shelfmetal')];
+        [0.46, 0.84, 1.22].forEach(z => parts.push(P_(-0.57, 0.57, -0.24, 0.24, z, z + 0.025, 'shelfmetal')));
+        parts.push(P_(-0.57, 0.57, -0.23, 0.23, 0.1, 1.5, 'none', { deco: 'goods' }));
+        return parts;
+      }
+      if (f.type === 'cooler') return [P_(-0.5, 0.5, -0.35, 0.35, 0, 2.0, 'cooler', { front: SIDE_OF_DIR[fr.dir], fdeco: 'cooler' })];
       const legs = (du, dv, s2, h) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => P_(a * du - s2, a * du + s2, b * dv - s2, b * dv + s2, 0, h, 'furn'));
       if (f.type === 'table') return [...legs(0.52, 0.32, 0.03, 0.71), P_(-0.6, 0.6, -0.4, 0.4, 0.71, 0.75, 'furn')];
       if (f.type === 'chair') return [...legs(0.19, 0.19, 0.02, 0.43), P_(-0.225, 0.225, -0.225, 0.225, 0.43, 0.47, 'furn'), P_(-0.225, 0.225, -0.225, -0.185, 0.47, 0.92, 'furn')];
@@ -991,6 +1153,18 @@ ${pastelCSS()}
                 P_(-h, c, c, h, 0, 0.86, 'cab', { front: SIDE_OF_DIR[(fr.dir + 1) % 4], fdeco: 'cab' }),
                 P_(-h, h, -h, a, 0.86, 0.9, 'stone'), P_(-h, a, a, h, 0.86, 0.9, 'stone')];
       }
+      if (f.type === 'parkbench') {
+        // cast-iron ends (legs, a back post and an arm), three seat slats and two back slats between them
+        const out = [];
+        [-0.72, 0.72].forEach(u => {
+          out.push(P_(u - 0.03, u + 0.03, 0.2, 0.26, 0, 0.42, 'lampost'), P_(u - 0.03, u + 0.03, -0.26, -0.2, 0, 0.42, 'lampost'),
+            P_(u - 0.03, u + 0.03, -0.29, -0.23, 0.42, 0.86, 'lampost'), P_(u - 0.035, u + 0.035, -0.24, 0.27, 0.6, 0.63, 'lampost'),
+            P_(u - 0.03, u + 0.03, -0.26, 0.26, 0.38, 0.42, 'lampost'));
+        });
+        [[-0.25, -0.09], [-0.07, 0.09], [0.11, 0.27]].forEach(([v0, v1]) => out.push(P_(-0.8, 0.8, v0, v1, 0.42, 0.46, 'benchwood')));
+        [[0.52, 0.64], [0.68, 0.8]].forEach(([z0, z1]) => out.push(P_(-0.8, 0.8, -0.29, -0.25, z0, z1, 'benchwood')));
+        return out;
+      }
       if (isSofa(f.type)) {
         // upholstered base, a back along the back edge, an arm on each side,
         // and one seat cushion per seat between the arms
@@ -1058,10 +1232,21 @@ ${pastelCSS()}
       cushion:   { w: 0.35, d: 0.35, h: 0.12, obj: true },   // a throw pillow — fits a chair, armchair, loveseat or couch seat
       planter:   { w: 0.26, d: 0.26, h: 0.42, obj: true },
       book:      { w: 0.22, d: 0.16, h: 0.035, obj: true },  // one book lying flat
-      books:     { w: 0.2,  d: 0.16, h: 0.24, obj: true }    // four books standing up
+      books:     { w: 0.2,  d: 0.16, h: 0.24, obj: true },   // four books standing up
+      // shops
+      cashregister: { w: 0.42, d: 0.4, h: 0.4, shop: true },
+      shoppingcart: { w: 0.55, d: 0.9, h: 1.0, floorOnly: true, shop: true },
+      // trees (the Trees row): only the trunk takes up the ground; the crown spreads over whatever is near
+      pinetree:  { w: 0.5, d: 0.5, h: 4.3, floorOnly: true, tree: true },
+      oaktree:   { w: 0.6, d: 0.6, h: 4.3, floorOnly: true, tree: true },
+      palmtree:  { w: 0.5, d: 0.5, h: 4.8, floorOnly: true, tree: true },
+      // the park: a fountain; a statue (its pedestal here: the figure on it is a person drawn by the page, statue = { seed, color })
+      fountain:  { w: 2.0, d: 2.0, h: 1.6, floorOnly: true, park: true },
+      statue:    { w: 0.8, d: 0.8, h: 2.9, floorOnly: true, park: true, top: 1.05 }
     };
     const APPL_ORDER = ['tv', 'monitor', 'console', 'stereo', 'laptop', 'desktop', 'lamp', 'standlamp', 'lamppost', 'lawnlight', 'microwave', 'stove', 'sink', 'oven', 'toaster', 'blender',
-      'fridge', 'freezer', 'washer', 'dryer', 'washdryer', 'watertank', 'rug', 'cushion', 'planter', 'book', 'books'];
+      'fridge', 'freezer', 'washer', 'dryer', 'washdryer', 'watertank', 'rug', 'cushion', 'planter', 'book', 'books',
+      'cashregister', 'shoppingcart', 'pinetree', 'oaktree', 'palmtree', 'fountain', 'statue'];
     /* (moved to S) */
     function applParts(type, fr, z, color, on) {
       const P_ = (u0, u1, v0, v1, z0, z1, m, x) => ({ rect: frameRect(fr, u0, u1, v0, v1), z0: z + z0, z1: z + z1, m, x });
@@ -1113,6 +1298,45 @@ ${pastelCSS()}
         P_(-0.085, 0.085, -0.085, 0.085, 0, 0.13, 'pot', { cyl: 'mat' }), P_(-0.1, 0.1, -0.1, 0.1, 0.13, 0.16, 'potrim', { cyl: 'mat' }),
         P_(-0.16, 0.16, -0.16, 0.16, 0.155, 0.42, 'leaf', { plant: true })];
       if (type === 'book') return [P_(-0.11, 0.11, -0.08, 0.08, 0, 0.005, 'bk1'), P_(-0.105, 0.11, -0.075, 0.075, 0.005, 0.03, 'pages'), P_(-0.11, 0.11, -0.08, 0.08, 0.03, 0.035, 'bk1')];
+      if (type === 'cashregister')   // the cash drawer, the till sloping up behind it, and the customer display on a pole
+        return [P_(-0.21, 0.21, -0.2, 0.2, 0, 0.12, 'register', { front, fdeco: 'drawer' }), P_(-0.19, 0.19, -0.16, 0.12, 0.12, 0.2, 'register', { tp: 'keys' }),
+          P_(-0.19, 0.19, -0.2, -0.04, 0.12, 0.27, 'register'), P_(-0.02, 0.02, -0.15, -0.11, 0.27, 0.32, 'register'),
+          P_(-0.12, 0.12, -0.17, -0.09, 0.32, 0.4, 'register', { front, fdeco: 'register' })];
+      if (type === 'shoppingcart') {
+        // wheels, the bottom frame, the wire basket and the handle at the back
+        const out = [[-0.22, -0.38], [0.22, -0.38], [-0.22, 0.38], [0.22, 0.38]].map(([u, v]) => P_(u - 0.03, u + 0.03, v - 0.04, v + 0.04, 0, 0.1, 'appdark'));
+        out.push(P_(-0.24, 0.24, -0.4, 0.4, 0.1, 0.14, 'metal'), P_(-0.25, -0.22, 0.34, 0.4, 0.14, 0.5, 'metal'), P_(0.22, 0.25, 0.34, 0.4, 0.14, 0.5, 'metal'),
+          P_(-0.25, 0.25, -0.45, 0.38, 0.5, 0.9, 'mesh', { deco: 'chain' }), P_(-0.27, 0.27, 0.4, 0.45, 0.88, 1.0, 'metal'));
+        return out;
+      }
+      if (type === 'pinetree')   // a short trunk and three cones of needles, one over the other
+        return [P_(-0.12, 0.12, -0.12, 0.12, 0, 1.1, 'bark', { cyl: 'mat' }),
+          P_(-0.9, 0.9, -0.9, 0.9, 0.8, 2.3, 'pine', { cyl: 'mat', k: 0.22 }),
+          P_(-0.7, 0.7, -0.7, 0.7, 1.9, 3.3, 'pine', { cyl: 'mat', k: 0.16 }),
+          P_(-0.5, 0.5, -0.5, 0.5, 2.9, 4.3, 'pine', { cyl: 'mat', k: 0 })];
+      if (type === 'oaktree')   // a stout trunk and a crown of round clumps of leaves
+        return [P_(-0.17, 0.17, -0.17, 0.17, 0, 2.0, 'bark', { cyl: 'mat', k: 0.7 }),
+          P_(-1.2, 0.1, -0.75, 0.55, 1.9, 3.3, 'oak', { ball: true }), P_(-0.2, 1.2, -0.6, 0.8, 1.95, 3.35, 'oak', { ball: true }),
+          P_(-0.55, 0.75, -1.15, 0.15, 2.0, 3.4, 'oak', { ball: true }), P_(-1.4, 1.4, -1.3, 1.3, 2.2, 4.3, 'oak', { ball: true })];
+      if (type === 'palmtree') {
+        // a ringed trunk leaning toward the front as it rises, coconuts under the crown, and the fronds fanning out and drooping
+        const out = [], segs = 6;
+        for (let i = 0; i < segs; i++) {
+          const v = 0.55 * Math.pow(i / segs, 1.6), r = 0.14 - 0.035 * i / segs;
+          out.push(P_(-r, r, v - r, v + r, i * 0.72, (i + 1) * 0.72 + 0.02, 'palmbark', { cyl: 'mat', k: 0.92 }));
+        }
+        const tv = 0.55 * Math.pow((segs - 1) / segs, 1.6) + 0.06;
+        [[-0.12, 0], [0.1, -0.08], [0.03, 0.12]].forEach(([u, dv]) => out.push(P_(u - 0.09, u + 0.09, tv + dv - 0.09, tv + dv + 0.09, 4.0, 4.18, 'coconut', { ball: true })));
+        out.push(P_(-1.9, 1.9, tv - 1.9, tv + 1.9, 3.75, 4.55, 'palm', { fronds: 9 }));
+        return out;
+      }
+      if (type === 'fountain')   // a low round basin full of water, a stem, a bowl with water in it, and a jet from its spout
+        return [P_(-1, 1, -1, 1, 0, 0.42, 'plinth', { cyl: 'mat' }), P_(-0.9, 0.9, -0.9, 0.9, 0.42, 0.43, 'fwater', { cyl: 'mat' }),
+          P_(-0.13, 0.13, -0.13, 0.13, 0.43, 0.95, 'plinth', { cyl: 'mat', k: 0.7 }), P_(-0.2, 0.2, -0.2, 0.2, 0.95, 1.18, 'plinth', { cyl: 'mat', k: 2.4 }),
+          P_(-0.44, 0.44, -0.44, 0.44, 1.18, 1.19, 'fwater', { cyl: 'mat' }), P_(-0.05, 0.05, -0.05, 0.05, 1.19, 1.32, 'plinth', { cyl: 'mat' }),
+          P_(-0.03, 0.03, -0.03, 0.03, 1.32, 1.6, 'jet', { cyl: 'mat', k: 0.4 })];
+      if (type === 'statue')     // the pedestal: a plinth, the block and its cap (the figure stands on top, at APPL.statue.top)
+        return [P_(-0.4, 0.4, -0.4, 0.4, 0, 0.12, 'plinth'), P_(-0.29, 0.29, -0.29, 0.29, 0.12, 0.95, 'plinth'), P_(-0.35, 0.35, -0.35, 0.35, 0.95, 1.05, 'plinth')];
       if (type === 'books') return [[-0.1, -0.055, 0.22, 'bk1'], [-0.05, -0.005, 0.24, 'bk2'], [0, 0.045, 0.2, 'bk3'], [0.05, 0.095, 0.23, 'bk4']]
         .map(([u0, u1, h, m]) => P_(u0, u1, -0.08, 0.08, 0, h, m, { front, fdeco: 'spine' }));
       return [P_(-0.25, 0.25, -0.18, 0.18, 0, 0.3, 'appl', { front, fdeco: 'mw' })];
@@ -1123,7 +1347,8 @@ ${pastelCSS()}
     // inside a bookshelf only the width between its sides counts; on top, the whole width
     const usableW = (f, lvl) => { const L_ = FURN[f.type].levels[lvl]; return L_.uw || (L_.top ? furnDims(f).w : (FURN[f.type].inner || furnDims(f).w)); };
     const SMALL = 0.45;   // under a table or chair: only small things (about laptop size)
-    const slotU = (f, slot, lvl) => slot === 'C' ? 0 : (slot === 'L' ? -1 : 1) * usableW(f, lvl) / 4;
+    // (a level can sit off to one side of its piece: u, like a checkout's place for the cash register beside the belt)
+    const slotU = (f, slot, lvl) => (FURN[f.type].levels[lvl].u || 0) + (slot === 'C' ? 0 : (slot === 'L' ? -1 : 1) * usableW(f, lvl) / 4);
     function itemFrame(f, it) {
       const fr = furnFrame(f), [cx, cy] = framePt(fr, slotU(f, it.slot, it.lvl), FURN[f.type].levels[it.lvl].v || 0);
       return { cx, cy, dir: (fr.dir + it.rdir) % 4, z: FURN[f.type].levels[it.lvl].z };
@@ -1850,6 +2075,19 @@ ${pastelCSS()}
           }
           return path('pat-brick', d, TEX_SW(0.8));
         }
+        case 'cwall':   // poured concrete: the form panels' joints (1.2 × 0.6 m) and the form ties' holes in rows between them
+          return path('pat-cwall', texLines(f, z0, z1, 1.2, 0, 0.6, 0), TEX_SW(0.7))
+            + dotted('wpx-tie', texRows(f, z0, z1, 0.3, 0.3, 0.15, 0.15), 0.3, 0.035);
+        case 'cmu': {   // concrete block: 0.4 × 0.2 m blocks in running bond
+          let d = texLines(f, z0, z1, 0, 0, 0.2, 0);
+          for (let k = Math.floor(z0 / 0.2 + 1e-6); k * 0.2 < z1 - 1e-6; k++) {
+            const a = Math.max(z0, k * 0.2), b = Math.min(z1, (k + 1) * 0.2);
+            steps(f.t0, f.t1, 0.4, (k & 1) ? 0.2 : 0).forEach(t => { d += `M${fx(t)} ${fx(a)}V${fx(b)}`; });
+          }
+          return path('pat-cmu', d, TEX_SW(0.8));
+        }
+        case 'clad':    // ribbed metal cladding: a rib every 0.2 m, its lit edge beside it
+          return path('pat-clad', texLines(f, z0, z1, 0.2, 0, 0, 0), TEX_SW(1)) + path('pat-cladhi', texLines(f, z0, z1, 0.2, 0.05, 0, 0), TEX_SW(0.6));
         case 'wpstripe': return path('wp-stripe', texBands(f, z0, z1, 't', 0.24, 0.09) + texBands(f, z0, z1, 't', 0.24, 0.018, 0.12));
         case 'wpcheck':   // two layers, so the squares where they cross come out darker, as in gingham
           return path('wp-check', texBands(f, z0, z1, 't', 0.2, 0.1)) + path('wp-check', texBands(f, z0, z1, 'z', 0.2, 0.1));
@@ -1896,7 +2134,7 @@ ${pastelCSS()}
     function textureSVG(mat, bx, side) {
       const panelled = PANELLED.includes(mat);
       if (panelled) mat = mat.slice(1);
-      if (!['lap', 'ctile', 'vert', 'board', 'brick', ...WALLPAPERS].includes(mat) && !/^ctile./.test(mat)) return '';
+      if (!['lap', 'ctile', 'vert', 'board', 'brick', 'cwall', 'cmu', 'clad', ...WALLPAPERS].includes(mat) && !/^ctile./.test(mat)) return '';
       const f = faceWorld(bx, side);
       const art = texturePrint(mat, f, bx.z0, bx.z1);
       if (!art) return panelled ? panelSVG(bx, side, f) : '';
@@ -1938,6 +2176,29 @@ ${pastelCSS()}
     /* Decorations drawn on the long visible face of a box (door panels,
        window frames, fence infill). They are symmetric, so u (0…1 across the
        face) can run either way. */
+    /* A sign's words and emoji, on a face of its board (bx.sign = { text, emoji, color }): as big as the board allows,
+       the emoji first, centred, in the face's own plane (a matrix from the face's (u, z) to the picture, read off
+       face.pt, so the same art serves the SVG and house-three.js's decals). Read left to right as seen from outside. */
+    const xmlEsc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    function signArt(face, bx) {
+      const sg = bx.sign || {}, txt = (sg.text || '').trim(), emo = (sg.emoji || '').trim(), L = face.len, H = bx.z1 - bx.z0;
+      if (!txt && !emo) return '';
+      const p = (u, z) => face.pt(u, z).split(' ').map(Number), zc = (bx.z0 + bx.z1) / 2;
+      let u0 = 0, du = 1 / L;
+      { const a = p(0, zc), b = p(1, zc); if (b[0] < a[0] - 1e-6) { u0 = 1; du = -1 / L; } }   // the face runs right to left on the picture: start from its other end
+      const o = p(u0, zc), ex = p(u0 + du, zc), ez = p(u0, zc - 1);
+      // in centimetres, so the type sizes stay sensible numbers
+      const m = [(ex[0] - o[0]) / 100, (ex[1] - o[1]) / 100, (ez[0] - o[0]) / 100, (ez[1] - o[1]) / 100, o[0], o[1]].map(v => +v.toFixed(5));
+      const W = L * 100 * 0.86, Hc = H * 100, n = [...txt].length, emoW = emo ? 1.25 : 0, gap = emo && txt ? 0.3 : 0;
+      const fs = Math.max(2, Math.min(Hc * 0.6, W / (n * 0.68 + emoW + gap)));
+      const total = (n * 0.68 + emoW + gap) * fs, x0 = L * 50 - total / 2;
+      const dark = SIGN_LIGHT.has(sg.color) ? ' dark' : '';
+      let out = `<g transform="matrix(${m.join(' ')})">`;
+      out += `<rect class="deco-signedge${dark}" x="${(L * 3).toFixed(2)}" y="${(-Hc / 2 + H * 7).toFixed(2)}" width="${(L * 94).toFixed(2)}" height="${(Hc - H * 14).toFixed(2)}" rx="${(H * 6).toFixed(2)}"/>`;
+      if (emo) out += `<text class="deco-signemo" x="${(x0 + emoW * fs / 2).toFixed(2)}" y="0" font-size="${(fs * 1.05).toFixed(2)}" text-anchor="middle" dominant-baseline="central">${xmlEsc(emo)}</text>`;
+      if (txt) out += `<text class="deco-signtxt${dark}" x="${(x0 + (emoW + gap) * fs).toFixed(2)}" y="0" font-size="${fs.toFixed(2)}" dominant-baseline="central" textLength="${(n * 0.68 * fs).toFixed(2)}" lengthAdjust="spacingAndGlyphs">${xmlEsc(txt)}</text>`;
+      return out + '</g>';
+    }
     function decoSVG(kind, face, bx) {
       const L = face.len, rel = z => bx.z0 + z;
       // (clipped to the box, so a door cut down by the walls-down / cutout modes doesn't keep floating glass)
@@ -1991,6 +2252,47 @@ ${pastelCSS()}
           return `<polygon class="deco-fanring" points="${ring.join(' ')}"/>` + blades;
         }
         case 'radiator': { let d = ''; for (let u = 0.08; u < 0.97; u += 0.085) d += line(u, bx.z0 + 0.04, u, bx.z1 - 0.04); return `<path class="deco-vent" d="${d}"/>`; }
+        case 'sign': return signArt(face, bx);
+        case 'storefront': {
+          // the aluminium frame round the glass, a mullion every metre or so, and a bar across low down (a kick plate's top)
+          const n = Math.max(1, Math.round(L / 1.1)); let d = line(0, bx.z0 + 0.02, 1, bx.z0 + 0.02) + line(0, bx.z1 - 0.02, 1, bx.z1 - 0.02) + line(0.01, bx.z0, 0.01, bx.z1) + line(0.99, bx.z0, 0.99, bx.z1);
+          for (let i = 1; i < n; i++) d += line(i / n, bx.z0, i / n, bx.z1);
+          return `<path class="deco-sfframe" d="${d}"/>`;
+        }
+        case 'goods': {
+          // packets, boxes and tins in rows on each shelf, in the shop's colours, a little different shelf by shelf
+          const shelves = [0.1, 0.485, 0.865, 1.245].map(z => bx.z0 - 0.1 + z).filter(z => z < bx.z1 - 0.1);
+          let o = '';
+          shelves.forEach((z, j) => {
+            let u = 0.015, i = j * 3;
+            while (u < 0.97) {
+              const w = (0.05 + ((i * 7 + j * 3) % 5) * 0.018) / L, h = 0.14 + ((i * 5 + j) % 4) * 0.05;
+              if (u + w > 0.985) break;
+              o += quad(u, u + w, z, Math.min(z + h, z + 0.34), 'deco-g' + ((i + j * 2) % 7));
+              u += w + 0.012 / L; i++;
+            }
+          });
+          return o;
+        }
+        case 'cooler': {
+          // two glass doors, shelves of bottles and cans behind them, a lit brand panel along the top
+          const H = bx.z1 - bx.z0, zt = bx.z1 - H * 0.1;
+          let o = quad(0.03, 0.97, zt + 0.02, bx.z1 - 0.02, 'deco-g0') + quad(0.04, 0.49, bx.z0 + 0.08, zt - 0.02, 'deco-coolglass') + quad(0.51, 0.96, bx.z0 + 0.08, zt - 0.02, 'deco-coolglass');
+          let sh = '';
+          for (let k = 1; k < 5; k++) {
+            const z = bx.z0 + 0.08 + k * (zt - bx.z0 - 0.1) / 5; sh += line(0.05, z, 0.48, z) + line(0.52, z, 0.95, z);
+            for (let u = 0.07; u < 0.93; u += 0.055) if (u < 0.46 || u > 0.54) o += quad(u, u + 0.03, z + 0.01, z + 0.2, 'deco-g' + ((Math.round(u * 40) + k) % 6));
+          }
+          return o + `<path class="deco-coolshelf" d="${sh}"/><path class="deco-handle" d="${line(0.46, bx.z0 + H * 0.45, 0.46, bx.z0 + H * 0.62)}${line(0.54, bx.z0 + H * 0.45, 0.54, bx.z0 + H * 0.62)}"/>`;
+        }
+        case 'register': return quad(0.08, 0.92, bx.z0 + 0.012, bx.z1 - 0.012, 'deco-display');
+        case 'drawer': return quad(0.06, 0.94, bx.z0 + 0.02, bx.z1 - 0.02, 'deco-cabdoor') + `<path class="deco-handle" d="${line(0.4, (bx.z0 + bx.z1) / 2, 0.6, (bx.z0 + bx.z1) / 2)}"/>`;
+        case 'panels': {
+          // a counter's front: raised panels between stiles
+          const n = Math.max(1, Math.round(L / 0.55)); let o = '';
+          for (let i = 0; i < n; i++) o += quad(i / n + 0.03 / L, (i + 1) / n - 0.03 / L, bx.z0 + 0.12, bx.z1 - 0.1, 'deco-cabdoor');
+          return o;
+        }
         case 'dresser': {
           // three rows of drawers, two side by side in each, with a knob on each
           const H = bx.z1 - bx.z0, rows = 3; let o = '', d = '';
@@ -2047,6 +2349,13 @@ ${pastelCSS()}
       let d = '';
       const ln = (x0, y0, x1, y1) => { d += `M${W(x0, y0, bx.z1)}L${W(x1, y1, bx.z1)}`; };
       const E = 0.004;
+      if (mat === 'belt') {
+        // a dark rubber belt with ribs across it, the long way along the counter
+        const wx = bx.x1 - bx.x0, wy = bx.y1 - bx.y0, along = wx >= wy, q = [[bx.x0, bx.y0], [bx.x1, bx.y0], [bx.x1, bx.y1], [bx.x0, bx.y1]].map(([x, y]) => W(x, y, bx.z1).replace(' ', ',')).join(' ');
+        let rb = '';
+        for (let t = 0.08; t < (along ? wx : wy); t += 0.08) rb += along ? `M${W(bx.x0 + t, bx.y0 + 0.02, bx.z1)}L${W(bx.x0 + t, bx.y1 - 0.02, bx.z1)}` : `M${W(bx.x0 + 0.02, bx.y0 + t, bx.z1)}L${W(bx.x1 - 0.02, bx.y0 + t, bx.z1)}`;
+        return `<polygon class="pat-belt" points="${q}"/><path class="pat-beltline" d="${rb}"/>`;
+      }
       if (mat === 'fwood') {
         const pw = 0.16, run = 1.2;
         for (let j = Math.floor(bx.y0 / pw); j * pw < bx.y1; j++) {
@@ -2148,6 +2457,44 @@ ${pastelCSS()}
       return `<path class="m-${bx.m} fr" d="M${(sx - rx).toFixed(2)} ${st.toFixed(2)}V${sb.toFixed(2)}A${rx.toFixed(2)} ${ry.toFixed(2)} 0 0 0 ${(sx + rx).toFixed(2)} ${sb.toFixed(2)}V${st.toFixed(2)}Z"/>` +
              `<ellipse class="m-${bx.m} ft" cx="${sx.toFixed(2)}" cy="${st.toFixed(2)}" rx="${rx.toFixed(2)}" ry="${ry.toFixed(2)}"/>`;
     }
+    /* A cone or a frustum (bx.k = the top's radius over the bottom's: 0 a cone, over 1 widening upward), flat-shaded:
+       its left half in the lit tone, its right half in the shaded one, and its top. */
+    function frustumSVG(bx) {
+      const cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2, R2 = (bx.x1 - bx.x0) / 2, k = Math.max(0, bx.k);
+      const [a, b] = rotPt(cx, cy), [sx, st] = P(a, b, bx.z1), sb = P(a, b, bx.z0)[1];
+      const rx = Math.SQRT2 * R2 * HW, ry = Math.SQRT2 * R2 * HH, tx = rx * k, ty = ry * k, f = v => v.toFixed(2);
+      const half = (sg, cls) => `<path class="m-${bx.m} ${cls}" d="M${f(sx)} ${f(sb + ry)}A${f(rx)} ${f(ry)} 0 0 ${sg > 0 ? 0 : 1} ${f(sx + sg * rx)} ${f(sb)}L${f(sx + sg * tx)} ${f(st)}` +
+        (k > 0.001 ? `A${f(tx)} ${f(ty)} 0 0 ${sg > 0 ? 1 : 0} ${f(sx)} ${f(st + ty)}` : '') + 'Z"/>';
+      return half(-1, 'fl') + half(1, 'fr') + (k > 0.001 ? `<ellipse class="m-${bx.m} ft" cx="${f(sx)}" cy="${f(st)}" rx="${f(tx)}" ry="${f(ty)}"/>` : '');
+    }
+    /* A round clump (bx.ball: the ellipsoid inside the box), as the camera sees it: an ellipse in the shaded tone,
+       a lit one over its upper left, and a highlight. (The camera is orthographic, 30° down: a ball of radius R is a
+       circle of R·√2·HW px; its height stretches the outline by its vertical radius.) */
+    function ballSVG(bx) {
+      const cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2, Rh = Math.min(bx.x1 - bx.x0, bx.y1 - bx.y0) / 2, Rz = (bx.z1 - bx.z0) / 2;
+      const [a, b] = rotPt(cx, cy), [sx, sy] = P(a, b, (bx.z0 + bx.z1) / 2), S = Math.SQRT2 * HW;
+      const rx = Rh * S, ry = Math.hypot(Rh * 0.5, Rz * Math.cos(Math.PI / 6)) * S, f = v => v.toFixed(2);
+      return `<ellipse class="m-${bx.m} fr" cx="${f(sx)}" cy="${f(sy)}" rx="${f(rx)}" ry="${f(ry)}"/>` +
+        `<ellipse class="m-${bx.m} fl" style="stroke:none" cx="${f(sx - rx * 0.13)}" cy="${f(sy - ry * 0.13)}" rx="${f(rx * 0.8)}" ry="${f(ry * 0.8)}"/>` +
+        `<ellipse class="m-${bx.m} ft" style="stroke:none" cx="${f(sx - rx * 0.28)}" cy="${f(sy - ry * 0.32)}" rx="${f(rx * 0.38)}" ry="${f(ry * 0.32)}"/>`;
+    }
+    /* A palm's crown (bx.fronds = how many): fronds from the middle of the box's top out to its edge, arching up a
+       little and drooping to its bottom, each a pointed leaf; the far ones first and darker. */
+    function frondSVG(bx) {
+      const cx = (bx.x0 + bx.x1) / 2, cy = (bx.y0 + bx.y1) / 2, R2 = (bx.x1 - bx.x0) / 2, n = bx.fronds | 0, f = v => v.toFixed(2);
+      const at = (x, y, z) => { const [a, b] = rotPt(x, y); return P(a, b, z); };
+      const [hx, hy] = at(cx, cy, bx.z1), leaves = [];
+      for (let i = 0; i < n; i++) {
+        const th = (i + 0.3) / n * Math.PI * 2, ux = Math.cos(th), uy = Math.sin(th);
+        const pt = t => at(cx + ux * R2 * t, cy + uy * R2 * t, bx.z1 + (bx.z0 - bx.z1) * t * t + 0.35 * (bx.z1 - bx.z0) * t * (1 - t));
+        const [mx, my] = pt(0.45), [tx, ty] = pt(1), dx = tx - hx, dy = ty - hy, Lp = Math.hypot(dx, dy) || 1;
+        const w = R2 * 0.17 * Math.SQRT2 * HW, nx = -dy / Lp * w, ny = dx / Lp * w;
+        leaves.push({ depth: ty, d: `M${f(hx)} ${f(hy)}Q${f(mx + nx)} ${f(my + ny)} ${f(tx)} ${f(ty)}Q${f(mx - nx)} ${f(my - ny)} ${f(hx)} ${f(hy)}Z`,
+          mid: `M${f(hx)} ${f(hy)}Q${f(mx)} ${f(my)} ${f(tx)} ${f(ty)}` });
+      }
+      leaves.sort((p, q) => p.depth - q.depth);
+      return leaves.map((l, i) => `<path class="m-${bx.m} ${i < n / 3 ? 'fr' : i < 2 * n / 3 ? 'fl' : 'ft'}" d="${l.d}"/><path class="plant-vein" d="${l.mid}"/>`).join('');
+    }
     // a leafy house plant: pointed leaves fanning up and out from the soil, drawn
     // in screen space (a leaf is a curve, not a box), back leaves darker
     const PLANT_LEAVES = [
@@ -2187,6 +2534,9 @@ ${pastelCSS()}
     const NO_HIDE = {};
     function boxSVG(bx) {
       if (bx.plant) return plantSVG(bx);
+      if (bx.ball) return ballSVG(bx);
+      if (bx.fronds) return frondSVG(bx);
+      if (bx.cyl === 'mat' && bx.k != null) return frustumSVG(bx);
       if (bx.cyl === 'mat') return cylMatSVG(bx);
       if (bx.cyl) return cylSVG(bx);
       const { a0, a1, b0, b1 } = rotBox(bx), z0 = bx.z0, z1 = bx.z1, mt = 'm-' + (bx.mt || bx.m);
@@ -2416,6 +2766,18 @@ ${pastelCSS()}
           if (ws === 'round') {
             if (H < 1.5 + 0.4) items.push({ fp, cls, src: k, boxes: [box(fp, 0, H, 'winlow', { fm })] });
             else items.push({ fp, cls, src: k, boxes: [box(fp, 0, H, 'wall', { fm, hole: true, decoZ: z + 1.5 })] });
+          } else if (ws === 'storefront') {
+            /* a storefront: a low kick plate, glass in an aluminium frame up to 1.95 m, and over it the fascia, the
+               shop's sign (words and emoji, on both faces) up to the top of the wall */
+            if (H < 0.5) items.push({ fp, cls, src: k, boxes: [box(fp, 0, H, 'alum')] });
+            else {
+              const sg = signOf('storefront', v.sign), top = Math.min(1.95, H);
+              const boxes = [box(fp, 0, 0.3, 'alum'), box(thinAcross(fp, e.o, 0.05), 0.3, top, winLit(L, e) ? 'glasslit' : 'glass', { deco: 'storefront' })];
+              if (H > 1.95) boxes.push(box(fp, 1.95, Math.min(2.0, H), 'alum'));
+              if (H > 2.1) boxes.push(box(fp, 2.0, H, 'sign' + sg.color, { deco: 'sign', sign: sg }));
+              else if (H > 2.0) boxes.push(box(fp, 2.0, H, 'alum'));
+              items.push({ fp, cls, src: k, boxes });
+            }
           } else {
             const [s0, s1] = { casement: [SILL_H, WIN_TOP], clerestory: [1.75, 2.25], fullheight: [0.05, 2.3] }[ws];
             if (H < s0 + 0.2) items.push({ fp, cls, src: k, boxes: [box(fp, 0, H, 'winlow', { fm })] });
@@ -2427,6 +2789,17 @@ ${pastelCSS()}
               items.push({ fp, cls, src: k, boxes });
             }
           }
+        } else if (v.type === 'door' && styleOf(v, 'door') === 'revolving') {
+          /* a revolving door: a glass drum standing across the line, four glass wings round a post in the middle, a disc
+             over it (always the same: it never stands open or shut) */
+          const cx = (fp.x0 + fp.x1) / 2, cy = (fp.y0 + fp.y1) / 2, r = 0.46, rr = (a, b, c, d) => ({ x0: cx + a, x1: cx + b, y0: cy + c, y1: cy + d });
+          const top = Math.min(H, DOOR_H), wing = 0.03, boxes = [box(rr(-r, r, -r, r), 0, 0.02, 'alum', { cyl: 'mat' })];
+          boxes.push(box(rr(-r + 0.04, r - 0.04, -wing / 2, wing / 2), 0.04, top - 0.06, 'rdwing'), box(rr(-wing / 2, wing / 2, -r + 0.04, r - 0.04), 0.04, top - 0.06, 'rdwing'));
+          boxes.push(box(rr(-0.035, 0.035, -0.035, 0.035), 0.02, top, 'alum', { cyl: 'mat' }));
+          boxes.push(box(rr(-r, r, -r, r), 0.02, top - 0.04, 'rdglass', { cyl: 'mat' }));
+          boxes.push(box(rr(-r - 0.02, r + 0.02, -r - 0.02, r + 0.02), top - 0.04, top + 0.06, 'alum', { cyl: 'mat' }));
+          if (H > top + 0.06) boxes.push(box(fp, top + 0.06, H, 'wall', { fm }));
+          items.push({ fp, cls, src: k, boxes });
         } else if (v.type === 'door') {
           const ds = styleOf(v, 'door'), deco = ds === 'flush' ? null : ds;
           const boxes = [box(thinAcross(fp, e.o, T * 0.8), 0, 0.025, 'sill')];
@@ -3220,6 +3593,17 @@ ${pastelCSS()}
         if (type === 'freezer' || type === 'watertank') return box2;
         if (type === 'planter') return `<circle class="bp-appl" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.13)}"/><circle class="bp-furnthin" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.07)}"/>` + pl(-0.1, 0, 0.1, 0, 'bp-furnthin') + pl(0, -0.1, 0, 0.1, 'bp-furnthin');
         if (type === 'book') return box2 + pl(-0.09, -0.08, -0.09, 0.08, 'bp-furnthin');
+        if (type === 'fountain') return `<circle class="bp-appl" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(1)}"/><circle class="bp-furnthin" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.9)}"/><circle class="bp-appl" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.44)}"/><circle class="bp-furnthin" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.08)}"/>`;
+        if (type === 'statue') {   // the pedestal, and a small figure on it (head and shoulders, facing its way)
+          const B_ = frameRect(fr, -0.29, 0.29, -0.29, 0.29), [hx, hy] = framePt(fr, 0, 0.02);
+          return box2 + `<rect class="bp-furnthin" x="${f(B_.x0)}" y="${f(B_.y0)}" width="${f(B_.x1 - B_.x0)}" height="${f(B_.y1 - B_.y0)}"/>` + pl(-0.2, -0.04, 0.2, -0.04, 'bp-furnline') + `<circle class="bp-appl" cx="${f(hx)}" cy="${f(hy)}" r="${f(0.09)}"/>`;
+        }
+        if (APPL[type].tree) {   // a tree: its trunk, and its crown dashed round it
+          const cr = { pinetree: 0.9, oaktree: 1.4, palmtree: 1.9 }[type];
+          return `<circle class="bp-appl" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.15)}"/><circle class="bp-appl bp-dash" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(cr)}"/>`;
+        }
+        if (type === 'shoppingcart') return box2 + pl(-0.25, 0.42, 0.25, 0.42, 'bp-furnline');
+        if (type === 'cashregister') return box2 + pl(-0.15, -0.13, 0.15, -0.13, 'bp-furnline');
         if (type === 'books') return box2 + pl(-0.05, -0.08, -0.05, 0.08, 'bp-furnthin') + pl(0, -0.08, 0, 0.08, 'bp-furnthin') + pl(0.05, -0.08, 0.05, 0.08, 'bp-furnthin');
         const W_ = frameRect(fr, -0.22, 0.08, -0.12, 0.15);
         return box2 + `<rect class="bp-furnthin" x="${f(W_.x0)}" y="${f(W_.y0)}" width="${f(W_.x1 - W_.x0)}" height="${f(W_.y1 - W_.y0)}"/>`;
@@ -3285,7 +3669,12 @@ ${pastelCSS()}
               const band = e.o === 'h' ? { x0: fp.x0, x1: fp.x1, y0: y0 + sg * T / 2 + (sg < 0 ? -0.06 : 0), y1: y0 + sg * T / 2 + (sg < 0 ? 0 : 0.06) }
                                        : { x0: x0 + sg * T / 2 + (sg < 0 ? -0.06 : 0), x1: x0 + sg * T / 2 + (sg < 0 ? 0 : 0.06), y0: fp.y0, y1: fp.y1 };
               g += rect(band, 'bp-brick');
-            } else if (fin === 'lap') g += along(edgeOff, 'bp-lap');
+            } else if (fin === 'concrete' || fin === 'cmu') {
+              const band = e.o === 'h' ? { x0: fp.x0, x1: fp.x1, y0: y0 + sg * T / 2 + (sg < 0 ? -0.06 : 0), y1: y0 + sg * T / 2 + (sg < 0 ? 0 : 0.06) }
+                                       : { x0: x0 + sg * T / 2 + (sg < 0 ? -0.06 : 0), x1: x0 + sg * T / 2 + (sg < 0 ? 0 : 0.06), y0: fp.y0, y1: fp.y1 };
+              g += rect(band, 'bp-brick');
+            } else if (fin === 'cladding') g += along(edgeOff, 'bp-vert');
+            else if (fin === 'lap') g += along(edgeOff, 'bp-lap');
             else if (isTile(fin)) g += along(edgeOff, 'bp-ctile');
             else if (fin === 'vertical') g += along(edgeOff, 'bp-vert');
             else if (WALLPAPERS.includes(fin) || PANELLED.includes(fin)) g += along(edgeOff, 'bp-wp');
@@ -3325,8 +3714,13 @@ ${pastelCSS()}
           }
           if (ws === 'clerestory') return g + along(0, 'bp-glass bp-dash');
           if (ws === 'fullheight') return g + along(-0.025, 'bp-glass') + along(0.025, 'bp-glass');
+          if (ws === 'storefront') return g + along(-0.025, 'bp-glass') + along(0.025, 'bp-glass') + along(0, 'bp-win');
           const mid = e.o === 'h' ? `M${f((fp.x0 + fp.x1) / 2)} ${f(y0 - T / 2)}V${f(y0 + T / 2)}` : `M${f(x0 - T / 2)} ${f((fp.y0 + fp.y1) / 2)}H${f(x0 + T / 2)}`;
           return g + along(0, 'bp-glass') + `<path class="bp-win" d="${mid}"/>`;
+        }
+        if (styleOf(v, 'door') === 'revolving') {   // a circle and its four wings
+          const cx = (fp.x0 + fp.x1) / 2, cy = (fp.y0 + fp.y1) / 2;
+          return `<circle class="bp-swing" cx="${f(cx)}" cy="${f(cy)}" r="${f(0.46)}"/><path class="bp-leaf" d="M${f(cx - 0.42)} ${f(cy)}H${f(cx + 0.42)}M${f(cx)} ${f(cy - 0.42)}V${f(cy + 0.42)}"/>`;
         }
         if (v.closed) return rect(thinAcross(fp, e.o, 0.07), 'bp-closed');
         const dg = doorGeom(e.o, e.r, e.c, v.swing | 0, est);
@@ -3427,6 +3821,7 @@ ${pastelCSS()}
         const R_ = furnRect(f), ln = (u0, v0, u1, v1, c2) => { const a = furnPt(f, u0, v0), b = furnPt(f, u1, v1); return `<path class="${c2}" d="M${f_(a[0])} ${f_(a[1])}L${f_(b[0])} ${f_(b[1])}"/>`; };
         let g = rect(R_, 'bp-furn');
         if (f.type === 'chair') g += ln(-0.2, -0.205, 0.2, -0.205, 'bp-furnline');
+        else if (f.type === 'parkbench') g += ln(-0.8, -0.27, 0.8, -0.27, 'bp-furnline') + [-0.09, 0.1].map(v => ln(-0.69, v, 0.69, v, 'bp-furnthin')).join('') + ln(-0.72, -0.31, -0.72, 0.31, 'bp-furnthin') + ln(0.72, -0.31, 0.72, 0.31, 'bp-furnthin');
         else if (isSofa(f.type)) {
           const { w, d, seats } = FURN[f.type], hw = w / 2, hd = d / 2, a = 0.16, bd = 0.2, cw = (w - 2 * a) / seats;
           g += ln(-hw + 0.04, -hd + 0.1, hw - 0.04, -hd + 0.1, 'bp-furnline');
@@ -3488,6 +3883,18 @@ ${pastelCSS()}
           else g = f.closed ? ln(-0.48, 0, 0.48, 0, 'bp-furnthin') : ln(-0.48, 0, -0.34, 0, 'bp-furnthin') + ln(0.34, 0, 0.48, 0, 'bp-furnthin');
         } else if (f.type === 'wallshelf') {
           g = `<rect class="bp-furn bp-dash" x="${f_(R_.x0)}" y="${f_(R_.y0)}" width="${f_(R_.x1 - R_.x0)}" height="${f_(R_.y1 - R_.y0)}"/>`;
+        } else if (SIGN_TYPES.has(f.type)) {   // a sign: its board, and its words
+          const sg = signOf(f.type, f.sign), [tx, ty] = furnPt(f, 0, 0), vert = furnFrame(f).dir % 2 === 1;
+          g = rect(R_, f.type === 'wallsign' ? 'bp-furn bp-dash' : 'bp-furn');
+          if (sg.text) g += `<text class="bp-areaname" x="${f_(tx)}" y="${f_(ty - (f.type === 'aframe' ? 0 : 0.18))}" font-size="${(0.18 * s).toFixed(1)}" text-anchor="middle" dominant-baseline="central"${vert ? ` transform="rotate(90 ${f_(tx)} ${f_(ty - (f.type === 'aframe' ? 0 : 0.18))})"` : ''}>${xmlEsc(sg.text)}</text>`;
+        } else if (f.type === 'storeshelf') {
+          g += ln(-0.57, 0, 0.57, 0, 'bp-furnline') + ln(-0.57, -0.13, 0.57, -0.13, 'bp-furnthin') + ln(-0.57, 0.13, 0.57, 0.13, 'bp-furnthin');
+        } else if (f.type === 'cooler') {
+          g += ln(-0.48, 0.3, 0.48, 0.3, 'bp-furnline') + ln(0, 0.3, 0, 0.35, 'bp-furnthin');
+        } else if (f.type === 'shopcounter' || f.type === 'displaycase') {
+          g += ln(-FURN[f.type].w / 2 + 0.02, 0.22, FURN[f.type].w / 2 - 0.02, 0.22, 'bp-furnline');
+        } else if (f.type === 'checkout') {
+          g += rect(furnLocal(f, -0.9, 0.3, -0.3, 0.3), 'bp-furnthin');
         } else if (f.type === 'countertop') {
           const hw = furnDims(f).w / 2;
           g += ln(-hw + 0.02, 0.26, hw - 0.02, 0.26, 'bp-furnthin');
@@ -3629,6 +4036,8 @@ ${pastelCSS()}
     //                        | { type: "countertop", edge: { o, r, c }, side, insets: [start, end], items? }],
     //                 items: [{ type: tv|lamp|microwave, level, slot: "C"|"L"|"R", dir }]   (appliances on the piece)
     //              appliances: [{ type, x, y, dir }] }] }   (appliances on the floor)
+    // Signs (a wall sign, post sign or sandwich board, and a storefront window) may carry sign: { text, emoji, color };
+    // they are extras an older builder simply leaves out, so the version stays the same.
     // Version 1 files (one floor, no stairs) open as the ground floor;
     // version 2 files simply have no columns, version 3 no fences, version 4 no styles, version 5 no roofs, version 6 no floor styles, version 7 no pools, version 8 no furniture, version 9 no appliances or shelves, version 10 no gates (fence edges may carry gate, swing and open), version 11 only straight solid stairs (stairs now carry type, hand and style).
     const SAVE_APP = 'house-builder', SAVE_VERSION = 12;
@@ -3646,6 +4055,7 @@ ${pastelCSS()}
             if (v.type === 'fence' && v.gate) { o.gate = true; o.swing = v.swing | 0; if (v.open) o.open = true; }
             if (v.style) o.style = v.style;
             if (v.sides) o.sides = { ...v.sides };
+            if (v.sign && v.type === 'window') o.sign = { ...v.sign };   // a storefront's sign
             return o;
           }),
           stairs: state.floors[L].stairs.map(st => ({ r: st.r, c: st.c, dir: st.dir, type: sType(st), hand: st.hand | 0, style: st.style || 'solid' })),
@@ -3656,14 +4066,16 @@ ${pastelCSS()}
               if (FURN[o.type].slotted) p.slot = o.slot || 'C';
               if (o.type === 'walllamp') { if (o.style && o.style !== 'round') p.style = o.style; if (o.on) p.on = true; }
               if (isDressing(o.type)) { if (o.closed) p.closed = true; if (PASTEL_IDS.includes(o.color)) p.color = o.color; }
+              if (o.sign && SIGN_TYPES.has(o.type)) p.sign = { ...o.sign };
               return p;
             }
             if (o.type === 'countertop') { const e = parseKey(o.ek); return { type: o.type, edge: { o: e.o, r: e.r, c: e.c }, side: o.side, insets: [o.i0 || 0, o.i1 || 0], items }; }
             const p = { type: o.type, x: o.X / 2, y: o.Y / 2, dir: o.dir };
             if (o.color && STYLABLE_FIX.has(o.type)) p.color = o.color;
+            if (o.sign && SIGN_TYPES.has(o.type)) p.sign = { ...o.sign };
             return items.length ? { ...p, items } : p;
           }),
-          appliances: state.floors[L].appliances.map(a => Object.assign({ type: a.type, x: a.X / 2, y: a.Y / 2, dir: a.dir }, a.color ? { color: a.color } : {}, a.on ? { on: true } : {})),
+          appliances: state.floors[L].appliances.map(a => Object.assign({ type: a.type, x: a.X / 2, y: a.Y / 2, dir: a.dir }, a.color ? { color: a.color } : {}, a.on ? { on: true } : {}, a.type === 'statue' && Number.isInteger(a.seed) ? { seed: a.seed } : {})),
           lights: [...lightSet(L)].map(k => { const [r, c] = k.split(',').map(Number); return { r, c }; }),
           pools: state.floors[L].pools.map(q => ({ x0: q.c0, y0: q.r0, x1: q.c1, y1: q.r1 })),
           floorStyles: [...state.floors[L].floorStyles].map(([k, v]) => { const [r, c] = k.split(',').map(Number); return { r, c, style: v }; }),
@@ -3689,6 +4101,7 @@ ${pastelCSS()}
           if (x.type === 'door') { v.swing = [0, 1, 2, 3].includes(x.swing) ? x.swing : 0; if (x.closed === true) v.closed = true; }
           if (x.type === 'fence' && x.gate === true) { v.gate = true; v.swing = [0, 1, 2, 3].includes(x.swing) ? x.swing : 0; if (x.open === true) v.open = true; }
           if (x.type !== 'wall' && styleOK(x.type, x.style)) v.style = x.style;
+          if (x.type === 'window' && cleanSign(x.sign)) v.sign = cleanSign(x.sign);
           if (x.type !== 'fence' && x.sides && typeof x.sides === 'object') {
             const sd = {}; ['m', 'p'].forEach(sk => { if (styleOK('wall', x.sides[sk])) sd[sk] = x.sides[sk]; });
             if (sd.m || sd.p) v.sides = sd;
@@ -3735,6 +4148,7 @@ ${pastelCSS()}
             const R_ = furnRect(o);
             if (R_.x0 < -0.001 || R_.y0 < -0.001 || R_.x1 > cols + 0.001 || R_.y1 > rows + 0.001) return;
           }
+          if (SIGN_TYPES.has(x.type) && cleanSign(x.sign)) o.sign = cleanSign(x.sign);
           const lv = FURN[x.type].levels || [];
           o.items = [];
           (Array.isArray(x.items) ? x.items : []).forEach(it => {
@@ -3751,6 +4165,7 @@ ${pastelCSS()}
           const a = { type: x.type, X, Y, dir: x.dir }, R_ = applRect(a);
           if (R_.x0 < -0.001 || R_.y0 < -0.001 || R_.x1 > cols + 0.001 || R_.y1 > rows + 0.001) return;
           if (STYLABLE_APPL.has(x.type) && x.color === 'black') a.color = 'black';
+          if (x.type === 'statue') { a.color = STATUE_COLOR_IDS.includes(x.color) ? x.color : 'gray'; a.seed = Number.isInteger(x.seed) && x.seed >= 0 ? x.seed % 2147483647 : 1; }
           if (LAMPS.has(x.type) && x.on === true) a.on = true;
           out[L].appliances.push(a);
         });
@@ -3790,7 +4205,7 @@ ${pastelCSS()}
 
     return {
       state, hooks,
-      APPL, APPL_ORDER, COL_W, FURN, FURN_ORDER, HH, HW, LEVELS, LEVEL_INFO, MAX_LEVEL, MAX_SIZE, MIN_LEVEL, MIN_SIZE, PIECES, PIECE_ORDER, PX, STAIR_PIECE, STAIR_TYPES, STYLABLE_APPL, STYLABLE_FIX, STYLE_SETS, SWATCH, LAMPS, AUTO_LIGHTS, WALL_LAMP_STYLES, SWITCH_SLOT, isDressing, roomCellsAt, roomLit, setRoomLight, lampLitRoom, switchPt, winSpan, T, WALL_H, ZS, applFrame, applRect, applValid, baseZ, blockedEdges, colKey, colValid, colXY, computeAreas, computeRooms, cur, cutH, defaultSwing, displayState, edgeEnds, emptyLevel, frameRect, furnIndexAt, furnPt, furnRect, furnValid, hung, isGable, isIndoorEdge, isShed, isSofa, itemFrame, key, levelUsed, nearestColSpot, onLine, parseKey, pickRoofScreen, poolIndexAt, poolValid, renderIso, renderPlan, roofAtWorld, roofCorners, sType, scr, scene3D, texTile, decoArt, topArt, TOP_K, WALLPAPERS, PANELLED, LEVEL_H, serializeHouse, shiftContent, sidesOf, slotFits, slotFree, slotU, holeRails, stairFlights, stairIndexAt, stairTreads, stairValid, styleOf, unrot, validEdge, validateHouse
+      APPL, APPL_ORDER, COL_W, FURN, FURN_ORDER, HH, HW, LEVELS, LEVEL_INFO, MAX_LEVEL, MAX_SIZE, MIN_LEVEL, MIN_SIZE, PIECES, PIECE_ORDER, PX, STAIR_PIECE, STAIR_TYPES, STYLABLE_APPL, STYLABLE_FIX, STYLE_SETS, SWATCH, SIGN_TYPES, SIGN_DEFAULT, SIGN_COLORS, SIGN_TEXT_MAX, signOf, cleanSign, signEmoji, STATUE_COLORS, LAMPS, AUTO_LIGHTS, WALL_LAMP_STYLES, SWITCH_SLOT, isDressing, roomCellsAt, roomLit, setRoomLight, lampLitRoom, switchPt, winSpan, T, WALL_H, ZS, applFrame, applRect, applValid, baseZ, blockedEdges, colKey, colValid, colXY, computeAreas, computeRooms, cur, cutH, defaultSwing, displayState, edgeEnds, emptyLevel, frameRect, furnIndexAt, furnPt, furnRect, furnValid, hung, isGable, isIndoorEdge, isShed, isSofa, itemFrame, key, levelUsed, nearestColSpot, onLine, parseKey, pickRoofScreen, poolIndexAt, poolValid, renderIso, renderPlan, roofAtWorld, roofCorners, sType, scr, scene3D, texTile, decoArt, topArt, TOP_K, WALLPAPERS, PANELLED, LEVEL_H, serializeHouse, shiftContent, sidesOf, slotFits, slotFree, slotU, holeRails, stairFlights, stairIndexAt, stairTreads, stairValid, styleOf, unrot, validEdge, validateHouse
     };
   }
 

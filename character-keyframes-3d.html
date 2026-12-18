@@ -299,6 +299,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
   background:var(--color-background-primary); color:var(--text-primary);
 }
 .jrow.on{ background:var(--pos-verb-bg); }
+.jrow.hot{ background:var(--color-background-info); outline:2px solid var(--text-accent); outline-offset:1px; }
 .jrow.on label{ color:var(--text-primary); font-weight:600; }
 .jgroup{ font-size:.6667rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--text-muted); margin:8px 4px 2px; }
 .jgroup:first-child{ margin-top:0; }
@@ -2556,7 +2557,7 @@ function anatomy(p){
     add(gl, 'knee' + L, 'Knee flexion', P ? J('knee' + L, -S) : J('knee' + L, sd), two);
     add(gl, 'ankleFlex' + L, 'Ankle plantar flexion (+ toes down)', P ? ANK(L) : X('ankle' + L + 'Flex'), P ? two : three);
     add(gl, 'footRot' + L, 'Foot rotation (+ toes out)', X('ankle' + L + 'Turn'), three + ' · turns the foot about the shin');
-    if(!P) add(gl, 'ankle' + L, 'Foot turn-out', J('ankle' + L, -sd), two);
+    /* (no 'foot turn-out': seen from the front the 2D ankle angle turns nothing in 3D; foot rotation does it) */
   }
   return out;
 }
@@ -2614,12 +2615,19 @@ for(const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEvent
 });
 
 /* ── the 3D view (house-character-view3d.js) ───────────────────────────── */
-let view3d = null;
+let view3d = null, focusT = 0;
 import(document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js')
   .then(THREE => { view3d = V3.create(THREE, $('stage3'), {
       /* posing by hand in the 3D view: it moves the body pose sliders' settings, keyed on this frame like the sliders */
       joints:{ anatomy:() => anat, enabled:() => !playing, set:(k, raw) => { pause(); setParam(k, raw); },
         /* a three-way joint moves several settings at once: one undo step for the drag */
+        /* the slider a drag in the 3D view moves: its section opened, scrolled into view and lit up while the drag lasts */
+        focus:(id) => { clearTimeout(focusT);
+          const off = () => document.querySelectorAll('.jrow.hot').forEach(e => e.classList.remove('hot'));
+          if(!id){ focusT = setTimeout(off, 700); return; }
+          off(); const el = $('r_A_' + id); if(!el) return; const row = el.closest('.jrow'), det = row.closest('details');
+          if(det && !det.open) det.open = true;
+          row.classList.add('hot'); row.scrollIntoView({block:'center', behavior:'smooth'}); },
         setMany:list => { pause(); pushUndo('drag3d'); for(const o of list) writeParam(o.k, o.raw); changed(); } } });
     drawStage(); drawOnion(); })
   .catch(err => { console.error(err); const m = document.createElement('div'); m.className = 'hcv3-msg'; m.textContent = 'three.js could not load (are you offline?), so the character can’t be shown.'; $('stage3').appendChild(m); });
