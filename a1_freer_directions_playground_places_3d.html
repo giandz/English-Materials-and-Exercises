@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-city3d>
+<html lang="en" data-city3d data-ships>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -279,6 +279,13 @@
   .brush-word{ font-size:0.7857rem; font-weight:600; line-height:1.1; }
   .brush[aria-checked="true"]{ background:var(--slot-accent-soft); color:var(--slot-accent); box-shadow:inset 0 0 0 2px var(--slot-accent); border-color:transparent; }
   .drawer-hint{ font-size:0.8571rem; color:var(--text-muted); margin:8px 0 0; line-height:1.45; }
+  .raise-opts[hidden]{ display:none; } .raise-opts{ margin-top:6px; }
+  .raise-seg{ display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; }
+  .raise-seg button{ font:inherit; font-size:0.8571rem; font-weight:600; border:0; background:var(--surface-1); color:var(--text-secondary); padding:6px 12px; cursor:pointer; }
+  .raise-seg button + button{ border-left:1px solid var(--border); }
+  .raise-seg button[aria-checked="true"]{ background:var(--slot-accent-soft); color:var(--slot-accent); box-shadow:inset 0 0 0 2px var(--slot-accent); }
+  .raise-smooth{ display:block; } #raiseSmooth{ width:100%; max-width:260px; accent-color:var(--slot-accent); }
+  body.raise-tool:not(.city-3d) #raiseOpts::before{ content:'⛰️ Switch to 3D to use Raise / Lower.'; display:block; font-weight:600; color:var(--slot-accent); margin:4px 0; }
   .drawer .tool-status{ margin:8px 0 0; color:var(--slot-accent); }
 
   .chip.is-selected{ box-shadow:0 0 0 2px var(--slot-accent); background:var(--slot-accent-soft); }
@@ -569,7 +576,7 @@
 
   <section class="drawer" id="drawer-water" hidden aria-labelledby="drawerTitleWater">
     <div class="drawer-head">
-      <h2 class="drawer-title" id="drawerTitleWater">🌊 Water &amp; ground</h2>
+      <h2 class="drawer-title" id="drawerTitleWater">🏞️ Terrain</h2>
       <button type="button" class="drawer-close" aria-label="Hide drawer">×</button>
     </div>
     <div class="brush-row" id="brushRow" role="radiogroup" aria-label="Paint">
@@ -579,6 +586,17 @@
       <button type="button" class="brush" data-brush="dirt" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">🟫</span><span class="brush-word">Dirt</span></button>
       <button type="button" class="brush" data-brush="sand" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">🟨</span><span class="brush-word">Sand</span></button>
       <button type="button" class="brush" data-brush="snow" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">⬜</span><span class="brush-word">Snow</span></button>
+      <span class="brush-divider" aria-hidden="true"></span>
+      <button type="button" class="brush" data-brush="raise" role="radio" aria-checked="false"><span class="brush-emoji" aria-hidden="true">⛰️</span><span class="brush-word">Raise / Lower</span></button>
+    </div>
+    <div class="raise-opts" id="raiseOpts" hidden>
+      <div class="drawer-label">Pick</div>
+      <div class="raise-seg" id="raisePick" role="radiogroup" aria-label="Pick a corner, an edge or a square">
+        <button type="button" role="radio" data-pick="vertex" aria-checked="true">• Corner</button><button type="button" role="radio" data-pick="edge" aria-checked="false">― Edge</button><button type="button" role="radio" data-pick="tile" aria-checked="false">▢ Square</button>
+      </div>
+      <label class="drawer-label raise-smooth" for="raiseSmooth">Smoothness <output id="raiseSmoothOut" for="raiseSmooth">1</output></label>
+      <input type="range" id="raiseSmooth" min="0" max="6" step="0.5" value="1">
+      <p class="drawer-hint">In 3D, point at a corner, an edge or a square of the ground (it lights up), then drag up to raise it or down to lower it. Smoothness takes the ground around it along too: the fainter a dot, the less it moves. Straight roads only slope along their length; bends, junctions, water, runways and special squares stay flat, and places get a flat foundation.</p>
     </div>
     <p class="drawer-hint">Water makes rivers. Grass, dirt, sand and snow only change the colour of the ground — roads, places and routes stay the same. Drag from a square that already has that colour to erase it.</p>
   </section>
@@ -836,11 +854,19 @@
       <label class="opt-select">City number
         <input type="text" id="genSeed" inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="off" style="width:7em;font-family:var(--font-mono);font-weight:700;letter-spacing:.08em;">
       </label>
+      <label class="opt-select">Hills
+        <select id="genHills">
+          <option value="flat">Flat</option>
+          <option value="gentle">Gentle</option>
+          <option value="rolling" selected>Rolling</option>
+          <option value="steep">Steep</option>
+        </select>
+      </label>
       <button type="button" class="action-btn" id="genDice" title="A new city number">🎲</button>
       <button type="button" class="action-btn" id="genBtn">Build this city</button>
     </div>
     <p class="opt-status" id="genStatus" role="status" aria-live="polite"></p>
-    <p class="opt-note" style="margin-top:6px;">The same cities as the 🚗 Backseat Driver games: the same level and city number always build the same city, with the same places, streets, street names and ground. It replaces what is on the map, so save first if you want to keep it. Afterwards you can change it like any other city.</p>
+    <p class="opt-note" style="margin-top:6px;">The same cities as the 🚗 Backseat Driver games: the same level and city number always build the same city, with the same places, streets, street names and ground (and, with the same ⛰️ Hills, the same hills: the 3D view shows them). It replaces what is on the map, so save first if you want to keep it. Afterwards you can change it like any other city.</p>
   </section>
 
   <section class="opt-section" aria-labelledby="optStreetTitle">
@@ -961,9 +987,11 @@
     const level = $('genLevel').value, city = G.generate(seed, G.LEVELS[level]);
     if (!city) { $('genStatus').textContent = 'Sorry, that number makes no city. Try another one.'; return; }
     HouseCity.setStreetNamer(G.streetNamer(seed));
+    const hills = $('genHills') ? $('genHills').value : 'flat';
     HouseCity.loadCity(G.toCityData(city));
+    if (HouseCity.makeHills) HouseCity.setHeights(HouseCity.makeHills(seed, hills));            // ⛰️ the ground's hills, from the same number
     HouseCity.redrawStreetNames();
-    $('genStatus').textContent = '🏙️ ' + level.charAt(0).toUpperCase() + level.slice(1) + ' city ' + fmt(seed) + ' (' + city.theme + ').';
+    $('genStatus').textContent = '🏙️ ' + level.charAt(0).toUpperCase() + level.slice(1) + ' city ' + fmt(seed) + ' (' + city.theme + (hills !== 'flat' ? ', ' + hills + ' hills' : '') + ').';
   });
 })();
 </script>
@@ -1021,7 +1049,7 @@
   }
   function dropAt(r, c) {
     if (!D) { say('🚗 Sorry, the car could not load.'); return false; }
-    if (!D.start(r, c)) { say('🛣️ That isn’t a road. Drop the car on a road square.'); return false; }
+    if (!D.start(r, c)) { say(D.whyNot || (D.walking ? '🚶 Walkers start on a road, an empty square or a place.' : '🛣️ That isn’t a road. Drop the car on a road square.')); return false; }
     stopDropping();
     openCar(false);
     optsToDash();
@@ -1034,7 +1062,7 @@
     dropping = true;
     document.body.classList.add('is-dropping');
     drawer.style.visibility = 'hidden';            // out of the way of the map, back if you cancel
-    say('🚗 Tap a road to drop your car there (Esc: cancel)');
+    say(D && D.sailing ? '⛴️ Tap the water to put your ship there (Esc: cancel)' : D && D.walking ? '🚶 Tap a road, an empty square or a place to start walking there (Esc: cancel)' : '🚗 Tap a road to drop your car there (Esc: cancel)');
   }
   function stopDropping() {
     if (!dropping) return;

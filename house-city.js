@@ -63,6 +63,7 @@
        HouseCity.redrawStreetNames()  draw them again now (it also happens by itself
                                       after any change to the map)
    ══════════════════════════════════════════════════════════════════════════ */
+  let heights = null, heightsVer = 0, heldSig = '', heldP = null, heldWet = null, gridVer = 0, heldVer = -1; const HMIN = -60, HMAX = 200;          // (TERRAIN HEIGHTS, below)
   const CITY_CFG = Object.assign({ editor: true, retitle: true, traffic: 'auto', streetNames: 'auto' }, window.HouseCityConfig || {});
 
   // The editing tools are only on the editor's page. Everywhere else the engine
@@ -556,7 +557,7 @@
         if (cell.kind === null && !cell.terrain) continue;
         const nr = r + frontChangeRows, nc = c + frontChangeCols;
         if (nr < 0 || nr >= newRows || nc < 0 || nc >= newCols) continue;
-        newGrid[nr][nc] = { kind: cell.kind, symbol: cell.symbol, special: cell.special, pin: cell.pin };
+        newGrid[nr][nc] = { kind: cell.kind, symbol: cell.symbol, special: cell.special, pin: cell.pin, lights: cell.lights };
         if (cell.terrain) newGrid[nr][nc].terrain = cell.terrain;
       }
     }
@@ -571,7 +572,12 @@
     });
     activeLabels.length = 0;
 
-    COLS = newCols; ROWS = newRows; grid = newGrid;
+    if (heights) {                                     // the hills move with the squares
+      const H = new Float32Array((newCols + 1) * (newRows + 1)), W0 = COLS + 1;
+      for (let j = 0; j <= newRows; j++) for (let i = 0; i <= newCols; i++) { const oi = Math.max(0, Math.min(COLS, i - frontChangeCols)), oj = Math.max(0, Math.min(ROWS, j - frontChangeRows)); H[j * (newCols + 1) + i] = heights[oj * W0 + oi]; }
+      heights = H; heldSig = ''; heldVer = -1; heightsVer++;
+    }
+    COLS = newCols; ROWS = newRows; grid = newGrid; gridVer++;
     buildGridDOM();
     keptLabels.forEach(l => {
       if (l.x < 0 || l.x > COLS * CELL || l.y < 0 || l.y > ROWS * CELL) return;
@@ -802,7 +808,9 @@
   // each edge midpoint exactly like a straight arm). The sidewalk is the
   // same set of bands, only wider, drawn first. A bend becomes one smooth
   // curve; a junction gets rounded inside corners instead of square ones.
-  function quarterRingD(px, py, d1, d2, r, c, rIn, rOut) {
+  function quarterRingD(px, py, d1, d2, r, c, rIn, rOut) { return ptsD(quarterRingPts(px, py, d1, d2, r, c, rIn, rOut)); }
+  const ptsD = P => 'M' + P.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L') + 'Z';
+  function quarterRingPts(px, py, d1, d2, r, c, rIn, rOut) {
     const m1 = edgeMid(r, c, d1), m2 = edgeMid(r, c, d2);
     const t0 = Math.atan2(m1.y - py, m1.x - px);
     let dt = Math.atan2(m2.y - py, m2.x - px) - t0;
@@ -813,7 +821,7 @@
       outer.push([px + rOut * Math.cos(t), py + rOut * Math.sin(t)]);
       inner.push([px + Math.max(0, rIn) * Math.cos(t), py + Math.max(0, rIn) * Math.sin(t)]);
     }
-    return 'M' + outer.concat(inner.reverse()).map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L') + 'Z';
+    return outer.concat(inner.reverse());
   }
   const CURVE_PAIRS = [['N', 'E'], ['E', 'S'], ['S', 'W'], ['W', 'N']];
   function curveCorner(r, c, d1, d2) { // the tile corner a d1–d2 curve pivots on
@@ -822,15 +830,19 @@
   }
   function drawCurvedBands(art, r, c, on, width, color) {
     const x0 = c * CELL, y0 = r * CELL, cx = x0 + CELL / 2, cy = y0 + CELL / 2, h = width / 2;
-    // a hairline outline in the same colour hides seams between pieces
-    const paint = { fill: color, stroke: color, 'stroke-width': 0.6 };
-    if (on.N && on.S) art.appendChild(svgEl('rect', Object.assign({ x: cx - h, y: y0, width: width, height: CELL }, paint)));
-    if (on.E && on.W) art.appendChild(svgEl('rect', Object.assign({ x: x0, y: cy - h, width: CELL, height: width }, paint)));
+    // all the pieces as one shape (each turned the same way round, so they add up): no seams between them, and no
+    // outline to hide seams with, so the band is exactly as wide as a straight road's where it meets the next square
+    const parts = [];
+    if (on.N && on.S) parts.push([[cx - h, y0], [cx + h, y0], [cx + h, y0 + CELL], [cx - h, y0 + CELL]]);
+    if (on.E && on.W) parts.push([[x0, cy - h], [x0 + CELL, cy - h], [x0 + CELL, cy + h], [x0, cy + h]]);
     CURVE_PAIRS.forEach(([d1, d2]) => {
       if (!on[d1] || !on[d2]) return;
       const p = curveCorner(r, c, d1, d2);
-      art.appendChild(svgEl('path', Object.assign({ d: quarterRingD(p.x, p.y, d1, d2, r, c, CELL / 2 - h, CELL / 2 + h) }, paint)));
+      parts.push(quarterRingPts(p.x, p.y, d1, d2, r, c, CELL / 2 - h, CELL / 2 + h));
     });
+    if (!parts.length) return;
+    const turn = P => { let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; }); return a < 0 ? P.slice().reverse() : P; };
+    art.appendChild(svgEl('path', { d: parts.map(P => ptsD(turn(P))).join(''), fill: color, 'fill-rule': 'nonzero' }));
   }
   function isRoadBend(on) {
     const n = ['N', 'S', 'E', 'W'].filter(k => on[k]).length;
@@ -1688,7 +1700,10 @@
     // a roundabout: traffic goes round the island anticlockwise and leaves by any arm
     "roundabout": { label: "Roundabout" },
     // the end of a dead-end street, with a round turning space
-    "culdesac": { label: "Cul-de-sac" }
+    "culdesac": { label: "Cul-de-sac" },
+    // 🚦 not a square of its own: dropped on a junction, it gives that junction its own kind of traffic lights (the next
+    // one each time), instead of the one chosen in ⚙️ Options (cell.lights)
+    "lights": { label: "Traffic lights (this junction’s own kind)" }
   };
   // A footbridge takes its kind from what it's dropped on (or, on empty
   // ground, from what's next to it): over a road, water or track, its deck
@@ -1770,7 +1785,7 @@
      Runway squares join only in a straight line: no bends, no junctions
      (only an ✈️ airport may stand at a runway's side). An airport can only go right beside a runway with at least three
      squares in a row. */
-  const AIRPORT_SYMBOL = '✈️', RUNWAY_W = 36, RUNWAY_COLOR = '#4b4e54';
+  const PARK_SYMBOL = '🌳', AIRPORT_SYMBOL = '✈️', RUNWAY_W = 36, RUNWAY_COLOR = '#4b4e54';
   const isRunway = cell => !!cell && cell.kind === 'special' && cell.special === 'runway';
   const isAirport = cell => !!cell && cell.kind === 'building' && cell.symbol === AIRPORT_SYMBOL;
   // `get(r, c)` lets the rules test a change before it's made
@@ -1803,6 +1818,7 @@
     (also || []).forEach(([rr, cc, w]) => { over[rr + ',' + cc] = w; });
     over[r + ',' + c] = what;
     const get = (rr, cc) => over[rr + ',' + cc] || liveCell(rr, cc);
+    if (what.kind === 'special' && what.special === 'lights') return lightsJunction(r, c) ? null : 'Traffic lights go on a junction';
     if (what.kind === 'building' && what.symbol === AIRPORT_SYMBOL && !airportAllowed(r, c, get)) return 'An airport needs 3 runway squares in a row beside it';
     if (what.kind === 'special' && what.special === 'runway' && !runwayAllowed(r, c, get)) return 'Runways only go in a straight line';
     return null;
@@ -1910,6 +1926,13 @@
     const roadColor = ROAD_COLOR, riverColor = RIVER_COLOR;
 
     if (special === 'runway') { drawRunwayTile(art, r, c, preview); return; }
+    if (special === 'lights') {                               // (only ever a chip: a crossroads and a traffic light)
+      art.appendChild(svgEl('rect', { x: x0 + CELL / 2 - ARM_W / 2, y: y0, width: ARM_W, height: CELL, fill: roadColor }));
+      art.appendChild(svgEl('rect', { x: x0, y: y0 + CELL / 2 - ARM_W / 2, width: CELL, height: ARM_W, fill: roadColor }));
+      art.appendChild(svgEl('rect', { x: cx - 7, y: cy - 19, width: 14, height: 38, rx: 4, fill: '#1d1f22', stroke: '#000', 'stroke-width': 1 }));
+      [['#ff3b30', -11], ['#ffcc00', 0], ['#34c759', 11]].forEach(([f, d]) => art.appendChild(svgEl('circle', { cx, cy: cy + d, r: 4.2, fill: f })));
+      return;
+    }
     if (special === 'roundabout' || special === 'culdesac') { drawCircleTile(art, r, c, special, preview); return; }
     // Parking lot: a fully paved square in the sidewalk colour that
     // roads can enter from any side. Two rows of parking bays line the
@@ -2019,7 +2042,7 @@
       const road = document.createElementNS(SVG_NS, "rect");
       const rail1 = document.createElementNS(SVG_NS, "line");
       const rail2 = document.createElementNS(SVG_NS, "line");
-      const sw = ARM_W + SIDEWALK_EXTRA * 2;
+      const sw = ARM_W + SIDEWALK_EXTRA * 2, RAIL_IN = 0.6;      // the railings: along the outer edge of the sidewalks (the 3D map's parapets), not over them
       if (special === "bridge-h") {
         // road runs horizontally (E-W); river must run perpendicular (N-S)
         river.setAttribute("x", cx - RIVER_ARM_W / 2); river.setAttribute("y", y0);
@@ -2029,9 +2052,9 @@
         road.setAttribute("x", x0); road.setAttribute("y", cy - ARM_W / 2);
         road.setAttribute("width", CELL); road.setAttribute("height", ARM_W);
         rail1.setAttribute("x1", x0); rail1.setAttribute("x2", x0 + CELL);
-        rail1.setAttribute("y1", cy - ARM_W / 2); rail1.setAttribute("y2", cy - ARM_W / 2);
+        rail1.setAttribute("y1", cy - sw / 2 + RAIL_IN); rail1.setAttribute("y2", cy - sw / 2 + RAIL_IN);
         rail2.setAttribute("x1", x0); rail2.setAttribute("x2", x0 + CELL);
-        rail2.setAttribute("y1", cy + ARM_W / 2); rail2.setAttribute("y2", cy + ARM_W / 2);
+        rail2.setAttribute("y1", cy + sw / 2 - RAIL_IN); rail2.setAttribute("y2", cy + sw / 2 - RAIL_IN);
       } else {
         // road runs vertically (N-S); river must run perpendicular (E-W)
         river.setAttribute("y", cy - RIVER_ARM_W / 2); river.setAttribute("x", x0);
@@ -2041,16 +2064,16 @@
         road.setAttribute("y", y0); road.setAttribute("x", cx - ARM_W / 2);
         road.setAttribute("height", CELL); road.setAttribute("width", ARM_W);
         rail1.setAttribute("y1", y0); rail1.setAttribute("y2", y0 + CELL);
-        rail1.setAttribute("x1", cx - ARM_W / 2); rail1.setAttribute("x2", cx - ARM_W / 2);
+        rail1.setAttribute("x1", cx - sw / 2 + RAIL_IN); rail1.setAttribute("x2", cx - sw / 2 + RAIL_IN);
         rail2.setAttribute("y1", y0); rail2.setAttribute("y2", y0 + CELL);
-        rail2.setAttribute("x1", cx + ARM_W / 2); rail2.setAttribute("x2", cx + ARM_W / 2);
+        rail2.setAttribute("x1", cx + sw / 2 - RAIL_IN); rail2.setAttribute("x2", cx + sw / 2 - RAIL_IN);
       }
       river.setAttribute("fill", riverColor);
       sidewalk1.setAttribute("fill", SIDEWALK_COLOR);
       art.appendChild(river);
       if (!preview) drawBridgeWater(art, r, c, special === "bridge-h" ? ['E', 'W'] : ['N', 'S'], sw);
       road.setAttribute("fill", "#8a6d3b");
-      [rail1, rail2].forEach(l => { l.setAttribute("stroke", "#5c4626"); l.setAttribute("stroke-width", "3"); });
+      [rail1, rail2].forEach(l => { l.setAttribute("stroke", "#5c4626"); l.setAttribute("stroke-width", "1.2"); });
       art.appendChild(sidewalk1); art.appendChild(road); art.appendChild(rail1); art.appendChild(rail2);
       return;
     }
@@ -2129,7 +2152,11 @@
     for (let rr = 0; rr < ROWS; rr++) if (rr !== r && /^[NS]$/.test(tunnelSide(rr, c) || '')) refreshTile(rr, c);
   }
 
-  function setKind(r, c, kind, opts) {
+  // (the hills hold some squares flat: they must know, when one is done, that the map has changed — TERRAIN HEIGHTS)
+  function setKind(r, c, kind, opts) { gridVer++; try { return setKind0(r, c, kind, opts); } finally { gridVer++; } }
+  function setKind0(r, c, kind, opts) {
+    if (kind === 'special' && opts && opts.special === 'lights') { nextLights(r, c); return; }        // 🚦 a junction's own lights: it stays a road
+    if (kind !== 'road') delete grid[r][c].lights;
     if (kind === 'building' && opts && opts.symbol === '🅿️') { kind = 'special'; opts = { special: 'parking' }; }   // the 🅿️ chip lays a parking lot
     if (kind === 'special' && opts && opts.special === 'footbridge') opts = Object.assign({}, opts, { special: resolveFootbridge(r, c) });
     const cell = grid[r][c], wasTunnel = !!tunnelSide(r, c);
@@ -2167,7 +2194,9 @@
     scheduleStreetNames();
   }
 
-  function clearCell(r, c) {
+  function clearCell(r, c) { gridVer++; try { return clearCell0(r, c); } finally { gridVer++; } }
+  function clearCell0(r, c) {
+    delete grid[r][c].lights;
     setKind(r, c, null);
   }
 
@@ -2325,6 +2354,7 @@
       // Ground colour brushes: paint (or, starting on the same colour,
       // erase back to grass) on any square, whatever is on it — the
       // road, river or place there is left completely alone.
+      if (currentTool === 'water' && waterBrush === 'raise') return;          // ⛰️ Raise/Lower: only on the 3D map (house-city-three.js)
       if (currentTool === 'water' && waterBrush !== 'water') {
         const same = waterBrush !== 'grass' && grid[r][c].terrain === waterBrush;
         mode = same ? 'terrain-erase' : 'terrain-paint';
@@ -2875,7 +2905,7 @@
     clearAllPaths();
     clearAllLabels();
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { clearCell(r, c); delete grid[r][c].terrain; }
-    renderTerrain();
+    renderTerrain(); setHeights(null);
     UI('optionsDialog').close();
   });
 
@@ -4994,6 +5024,23 @@
   // upright crossbuck (the white X) over a bar with two red lamps.
   let lightStyle = (() => { try { return localStorage.getItem('city-playground-lights2') || 'mastcount'; } catch (e) { return 'mastcount'; } })();
   let spanDone = new Set();
+  // 🚦 a junction's own kind of lights (the 🚦 chip, dropped on it again and again: the next kind each time)
+  const LIGHT_STYLES = ['mastcount', 'post', 'mast', 'span', 'countdown'];
+  const LIGHT_NAMES = { mastcount: 'on a mast arm, with a countdown', post: 'on a post at the corner', mast: 'on a mast arm over the lane', span: 'hanging from span wires', countdown: 'with a countdown' };
+  const lightsJunction = (r, c) => { if (!inGrid(r, c) || grid[r][c].kind !== 'road') return false; const on = roadNeighbors(r, c); return ['N', 'S', 'E', 'W'].filter(d => on[d]).length >= 3; };
+  function nextLights(r, c) {
+    if (!lightsJunction(r, c)) return;
+    const cell = grid[r][c], now = cell.lights || lightStyle;
+    cell.lights = LIGHT_STYLES[(LIGHT_STYLES.indexOf(now) + 1) % LIGHT_STYLES.length];
+    netSig = '';                                         // the signals are stood up again on the next frame
+    flashNote(r, c, '🚦 Lights ' + LIGHT_NAMES[cell.lights]);
+  }
+  function flashNote(r, c, msg) {                        // (as flashProblem, but good news)
+    const cx = c * CELL + CELL / 2, ty = r * CELL - 6 < 10 ? (r + 1) * CELL + 14 : r * CELL - 6, g = svgEl('g', { 'pointer-events': 'none' });
+    const t = svgEl('text', { x: cx, y: ty, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 700, fill: '#1b5e20', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke', 'font-family': 'system-ui, sans-serif' });
+    t.textContent = msg; g.appendChild(t); svg.appendChild(g); setTimeout(() => g.remove(), 1800);
+    if (window.HouseCity && typeof HouseCity.onNote === 'function') HouseCity.onNote(msg);
+  }
   function buildSignals() {
     if (!sigLayer) return;
     sigLayer.innerHTML = ''; signals = []; spanDone = new Set();
@@ -5021,11 +5068,12 @@
         } else {
           // the head can stand in different places, depending on the style chosen in ⚙️ Options
           const ctr = cellCenter(r, c), rx = -hy, ry = hx;          // (rx, ry): to the driver's right
-          const onJ = roadNeighbors(r, c), mastArm = lightStyle === 'mast' || lightStyle === 'mastcount', counting = lightStyle === 'countdown' || lightStyle === 'mastcount';
+          const style = grid[r][c].lights || lightStyle;          // (a junction of its own kind, or the one in ⚙️ Options)
+          const onJ = roadNeighbors(r, c), mastArm = style === 'mast' || style === 'mastcount', counting = style === 'countdown' || style === 'mastcount';
           // heads are turned 90° at a crossroads, and on a mast arm at T-junctions too
           const cross4 = (onJ.N && onJ.S && onJ.E && onJ.W) || mastArm;
           let hxp = x, hyp = y;
-          if (mastArm || lightStyle === 'span') {
+          if (mastArm || style === 'span') {
             if (mastArm) {                                          // over the middle of the street, on a long arm from the corner pole
               const IN = 10.4;                                      // just inside the zebra (3–7 in from the edge), clear of its stripes
               hxp = m.x + hx * IN; hyp = m.y + hy * IN;
@@ -5058,7 +5106,7 @@
             cg.appendChild(count);
             sigLayer.appendChild(cg);
           }
-          signals.push({ r, c, side, crossing: false, lamps, shown: '', count, countShown: '' });
+          signals.push({ r, c, side, crossing: false, lamps, shown: '', count, countShown: '', style });
         }
       });
     }
@@ -5958,6 +6006,11 @@
         const cl = grid[P.r][P.c]; if (cl.kind === 'special' && /^railcross-/.test(cl.special)) marks.push({ at: pts.length - 1, rail: true, r: P.r, c: P.c });
       }
     }
+    // 🚪 out of a place's own door and back in (where the 3D view has a building with one: HouseCity.doorWalk)
+    const dw = window.HouseCity && window.HouseCity.doorWalk, inside = k => { if (!dw || !/^D:/.test(k)) return null; const [br, bc, sd] = k.slice(2).split(','); const P = dw(+br, +bc, sd); return P && P.length ? P : null; };
+    const out = inside(nodes[0]), back = nodes.length > 1 && inside(nodes[nodes.length - 1]);
+    if (out) { pts.unshift(...out); marks.forEach(m => { m.at += out.length; if (m.end !== undefined) m.end += out.length; }); }
+    if (back) pts.push(...back.slice().reverse());
     return { pts, marks, nodes, to };
   }
   const isStopDoor = d => d.br !== undefined && inGrid(d.br, d.bc) && grid[d.br][d.bc].symbol === STOP_SYMBOL;
@@ -7083,6 +7136,18 @@
       return true;
     });
   }
+  // ⛴️ the wake of a ship that isn't in the traffic (the driver's own, house-drive.js): laid as the traffic's are, from
+  // just aft of (x, y) with the heading (hx, hy); w is that ship's own little record. With no traffic running, this
+  // keeps the trails' clock going too.
+  function layWake(w, x, y, hx, hy, len, wid, moving, dt) {
+    ensureLayers(); if (!trafficOn) { clock += dt || 0; updateTrails(); }
+    const l = Math.hypot(hx, hy) || 1, sx = x - hx / l * len * 0.15, sy = y - hy / l * len * 0.15;
+    if (!moving) { w.from = null; return; }
+    if (!w.from) { w.from = { x: sx, y: sy }; return; }
+    if (Math.hypot(sx - w.from.x, sy - w.from.y) < 3) return;
+    const el = svgEl('line', { x1: w.from.x.toFixed(2), y1: w.from.y.toFixed(2), x2: sx.toFixed(2), y2: sy.toFixed(2), stroke: '#ffffff', 'stroke-linecap': 'butt' });
+    trailLayer.appendChild(el); trails.push({ el, born: clock, w: wid }); w.from = { x: sx, y: sy };
+  }
 
   // Is anything just ahead of this vehicle's nose? Tests the back, middle and
   // front of every other unit, so something pulling out across the lane (or a
@@ -7807,13 +7872,15 @@
   }
 
   // Water slot: shows whichever brush is picked in its drawer
-  const BRUSH_FACE = { water: ['🌊', 'Water'], grass: ['🟩', 'Grass'], dirt: ['🟫', 'Dirt'], sand: ['🟨', 'Sand'], snow: ['⬜', 'Snow'] };
+  const BRUSH_FACE = { water: ['🌊', 'Water'], grass: ['🟩', 'Grass'], dirt: ['🟫', 'Dirt'], sand: ['🟨', 'Sand'], snow: ['⬜', 'Snow'], raise: ['⛰️', 'Raise'] };
   const waterSlot = UIslot('water');
   function selectBrush(b) {
     waterBrush = b;
     document.querySelectorAll('#brushRow .brush').forEach(el => el.setAttribute('aria-checked', String(el.dataset.brush === b)));
     waterSlot.querySelector('.slot-emoji').textContent = BRUSH_FACE[b][0];
     waterSlot.querySelector('.slot-word').textContent = BRUSH_FACE[b][1];
+    const ro = document.getElementById('raiseOpts'); if (ro) ro.hidden = b !== 'raise';         // (the Raise/Lower tool's own settings)
+    document.body.classList.toggle('raise-tool', b === 'raise');
   }
   document.querySelectorAll('#brushRow .brush').forEach(el => el.addEventListener('click', () => selectBrush(el.dataset.brush)));
 
@@ -7899,6 +7966,7 @@
         if (cell.terrain) out.terrain = cell.terrain;
         if (cell.kind === 'building') { out.symbol = cell.symbol; if (cell.pin) out.pin = cell.pin; }
         if (cell.kind === 'special') out.special = cell.special;
+        if (cell.lights) out.lights = cell.lights;
         cells.push(out);
       }
     }
@@ -7911,7 +7979,9 @@
       };
     });
     const paths = activePaths.filter(p => p.request).map(p => p.request);
-    return { app: SAVE_APP, version: SAVE_VERSION, savedAt: new Date().toISOString(), cols: COLS, rows: ROWS, cells, labels, paths };
+    const out = { app: SAVE_APP, version: SAVE_VERSION, savedAt: new Date().toISOString(), cols: COLS, rows: ROWS, cells, labels, paths }, hs = heightsOut();
+    if (hs) out.heights = hs;
+    return out;
   }
 
   function timestampForFilename(d) {
@@ -7967,6 +8037,7 @@
         return { r: x.r, c: x.c, kind: 'building', symbol: x.symbol, pin: pinKeys.includes(x.pin) ? x.pin : null };
       if (x.kind === 'special' && Object.prototype.hasOwnProperty.call(SPECIAL_TYPES, x.special))
         return { r: x.r, c: x.c, kind: 'special', special: x.special };
+      if (x.kind === 'road' && LIGHT_STYLES.includes(x.lights)) return { r: x.r, c: x.c, kind: 'road', lights: x.lights };
       if (['road', 'highway', 'rail', 'river'].includes(x.kind)) return { r: x.r, c: x.c, kind: x.kind };
       return null;
     }).filter(Boolean);
@@ -7981,14 +8052,16 @@
     const paths = (Array.isArray(data.paths) ? data.paths : []).filter(p =>
       p && p.start && p.end && inGrid(p.start.r, p.start.c) && inGrid(p.end.r, p.end.c) && colorNames.includes(p.color)
     ).map(p => ({ start: { r: p.start.r, c: p.start.c }, end: { r: p.end.r, c: p.end.c }, color: p.color }));
-    return { cols, rows, cells, labels, paths, terrain };
+    // the hills: a height for every corner, or none
+    const hs = Array.isArray(data.heights) && data.heights.length === (cols + 1) * (rows + 1) && data.heights.every(v => typeof v === 'number' && isFinite(v)) ? data.heights.slice() : null;
+    return { cols, rows, cells, labels, paths, terrain, heights: hs };
   }
 
   function loadCity(city) {
     clearAllPaths();
     activeLabels.length = 0;          // their SVG goes with the rebuild below
     COLS = city.cols; ROWS = city.rows;
-    grid = makeEmptyGrid(ROWS, COLS);
+    grid = makeEmptyGrid(ROWS, COLS); gridVer++;
     buildGridDOM();
     // buildings first, then everything else, so roads and track
     // render already knowing which squares are places
@@ -7998,9 +8071,11 @@
       else if (x.kind === 'special') setKind(x.r, x.c, 'special', { special: x.special });
       else setKind(x.r, x.c, x.kind);
     });
-    city.cells.forEach(x => { if (x.pin) setPin(x.r, x.c, x.pin); });
+    city.cells.forEach(x => { if (x.pin) setPin(x.r, x.c, x.pin); if (x.lights && grid[x.r][x.c].kind === 'road') grid[x.r][x.c].lights = x.lights; });
+    netSig = '';
     (city.terrain || []).forEach(x => { grid[x.r][x.c].terrain = x.terrain; });
     renderTerrain();
+    setHeights(city.heights || null);
     city.labels.forEach(l => createLabel(l.x, l.y, l.text, l.orientation));
     city.paths.forEach(p => {
       // a route only makes sense between two places
@@ -8067,7 +8142,9 @@
     changed.forEach(([r, c]) => { if (grid[r][c].kind) clearCell(r, c); });
     changed.sort((a, b) => (a[2].kind === 'building' ? 0 : 1) - (b[2].kind === 'building' ? 0 : 1)).forEach(([r, c, b]) => { if (b.kind) setKind(r, c, b.kind, { symbol: b.symbol, special: b.special }); });
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const p = (at[r + ',' + c] || {}).pin || null; if ((grid[r][c].pin || null) !== p) setPin(r, c, p); }
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const l = (at[r + ',' + c] || {}).lights; if ((grid[r][c].lights || null) !== (l || null)) { if (l && grid[r][c].kind === 'road') grid[r][c].lights = l; else delete grid[r][c].lights; netSig = ''; } }
     if (ground) renderTerrain();
+    if (JSON.stringify(heightsOut()) !== JSON.stringify(s.heights || null)) setHeights(s.heights || null);
     restoreWays(step);
     if (!same('labels')) {
       for (let i = activeLabels.length - 1; i >= 0; i--) if (!activeLabels[i].street) { activeLabels[i].group.remove(); activeLabels.splice(i, 1); }
@@ -8175,7 +8252,142 @@
 
   wireSteps();
 
+  /* ═══════════════ TERRAIN HEIGHTS (the 3D map's hills; the flat map keeps no account of them) ═══════════════
+     A height for every corner of every square: heights[j * (COLS + 1) + i], corner (i across, j down), in map
+     units; null: all flat. Between the corners the ground is bilinear. Some squares are heldP:
+       flat  every corner the same: water, bridges, tunnels, junctions, bends, the ends of roads, every special
+             square (a roundabout, a runway…), and an airport beside its runway (it is as high as the runway);
+       ns/ew a straight road, highway or track, graded only along its way: its two corners on each end alike
+             (no banking).
+     Held corners make classes: corners that must be equal. When the squares change, each class takes the mean
+     of its corners; when the Raise/Lower tool moves corners (HouseCity.moveHeights), a class moves as its most
+     moved corner does. */
+  function gradeOf(r, c) {
+    const g = grid[r][c];
+    if (g.kind === 'special') return 'flat';
+    if (g.kind === 'river' || carriesWater(r, c)) return 'flat';
+    if (g.kind === 'road' || g.kind === 'highway' || g.kind === 'rail') {
+      const on = g.kind === 'rail' ? railNeighbors(r, c) : roadNeighbors(r, c), ns = on.N || on.S, ew = on.E || on.W;
+      return ns && !ew ? 'ns' : ew && !ns ? 'ew' : 'flat';
+    }
+    if (g.kind === 'building' && g.symbol === PARK_SYMBOL) return 'flat';                // 🌳 a park: level
+    if (g.kind === 'building' && g.symbol === AIRPORT_SYMBOL && ['N', 'S', 'E', 'W'].some(d => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; return inGrid(a, b) && grid[a][b].kind === 'special' && grid[a][b].special === 'runway'; })) return 'flat';
+    return 'free';
+  }
+  // the classes: for each corner, the index of its class's first corner
+  function heldClasses() {
+    if (heldP && heldVer === gridVer && heldP.length === (COLS + 1) * (ROWS + 1)) return heldP;          // (nothing on the map has changed)
+    let sig = COLS + 'x' + ROWS + ':';
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const g = gradeOf(r, c); sig += g === 'free' && lotTile(r, c) ? 'P' : { flat: 'F', free: '.', ns: '|', ew: '-' }[g]; }
+    heldVer = gridVer;
+    if (heldP && sig === heldSig) return heldP;
+    const W = COLS + 1, P = new Int32Array(W * (ROWS + 1)).map((_, i) => i), top = i => { while (P[i] !== i) { P[i] = P[P[i]]; i = P[i]; } return i; }, join = (a, b) => { a = top(a); b = top(b); if (a !== b) P[Math.max(a, b)] = Math.min(a, b); };
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const g = gradeOf(r, c), nw = r * W + c, ne = nw + 1, sw = nw + W, se = sw + 1;
+      if (g === 'flat') { join(nw, ne); join(nw, sw); join(nw, se); }
+      else if (g === 'ns') { join(nw, ne); join(sw, se); }
+      else if (g === 'ew') { join(nw, sw); join(ne, se); }
+    }
+    for (let i = 0; i < P.length; i++) P[i] = top(i);
+    heldWet = new Uint8Array(P.length);                // the classes with water in them: level, and moved only when picked
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (grid[r][c].kind === 'river' || carriesWater(r, c)) heldWet[P[r * W + c]] = 1;
+    heldSig = sig; heldP = P;
+    if (heights) settleHeights();
+    return P;
+  }
+  function settleHeights() {                           // each class: the mean of its corners (and the parking no steeper than 10%)
+    if (!heights) return;
+    const moved = meanClasses(), lots = limitLots();
+    if (moved || lots) heightsVer++;
+  }
+  function meanClasses() {
+    const P = heldP, sum = new Float64Array(P.length), n = new Int32Array(P.length);
+    for (let i = 0; i < P.length; i++) { sum[P[i]] += heights[i]; n[P[i]]++; }
+    let moved = false;
+    for (let i = 0; i < P.length; i++) { const v = sum[P[i]] / n[P[i]]; if (Math.abs(heights[i] - v) > 1e-6) { heights[i] = v; moved = true; } }
+    return moved;
+  }
+  /* 🅿️ a place's parking spaces are never on a grade over 10%: each of its square's corners within 5% of a square's
+     length of their mean (so no two more than 10% apart); the classes are evened out again after, a few times over */
+  const LOT_GRADE = 0.1;
+  const lotTile = (r, c) => Object.keys(parkingSides(r, c)).length > 0;
+  function limitLots() {
+    if (!heights || !heldP) return false;
+    const W = COLS + 1, half = LOT_GRADE * CELL / 2, list = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (lotTile(r, c)) list.push(r * W + c);
+    let moved = false;
+    for (let it = 0; it < 10 && list.length; it++) {
+      let any = false;
+      list.forEach(k => {
+        const q = [k, k + 1, k + W, k + W + 1], m = (heights[k] + heights[k + 1] + heights[k + W] + heights[k + W + 1]) / 4;
+        q.forEach(i => { const v = Math.max(m - half, Math.min(m + half, heights[i])); if (Math.abs(v - heights[i]) > 1e-4) { heights[i] = v; any = true; } });
+      });
+      if (!any) break;
+      moved = true; meanClasses();
+    }
+    return moved;
+  }
+  function heightAt(x, y) {                            // the ground's height at (x, y) of the map
+    if (!heights) return 0;
+    heldClasses();
+    const W = COLS + 1, fx = Math.max(0, Math.min(COLS, x / CELL)), fy = Math.max(0, Math.min(ROWS, y / CELL));
+    const i = Math.min(COLS - 1, Math.floor(fx)), j = Math.min(ROWS - 1, Math.floor(fy)), u = fx - i, v = fy - j, k = j * W + i;
+    return (heights[k] * (1 - u) + heights[k + 1] * u) * (1 - v) + (heights[k + W] * (1 - u) + heights[k + W + 1] * u) * v;
+  }
+  /* the Raise/Lower tool: start from `from` (the heights when the drag began, or null), every corner moved by
+     dy × its weight (a class by its most weighted corner) → the weights the classes ended up with */
+  /* how much each class moves: all of it if one of its corners is picked (weight 1), otherwise the mean of its corners'
+     weights — so a hill's edge lifts a junction a little — but water not at all: a river or a lake moves only when picked */
+  function classWeights(weights) {
+    const P = heldClasses(), N = P.length, sum = new Float32Array(N), n = new Int32Array(N), pick = new Uint8Array(N), out = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const w = weights[i] || 0; sum[P[i]] += w; n[P[i]]++; if (w > 0.999) pick[P[i]] = 1; }
+    for (let i = 0; i < N; i++) out[i] = pick[P[i]] ? 1 : heldWet && heldWet[P[i]] ? 0 : sum[P[i]] / n[P[i]];
+    return out;
+  }
+  function moveHeights(from, weights, dy) {
+    const P = heldClasses(), N = P.length, base = from || heights || new Float32Array(N), cw = classWeights(weights);
+    const h = new Float32Array(N), out = new Float32Array(N);
+    let any = false;
+    for (let i = 0; i < N; i++) { out[i] = cw[i]; h[i] = Math.max(HMIN, Math.min(HMAX, base[i] + dy * out[i])); if (Math.abs(h[i]) > 1e-4) any = true; }
+    heights = any ? h : null; if (heights) limitLots(); heightsVer++;
+    return out;
+  }
+  function setHeights(list) {                          // from a file or a step: an array, or null
+    const N = (COLS + 1) * (ROWS + 1);
+    heights = Array.isArray(list) && list.length === N && list.some(v => v) ? Float32Array.from(list, v => Math.max(HMIN, Math.min(HMAX, +v || 0))) : null;
+    heldSig = ''; heldVer = -1; heldClasses(); heightsVer++;
+  }
+  /* ⛰️ hills for the map as it is (a generated city, say): the same number and amount always give the same hills.
+     amount: 'gentle' | 'rolling' | 'steep' (anything else: flat, null). Two layers of smooth noise, with low ground left
+     flat here and there, and the land coming down to the water, so rivers and lakes lie in valleys. What has to be
+     flat or level (junctions, specials, water, parks, parking) is made so by setHeights. → a list for setHeights */
+  const HILL_AMP = { gentle: 16, rolling: 34, steep: 60 };
+  function makeHills(seed, amount) {
+    const A = HILL_AMP[amount]; if (!A) return null;
+    const W = COLS + 1, H = ROWS + 1;
+    let st = (Math.imul((seed >>> 0) + 1, 2654435761) ^ 0x9e3779b9) >>> 0;
+    const rnd = () => (st = (Math.imul(st, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const layer = step => {
+      const gw = Math.ceil(W / step) + 2, gh = Math.ceil(H / step) + 2, v = Array.from({ length: gw * gh }, rnd), ox = rnd() * step, oy = rnd() * step, S = t => t * t * (3 - 2 * t);
+      return (i, j) => { const x = (i + ox) / step, y = (j + oy) / step, a = Math.floor(x), b = Math.floor(y), u = S(x - a), w = S(y - b), g = (p, q) => v[q * gw + p];
+        return (g(a, b) * (1 - u) + g(a + 1, b) * u) * (1 - w) + (g(a, b + 1) * (1 - u) + g(a + 1, b + 1) * u) * w; };
+    };
+    const big = layer(4.5), small = layer(2.2);
+    // how far each corner is from the water, in squares (0: on a water square's corner)
+    const far = new Float32Array(W * H).fill(1e9), q = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (grid[r][c].kind === 'river' || carriesWater(r, c)) [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]].forEach(([j, i]) => { if (far[j * W + i]) { far[j * W + i] = 0; q.push(j * W + i); } });
+    for (let h = 0; h < q.length; h++) { const k = q[h], i = k % W, j = (k - i) / W; [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([di, dj]) => { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= W || b >= H) return; const d = far[k] + Math.hypot(di, dj); if (d < far[b * W + a] - 1e-6) { far[b * W + a] = d; q.push(b * W + a); } }); }
+    const out = [];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const n = 0.72 * big(i, j) + 0.28 * small(i, j), land = Math.max(0, (n - 0.3) / 0.7), d = far[j * W + i], t = Math.min(1, d / 3);
+      out.push(Math.round(A * land * (d > 1e8 ? 1 : t * t * (3 - 2 * t)) * 100) / 100);
+    }
+    return out;
+  }
+  function heightsOut() { if (!heights) return null; heldClasses(); return Array.from(heights, v => Math.round(v * 100) / 100); }
+
   window.HouseCity = {
+    layWake, makeHills,
     undo: undoStep, redo: redoStep,
     config: CITY_CFG, loadCity, validateCity, serializeCity: typeof serializeCity === 'function' ? serializeCity : null,
     setTraffic, applyMapView, resetMapView, clearAllPaths, drawPathVisual, setRenderStyle, getRenderStyle,
@@ -8236,6 +8448,10 @@
     ARM_W, PORTAL_OFF,
     overpassJoin: (r, c) => overpassJoin(r, c),
     tunnelMate: (r, c) => tunnelMate(r, c),            // where the tunnel at (r, c) comes out, or null: it is shut
-    get grid() { return grid; }, get rows() { return ROWS; }, get cols() { return COLS; }, CELL
+    get grid() { return grid; }, get rows() { return ROWS; }, get cols() { return COLS; }, CELL,
+    // the 3D map's hills (TERRAIN HEIGHTS)
+    heightAt, moveHeights, classWeights, setHeights, gradeOf, heldClasses, get heights() { if (heights) heldClasses(); return heights; }, get heightsVersion() { if (heights) heldClasses(); return heightsVer; },
+    heightsDone: () => noteStep(),
+    raising: () => currentTool === 'water' && waterBrush === 'raise',
   };
 

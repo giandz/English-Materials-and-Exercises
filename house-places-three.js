@@ -15,7 +15,7 @@
    scene, with the city's light, shadows and night (MeshLambertMaterial).
    No interiors yet.
 
-     HousePlaces3D.design(symbol, size, seed)  → a saved house (JSON) or null (no building:
+     HousePlaces3D.design(symbol, size, seed, { terrain })  → a saved house (JSON) or null (no building:
                                                  a bus stop). size: 'L' | 'M' | 'S' (homes: any)
      HousePlaces3D.sizeFor(symbol, freeW, freeD) → { size, lot } the size that suits the space
                                                  left by the parking (metres)
@@ -26,6 +26,8 @@
                                                  (they come a moment later)
                                                  The see-through materials (the windows) have userData.glass:
                                                  the city lights them up at night.
+     house.statues                             a park's statue: [{ x, y (metres), dir, color: '#rrggbb', seed }]: the
+                                                 pedestal is built here, the figure on it is the page's to draw
      house.solid                               the buildings' outlines on the ground, [x0, y0, x1, y1] in metres
      HousePlaces3D.FRONT_SIZE                  { L: 15, M: 12, S: 9 }
 
@@ -100,7 +102,8 @@
       appl(L, o) { F(L).appliances.push(o); },
       column(L, x, y, style) { F(L).columns.push(style ? { x, y, style } : { x, y }); },
       done() {
-        return { app: 'house-builder', version: 12, cols, rows, solid,     // solid: the buildings' outlines on the ground (metres), for bumping into
+        const statues = (floors[0] ? floors[0].appliances : []).filter(o => o.type === 'statue').map(o => ({ x: o.x, y: o.y, dir: o.dir, color: { gray: '#a3a29d', green: '#6f9e88', brown: '#8a6243' }[o.color] || '#a3a29d', seed: o.seed }));
+        return { app: 'house-builder', version: 12, cols, rows, solid, statues,     // solid: the buildings' outlines on the ground (metres), for bumping into
           floors: Object.keys(floors).map(Number).sort((a, b) => a - b).map(L => { const f = floors[L]; return Object.assign({}, f, { edges: [...f.edges.values()] }); }) };
       }
     };
@@ -220,11 +223,16 @@
     if (S >= 12) L.appl(0, { type: 'pinetree', x: 1, y: 1.5, dir: 0 });
     return L.done();
   }
-  function park(seed) {
+  /* a park; its trees suit its ground: oaks on grass (and dirt), pines on snow, palms on sand */
+  const PARK_TREE = { grass: 'oaktree', dirt: 'oaktree', snow: 'pinetree', sand: 'palmtree' };
+  function park(seed, ground) {
     const L = Lot(15, 15), R = rnd(seed);
-    L.appl(0, { type: 'fountain', x: 7.5, y: 7.5, dir: 0 });
+    // two kinds: a fountain in the middle, or (every other park) a statue on its pedestal, facing the front
+    const v = Math.imul(seed, 2654435761) >>> 0;
+    if ((v >>> 15) & 1) L.appl(0, { type: 'statue', x: 7.5, y: 7.5, dir: 0, color: ['gray', 'green', 'brown'][(v >>> 17) % 3], seed: 1 + (v >>> 20) % 9973 });
+    else L.appl(0, { type: 'fountain', x: 7.5, y: 7.5, dir: 0 });
     [[2.5, 2.5], [12.5, 2.5], [2.5, 12.5], [12.5, 12.5], [7.5, 1.5], [1.5, 7.5], [13.5, 7.5]].forEach(([x, y], i) =>
-      L.appl(0, { type: ['oaktree', 'pinetree', 'oaktree', 'palmtree'][(i + Math.floor(R() * 4)) % 4], x, y, dir: 0 }));
+      L.appl(0, { type: PARK_TREE[ground] || 'oaktree', x, y, dir: 0 }));
     L.thing(0, { type: 'parkbench', x: 7.5, y: 10.5, dir: 2 }); L.thing(0, { type: 'parkbench', x: 7.5, y: 4.5, dir: 0 });
     L.thing(0, { type: 'parkbench', x: 4.5, y: 7.5, dir: 3 }); L.thing(0, { type: 'parkbench', x: 10.5, y: 7.5, dir: 1 });
     L.appl(0, { type: 'lamppost', x: 5, y: 12, dir: 0, on: true }); L.appl(0, { type: 'lamppost', x: 10, y: 3, dir: 0, on: true });
@@ -256,14 +264,14 @@
     return L.done();
   }
 
-  function design(sym, size, seed) {
+  function design(sym, size, seed, o) {
     seed = seed | 0;
     if (NONE.has(sym)) return null;
     if (HOMES.has(sym)) return home(seed);
     if (sym === '🏫') return school(seed);
     if (sym === '🏥') return hospital(seed);
     if (sym === '🏢') return office(seed);
-    if (sym === '🌳') return park(seed);
+    if (sym === '🌳') return park(seed, o && o.terrain);
     if (sym === '🏦') return bank(size || 'L');
     if (sym === '⛪') return church(size || 'L');
     if (SHOPS[sym]) return shop(sym, size || 'L', seed);

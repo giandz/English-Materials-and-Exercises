@@ -8,6 +8,10 @@
      scene.add(car);
      V.setTail(car, 'brake');                                 // 'off' · 'brake' · 'rev'
      V.spin(car, seconds);                                    // a small plane's propeller
+     V.lights(car, seconds);                                  // a plane's strobes (its nav lights, and a ship's, stay on)
+     V.roll(car, dt);                                         // its wheels: they turn as it goes, and the front ones (a
+                                                              // motorbike's fork and handlebar) steer the way it is turning —
+                                                              // both worked out from how the model has moved since the last call
 
    Units are the map's (a square is 60; a car 13 long). A model points along +x,
    stands on y = 0 and is centred on its own length; z is its right-hand side.
@@ -39,7 +43,7 @@
     const cache = {}, C = new THREE.Color(), M = new THREE.Matrix4();
 
     /* ── a mesh under construction: shapes go in, one geometry comes out ── */
-    function Build() { this.p = []; this.n = []; this.c = []; this.tail = []; }
+    function Build() { this.p = []; this.n = []; this.c = []; this.tail = []; this.wl = []; this.front = null; }
     Build.prototype = {
       geo(g, col, m) {
         if (m) g.applyMatrix4(m);
@@ -90,11 +94,12 @@
         M.compose(A.clone().lerp(B, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()), new THREE.Vector3(1, 1, 1));
         return this.geo(g, col, M);
       },
-      wheels(xs, r, z, w) {
+      /* the wheels (fixed: no steering, e.g. a trailer's) — each a mesh of its own (make), so that it can roll and steer */
+      wheels(xs, r, z, w, fixed) {
+        const fx = Math.max(...xs);
         xs.forEach(x => [-1, 1].forEach(s => {
           this.cyl(r * 1.22, r * 1.22, w * 0.9, x, r * 1.02, s * (z - w * 0.62), '#17191c', 'z', 16);     // the arch's shade
-          this.cyl(r, r, w, x, r, s * (z - w / 2 + 0.12), TYRE, 'z', 16);
-          this.cyl(r * 0.55, r * 0.55, 0.12, x, r, s * (z + 0.16), HUB, 'z', 10);
+          this.wl.push({ x, r, w, s, z: s * (z - w / 2 + 0.12), front: !fixed && xs.length > 1 && x === fx });
         }));
         return this;
       },
@@ -118,14 +123,26 @@
         g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
         g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
         g.computeBoundingSphere();
+        const front = this.front ? (() => { const q = this.front.done(); return { body: q.body, x: this.front.at }; })() : null;
         let t = null;
         if (this.tail.length) {
           const b = new Build(); this.tail.forEach(([x, y, z]) => b.box(x - 0.1, x + 0.3, y - 0.45, y + 0.45, z - 0.75, z + 0.75, '#fff'));
           t = b.done().body;
         }
-        return { body: g, tail: t };
+        return { body: g, tail: t, wheels: this.wl, front };
       }
     };
+    /* one wheel, centred on its axle (along z): the tyre, the hub on its outer side (s), and a cross on the hub, to see it turn */
+    const wheelGeos = {};
+    function wheelGeo(r, w, s, thin) {
+      const k = [r, w, s, thin ? 1 : 0].join(':'); if (wheelGeos[k]) return wheelGeos[k];
+      const b = new Build(), o = s * (w / 2 + 0.04), hr = thin ? r * 0.52 : r * 0.55;
+      b.cyl(r, r, w, 0, 0, 0, TYRE, 'z', 16);
+      b.cyl(hr, hr, 0.14, 0, 0, o, HUB, 'z', 10);
+      b.box(-hr * 0.95, hr * 0.95, -hr * 0.16, hr * 0.16, o - 0.1, o + 0.1, DARK).box(-hr * 0.16, hr * 0.16, -hr * 0.95, hr * 0.95, o - 0.1, o + 0.1, DARK);
+      if (thin) b.box(-hr * 0.95, hr * 0.95, -hr * 0.16, hr * 0.16, -o - 0.1, -o + 0.1, DARK).box(-hr * 0.16, hr * 0.16, -hr * 0.95, hr * 0.95, -o - 0.1, -o + 0.1, DARK).cyl(hr, hr, 0.14, 0, 0, -o, HUB, 'z', 10);
+      return (wheelGeos[k] = b.done().body);
+    }
     const shade = (hex, f) => { const c = new THREE.Color(hex); f < 0 ? c.lerp(new THREE.Color(0), -f) : c.lerp(new THREE.Color(0xffffff), f); return '#' + c.getHexString(); };
 
     /* ── on the road ── */
@@ -197,14 +214,15 @@
       },
       moto({ color, helmet, rider, two }) {
         const b = new Build(), r = 1.15, hel = helmet || '#fafafa';
-        [-2.15, 2.15].forEach(x => { b.cyl(r, r, 0.62, x, r, 0, TYRE, 'z', 18); b.cyl(0.6, 0.6, 0.7, x, r, 0, HUB, 'z', 10); });
-        b.rod([2.15, r, 0.36], [1.35, 3.3, 0.36], 0.12, STEEL).rod([2.15, r, -0.36], [1.35, 3.3, -0.36], 0.12, STEEL);
+        [-2.15, 2.15].forEach(x => b.wl.push({ x, r, w: 0.62, s: 1, z: 0, thin: true, front: x > 0, fork: x > 0 }));
+        const F = b.front = new Build(); F.at = 1.75;                                                                 // (steers about a line up through here)
+        F.rod([2.15, r, 0.36], [1.35, 3.3, 0.36], 0.12, STEEL).rod([2.15, r, -0.36], [1.35, 3.3, -0.36], 0.12, STEEL);
         b.side([[-1.2, 1.1], [-0.9, 2.1], [1.0, 2.2], [1.1, 1.1]], 0.55, '#5b636a', 0.15);                       // engine
         b.side([[-0.4, 2.1], [0.0, 3.0], [1.1, 3.1], [1.5, 2.5], [1.0, 2.1]], 0.62, color, 0.25);              // tank
         b.side([[-2.7, 2.6], [-2.6, 2.95], [-0.3, 2.75], [-0.3, 2.3], [-1.8, 2.2]], 0.5, '#212121', 0.15);   // seat
         b.side([[-3.0, 2.2], [-2.9, 2.6], [-1.6, 2.3], [-1.6, 1.9]], 0.4, color, 0.1);
-        b.rod([1.35, 3.35, -1.35], [1.35, 3.35, 1.35], 0.13, DARK).pair(1.2, 1.5, 3.2, 3.5, 1.0, 1.6, '#17191c');
-        b.ball(0.5, 0.5, 0.5, 1.85, 2.8, 0, LAMP).rod([-1.0, 1.0, 0.75], [-3.0, 1.3, 0.75], 0.22, STEEL);
+        F.rod([1.35, 3.35, -1.35], [1.35, 3.35, 1.35], 0.13, DARK).pair(1.2, 1.5, 3.2, 3.5, 1.0, 1.6, '#17191c');      // the handlebar and its grips
+        F.ball(0.5, 0.5, 0.5, 1.85, 2.8, 0, LAMP); b.rod([-1.0, 1.0, 0.75], [-3.0, 1.3, 0.75], 0.22, STEEL);
         b.tail.push([-3.05, 2.45, 0]);
         const person = (x, jacket, hc, arms) => {
           b.rod([x - 0.1, 3.1, 0], [x + 0.35, 5.1, 0], 0.72, jacket).ball(0.75, 0.55, 1.05, x + 0.3, 5.0, 0, jacket);
@@ -238,7 +256,7 @@
         b.box(-L - 0.08, -L, 3.1, 10.8, -0.1, 0.1, shade(box, -0.3)).pair(-L - 0.2, -L, 3.3, 10.6, 1.3, 1.5, HUB);
         b.pair(6.5, 7, 0.6, 2.9, 2, 2.5, STEEL).box(-L - 0.1, -L + 0.4, 1.3, 1.8, -W, W, '#c62828');
         b.tails(-L - 0.12, W, 2.5, 1.1);
-        return b.wheels([-11.6, -8.0], 1.7, W, 1.5);
+        return b.wheels([-11.6, -8.0], 1.7, W, 1.5, true);
       },
       /* ── on the rails ── */
       loco({ body, roof, stripe }) {
@@ -376,17 +394,73 @@
       const g = new THREE.Group(), body = new THREE.Mesh(G.body, mat);
       body.castShadow = true; body.receiveShadow = false; g.add(body); g.userData.body = body; g.userData.kind = k;
       if (G.tail) { const t = new THREE.Mesh(G.tail, tailMats.off); g.add(t); g.userData.tail = t; }
+      // the wheels: each on a pivot (the front ones steer) with the wheel itself inside it (it rolls)
+      let fork = null;
+      if (G.front) { const m = new THREE.Mesh(G.front.body, mat); fork = new THREE.Group(); fork.position.set(G.front.x, 0, 0); m.position.x = -G.front.x; m.castShadow = true; fork.add(m); g.add(fork); }
+      const W = g.userData.wheels = [];
+      (G.wheels || []).forEach(w => {
+        const spin = new THREE.Mesh(wheelGeo(w.r, w.w, w.s, w.thin), mat), piv = new THREE.Group(); spin.castShadow = true;
+        piv.add(spin);
+        if (w.fork && fork) { piv.position.set(w.x - G.front.x, w.r, w.z); fork.add(piv); } else { piv.position.set(w.x, w.r, w.z); g.add(piv); }
+        W.push({ piv: w.fork ? null : piv, spin, front: w.front, r: w.r });
+      });
+      g.userData.fork = fork; g.userData.base = Math.max(1, ...(G.wheels || []).map(w => w.x)) - Math.min(-1, ...(G.wheels || []).map(w => w.x));
       if (k === 'plane') {
         const p = new THREE.Mesh(propGeo || (propGeo = new THREE.BoxGeometry(0.2, 7.4, 0.6)), propMat || (propMat = new THREE.MeshLambertMaterial({ color: 0x4a4f55 })));
         p.position.set(10.5, 3.2, 0); g.add(p); g.userData.prop = p;
       }
+      // 🔴🟢⚪ the navigation lights (red to port, -z; green to starboard, +z; white astern and on the mast), and a plane's
+      // anti-collision strobes (a red beacon, white flashes at the wingtips); kit.lights() flashes them
+      const N = navOf(k, spec);
+      if (N.length) {
+        const ph = Math.random() * 10; g.userData.nav = N.map(n => {
+          const bead = new THREE.Mesh(beadGeo, beadMat[n.c]); bead.position.set(n.p[0], n.p[1], n.p[2]); bead.scale.setScalar(n.r); bead.userData.nav = true; g.add(bead);
+          return Object.assign(n, { bead, on: !n.strobe, ph });
+        });
+      }
       return g;
+    }
+    const beadGeo = new THREE.SphereGeometry(1, 8, 6), beadMat = { r: new THREE.MeshBasicMaterial({ color: 0xff2020 }), g: new THREE.MeshBasicMaterial({ color: 0x20ff58 }), w: new THREE.MeshBasicMaterial({ color: 0xffffff }) };
+    function navOf(k, spec) {
+      const L = spec.len, W = spec.wid, o = [], add = (c, x, y, z, r, strobe) => o.push({ c, p: [x, y, z], r: r || 0.4, strobe: strobe || null });
+      const sides = (x, y, z, r) => { add('r', x, y, -z, r); add('g', x, y, z, r); };
+      if (k === 'plane') { sides(2.8, 6.15, 14.15, 0.32); add('w', -10.4, 4.6, 0, 0.3); add('r', -10.6, 8.2, 0, 0.32, 'beacon'); add('w', 2.2, 6.15, -14.15, 0.3, 'strobe'); add('w', 2.2, 6.15, 14.15, 0.3, 'strobe'); }
+      else if (k === 'jet') { sides(-11.4, 6.25, 23.15, 0.45); add('w', -25.2, 6.95, 0, 0.42); add('r', 0, 8.65, 0, 0.5, 'beacon'); add('r', 0, 2.55, 0, 0.5, 'beacon'); add('w', -12.4, 6.25, -23.15, 0.42, 'strobe'); add('w', -12.4, 6.25, 23.15, 0.42, 'strobe'); add('w', -25.35, 7.1, 0, 0.42, 'strobe'); }
+      else if (k === 'boat') { sides(-0.6, 3.0, 3.25, 0.3); add('w', -3.5, 8.25, 0, 0.32); add('w', -10.25, 3.0, 0, 0.3); }
+      else if (k === 'tug') { const w = (W || 12) / 2 - 1.6, l = (L || 16) / 2; sides(2.2, 5.2, w, 0.34); add('w', 2.3, 7.95, 0, 0.36); add('w', 3.6, 7.95, 0, 0.36); add('w', -l - 0.1, 3.0, 0, 0.34); }
+      else if (k === 'ferry') { const l = (L || 36) / 2, w = (W || 13) / 2 - 3.3; sides(l - 12, 7.0, w, 0.42); add('w', l - 12, 8.55, 0, 0.42); add('w', -l - 0.1, 3.4, 0, 0.42); }
+      else if (k === 'cargo') { const x = -L / 2 + 3, h = W / 2 - 2.5; sides(x + 7, 7.3, h + 0.95, 0.55); add('w', x + 7, 9.95, 0, 0.55); add('w', L / 2 - 9, 4.3, 0, 0.55); add('w', -L / 2 - 0.1, 3.5, 0, 0.55); }
+      return o;
     }
     let propGeo = null, propMat = null;
     return {
       THREE, make, kinds: Object.keys(kinds), material: mat, tailMats,
       setTail(g, st) { const t = g.userData.tail; if (t && g.userData.tailSt !== st) { g.userData.tailSt = st; t.material = tailMats[st] || tailMats.off; } },
+      /* the strobes, at time t (seconds): the red beacon flashes once a second, the white strobes twice in quick succession */
+      lights(g, t) {
+        const N = g.userData.nav; if (!N) return;
+        for (const n of N) {
+          if (!n.strobe) continue;
+          const u = t + n.ph, on = n.strobe === 'beacon' ? (u % 1.1) < 0.09 : ((u + 0.4) % 1.3) < 0.05 || ((u + 0.25) % 1.3) < 0.05;
+          if (on !== n.on) { n.on = on; n.bead.visible = on; n.bead.scale.setScalar(n.r * (on ? 1.6 : 1)); }
+        }
+      },
       spin(g, t) { const p = g.userData.prop; if (p) p.rotation.x = t * 38; },
+      /* the wheels, from how the model moved: rolled by the way it went, steered by how sharply it turned (the bicycle
+         model: the angle whose tangent is the wheelbase over the radius of the turn) */
+      roll(g, dt) {
+        const W = g.userData.wheels; if (!W || !W.length) return;
+        const u = g.userData, x = g.position.x, z = g.position.z, yaw = g.rotation.y;
+        if (u.rx == null) { u.rx = x; u.rz = z; u.ry = yaw; u.st = 0; u.ang = 0; return; }
+        const dx = x - u.rx, dz = z - u.rz, hx = Math.cos(yaw), hz = -Math.sin(yaw), ds = dx * hx + dz * hz; let dy = yaw - u.ry; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        u.rx = x; u.rz = z; u.ry = yaw;
+        if (Math.hypot(dx, dz) > 40) return;                                             // (it jumped: a new trip)
+        if (Math.abs(ds) > 0.002) { const want = Math.max(-0.6, Math.min(0.6, Math.atan(u.base * dy / ds))); u.st += (want - u.st) * Math.min(1, (dt || 0.016) * 10); }
+        else u.st *= Math.max(0, 1 - (dt || 0.016) * 0.5);
+        u.ang -= ds;
+        for (const w of W) { w.spin.rotation.z = u.ang / w.r; if (w.front && w.piv) w.piv.rotation.y = u.st; }
+        if (u.fork) u.fork.rotation.y = u.st;
+      },
       dispose() { Object.values(cache).forEach(G => { G.body.dispose(); if (G.tail) G.tail.dispose(); }); }
     };
   }

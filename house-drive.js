@@ -859,8 +859,23 @@
     walker: { label: '🚶 Pedestrian', L: 3.4, W: 3.4, make: () => makeWalkerEl(), walker: true, playgroundOnly: true,
               p: { accel: 80, vmax: 14, brake: 160, turnR: 1, handling: 1, grip: 1 } }
   };
+  /* ⛴️ ships (the playground, where the page asks for them: <html data-ships>): on the water only, steered by hand —
+     they start on a water square, go wherever the water goes (under the bridges too), and nowhere else */
+  const shipPaint = (g, c) => { const p = g.querySelectorAll('path')[1]; if (p && c) { p.setAttribute('fill', c); if (g.m3) g.m3.color = c; } return g; };
+  Object.assign(VEHICLES, {
+    boat:  { label: '🚤 Boat', L: 20, W: 7, make: c => shipPaint(drawBoat()[0][2], c), ship: true, playgroundOnly: true,
+             p: { accel: 16, vmax: 44, brake: 30, turnR: 20, handling: 0.9, grip: 0.55 } },
+    tug:   { label: '⚓ Tugboat', L: 16, W: 12, make: c => drawTug(c), ship: true, playgroundOnly: true,
+             p: { accel: 10, vmax: 26, brake: 22, turnR: 18, handling: 0.8, grip: 0.5 } },
+    ferry: { label: '⛴️ Ferry', L: 36, W: 13, make: () => drawFerry()[0][2], fixed: '#ffffff', ship: true, playgroundOnly: true, big: true,
+             p: { accel: 7, vmax: 24, brake: 14, turnR: 40, handling: 0.55, grip: 0.45 } },
+    cargo: { label: '🚢 Cargo ship', L: 86, W: 20, make: () => drawCargoShip()[0][2], fixed: '#263238', ship: true, playgroundOnly: true, big: true,
+             p: { accel: 4, vmax: 20, brake: 8, turnR: 80, handling: 0.4, grip: 0.4 } }
+  });
+  if (MODE !== 'playground' || !document.documentElement.hasAttribute('data-ships') || typeof drawBoat !== 'function') ['boat', 'tug', 'ferry', 'cargo'].forEach(k => delete VEHICLES[k]);
   if (MODE !== 'playground') delete VEHICLES.walker;
   const walking = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].walker);
+  const sailing = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].ship);
   const P = () => (VEHICLES[opts.vehicle] || VEHICLES.car).p;
   // 🏍️ in this game the motorbike carries two: the rider and a passenger behind
   function makeMotoTwoUp(color) {
@@ -1691,6 +1706,7 @@
   }
   function groundAt(x, y) {
     if (x < 0 || y < 0 || x >= COLS * CELL || y >= ROWS * CELL) return 'wall';
+    if (sailing()) { const c = Math.floor(x / CELL), r = Math.floor(y / CELL); return waterish(grid[r][c]) && inWater(r, c, x, y) ? 'road' : 'wall'; }      // ⛴️ the water, and nothing else
     // in (or going into) a tunnel: the bore is road, and underground nothing else counts
     if (free.under || free.atMouth) {
       const st = tunnelAt(x, y, ARM_W / 2 + 1);
@@ -1799,6 +1815,7 @@
     } else if (freeBlocked(n.x, n.y, n.th) || (t && trailerBlocked(H1, phi))) { if (Math.abs(car.v) > 12) bump();   /* (a gentle touch while parking is no bump) */ car.v = 0; }
     else { Object.assign(free, n); if (t) { t.phi = phi; t.pose = trailerPose(H1, phi); } }
     updateUnder();
+    if (sailing() && window.HouseCity && HouseCity.layWake) HouseCity.layWake(car.wake || (car.wake = {}), free.x, free.y, Math.cos(free.th), Math.sin(free.th), car.L, car.W, Math.abs(car.v) > 1, dt);      // ⛴️ a wake, as the traffic's ships leave
   }
   // off the road, how fast: slower on sand and snow
   const OFF_SPEED = { dirt: 13, sand: 9, snow: 9 };
@@ -1830,6 +1847,7 @@
   // way of the road closest to where the car points.
   function setFreeMode(on) {
     if (walking() && free.on) { renderMode(); return; }        // on foot: no driving modes
+    if (sailing() && free.on) { if (!on) toast('⛴️ A ship has no lanes: steer it yourself.'); renderMode(); return; }
     if (align) return;                                         // already on its way back to the lane (or into a space)
     if (!on && free.on && free.under) { if (!alignInTunnel()) toast('🚇 Drive out of the tunnel first.'); return; }
     if (parkMode === 'parked') {
@@ -2956,10 +2974,13 @@
     $('optGasCurve').value = opts.gasCurve; $('gasCurveIcon').innerHTML = curveIcon(opts.gasCurve);
   }
   function setOpt(k, v) {
-    const wasWalking = walking();
+    const wasWalking = walking(), wasSailing = sailing();
     opts[k] = v; saveOpts(); syncOptions();
     if (k === 'vehicle' || k === 'color' || k === 'hair' || k === 'clothes') restyleCar();
-    if (k === 'vehicle' && car.sm && S.screen === 'game') { if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking(); }
+    if (k === 'vehicle' && car.sm && S.screen === 'game') {
+      if (sailing() !== wasSailing) { toast(sailing() ? '⛴️ Drop the ship again, on the water.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
+      if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking();
+    }
   }
   $('optVehicle').addEventListener('change', e => setOpt('vehicle', e.target.value));
   $('optColor').addEventListener('change', e => setOpt('color', e.target.value));
@@ -3056,9 +3077,55 @@
       }
       return { n: Math.max(ROWS, COLS), places, fillers: [], stops: [], legs: [], home: null, start: { r: r0, c: c0, dir }, theme: snow > cells / 2 ? 'winter' : 'green' };
     }
+    /* ⛴️ a ship on water square (r, c): the trip is worked out from the nearest road (as a car's would be), then the ship is
+       put on the water there, its bow along the river, steered by hand */
+    function startShip(r, c) {
+      const no = t => { window.BackseatDrive.whyNot = t; return false; };
+      if (!inGrid(r, c) || !waterish(grid[r][c])) return no('⛴️ Ships go on the water: drop it on a water square.');
+      let road = null, best = 1e9;
+      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
+      if (!road) return no('⛴️ The map needs at least one road too.');
+      const ex = roadExits(road[0], road[1]);
+      S.city = mapCity(road[0], road[1], ex[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
+      startDriving();
+      const x = c * CELL + CELL / 2, y = r * CELL + CELL / 2, ew = ['E', 'W'].some(d => { const q = [r + DV[d][0], c + DV[d][1]]; return inGrid(...q) && waterish(grid[q[0]][q[1]]); });
+      Object.assign(free, { x, y, th: ew ? 0 : Math.PI / 2, steer: 0, under: false, atMouth: false, on: true });
+      car.v = 0; car.signal = null; car.waiting = false; wayKey = ''; hideWay();
+      renderMode(); renderPark(true); drawCar();
+      return true;
+    }
+    /* 🚶 someone on foot on an empty square (its middle) or a place (at its door, or out in front of it): the trip is
+       worked out from the nearest road, as a ship's is */
+    function startOnFoot(r, c) {
+      const no = t => { window.BackseatDrive.whyNot = t; return false; }, cell = grid[r][c];
+      let road = null, best = 1e9;
+      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
+      if (!road) return no('🚶 The map needs at least one road too.');
+      const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2; let spot = null, th = 0;
+      if (cell.kind === 'building') {
+        const side = ['S', 'E', 'W', 'N'].find(d => { const q = [r + DV[d][0], c + DV[d][1]]; return inGrid(...q) && isLane(grid[q[0]][q[1]]); }) || 'S';
+        const P = HouseCity.doorWalk && HouseCity.doorWalk(r, c, side);
+        if (P && P.length > 1) { spot = P[1]; th = Math.atan2(P[1].y - P[0].y, P[1].x - P[0].x); }           // (on the step, out of the door)
+        else { spot = { x: cx + DV[side][1] * (CELL / 2 - 4), y: cy + DV[side][0] * (CELL / 2 - 4) }; th = Math.atan2(DV[side][0], DV[side][1]); }
+      } else spot = { x: cx, y: cy };
+      S.city = mapCity(road[0], road[1], roadExits(road[0], road[1])[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
+      startDriving();
+      // somewhere to stand: the spot, or the nearest free one round it
+      let at = spot;
+      if (walkerBlocked(at.x, at.y)) for (let k = 1, found = false; k < 24 && !found; k++) for (let i = 0; i < 12 && !found; i++) { const a = i / 12 * Math.PI * 2, q = { x: spot.x + Math.cos(a) * k * 1.5, y: spot.y + Math.sin(a) * k * 1.5 }; if (!walkerBlocked(q.x, q.y)) { at = q; found = true; } }
+      Object.assign(free, { x: at.x, y: at.y, th, steer: 0, under: false, atMouth: false, on: true });
+      car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; wayKey = ''; hideWay();
+      renderMode(); renderPark(true); drawCar();
+      return true;
+    }
     window.BackseatDrive = {
       // drop the car on road square (r, c), facing along the road
       start(r, c) {
+        window.BackseatDrive.whyNot = '';
+        if (sailing()) return startShip(r, c);
+        if (walking() && inGrid(r, c) && (!grid[r][c].kind || grid[r][c].kind === 'building')) return startOnFoot(r, c);        // 🚶 on foot: an empty square, or a place, will do too
         if (!inGrid(r, c) || !isLane(grid[r][c])) return false;
         const ex = roadExits(r, c), dir = ex[0] || 'E';
         S.city = mapCity(r, c, dir); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
@@ -3083,6 +3150,8 @@
         if (typeof window.BackseatDrive.onStop === 'function') window.BackseatDrive.onStop();
       },
       get driving() { return S.screen === 'game'; },
+      get sailing() { return sailing(); },
+      get walking() { return walking(); },                    // 🚶 on foot: roads, empty squares and places                    // ⛴️ the vehicle chosen is a ship: it starts on the water
       // for a page that drives the car itself (or watches it): see "a pilot" above
       api: {
         pilot, input, car, free,

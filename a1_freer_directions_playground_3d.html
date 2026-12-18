@@ -1019,7 +1019,7 @@
   }
   function dropAt(r, c) {
     if (!D) { say('🚗 Sorry, the car could not load.'); return false; }
-    if (!D.start(r, c)) { say('🛣️ That isn’t a road. Drop the car on a road square.'); return false; }
+    if (!D.start(r, c)) { say(D.walking ? '🚶 Walkers start on a road, an empty square or a place.' : '🛣️ That isn’t a road. Drop the car on a road square.'); return false; }
     stopDropping();
     openCar(false);
     optsToDash();
@@ -1032,7 +1032,7 @@
     dropping = true;
     document.body.classList.add('is-dropping');
     drawer.style.visibility = 'hidden';            // out of the way of the map, back if you cancel
-    say('🚗 Tap a road to drop your car there (Esc: cancel)');
+    say(D && D.walking ? '🚶 Tap a road, an empty square or a place to start walking there (Esc: cancel)' : '🚗 Tap a road to drop your car there (Esc: cancel)');
   }
   function stopDropping() {
     if (!dropping) return;
