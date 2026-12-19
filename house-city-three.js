@@ -66,6 +66,13 @@
     const w = function () { const out = f.apply(this, arguments), el = Array.isArray(out) ? out[0][2] : out; try { el.m3 = spec(el, arguments); } catch (e) { /* drawn as a plain car */ } return out; };
     w.__m3 = true; global[name] = w;
   };
+  /* 🛤️ the tracks, as the engine draws them (drawTracks: each a centre line): kept on the drawing they were drawn into,
+     for the 3D map's rails (RAILS) */
+  (() => {
+    const f = global.drawTracks; if (typeof f !== 'function' || f.__rails) return;
+    const w = function (art, tracks) { try { (art.__tracks || (art.__tracks = [])).push(...tracks.map(t => ({ pts: t.pts.map(p => ({ x: p.x, y: p.y })), ext: t.railExtend || 0 }))); } catch (e) { /* (just the picture) */ } return f.apply(this, arguments); };
+    w.__rails = true; global.drawTracks = w;
+  })();
   const hullFill = el => { const p = el.querySelectorAll('path'); return attr(p[1], 'fill') || '#263238'; };
   const boxesOf = el => [...el.querySelectorAll('rect')].filter(r => BOX_COLORS.includes(attr(r, 'fill')) && +attr(r, 'width') >= 5 && +attr(r, 'width') < 6.5)
     .map(r => { const n = k => +attr(r, k); return [n('x') + n('width') / 2, n('y') + n('height') / 2, n('width'), n('height'), attr(r, 'fill')]; });
@@ -464,7 +471,7 @@
       const n = LINES.length, W = COLS * CELL, D = ROWS * CELL; let tr = 0, tc = 0;
       const rim = []; for (let i = 0; i < n - 1; i++) rim.push([i, 0]); for (let i = 0; i < n - 1; i++) rim.push([n - 1, i]); for (let i = n - 1; i > 0; i--) rim.push([i, n - 1]); for (let i = n - 1; i > 0; i--) rim.push([0, i]);
       chunks.forEach(k => {
-        let sg = codesNear(k.r - 3, k.c - 3, k.r + k.nr + 2, k.c + k.nc + 2) + hillsSig(k.r, k.c, k.r + k.nr, k.c + k.nc); for (let r = k.r; r < k.r + k.nr; r++) for (let c = k.c; c < k.c + k.nc; c++) { const q = sinks[r + ',' + c]; if (q) sg += r + ',' + c + q.sg + (q.mouth ? 'm' : '') + q.ew + q.end.E.toFixed(2) + q.end.to; }
+        let sg = codesNear(k.r - 3, k.c - 3, k.r + k.nr + 2, k.c + k.nc + 2) + hillsSig(k.r, k.c, k.r + k.nr, k.c + k.nc); for (let r = k.r; r < k.r + k.nr; r++) for (let c = k.c; c < k.c + k.nc; c++) { const q = sinks[r + ',' + c]; if (q) sg += r + ',' + c + q.sg + (q.mouth ? 'm' : '') + q.ew + q.end.E.toFixed(2) + q.end.to; const sw = subwayAt(r, c); if (sw) sg += 'U' + sw.hole.join(','); }
         if (sg === k.land) return; k.land = sg;
         const hills = !!HouseCity.heights;
         const P = [], N = [], U = [], I = [], B = [], put = (x, y, z, nx, ny, nz) => {
@@ -489,6 +496,17 @@
               };
               strip(-HALF, -HALF, HALF, HALF, sk.h(t0), sk.h(t1));
               const o0 = sk.out(t0), o1 = sk.out(t1); if (o0 < 29.99 || o1 < 29.99) { strip(o0, o1, 30, 30, 0, 0); strip(-30, -30, -o0, -o1, 0, 0); }
+            }
+            continue;
+          }
+          const sw = !waterTile(r, c) && subwayAt(r, c);
+          if (sw) {                                          // 🚇 a station: a grid with a hole in it, where the stairs go down
+            const [hx0, hz0, hx1, hz1] = sw.hole, ln = (a, h0, h1) => [...new Set([...Array(25)].map((_, i) => a + i * 2.5).concat(LINES.map(v => a + v), [h0, h1]).map(v => +v.toFixed(3)))].sort((p, q) => p - q);
+            const xs = ln(x0, hx0, hx1), zs = ln(z0, hz0, hz1), m = xs.length;
+            for (const z of zs) for (const x of xs) put(x, 0, z, 0, 1, 0);
+            for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < m - 1; i++) {
+              const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2; if (cx > hx0 && cx < hx1 && cz > hz0 && cz < hz1) continue;
+              const a = b + j * m + i; I.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
             }
             continue;
           }
@@ -740,6 +758,7 @@
     function surf(x, z, hx, hz, who, under) { return flatSurf(x, z, hx, hz, who, under) + hAt(x, z); }
     function flatSurf(x, z, hx, hz, who, under) {
       const y = liftAt(x, z, hx, hz, who, under);
+      if (!under && y === 0) { const st = inStairs(x, z); if (st != null) return st; }      // 🚇 down a station's stairs
       if (under) { const b = boreAt(x, z); if (b) return y + (Math.abs((b.ew ? z : x) - b.mid) > ARM_W / 2 ? KERB : 0); }
       if (!under && y === 0 && !lifts[Math.floor(z / CELL) + ',' + Math.floor(x / CELL)]) { const g = groundAt(x, z); if (g < 0) return g; }      // on a river's bank: down its slope
       if (Math.abs(y) > 0.4 && !strips[Math.floor(z / CELL) + ',' + Math.floor(x / CELL)]) return y;        // up on a deck with no sidewalk
@@ -1068,6 +1087,7 @@
         const L = lifts[r + ',' + c], d = mouthOf(r, c); if (L) s += r + ',' + c + L.map(l => l.id);
         if (d) { const [a, b] = DIRVEC[d], q = [r + a, c + b]; s += r + ',' + c + d + (straight(q[0], q[1], !!b) && grid[q[0]][q[1]].kind === 'road' && !bridgeKind(q[0] + a, q[1] + b) && !mouthOf(q[0] + a, q[1] + b)); }
         if (isFerryTerminal(grid[r][c])) s += r + ',' + c + 'F';
+        const sw = subwayAt(r, c); if (sw) s += r + ',' + c + 'U' + sw.hole.join(',');          // (🚇 a hole in the ground)
       }
       if (s !== buildSig) {
         buildSig = s; built++;
@@ -1080,6 +1100,7 @@
         Object.keys(lifts).forEach(k => { const [r, c] = k.split(',').map(Number); lifts[k].forEach(l => deckMeshes(r, c, l)); });
       }
       putLamps();
+      { const rs = buildSig + '|' + gridVer; if (rs !== railSig) { railSig = rs; buildRails(); } }                  // 🛤️
       /* the places and the pins */
       const seen = new Set(); let moved = false;
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -1108,11 +1129,82 @@
     const roadSide = (r, c, d) => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; if (!inGrid(a, b)) return false; const n = grid[a][b]; return n.kind === 'road' || n.kind === 'highway' || (n.kind === 'special' && roadConnectsToward(n, OPPOSITE[d])); };
     const parkOf = (r, c) => (HouseCity.parkingSides ? HouseCity.parkingSides(r, c) : {}) || {};
     const faceOf = (r, c) => ['S', 'E', 'W', 'N'].find(d => roadSide(r, c, d)) || 'S';
+
+    /* 🚇 SUBWAY: a station is a stairway down into the ground, to a simple room under it, not a building. Laid out in
+       its square's own frame (map units, its front toward the road +z, its middle where a building's would be): the
+       opening |x| < SW_X, SW_Z0 < z < SW_Z1, the stairs down from its front edge to SW_D under the ground, and behind
+       them the room. (terrain() leaves a hole for it; people walk down the stairs: flatSurf, HouseCity.doorWalk.) */
+    const SW_X = 6, SW_Z0 = -10, SW_Z1 = 16, SW_D = 14, SW_RX = 20, SW_RZ = -24, SW_TOP = -3.5;
+    let subV = -1; const subM = new Map();
+    function subwayAt(r, c) {
+      if (subV !== gridVer) { subV = gridVer; subM.clear(); }
+      const k = r * 1000 + c; if (subM.has(k)) return subM.get(k);
+      let o = null;
+      if (houses && r >= 0 && c >= 0 && r < ROWS && c < COLS && grid[r][c].kind === 'building' && isSubwayStation(grid[r][c])) {
+        const p = parkOf(r, c), x0 = c * CELL + (p.W || 0), x1 = (c + 1) * CELL - (p.E || 0), z0 = r * CELL + (p.N || 0), z1 = (r + 1) * CELL - (p.S || 0);
+        const d = faceOf(r, c), turn = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 }[d], cs = Math.round(Math.cos(turn)), sn = Math.round(Math.sin(turn)), ox = (x0 + x1) / 2, oz = (z0 + z1) / 2;
+        const toW = (lx, lz) => [ox + lx * cs + lz * sn, oz - lx * sn + lz * cs], toL = (x, z) => { const dx = x - ox, dz = z - oz; return [dx * cs - dz * sn, dx * sn + dz * cs]; };
+        const a = toW(-SW_X, SW_Z0), b = toW(SW_X, SW_Z1);
+        o = { r, c, d, turn, cs, sn, ox, oz, toW, toL, hole: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] };
+      }
+      subM.set(k, o); return o;
+    }
+    const stairY = lz => -clamp((SW_Z1 - lz) / (SW_Z1 - SW_Z0), 0, 1) * SW_D;
+    function inStairs(x, z) {                              // the height of the stairs here (null: not on them)
+      const s = subwayAt(Math.floor(z / CELL), Math.floor(x / CELL)); if (!s) return null;
+      const [lx, lz] = s.toL(x, z); return Math.abs(lx) < SW_X && lz > SW_Z0 - 2 && lz < SW_Z1 ? stairY(lz) : null;
+    }
+    const swMat = {};
+    const swM = (k, col, em) => swMat[k] || (swMat[k] = new THREE.MeshLambertMaterial({ color: col, emissive: new THREE.Color(col).multiplyScalar(em || 0), side: THREE.DoubleSide }));
+    function subwayStation(sw) {
+      const r = sw.r, c = sw.c, obj = new THREE.Group(), G = new THREE.Group(); obj.add(G); G.rotation.y = sw.turn; obj.position.set(sw.ox, 0, sw.oz);
+      const Q = { wall: [], tile: [], floor: [], ceil: [], rail: [], step: [], lite: [], wood: [], band: [] };
+      const quad = (k, a, b, cc, d) => Q[k].push([a, b, cc, d]);
+      const box = (k, x0, x1, y0, y1, z0, z1) => { const v = (x, y, z) => [x, y, z];
+        quad(k, v(x0, y1, z0), v(x1, y1, z0), v(x1, y1, z1), v(x0, y1, z1)); quad(k, v(x0, y0, z1), v(x1, y0, z1), v(x1, y1, z1), v(x0, y1, z1)); quad(k, v(x0, y0, z0), v(x1, y0, z0), v(x1, y1, z0), v(x0, y1, z0));
+        quad(k, v(x0, y0, z0), v(x0, y0, z1), v(x0, y1, z1), v(x0, y1, z0)); quad(k, v(x1, y0, z0), v(x1, y0, z1), v(x1, y1, z1), v(x1, y1, z0)); };
+      const D = SW_D, F = -D;
+      // the stairs: a step every 2 map units down, each a block from the floor up
+      const N = Math.round(D / 1), L = SW_Z1 - SW_Z0;
+      for (let i = 0; i < N; i++) { const za = SW_Z1 - (i + 1) * L / N, zb = SW_Z1 - i * L / N; box('step', -SW_X, SW_X, F - 0.5, -(i + 1) * D / N, za, zb); }
+      // the shaft: its two sides, and over the way into the room, the ground's edge
+      [-1, 1].forEach(sd => quad('wall', [sd * SW_X, 0, SW_Z0], [sd * SW_X, 0, SW_Z1], [sd * SW_X, F - 0.5, SW_Z1], [sd * SW_X, F - 0.5, SW_Z0]));
+      quad('wall', [-SW_X, 0, SW_Z1], [SW_X, 0, SW_Z1], [SW_X, -1.2, SW_Z1], [-SW_X, -1.2, SW_Z1]);
+      quad('wall', [-SW_X, 0, SW_Z0], [SW_X, 0, SW_Z0], [SW_X, SW_TOP, SW_Z0], [-SW_X, SW_TOP, SW_Z0]);
+      // the room: tiled walls (a coloured band round them), a floor, a ceiling with strip lights, two benches
+      const X = SW_RX, Z0 = SW_RZ, Z1 = SW_Z0, T = SW_TOP;
+      quad('floor', [-X, F, Z0], [X, F, Z0], [X, F, Z1], [-X, F, Z1]); quad('ceil', [-X, T, Z0], [X, T, Z0], [X, T, Z1], [-X, T, Z1]);
+      quad('tile', [-X, F, Z0], [X, F, Z0], [X, T, Z0], [-X, T, Z0]);
+      [-1, 1].forEach(sd => quad('tile', [sd * X, F, Z0], [sd * X, F, Z1], [sd * X, T, Z1], [sd * X, T, Z0]));
+      [[-X, -SW_X], [SW_X, X]].forEach(([a, b]) => quad('tile', [a, F, Z1], [b, F, Z1], [b, T, Z1], [a, T, Z1]));
+      const bY0 = F + 5.6, bY1 = F + 6.6;
+      quad('band', [-X, bY0, Z0 + 0.05], [X, bY0, Z0 + 0.05], [X, bY1, Z0 + 0.05], [-X, bY1, Z0 + 0.05]);
+      [-1, 1].forEach(sd => quad('band', [sd * (X - 0.05), bY0, Z0], [sd * (X - 0.05), bY0, Z1], [sd * (X - 0.05), bY1, Z1], [sd * (X - 0.05), bY1, Z0]));
+      [-12, 0, 12].forEach(x => quad('lite', [x - 4, T - 0.05, -18], [x + 4, T - 0.05, -18], [x + 4, T - 0.05, -16.8], [x - 4, T - 0.05, -16.8]));
+      [-13, 13].forEach(x => { box('wood', x - 5, x + 5, F + 1.7, F + 2.1, Z0 + 1, Z0 + 3); box('wall', x - 4.6, x - 4, F, F + 1.7, Z0 + 1.2, Z0 + 2.8); box('wall', x + 4, x + 4.6, F, F + 1.7, Z0 + 1.2, Z0 + 2.8); box('wood', x - 5, x + 5, F + 2.1, F + 4.4, Z0 + 0.6, Z0 + 1); });
+      // round the opening: a railing (open at the front), and a lamp post with a globe at each front corner
+      const RT = 4, RW = 0.5;
+      [-1, 1].forEach(sd => { box('rail', sd * (SW_X + RW / 2) - RW / 2, sd * (SW_X + RW / 2) + RW / 2, 0, RT, SW_Z0 - RW, SW_Z1); });
+      box('rail', -SW_X - RW, SW_X + RW, 0, RT, SW_Z0 - RW, SW_Z0);
+      for (let z = SW_Z0; z <= SW_Z1; z += 26 / 4) [-1, 1].forEach(sd => box('rail', sd * (SW_X + RW / 2) - 0.35, sd * (SW_X + RW / 2) + 0.35, RT, RT + 0.4, z - 0.35, z + 0.35));
+      [-1, 1].forEach(sd => { box('rail', sd * (SW_X + 1.6) - 0.35, sd * (SW_X + 1.6) + 0.35, 0, 11, SW_Z1 - 0.35, SW_Z1 + 0.35); });
+      const mats = { wall: swM('wall', '#a9a59a', 0.25), tile: swM('tile', '#ece8dc', 0.35), floor: swM('floor', '#77736c', 0.3), ceil: swM('ceil', '#cfccc4', 0.3), rail: swM('rail', '#2e6b3a'), step: swM('step', '#9d998f', 0.15), lite: shines(new THREE.MeshBasicMaterial({ color: 0xfffbea, side: THREE.DoubleSide })), wood: swM('wood', '#8a6243', 0.2), band: swM('band', '#2e7d32', 0.3) };
+      for (const k in Q) if (Q[k].length) { const g = quadGeo(Q[k]); g.computeVertexNormals(); const m = new THREE.Mesh(g, mats[k]); m.castShadow = k === 'rail'; m.receiveShadow = k !== 'lite'; G.add(m); }
+      [-1, 1].forEach(sd => { const b = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 8), shines(new THREE.MeshBasicMaterial({ color: 0xc8f5c8 }))); b.position.set(sd * (SW_X + 1.6), 12.2, SW_Z1); G.add(b); });
+      // what the driver bumps into: the railing; who goes in and out: down the stairs (HouseCity.doorWalk)
+      const rect = (ax, az, bx, bz) => { const p = sw.toW(ax, az), q = sw.toW(bx, bz); return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; };
+      walls[r + ',' + c] = [rect(-SW_X - RW, SW_Z0 - RW, -SW_X, SW_Z1), rect(SW_X, SW_Z0 - RW, SW_X + RW, SW_Z1), rect(-SW_X - RW, SW_Z0 - RW, SW_X + RW, SW_Z0)];
+      delete statues[r + ',' + c];
+      doors[r + ',' + c] = { path: [[0, SW_Z0 - 2], [0, SW_Z0 + 1], [0, SW_Z1], [0, SW_Z1 + 3]].map(([x, z]) => { const p = sw.toW(x, z); return { x: p[0], y: p[1] }; }) };
+      obj.userData.house = { size: 'S', face: sw.d, lot: 9 };
+      return { obj, top: 14 };
+    }
     const walls = {}, doors = {}, statues = {};
     /* 🚪 the walk between a place's front door and its door on the map's footpaths (side s of square br, bc): from just
        inside, out onto the step, and round the building if that side isn't its front (house-city.js: pedRouteNodes) */
     HouseCity.doorWalk = (br, bc, s) => {
       const q = HouseCity.view3d && houses && grid[br] && grid[br][bc] && grid[br][bc].kind === 'building' && doors[br + ',' + bc]; if (!q || !DIRVEC[s]) return null;
+      if (q.path) return q.path.map(p => ({ x: p.x, y: p.y }));                             // (🚇 up the stairs)
       const [dr, dc] = DIRVEC[s], lx = dc * q.cs - dr * q.sn, lz = dc * q.sn + dr * q.cs, [ax, ay, bx, by] = q.box, m = 1.2, [dx, dy] = q.at;
       const P = [[dx, dy - 0.7], [dx, dy + 1.1]];
       if (lz < -0.5) { const sx = dx < (ax + bx) / 2 ? ax - m : bx + m; P.push([sx, by + m], [sx, ay - m]); }      // round to the back
@@ -1136,6 +1228,7 @@
     function houseSig(r, c) { const p = parkOf(r, c); return hillsSig(r, c, r, c) + '|' + (grid[r][c].terrain || '') + '|' + ['N', 'E', 'S', 'W'].map(d => (p[d] ? 'P' : '') + (roadSide(r, c, d) ? 'R' : '-')).join(''); }
     function building(r, c, ch) {
       if (grid[r][c].kind !== 'building') return null;
+      { const sw = subwayAt(r, c); if (sw) return subwayStation(sw); }                     // 🚇 a stairway, not a building
       const p = parkOf(r, c), x0 = c * CELL + (p.W || 0), x1 = (c + 1) * CELL - (p.E || 0), z0 = r * CELL + (p.N || 0), z1 = (r + 1) * CELL - (p.S || 0);
       const fit = houses.sizeFor(ch, (x1 - x0) / PER_M, (z1 - z0) / PER_M), seed = ((r * 73856093) ^ (c * 19349663)) >>> 0;
       const house = houses.design(ch, fit.size, seed, { terrain: grid[r][c].terrain || 'grass' }); if (!house) return null;
@@ -1174,8 +1267,9 @@
       if (dr.length && house.solid && house.solid.length) {
         const top = Math.max(...dr.map(e => e.r)), row = dr.filter(e => e.r === top).sort((a, b) => a.c - b.c), e = row[Math.floor(row.length / 2)];
         const xs = house.solid.flatMap(q => [q[0], q[2]]), ys = house.solid.flatMap(q => [q[1], q[3]]);
-        doors[r + ',' + c] = { at: [e.c + 0.5, e.r], box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], cs, sn,
+        const q = doors[r + ',' + c] = { at: [e.c + 0.5, e.r], box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], cs, sn,
           toW: (x, y) => { const lx = x - house.cols / 2, lz = y - house.rows / 2; return { x: obj.position.x + (lx * cs + lz * sn) * kx, y: obj.position.z + (-lx * sn + lz * cs) * kz }; } };
+        q.leaves = (b.doors || []).map(dd => ({ dd, w: q.toW(dd.at[0], dd.at[1]) }));       // 🚪 they open for whoever is at them (moveAll)
       }
       // the windows light up at night: about three in five of them, the same ones every night
       b.group.traverse(m => { if (m.isMesh && m.material.userData.glass && !m.material.userData.glow) glow(m.material); });
@@ -1282,10 +1376,22 @@
     function ride(m, x, z, hx, hz, len, who, under) {
       const l = Math.hypot(hx, hz) || 1; hx /= l; hz /= l; const d = len * 0.33;
       const at = who === 'train' ? liftAt : flatSurf, A = at(x + hx * d, z + hz * d, hx, hz, who, under), B = at(x - hx * d, z - hz * d, hx, hz, who, under), a = A + hAt(x + hx * d, z + hz * d), b = B + hAt(x - hx * d, z - hz * d);
-      m.position.set(x, (a + b) / 2 + (A > 0.8 || B > 0.8 ? 0.14 : 0.04), z); m.rotation.set(0, -Math.atan2(hz, hx), Math.atan2(a - b, 2 * d));
+      m.position.set(x, (a + b) / 2 + (A > 0.8 || B > 0.8 ? 0.14 : 0.04) + (who === 'train' ? RAIL_H : 0), z); m.rotation.set(0, -Math.atan2(hz, hx), Math.atan2(a - b, 2 * d));
     }
     /* the layers of a model: in the tunnel that shows through the ground, or not */
     const show = (m, on) => { if (m.userData.seeThrough !== on) { m.userData.seeThrough = on; m.traverse(q => { if (on) q.layers.enable(XRAY); else q.layers.disable(XRAY); }); } };
+    /* 🚪 a vehicle's doors: the driver's, while they get out of a parked car or back in; a taxi's back door while
+       someone gets in or out; a bus's two doors while it is at a stop. A motorbike's rider is off it while it is
+       parked (they pop off the seat, and back on). */
+    const doorW = new THREE.Vector3();
+    function vehDoors(v, m) {
+      const P = m.userData.parts; if (!P) return;
+      if (P.rider) { kit.door(m, 'rider', !!v.parked && !v.backingOut); return; }
+      const stopped = (v.vel || 0) < 0.3, near = (name, list, R) => { const p = P[name]; if (!p) return false; p.piv.getWorldPosition(doorW); return list.some(q => q && peds.includes(q) && Math.hypot(q.pos.x - doorW.x, q.pos.y - doorW.z) < R); };
+      if (P.driver) kit.door(m, 'driver', !!v.parked && !v.backingOut && near('driver', [v.driver, v.returning], 11));
+      if (v.rkind === 'bus') { const at = !!v.busAt && stopped; kit.door(m, 'front', at); kit.door(m, 'back', at); }
+      else if (P.back) kit.door(m, 'back', stopped && !!((v.hail && v.hail.boarding) || (v.drop && v.drop.busy && v.dwell > 0)));
+    }
     function moveAll() {
       tick++;
       const t = clock;
@@ -1299,7 +1405,7 @@
           else ride(m, u.x, u.y, u.hx, u.hy, u.len, v.type === 'train' ? 'train' : 'car', tun);
           m.scale.setScalar(op < 1 ? 0.35 + 0.65 * op : 1);                // out of a place's door (or a station): it grows as it comes
           dress(m, vehMat); show(m, !!xk.bore && (tun && boreAt(u.x, u.y) || (inSink(u.x, u.y) || { k: { end: {} } }).k.end.bore) === xk.bore);
-          if (v.type === 'road') { kit.setTail(m, v.tailShown || 'off'); kit.roll(m, dtNow); } m.userData.out = !!v.parked; m.userData.road = v.type === 'road';      // (a parked car has its lamps out)
+          if (v.type === 'road') { kit.setTail(m, v.tailShown || 'off'); kit.roll(m, dtNow); if (u === v.units[0]) vehDoors(v, m); } m.userData.out = !!v.parked; m.userData.road = v.type === 'road';      // (a parked car has its lamps out)
         });
       });
       planes.forEach(pl => {
@@ -1325,6 +1431,8 @@
         const d = Math.hypot(ep.x - W.x, ep.z - W.z); W.x = ep.x; W.z = ep.z; W.ph += d * 0.75; W.st += ((d > 0.01 ? 1 : 0) - W.st) * 0.25; const op = +(attr(er, 'opacity') || 1);
         if (op > 0.05) crowd.draw(W.look, { x: ep.x, y: surf(ep.x, ep.z, Math.cos(ep.a), Math.sin(ep.a), 'ped') + 0.06, z: ep.z, yaw: ep.a, phase: W.ph, stride: W.st, t: clock, scale: 0.4 + 0.6 * op });
       } else errand = null;
+      { const who = peds.map(p => p.pos).filter(Boolean).map(q => [q.x, q.y]); if (walker && walker.el && walker.el.isConnected) who.push([walker.x, walker.z]); if (errand) who.push([errand.x, errand.z]);
+        for (const k in doors) (doors[k].leaves || []).forEach(L => L.dd.set(who.some(([x, z]) => Math.hypot(x - L.w.x, z - L.w.y) < 7))); }      // 🚪 the places' doors open for whoever is at them
       for (const k in statues) statues[k].forEach(q => {                                   // 🗽 the statues (while their park is up)
         let o = q.obj; while (o.parent) o = o.parent; if (o !== scene) return;
         crowd.draw(q.look, { x: q.x, y: q.obj.position.y + q.top, z: q.z, yaw: q.yaw, phase: 0, stride: 0, t: 0, scale: 1.25 });
@@ -1753,6 +1861,44 @@
        there is no place to park in front of; on a highway in the strip in the middle, for both sides.
        { x, z: the post, y: the ground there, ax, az: the way its arm goes, tall, two, r: how far it lights } */
     const LAMP_H = 15, streetLamps = [], lampsG = new THREE.Group(); world.add(lampsG); let lampSig = '';
+
+    /* 🛤️ RAILS: the two steel rails of every track, standing on its sleepers (which stay painted on the ground), from
+       the centre lines the engine drew the tracks along (drawTracks, above). On a road (a level crossing) they lie
+       flush with it. (The trains ride on top of them: ride.) */
+    const RAIL_H = 0.6, RAIL_W = 0.8, railsG = new THREE.Group(); world.add(railsG); let railSig = '';
+    const railMat = new THREE.MeshLambertMaterial({ color: '#7b8189', side: THREE.DoubleSide });
+    function buildRails() {
+      railsG.children.slice().forEach(m => { railsG.remove(m); m.geometry.dispose(); });
+      const Q = [], G2 = RAIL_GAUGE / 2;
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const g = cellGroup(r, c), art = g && g.querySelector('.road-art'); if (!art) continue;
+        const nodes = [art, ...art.querySelectorAll('g')];
+        let T = nodes.flatMap(n => n.__tracks || []);
+        if (!T.length && !art.__railTry && art.innerHTML.includes(RAIL_COLOR)) {          // (drawn before this file came: once more)
+          art.__railTry = true; drawRoadTile(r, c); const a2 = g.querySelector('.road-art'); if (a2) { a2.__railTry = true; T = [a2, ...a2.querySelectorAll('g')].flatMap(n => n.__tracks || []); }
+        }
+        const flush = grid[r][c].kind !== 'rail' && !(grid[r][c].special || '').includes('bridge');      // (across a road)
+        T.forEach(t => {
+          const pts = t.pts.slice(); if (pts.length < 2) return;
+          if (t.ext) { const a = pts[pts.length - 2], b = pts[pts.length - 1], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; pts.push({ x: b.x + (b.x - a.x) / l * t.ext, y: b.y + (b.y - a.y) / l * t.ext }); }
+          // cut long pieces short, so that the rails follow the ground up and down
+          const P = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 5)); for (let k = 1; k <= n; k++) P.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n }); }
+          const nrm = i => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [-(b.y - a.y) / l, (b.x - a.x) / l, (b.x - a.x) / l, (b.y - a.y) / l]; };
+          const base = P.map((p, i) => { const n = nrm(i), y = liftAt(p.x, p.y, n[2], n[3], 'train'); return y + (y > 0.8 ? 0.14 : 0.04); });
+          const h = flush ? 0.12 : RAIL_H;
+          [-1, 1].forEach(sd => {
+            const at = (i, o, up) => { const n = nrm(i), q = P[i], d = sd * G2 + o; return [q.x + n[0] * d, base[i] + up, q.y + n[1] * d]; };
+            for (let i = 0; i < P.length - 1; i++) {
+              const w = RAIL_W / 2;
+              Q.push([at(i, -w, h), at(i, w, h), at(i + 1, w, h), at(i + 1, -w, h)].reverse());        // the top
+              Q.push([at(i, w, 0), at(i + 1, w, 0), at(i + 1, w, h), at(i, w, h)].reverse(), [at(i, -w, h), at(i + 1, -w, h), at(i + 1, -w, 0), at(i, -w, 0)].reverse());      // the sides
+            }
+          });
+        });
+      }
+      if (!Q.length) return;
+      const geo = quadGeo(Q); geo.computeVertexNormals(); const m = new THREE.Mesh(geo, railMat); m.castShadow = true; m.receiveShadow = true; railsG.add(m);
+    }
     function findLamps() {
       const L = [], near = (r, c, d) => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; return inGrid(a, b) ? grid[a][b] : null; };
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -1960,7 +2106,7 @@
        Built as if the ground were flat; here raised to the hills. A thing put somewhere (a lamp, a tree, a place)
        goes up as a whole, by the height under it; a thing built where it lies (a sidewalk, a deck, a name, a route)
        goes up point by point. What was there before is kept (y0), so this can be done again as the hills change. */
-    const settleRoots = () => [board, placesG, fixed, lampsG, signalsG, namesG, routesG, marksG];
+    const settleRoots = () => [board, placesG, fixed, railsG, lampsG, signalsG, namesG, routesG, marksG];
     let settledV = -1;
     function settle() {
       const v = HouseCity.heights ? HouseCity.heightsVersion : 0, again = v !== settledV;
@@ -2018,7 +2164,7 @@
     }
     function loop(now) { if (on && !document.hidden && !view.manual) { try { frame(now); } catch (e) { if (!loop.told) { loop.told = true; console.error('3D city', e); } } } requestAnimationFrame(loop); }
 
-    const view = { setIcons: v => setIcons(v), raiseHoverAt: (x, y) => raiseHoverAt(x, y), THREE, scene, camera, renderer, canvas, cam, cur, kit, crowd, manual: false, frame, fit, zoom, liftAt, under, cellAt, models, surf: (x, z) => surf(x, z, 1, 0, 'ped'), groundAt: (x, z) => groundAt(x, z),
+    const view = { setIcons: v => setIcons(v), raiseHoverAt: (x, y) => raiseHoverAt(x, y), THREE, scene, camera, renderer, canvas, cam, cur, kit, crowd, manual: false, frame, fit, zoom, liftAt, under, cellAt, models, doorsOpen: () => Object.keys(doors).filter(k => (doors[k].leaves || []).some(L => L.dd.open)).join(' '), surf: (x, z) => surf(x, z, 1, 0, 'ped'), groundAt: (x, z) => groundAt(x, z),
       get on() { return on; }, get lifts() { return lifts; },
       turn(a) { if (fp.on) { fp.yaw = clamp(fp.yaw + a, -2.7, 2.7); fp.hold = 1.6; } else cam.yaw += a; },      // (in the driver's seat: a look to the side)
       get firstPerson() { return fp.on; }, set firstPerson(v) { setFp(v); }, fp,

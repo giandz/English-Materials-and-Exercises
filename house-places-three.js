@@ -19,7 +19,8 @@
                                                  a bus stop). size: 'L' | 'M' | 'S' (homes: any)
      HousePlaces3D.sizeFor(symbol, freeW, freeD) → { size, lot } the size that suits the space
                                                  left by the parking (metres)
-     HousePlaces3D.build(THREE, house, onReady) → { group, height, lot: [cols, rows] }
+     HousePlaces3D.build(THREE, house, onReady) → { group, height, lot: [cols, rows], doors }
+                                                 doors: the front doors, [{ at: [x, y] (metres), set(open) }]
                                                  group: metres, y up, the lot's middle at 0, its
                                                  front (the doors, the signs) toward +z.
                                                  onReady(): the signs and finishes are drawn
@@ -373,18 +374,26 @@
     const group = new T.Group(), inner = new T.Group();
     inner.position.set(-house.cols / 2, 0, -house.rows / 2);
     group.add(inner);
-    const put = list => list.forEach(([g, m, o]) => { const me = new T.Mesh(g, m); Object.assign(me, o || {}); inner.add(me); });
+    const piv = {};
+    (M.doorInfo || []).forEach(d => { const p = new T.Group(); p.position.set(d.hx, 0, d.hz); inner.add(p); piv[d.id] = { p, d }; });
+    const put = list => list.forEach(([g, m, o, id]) => { const me = new T.Mesh(g, m); Object.assign(me, o || {}); const q = id && piv[id]; if (q) { me.position.set(-q.d.hx, 0, -q.d.hz); q.p.add(me); } else inner.add(me); });
     put(M.meshes);
-    if (M.decal) put([M.decal]);
-    else M.ready.then(() => { if (M.decal) { put([M.decal]); if (onReady) onReady(); } });
+    if (M.decal) { put([M.decal]); put(M.doorDecals); }
+    else M.ready.then(() => { if (M.decal) { put([M.decal]); put(M.doorDecals); if (onReady) onReady(); } });
     M.tiles.then(() => onReady && onReady());
-    return { group, height: M.height, lot: [house.cols, house.rows] };
+    // 🚪 the front doors: open (swung in) or shut
+    const doors = Object.values(piv).map(({ p, d }) => ({ at: d.at.slice(), open: false, set(o) { o = !!o; if (o === this.open) return; this.open = o; p.rotation.y = o ? d.ang : 0; } }));
+    return { group, height: M.height, lot: [house.cols, house.rows], doors };
   }
 
   function make(T, house) {
     const E = engine(), C = colours(), K = E.TOP_K || 37, list = pieces(house);
     const buckets = new Map();                  // '' (plain colours), 'glass', or a finish
-    const bucket = k => buckets.get(k) || (buckets.set(k, { P: [], N: [], C: [], U: [] }), buckets.get(k));
+    // 🚪 the front doors' leaves (the doors along the front, on the ground floor) are kept apart, each on its hinge, so
+    // that they can open (build: doors[].set)
+    let curDoor = null; const leafBox = {};
+    const FRONT = (() => { const fl = (house.floors || []).find(f => f.level === 0), dr = fl ? fl.edges.filter(e => e.type === 'door' && e.o === 'h') : []; if (!dr.length) return new Set(); const top = Math.max(...dr.map(e => e.r)); return new Set(dr.filter(e => e.r === top).map(e => 'h:' + e.r + ':' + e.c)); })();
+    const bucket = k0 => { const k = curDoor ? 'D|' + curDoor + '|' + k0 : k0; return buckets.get(k) || (buckets.set(k, { P: [], N: [], C: [], U: [] }), buckets.get(k)); };
     const decals = [], tiles = new Map(), waits = [];
     let height = 0;
     // a point in the house (x, y, z up) → three.js (x, z, y)
@@ -407,7 +416,11 @@
       if (pc.kind === 'rail' || pc.kind === 'earth') return;
       if (pc.kind === 'slab' && pc.L === 0 && pc.boxes.some(b => /^(earth|lot|grass)$/.test(b.m))) return;     // (the lot: the city's own ground shows)
       if (pc.roof) { roof(pc.roof); return; }
-      pc.boxes.forEach(box);
+      pc.boxes.forEach(bx => {
+        curDoor = pc.L === 0 && FRONT.has(pc.src) && bx.m === 'door' && bx.z0 > 0.005 ? pc.src : null;
+        if (curDoor) leafBox[curDoor] = bx;
+        box(bx); curDoor = null;
+      });
     });
 
     function roof(rf) {
@@ -510,7 +523,7 @@
           if (art) {
             const a = ta ? [q[0][0], flip ? hi : lo] : [flip ? hi : lo, q[0][1]], b = ta ? [q[0][0], flip ? lo : hi] : [flip ? lo : hi, q[0][1]];
             const off = 0.004, c4 = [[a[0], a[1], z1], [b[0], b[1], z1], [b[0], b[1], z0], [a[0], a[1], z0]].map(p => [p[0] + n[0] * off, p[1] + n[1] * off, p[2]]);
-            decals.push({ key: kind + ':' + len.toFixed(3) + ':' + z0.toFixed(3) + ':' + z1.toFixed(3) + (bx.sign ? JSON.stringify(bx.sign) : ''),
+            decals.push({ door: curDoor, key: kind + ':' + len.toFixed(3) + ':' + z0.toFixed(3) + ':' + z1.toFixed(3) + (bx.sign ? JSON.stringify(bx.sign) : ''),
               art: `<g transform="translate(0 ${(z1 * K).toFixed(3)}) scale(1 -1)">${art}</g>`, vb: [0, 0, len * K, (z1 - z0) * K], c4, n, w: len, h: z1 - z0 });
           }
         }
@@ -548,12 +561,12 @@
 
     // the meshes: the plain faces, the see-through ones, and one per finish
     const meshes = [];
-    buckets.forEach((b, k) => {
+    buckets.forEach((b, k0) => {
       if (!b.P.length) return;
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(b.P, 3));
       g.setAttribute('normal', new T.Float32BufferAttribute(b.N, 3));
-      let m;
+      let m; const dm = /^D\|([^|]*)\|(.*)$/.exec(k0), k = dm ? dm[2] : k0;
       if (k === '' || k === 'glass') {
         g.setAttribute('color', new T.Float32BufferAttribute(b.C, 4));
         m = k === 'glass' ? Object.assign(new T.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }), { userData: { glass: true } })
@@ -563,11 +576,14 @@
         m = new T.MeshLambertMaterial({ map: tiles.get(k) });
       }
       g.computeBoundingSphere();
-      meshes.push([g, m, k === 'glass' ? { renderOrder: 2 } : { castShadow: true, receiveShadow: true }]);
+      meshes.push([g, m, /\|glass$|^glass$/.test(k) ? { renderOrder: 2 } : { castShadow: true, receiveShadow: true }, dm ? dm[1] : null]);
     });
+    // each front door: its hinge (the leaf's left end), and which way is in (the building's side of the line)
+    const inside = (x, y) => (house.solid || []).some(q => x > q[0] && x < q[2] && y > q[1] && y < q[3]);
+    const doorInfo = Object.keys(leafBox).map(id => { const bx = leafBox[id], r = +id.split(':')[1], cx = (bx.x0 + bx.x1) / 2; return { id, hx: bx.x0, hz: r, at: [cx, r], ang: inside(cx, r - 0.4) || !inside(cx, r + 0.4) ? 1.45 : -1.45 }; });
 
     /* the decorations: drawn into one picture (an atlas), on quads just in front of their faces */
-    const M = { meshes, height, decal: null, tiles: Promise.all(waits) };
+    const M = { meshes, height, decal: null, doorDecals: [], doorInfo, tiles: Promise.all(waits) };
     const byKey = new Map(decals.map(d => [d.key, d])), uniq = [...byKey.values()];
     const PPM = 90;
     M.ready = Promise.all(uniq.map(d => {
@@ -590,22 +606,24 @@
       const g = cv.getContext('2d');
       ok.forEach(d => { const [px, py] = place.get(d.key); g.drawImage(d.img, px, py, d.wpx, d.hpx); });
       const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 4;
-      const P = [], N = [], UV = [];
+      const main = { P: [], N: [], UV: [] }, perDoor = {};
       decals.forEach(d => {
         const pl = place.get(d.key), e = byKey.get(d.key); if (!pl) return;
+        const { P, N, UV } = d.door ? (perDoor[d.door] || (perDoor[d.door] = { P: [], N: [], UV: [] })) : main;
         const u0 = pl[0] / size, v0 = pl[1] / size, u1 = (pl[0] + e.wpx) / size, v1 = (pl[1] + e.hpx) / size, uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
         // (turned to face the right way: as poly() does)
         const a = d.c4[0], b = d.c4[1], c = d.c4[2], u = [b[0] - a[0], b[2] - a[2], b[1] - a[1]], v = [c[0] - a[0], c[2] - a[2], c[1] - a[1]];
         const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], flip = cr[0] * d.n[0] + cr[1] * d.n[2] + cr[2] * d.n[1] < 0;
         (flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]).forEach(i => { const p = d.c4[i]; P.push(p[0], p[2], p[1]); N.push(d.n[0], d.n[2], d.n[1]); UV.push(...uv[i]); });
       });
-      const geo = new T.BufferGeometry();
-      geo.setAttribute('position', new T.Float32BufferAttribute(P, 3));
-      geo.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
-      geo.setAttribute('uv', new T.Float32BufferAttribute(UV, 2));
-      geo.computeBoundingSphere();
+      const geoOf = ({ P, N, UV }) => { const geo = new T.BufferGeometry();
+        geo.setAttribute('position', new T.Float32BufferAttribute(P, 3));
+        geo.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
+        geo.setAttribute('uv', new T.Float32BufferAttribute(UV, 2));
+        geo.computeBoundingSphere(); return geo; };
       const mat = new T.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.04, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      M.decal = [geo, mat, { renderOrder: 1 }];
+      M.decal = [geoOf(main), mat, { renderOrder: 1 }];
+      M.doorDecals = Object.keys(perDoor).map(id => [geoOf(perDoor[id]), mat, { renderOrder: 1 }, id]);
     });
     return M;
   }

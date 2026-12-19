@@ -5491,12 +5491,15 @@
       inside = { x: edge.x + dc * 3, y: edge.y + dr * 3 };
     }
     const rider = on => v.el.querySelectorAll('[data-rider]').forEach(e => e.setAttribute('opacity', on ? 1 : 0));
+    // 🚪 where the 3D view has a building with a door: in at the door itself (HouseCity.doorWalk), not at the edge of its square
+    const dw = st.host.br != null && window.HouseCity && HouseCity.doorWalk && HouseCity.doorWalk(st.host.br, st.host.bc, OPPOSITE[st.host.side]);
+    const goIn = dw && dw.length ? [side, front, ...dw.slice().reverse()] : [side, front, inside], goOut = goIn.slice().reverse();
     if (!v.driver) {
       rider(false);                                                   // (a motorbike's rider gets off)
-      v.driver = walkStraight([side, front, inside], { role: 'driver', onArrive: () => { v.visitUntil = clock + 8 + Math.random() * 22; } });
+      v.driver = walkStraight(goIn, { role: 'driver', onArrive: () => { v.visitUntil = clock + 8 + Math.random() * 22; } });
     } else if (!v.visitUntil && !peds.includes(v.driver)) v.visitUntil = clock + 8;
     else if (v.visitUntil && clock > v.visitUntil && !v.returning) {
-      v.returning = walkStraight([inside, front, side], { role: 'driver', onArrive: () => { v.backingOut = true; rider(true); } });
+      v.returning = walkStraight(goOut, { role: 'driver', onArrive: () => { v.backingOut = true; rider(true); } });
     } else if (v.returning && !v.backingOut && !peds.includes(v.returning)) { v.backingOut = true; rider(true); }
     placeUnits(v, total);
   }
@@ -5581,7 +5584,9 @@
         v.drop.busy = true; v.dwell = 1.2;
         const to = v.drop.to, b = cellCenter(to.r, to.c), rc = cellCenter(to.nrc[0], to.nrc[1]);
         const nb = { x: Math.sign(b.x - rc.x), y: Math.sign(b.y - rc.y) }, M = { x: (b.x + rc.x) / 2, y: (b.y + rc.y) / 2 };
-        walkStraight([rearKerbDoor(v, CAR_LEN / 2 - 3.5), { x: M.x + nb.x * 3, y: M.y + nb.y * 3 }], { role: 'passenger' });
+        const sd = Object.keys(DIRVEC).find(k => DIRVEC[k][0] === -Math.sign(b.y - rc.y) && DIRVEC[k][1] === -Math.sign(b.x - rc.x));
+        const dw = sd && window.HouseCity && HouseCity.doorWalk && HouseCity.doorWalk(to.r, to.c, sd);          // 🚪 (in at its door, where it has one)
+        walkStraight([rearKerbDoor(v, CAR_LEN / 2 - 3.5), ...(dw && dw.length ? dw.slice().reverse() : [{ x: M.x + nb.x * 3, y: M.y + nb.y * 3 }])], { role: 'passenger' });
         v.passenger = false;
       }
       if (v.drop && v.drop.busy && v.dwell <= 0) {                          // off again, somewhere new
@@ -8270,7 +8275,8 @@
       const on = g.kind === 'rail' ? railNeighbors(r, c) : roadNeighbors(r, c), ns = on.N || on.S, ew = on.E || on.W;
       return ns && !ew ? 'ns' : ew && !ns ? 'ew' : 'flat';
     }
-    if (g.kind === 'building' && g.symbol === PARK_SYMBOL) return 'flat';                // 🌳 a park: level
+    if (g.kind === 'building' && g.symbol === PARK_SYMBOL) return 'flat';
+    if (g.kind === 'building' && g.symbol === SUBWAY_SYMBOL) return 'flat';              // 🚇 a station's stairs go straight down                // 🌳 a park: level
     if (g.kind === 'building' && g.symbol === AIRPORT_SYMBOL && ['N', 'S', 'E', 'W'].some(d => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; return inGrid(a, b) && grid[a][b].kind === 'special' && grid[a][b].special === 'runway'; })) return 'flat';
     return 'free';
   }

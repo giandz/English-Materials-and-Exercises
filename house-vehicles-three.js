@@ -43,7 +43,7 @@
     const cache = {}, C = new THREE.Color(), M = new THREE.Matrix4();
 
     /* ── a mesh under construction: shapes go in, one geometry comes out ── */
-    function Build() { this.p = []; this.n = []; this.c = []; this.tail = []; this.wl = []; this.front = null; }
+    function Build() { this.p = []; this.n = []; this.c = []; this.tail = []; this.wl = []; this.front = null; this.parts = []; }
     Build.prototype = {
       geo(g, col, m) {
         if (m) g.applyMatrix4(m);
@@ -116,6 +116,9 @@
         if (!noTail) this.tails(-L / 2, half, y, dz);
         return this;
       },
+      /* a part that moves (make, kit.door): a door on its hinge (swung `ang` about the upright through [x, y, z]), or
+         (mode 'hide') something that is there or not: a bus's folding doors, a motorbike's rider */
+      part(name, hinge, ang, mode) { const b = new Build(); this.parts.push({ name, b, hinge, ang: ang || 0, mode: mode || 'swing' }); return b; },
       tails(x, half, y, dz) { [-1, 1].forEach(s => this.tail.push([x, y, s * (half - dz)])); return this; },
       done() {
         const g = new THREE.BufferGeometry();
@@ -129,7 +132,7 @@
           const b = new Build(); this.tail.forEach(([x, y, z]) => b.box(x - 0.1, x + 0.3, y - 0.45, y + 0.45, z - 0.75, z + 0.75, '#fff'));
           t = b.done().body;
         }
-        return { body: g, tail: t, wheels: this.wl, front };
+        return { body: g, tail: t, wheels: this.wl, front, parts: this.parts.map(p => ({ name: p.name, body: p.b.done().body, hinge: p.hinge, ang: p.ang, mode: p.mode })) };
       }
     };
     /* one wheel, centred on its axle (along z): the tyre, the hub on its outer side (s), and a cross on the hub, to see it turn */
@@ -159,6 +162,15 @@
         });
       });
     }
+    /* a car's door: on side sd (−1 left, +1 right), from x0 to x1, its hinge at the front (x1); below the window the
+       body's colour (top y1), the window (w: four corners on the right side, mirrored to the left) above; behind it
+       on the body, the dark of the doorway, seen when it is open. hx: where its handle is. */
+    function carDoor(b, name, sd, x0, x1, y1, w, color, dk, hx, half) {
+      const Wd = half || 3.7, P = b.part(name, [x1, 0, sd * Wd], sd * 1.1);
+      P.box(x0, x1, 1.35, y1, sd > 0 ? Wd + 0.02 : -Wd - 0.12, sd > 0 ? Wd + 0.12 : -Wd - 0.02, color).box(hx, hx + 0.75, 2.95, 3.15, sd > 0 ? Wd + 0.1 : -Wd - 0.2, sd > 0 ? Wd + 0.2 : -Wd - 0.1, dk);
+      P.quads(w.map(p => [p[0], p[1], sd * (p[2] - 0.04)]), [sd > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0]], GLASS);
+      b.box(x0 + 0.1, x1 - 0.1, 1.45, y1 - 0.1, sd > 0 ? Wd - 0.02 : -Wd - 0.01, sd > 0 ? Wd + 0.01 : -Wd + 0.02, '#26292d');
+    }
     const kinds = {
       car({ color }) {
         const b = new Build(), W = 3.7, dk = shade(color, -0.25);
@@ -168,7 +180,10 @@
         b.box(6.3, 6.55, 1.5, 2.1, -1.6, 1.6, DARK).pair(6.2, 6.6, 1.0, 1.45, 0, 3.2, dk).pair(-6.6, -6.2, 1.0, 1.45, 0, 3.2, dk);
         b.box(-6.58, -6.4, 1.7, 2.3, -0.9, 0.9, '#f5f5f5');
         b.pair(1.7, 2.3, 3.7, 4.3, 3.2, 4.05, color);                                                   // mirrors
-        b.pair(-1.9, -1.1, 2.95, 3.15, 3.68, 3.8, dk).pair(1.0, 1.75, 2.95, 3.15, 3.68, 3.8, dk);      // door handles
+        b.box(-1.9, -1.1, 2.95, 3.15, -3.8, -3.68, dk).box(1.0, 1.75, 2.95, 3.15, 3.68, 3.8, dk);         // the handles of the doors that stay shut
+        // the driver's door (front left) and the back door on the kerb's side (right): they open (kit.door 'driver', 'back')
+        carDoor(b, 'driver', -1, -0.3, 3.1, 3.55, [[-0.2, 3.6, 3.12], [2.9, 3.6, 3.12], [0.85, 5.45, 2.6], [-0.2, 5.45, 2.6]], color, dk, 1.0);
+        carDoor(b, 'back', 1, -4.1, -0.35, 3.55, [[-4.3, 3.6, 3.12], [-0.5, 3.6, 3.12], [-0.5, 5.45, 2.6], [-3.75, 5.45, 2.6]], color, dk, -1.9);
         return b.wheels([-4.1, 4.1], 1.35, W, 1.15).lamps(12.9, W, 2.2, 0.95);
       },
       taxi() {
@@ -186,6 +201,7 @@
         cabin(b, [-1.6, 4.3, 3.35], 4.05, [-1.1, 2.6, 2.85], 6.3, color, [0.04, 0.5, 0.97]);
         b.box(7.55, 7.85, 1.7, 3.0, -1.9, 1.9, DARK).box(7.5, 7.95, 1.05, 1.6, -3.6, 3.6, STEEL).box(-7.95, -7.5, 1.05, 1.6, -3.6, 3.6, STEEL);
         b.pair(3.1, 3.8, 4.2, 5.0, 3.4, 4.4, DARK);
+        carDoor(b, 'driver', -1, -1.5, 1.95, 4.1, [[-1.4, 4.05, 3.3], [1.85, 4.05, 3.3], [1.85, 6.25, 2.8], [-0.95, 6.25, 2.8]], color, DARK, -1.2, W);
         return b.wheels([-4.9, 4.9], 1.65, W, 1.3).lamps(15.4, W, 2.8, 0.9);
       },
       van({ color }) {
@@ -193,7 +209,11 @@
         b.side([[-7.7, 1.2], [-7.7, 7.2], [-7.2, 7.7], [2.6, 7.7], [3.4, 7.3], [5.6, 4.5], [7.4, 3.7], [7.7, 3.0], [7.7, 1.2]], W, color, 0.45);
         b.box(-7.4, 7.4, 0.85, 1.35, -3.5, 3.5, DARK);
         b.quads([[3.72, 7.05, 3.05], [5.62, 4.65, 3.3], [5.62, 4.65, -3.3], [3.72, 7.05, -3.05]].map(p => [p[0] + 0.14, p[1] + 0.12, p[2]]), [[0, 1, 2, 3]], GLASS);
-        [-1, 1].forEach(s => b.quads([[1.1, 4.6, s * 4.0], [4.9, 4.6, s * 4.0], [3.3, 6.8, s * 4.0], [1.1, 6.8, s * 4.0]], [s > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0]], GLASS));
+        b.quads([[1.1, 4.6, 4.0], [4.9, 4.6, 4.0], [3.3, 6.8, 4.0], [1.1, 6.8, 4.0]], [[0, 1, 2, 3]], GLASS);
+        { const P = b.part('driver', [4.95, 0, -W], -1.1);                                     // the driver's door, its window in it
+          P.box(1.05, 4.95, 1.4, 4.6, -W - 0.12, -W - 0.02, color).box(1.4, 2.1, 3.9, 4.1, -W - 0.2, -W - 0.1, DARK);
+          P.quads([[1.1, 4.6, -4.06], [4.9, 4.6, -4.06], [3.3, 6.8, -4.06], [1.1, 6.8, -4.06]], [[3, 2, 1, 0]], GLASS);
+          b.box(1.15, 4.85, 1.5, 6.7, -W - 0.01, -W + 0.02, '#26292d'); }
         b.pair(-5.9, -0.2, 4.15, 4.35, 3.9, 4.02, shade(color, -0.22)).pair(0.3, 0.45, 1.8, 7.1, 3.9, 4.0, shade(color, -0.22));   // the sliding door
         b.box(-7.82, -7.6, 1.9, 7.0, -0.1, 0.1, shade(color, -0.3)).pair(-7.8, -7.62, 4.7, 6.6, 0.5, 3.0, GLASS);
         b.box(7.6, 7.85, 1.7, 2.6, -2.1, 2.1, DARK).pair(4.5, 5.1, 4.6, 5.8, 3.9, 4.7, DARK);
@@ -205,8 +225,10 @@
         b.box(-16.5, 16.5, 0.85, 1.4, -4, 4, DARK);
         b.pair(-16.6, 16.4, 2.6, 3.1, W - 0.04, W + 0.06, trim);
         for (let i = 0; i < n; i++) b.pair(-15.7 + i * 3.55, -12.6 + i * 3.55, 4.7, 7.9, W - 0.04, W + 0.05, GLASS);
-        b.box(12.8, 15.9, 1.6, 8.0, W - 0.02, W + 0.09, '#7fa9c2').box(14.3, 14.45, 1.6, 8.0, W, W + 0.13, trim);   // the doors, on the kerb's side
-        b.box(-4.5, -1.5, 1.6, 8.0, W - 0.02, W + 0.09, '#7fa9c2').box(-3.07, -2.93, 1.6, 8.0, W, W + 0.13, trim);
+        // the doors, on the kerb's side: open, they are folded away (kit.door 'front', 'back'), and the doorway shows
+        b.part('front', [14.35, 0, W], 0, 'hide').box(12.8, 15.9, 1.6, 8.0, W - 0.02, W + 0.09, '#7fa9c2').box(14.3, 14.45, 1.6, 8.0, W, W + 0.13, trim);
+        b.part('back', [-3, 0, W], 0, 'hide').box(-4.5, -1.5, 1.6, 8.0, W - 0.02, W + 0.09, '#7fa9c2').box(-3.07, -2.93, 1.6, 8.0, W, W + 0.13, trim);
+        b.box(12.9, 15.8, 1.6, 7.9, W, W + 0.05, '#1f2326').box(-4.4, -1.6, 1.6, 7.9, W, W + 0.05, '#1f2326');
         b.box(16.85, 17.1, 3.9, 7.9, -3.7, 3.7, GLASS).box(16.8, 17.15, 8.15, 9.1, -2.9, 2.9, '#1d1f22').box(17.1, 17.2, 8.4, 8.85, -2.1, 2.1, '#ffb300');   // windscreen and sign
         b.box(-17.1, -16.9, 5.2, 8, -3.2, 3.2, GLASS).box(-5, 4, 9.4, 10.4, -2.3, 2.3, '#cfd8dc').box(-12.5, -9.5, 9.4, 9.8, -1.5, 1.5, '#b0bec5').box(9, 12, 9.4, 9.8, -1.5, 1.5, '#b0bec5');
         b.pair(16.6, 17.6, 6.2, 7.8, 4.2, 4.9, DARK);
@@ -224,7 +246,9 @@
         F.rod([1.35, 3.35, -1.35], [1.35, 3.35, 1.35], 0.13, DARK).pair(1.2, 1.5, 3.2, 3.5, 1.0, 1.6, '#17191c');      // the handlebar and its grips
         F.ball(0.5, 0.5, 0.5, 1.85, 2.8, 0, LAMP); b.rod([-1.0, 1.0, 0.75], [-3.0, 1.3, 0.75], 0.22, STEEL);
         b.tail.push([-3.05, 2.45, 0]);
+        const R = b.part('rider', [0, 0, 0], 0, 'hide');                                          // (kit.door(g, 'rider', true): off the bike)
         const person = (x, jacket, hc, arms) => {
+          const b = R;
           b.rod([x - 0.1, 3.1, 0], [x + 0.35, 5.1, 0], 0.72, jacket).ball(0.75, 0.55, 1.05, x + 0.3, 5.0, 0, jacket);
           [-1, 1].forEach(s => {
             b.rod([x, 3.1, s * 0.5], [x + 1.25, 2.6, s * 0.85], 0.36, '#37474f').rod([x + 1.25, 2.6, s * 0.85], [x + 0.6, 1.1, s * 0.8], 0.3, '#37474f').ball(0.5, 0.25, 0.3, x + 0.8, 1.0, s * 0.8, '#17191c');
@@ -404,6 +428,11 @@
         if (w.fork && fork) { piv.position.set(w.x - G.front.x, w.r, w.z); fork.add(piv); } else { piv.position.set(w.x, w.r, w.z); g.add(piv); }
         W.push({ piv: w.fork ? null : piv, spin, front: w.front, r: w.r });
       });
+      const PT = g.userData.parts = {};
+      (G.parts || []).forEach(p => {
+        const piv = new THREE.Group(), mesh = new THREE.Mesh(p.body, mat); piv.position.set(...p.hinge); mesh.position.set(-p.hinge[0], -p.hinge[1], -p.hinge[2]); mesh.castShadow = true;
+        piv.add(mesh); g.add(piv); PT[p.name] = { piv, mesh, ang: p.ang, mode: p.mode, open: false };
+      });
       g.userData.fork = fork; g.userData.base = Math.max(1, ...(G.wheels || []).map(w => w.x)) - Math.min(-1, ...(G.wheels || []).map(w => w.x));
       if (k === 'plane') {
         const p = new THREE.Mesh(propGeo || (propGeo = new THREE.BoxGeometry(0.2, 7.4, 0.6)), propMat || (propMat = new THREE.MeshLambertMaterial({ color: 0x4a4f55 })));
@@ -436,6 +465,12 @@
     return {
       THREE, make, kinds: Object.keys(kinds), material: mat, tailMats,
       setTail(g, st) { const t = g.userData.tail; if (t && g.userData.tailSt !== st) { g.userData.tailSt = st; t.material = tailMats[st] || tailMats.off; } },
+      /* open or shut one of its doors ('driver', 'back', a bus's 'front' and 'back'), or for a motorbike's 'rider', off
+         it (true) or on it; a model without it: nothing */
+      door(g, name, open) {
+        const p = g.userData.parts && g.userData.parts[name]; if (!p || p.open === !!open) return; p.open = !!open;
+        if (p.mode === 'hide') p.mesh.visible = !open; else p.piv.rotation.y = open ? p.ang : 0;
+      },
       /* the strobes, at time t (seconds): the red beacon flashes once a second, the white strobes twice in quick succession */
       lights(g, t) {
         const N = g.userData.nav; if (!N) return;
