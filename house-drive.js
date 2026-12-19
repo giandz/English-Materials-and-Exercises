@@ -2089,8 +2089,8 @@
     $('modeNote').textContent = parkMode === 'in' ? '🅿️ Parking…' : parkMode === 'parked' ? '🅿️ Parked. Press ↩️ Back out or ⏪ Reverse to drive on.' : align ? '🛟 Back to the lane…' : free.on
       ? 'You steer. ⬅️ ➡️: hold longer to turn more.'
       : 'The car keeps to its lane. ⬅️ ➡️ turn at the next corner.';
-    $('modePill').innerHTML = freeUi ? '🎮<span class="pill-word"> Free driving</span>' : '🛟<span class="pill-word"> Driver assist</span>';
-    $('modePill').title = freeUi ? 'Free driving' : 'Driver assist';
+    $('modePill').innerHTML = align ? '🛟<span class="pill-word"> Back to the lane…</span>' : freeUi ? '🎮<span class="pill-word"> Free driving</span>' : '🛟<span class="pill-word"> Driver assist</span>';
+    $('modePill').title = (freeUi ? 'Free driving' : 'Driver assist') + ' · press to switch (F)';
     $('dash').classList.toggle('free', freeUi);
     document.querySelectorAll('.free-only').forEach(el => el.classList.toggle('off', !freeUi));
     renderPark();
@@ -2637,6 +2637,8 @@
   }
   function syncView() {
     document.querySelectorAll('#viewSeg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.view === (opts.view === 'car' ? 'car' : 'north'))));
+    const vp = document.getElementById('viewPill');
+    if (vp) { const up = opts.view === 'car'; vp.innerHTML = up ? '🚗<span class="pill-word"> Car up</span>' : '🧭<span class="pill-word"> North up</span>'; vp.title = (up ? 'Car up: the map turns with the car' : 'North up: the map stays still') + ' · press to switch (V)'; vp.setAttribute('aria-pressed', String(up)); }
     const cb = document.getElementById('optSpeedZoom'); if (cb) cb.checked = !!opts.speedZoom;
     const ci = document.getElementById('optCamInertia'); if (ci) ci.checked = !!opts.camInertia;
     [['optZoomAmt', 'zoomAmt', !opts.speedZoom], ['optPanAmt', 'panAmt', !opts.camInertia], ['optRotAmt', 'rotAmt', !opts.camInertia || opts.view !== 'car']].forEach(([id, k, off]) => {
@@ -2976,12 +2978,31 @@
   function setOpt(k, v) {
     const wasWalking = walking(), wasSailing = sailing();
     opts[k] = v; saveOpts(); syncOptions();
+    try { window.dispatchEvent(new CustomEvent('backseat-options', { detail: { k, v } })); } catch (e) { /* (an old browser: the 3D view looks again soon) */ }
     if (k === 'vehicle' || k === 'color' || k === 'hair' || k === 'clothes') restyleCar();
     if (k === 'vehicle' && car.sm && S.screen === 'game') {
       if (sailing() !== wasSailing) { toast(sailing() ? '⛴️ Drop the ship again, on the water.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
       if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking();
     }
   }
+  /* the dashboard's pills are switches too: 🛟 Driver assist ⇄ 🎮 Free driving (as F), and 🧭 North up ⇄ 🚗 Car up (as V),
+     the one beside it (a page with the pill as a plain label gets it as a button) */
+  (function dashPills() {
+    const pill = document.getElementById('modePill'); if (!pill) return;
+    let btn = pill;
+    if (pill.tagName !== 'BUTTON') { btn = document.createElement('button'); btn.type = 'button'; btn.id = 'modePill'; btn.className = pill.className; btn.innerHTML = pill.innerHTML; pill.replaceWith(btn); }
+    btn.classList.add('pill-btn');
+    btn.addEventListener('click', () => { if (walking()) return; setFreeMode(!free.on); });
+    let vb = document.getElementById('viewPill');
+    if (!vb) { vb = document.createElement('button'); vb.type = 'button'; vb.id = 'viewPill'; vb.className = 'mode-pill pill-btn'; btn.after(vb); }
+    vb.addEventListener('click', () => setOpt('view', opts.view === 'car' ? 'north' : 'car'));
+    if (!document.getElementById('pillBtnStyle')) {
+      const st = document.createElement('style'); st.id = 'pillBtnStyle';
+      st.textContent = '.mode-pill.pill-btn{ background:transparent; font-family:inherit; line-height:inherit; cursor:pointer; } .mode-pill.pill-btn:hover{ border-color:#8b93a3; color:#fff; } .mode-pill.pill-btn:focus-visible{ outline:2px solid #74c0fc; outline-offset:2px; }';
+      document.head.appendChild(st);
+    }
+    syncView();
+  })();
   $('optVehicle').addEventListener('change', e => setOpt('vehicle', e.target.value));
   $('optColor').addEventListener('change', e => setOpt('color', e.target.value));
   $('optSteerSens').addEventListener('input', e => setOpt('steerSens', +e.target.value));

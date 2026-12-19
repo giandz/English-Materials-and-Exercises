@@ -2215,6 +2215,7 @@
     road: (cell, d) => cell.kind !== 'highway' && roadConnectsToward(cell, d),                   // (a highway alongside doesn't count as road)
     highway: (cell, d) => cell.kind === 'highway' || /^(overpass|foothighway)-/.test(cell.special || '') };
   function crossingSpecial(kind, under, ax) {
+    if (kind === 'river') return (under === 'road' ? 'bridge-' : 'railbridge-') + (ax === 'EW' ? 'v' : 'h');      // water laid under a road or track: it's bridged (ax: the water's way)
     if (under === 'highway' || kind === 'highway') {                 // the highway always goes over
       const hwAx = kind === 'highway' ? ax : (ax === 'NS' ? 'EW' : 'NS');
       return 'overpass-' + (hwAx === 'EW' ? 'h' : 'v');
@@ -2226,8 +2227,11 @@
   function paintNetwork(r, c, kind, axis) {
     const cell = grid[r][c];
     if (cell.kind === 'building' || cell.kind === kind) return null;
+    // (water across a straight piece of road or track: a bridge carries it over; a bend or a junction the water takes)
+    const straight = () => { const f = CONNECT[cell.kind], n = cellExit(r - 1, c, 'S', f), s = cellExit(r + 1, c, 'N', f), e = cellExit(r, c + 1, 'W', f), w = cellExit(r, c - 1, 'E', f); return !((n || s) && (e || w)); };
     const crosses = ((kind === 'road' || kind === 'rail') && (cell.kind === 'river' || cell.kind === (kind === 'road' ? 'rail' : 'road')))
-      || (kind === 'road' && cell.kind === 'highway') || (kind === 'highway' && cell.kind === 'road');
+      || (kind === 'road' && cell.kind === 'highway') || (kind === 'highway' && cell.kind === 'road')
+      || (kind === 'river' && (cell.kind === 'road' || cell.kind === 'rail') && straight());
     if (crosses) {
       const under = cell.kind;
       let ax = axis || axisFrom(r, c, CONNECT[kind]);
@@ -2253,6 +2257,8 @@
       if (/^overpass-/.test(sp) && (kind === 'road' || kind === 'highway')) { setKind(r, c, kind === 'road' ? 'highway' : 'road'); return; }
       if (/^bridge-/.test(sp) && kind === 'road') { setKind(r, c, 'river'); return; }
       if (/^railbridge-/.test(sp) && kind === 'rail') { setKind(r, c, 'river'); return; }
+      if (/^bridge-/.test(sp) && kind === 'river') { setKind(r, c, 'road'); return; }          // (erasing the water from under a bridge leaves the road)
+      if (/^railbridge-/.test(sp) && kind === 'river') { setKind(r, c, 'rail'); return; }
       const carries = CONNECT[kind] && ['N', 'S', 'E', 'W'].some(d => CONNECT[kind](cell, d));
       if (!carries) return;
     }
@@ -2339,11 +2345,31 @@
       }
 
       // Build tool: placed chips and special tiles can still be moved or
-      // removed, but empty squares and plain road/water are left alone —
-      // only Road and Water paint.
+      // removed; anywhere else, a tap puts the chosen place or special
+      // square there (the one picked last in the drawer: the badge on the
+      // 🏗️ slot), and a drag puts one on each square it crosses, as Road
+      // and Water paint.
       if (currentTool === 'build') {
         const k = grid[r][c].kind;
-        if (k !== 'building' && k !== 'special') return;
+        if (k !== 'building' && k !== 'special') {
+          if (!activeBuildChip) { flashProblem(r, c, 'Pick a place in 🏗️ Build first'); return; }
+          moved = false; startX = e.clientX; startY = e.clientY; pointerId = e.pointerId; rect.setPointerCapture(e.pointerId);
+          dropBuildChipAt(activeBuildChip, r, c);
+          // (followed from the window: putting a place down redraws its square, which can drop the pointer's capture)
+          let lr = r, lc = c; const id = e.pointerId;
+          const mv = ev => {
+            if (ev.pointerId !== id) return;
+            const hit = document.elementsFromPoint(ev.clientX, ev.clientY).find(el => el.classList && el.classList.contains('cell-hit'));
+            if (!hit) return;
+            const tr = Number(hit.dataset.row), tc = Number(hit.dataset.col);
+            if (tr === lr && tc === lc) return; lr = tr; lc = tc;
+            if (activeBuildChip && grid[tr][tc].kind !== 'building' && grid[tr][tc].kind !== 'special') dropBuildChipAt(activeBuildChip, tr, tc);
+          };
+          const up = ev => { if (ev.pointerId !== id) return; window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); };
+          window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
+          pointerId = null; mode = null;
+          return;
+        }
       }
 
       moved = false;
@@ -2777,6 +2803,46 @@
       const els = document.elementsFromPoint(e.clientX, e.clientY);
       const hit = els.find(el => el.classList && el.classList.contains('cell-hit'));
       if (hit) dropBuildChipAt(activeBuildChip, Number(hit.dataset.row), Number(hit.dataset.col));
+    };
+    slot.addEventListener('pointerup', e => finish(e, true));
+    slot.addEventListener('pointercancel', e => finish(e, false));
+  }
+
+  /* 🛣️ 🌊 Road and Water (and the ground colours) work the Build way too: drag from the slot and let go on a square to
+     lay one square of whatever the slot shows there (the road, track or highway it's on; water, or a ground colour). */
+  function attachPaintSlotDrag(slot, tool) {
+    let pointerId = null, startX = 0, startY = 0, ghost = null;
+    slot.addEventListener('pointerdown', (e) => {
+      if (tool === 'water' && waterBrush === 'raise') return;                   // (⛰️ Raise/Lower has no square to drop)
+      pointerId = e.pointerId; startX = e.clientX; startY = e.clientY;
+      slot.setPointerCapture(e.pointerId);
+    });
+    slot.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (!ghost) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
+        ghost = document.createElement('div'); ghost.className = 'chip dragging';
+        const em = slot.querySelector('.slot-emoji'); ghost.textContent = em ? em.textContent : '';
+        ghost.style.width = '46px'; ghost.style.height = '46px'; document.body.appendChild(ghost);
+      }
+      ghost.style.left = (e.clientX - 23) + 'px';
+      ghost.style.top = (e.clientY - 23) + 'px';
+    });
+    const finish = (e, drop) => {
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      if (!ghost) return;
+      ghost.remove(); ghost = null;
+      slot._dragEndedAt = performance.now();                                     // (not a tap on the slot)
+      if (!drop) return;
+      const els = document.elementsFromPoint(e.clientX, e.clientY);
+      const hit = els.find(el => el.classList && el.classList.contains('cell-hit'));
+      if (!hit) return;
+      const r = Number(hit.dataset.row), c = Number(hit.dataset.col);
+      if (tool === 'water' && waterBrush !== 'water') { setTerrain(r, c, waterBrush); return; }
+      const kind = tool === 'water' ? 'river' : roadMode;
+      if (grid[r][c].kind === 'building') { flashProblem(r, c, 'There’s a place there'); return; }
+      paintNetwork(r, c, kind, null);
     };
     slot.addEventListener('pointerup', e => finish(e, true));
     slot.addEventListener('pointercancel', e => finish(e, false));
@@ -7959,6 +8025,7 @@
     });
   });
   attachBuildSlotDrag(UIslot('build'));
+  attachPaintSlotDrag(UIslot('road'), 'road'); attachPaintSlotDrag(UIslot('water'), 'water');
 
   document.querySelectorAll('.drawer-close').forEach(btn => {
     btn.addEventListener('click', () => { drawerOpen = false; renderDrawers(); });

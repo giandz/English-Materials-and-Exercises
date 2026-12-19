@@ -1563,6 +1563,7 @@
 
     /* ═══════════════ the camera ═══════════════ */
     const cam = { tx: 0, tz: 0, yaw: 0, pitch: 0.74, dist: 800, follow: null, carUp: false, min: 45, max: 3000 };
+    global.addEventListener('backseat-options', e => { if (e.detail && e.detail.k === 'view') cam.carUp = e.detail.v === 'car'; });      // (🧭 ⇄ 🚗 at once, from the dashboard)
     const ZOOM_MAX = 48, FOLLOW_MIN = 14;                   // following the car or the walker: how close it comes before the view goes through their eyes
     const cur = {};                                          // where it really is: it glides to cam
     let on = true, dtNow = 0.016, base = 800, homeZ = 0;
@@ -1722,7 +1723,7 @@
 
     function pass(type, el, e) {
       if (!el || !el.isConnected) return;
-      el.setPointerCapture = () => {}; el.releasePointerCapture = () => {};      // (the canvas holds the pointer)
+      if (!el.__held) { el.__held = true; const S = Element.prototype.setPointerCapture, Rl = Element.prototype.releasePointerCapture; el.setPointerCapture = function (id) { if (!on) return S.call(this, id); }; el.releasePointerCapture = function (id) { if (!on) return Rl.call(this, id); }; }      // (the canvas holds the pointer while the 3D map is on; back on the flat map, the square does again)
       const ev = new PointerEvent(type, { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true, button: type === 'pointerdown' ? 0 : -1, buttons: type === 'pointerup' ? 0 : 1 });
       ev.__replay = true; el.dispatchEvent(ev);                                   // __replay: not for the flat map's own pan and zoom
     }
