@@ -118,7 +118,7 @@
       },
       /* a part that moves (make, kit.door): a door on its hinge (swung `ang` about the upright through [x, y, z]), or
          (mode 'hide') something that is there or not: a bus's folding doors, a motorbike's rider */
-      part(name, hinge, ang, mode) { const b = new Build(); this.parts.push({ name, b, hinge, ang: ang || 0, mode: mode || 'swing' }); return b; },
+      part(name, hinge, ang, mode, mid) { const b = new Build(); this.parts.push({ name, b, hinge, ang: ang || 0, mode: mode || 'swing', mid: mid || null }); return b; },
       tails(x, half, y, dz) { [-1, 1].forEach(s => this.tail.push([x, y, s * (half - dz)])); return this; },
       done() {
         const g = new THREE.BufferGeometry();
@@ -132,7 +132,7 @@
           const b = new Build(); this.tail.forEach(([x, y, z]) => b.box(x - 0.1, x + 0.3, y - 0.45, y + 0.45, z - 0.75, z + 0.75, '#fff'));
           t = b.done().body;
         }
-        return { body: g, tail: t, wheels: this.wl, front, parts: this.parts.map(p => ({ name: p.name, body: p.b.done().body, hinge: p.hinge, ang: p.ang, mode: p.mode })) };
+        return { body: g, tail: t, wheels: this.wl, front, parts: this.parts.map(p => ({ name: p.name, body: p.b.done().body, hinge: p.hinge, ang: p.ang, mode: p.mode, mid: p.mid })) };
       }
     };
     /* one wheel, centred on its axle (along z): the tyre, the hub on its outer side (s), and a cross on the hub, to see it turn */
@@ -166,7 +166,7 @@
        body's colour (top y1), the window (w: four corners on the right side, mirrored to the left) above; behind it
        on the body, the dark of the doorway, seen when it is open. hx: where its handle is. */
     function carDoor(b, name, sd, x0, x1, y1, w, color, dk, hx, half) {
-      const Wd = half || 3.7, P = b.part(name, [x1, 0, sd * Wd], sd * 1.1);
+      const Wd = half || 3.7, P = b.part(name, [x1, 0, sd * Wd], sd * 1.1, 'swing', [(x0 + x1) / 2, 0, sd * (Wd + 1.6)]);
       P.box(x0, x1, 1.35, y1, sd > 0 ? Wd + 0.02 : -Wd - 0.12, sd > 0 ? Wd + 0.12 : -Wd - 0.02, color).box(hx, hx + 0.75, 2.95, 3.15, sd > 0 ? Wd + 0.1 : -Wd - 0.2, sd > 0 ? Wd + 0.2 : -Wd - 0.1, dk);
       P.quads(w.map(p => [p[0], p[1], sd * (p[2] - 0.04)]), [sd > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0]], GLASS);
       b.box(x0 + 0.1, x1 - 0.1, 1.45, y1 - 0.1, sd > 0 ? Wd - 0.02 : -Wd - 0.01, sd > 0 ? Wd + 0.01 : -Wd + 0.02, '#26292d');
@@ -210,7 +210,7 @@
         b.box(-7.4, 7.4, 0.85, 1.35, -3.5, 3.5, DARK);
         b.quads([[3.72, 7.05, 3.05], [5.62, 4.65, 3.3], [5.62, 4.65, -3.3], [3.72, 7.05, -3.05]].map(p => [p[0] + 0.14, p[1] + 0.12, p[2]]), [[0, 1, 2, 3]], GLASS);
         b.quads([[1.1, 4.6, 4.0], [4.9, 4.6, 4.0], [3.3, 6.8, 4.0], [1.1, 6.8, 4.0]], [[0, 1, 2, 3]], GLASS);
-        { const P = b.part('driver', [4.95, 0, -W], -1.1);                                     // the driver's door, its window in it
+        { const P = b.part('driver', [4.95, 0, -W], -1.1, 'swing', [3, 0, -W - 1.6]);                                     // the driver's door, its window in it
           P.box(1.05, 4.95, 1.4, 4.6, -W - 0.12, -W - 0.02, color).box(1.4, 2.1, 3.9, 4.1, -W - 0.2, -W - 0.1, DARK);
           P.quads([[1.1, 4.6, -4.06], [4.9, 4.6, -4.06], [3.3, 6.8, -4.06], [1.1, 6.8, -4.06]], [[3, 2, 1, 0]], GLASS);
           b.box(1.15, 4.85, 1.5, 6.7, -W - 0.01, -W + 0.02, '#26292d'); }
@@ -431,7 +431,7 @@
       const PT = g.userData.parts = {};
       (G.parts || []).forEach(p => {
         const piv = new THREE.Group(), mesh = new THREE.Mesh(p.body, mat); piv.position.set(...p.hinge); mesh.position.set(-p.hinge[0], -p.hinge[1], -p.hinge[2]); mesh.castShadow = true;
-        piv.add(mesh); g.add(piv); PT[p.name] = { piv, mesh, ang: p.ang, mode: p.mode, open: false };
+        piv.add(mesh); g.add(piv); PT[p.name] = { piv, mesh, ang: p.ang, mode: p.mode, open: false, mid: p.mid ? new THREE.Vector3(...p.mid) : null };          // (mid: where someone stands to get in)
       });
       g.userData.fork = fork; g.userData.base = Math.max(1, ...(G.wheels || []).map(w => w.x)) - Math.min(-1, ...(G.wheels || []).map(w => w.x));
       if (k === 'plane') {

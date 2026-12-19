@@ -70,7 +70,7 @@
     '🏣': ['POST OFFICE', '🏣', 'red', 'masonry', 'flat', 'concrete', {}]
   };
   const HOMES = new Set(['🏠', '🏡', '🏘️']);
-  const NONE = new Set(['🚏', '🅿️']);                     // no building: the emoji stays
+  const NONE = new Set(['🅿️']);                           // no building: the emoji stays
 
   // a little seeded random, so a place always looks the same
   const rnd = seed => { let s = (seed >>> 0) || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; };
@@ -265,10 +265,21 @@
     return L.done();
   }
 
+  /* 🚏 a bus stop: a shelter by the street (four round columns under an open shed roof, sloping down to the back),
+     two benches under it facing the street, and the stop's sign on its posts beside it */
+  function busStop() {
+    const L = Lot(15, 15);
+    [[4, 11], [11, 11], [4, 14], [11, 14]].forEach(([x, y]) => L.column(0, x, y, 'round'));
+    L.roof(0, 4, 11, 11, 14, 'openshed', 'metal', 0);
+    L.thing(0, { type: 'parkbench', x: 6.5, y: 12.5, dir: 2 }); L.thing(0, { type: 'parkbench', x: 8.5, y: 12.5, dir: 2 });
+    L.thing(0, { type: 'standsign', x: 12.5, y: 14.5, dir: 2, sign: { text: 'BUS', emoji: '🚌', color: 'blue' } });
+    return L.done();
+  }
   function design(sym, size, seed, o) {
     seed = seed | 0;
     if (NONE.has(sym)) return null;
     if (HOMES.has(sym)) return home(seed);
+    if (sym === '🚏') return busStop();
     if (sym === '🏫') return school(seed);
     if (sym === '🏥') return hospital(seed);
     if (sym === '🏢') return office(seed);
@@ -442,6 +453,8 @@
           const k = 'r:' + (rf.rmat || 'clay') + ':' + rf.mat;
           poly(k, p, n, null, q => { const d = [q[0] - f.o[0], q[1] - f.o[1], q[2] - f.o[2]]; return [(d[0] * uu[0] + d[1] * uu[1] + d[2] * uu[2]) * su, (d[0] * vv[0] + d[1] * vv[1] + d[2] * vv[2]) * sv]; });
           tileOf(k, { roof: rf.rmat || 'clay', tone: t.t || t.l });
+          // an open roof is a sheet, seen from below too: its underside, a little under the slope, facing down
+          if (/^open/.test(rf.type)) poly('', p.map(q => [q[0], q[1], q[2] - 0.05]).reverse(), n.map(x => -x), t.r || t.l);
         } else poly('', p, n, n[2] > 0.97 ? t.t : t.l);
       });
       (rf.raise || []).forEach(fc => {

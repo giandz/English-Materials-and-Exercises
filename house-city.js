@@ -5500,10 +5500,18 @@
     } else if (!v.visitUntil && !peds.includes(v.driver)) v.visitUntil = clock + 8;
     else if (v.visitUntil && clock > v.visitUntil && !v.returning) {
       v.returning = walkStraight(goOut, { role: 'driver', onArrive: () => { v.backingOut = true; rider(true); } });
+      samePerson(v.returning, v.driver);                                // (the one who drove here goes back to it)
     } else if (v.returning && !v.backingOut && !peds.includes(v.returning)) { v.backingOut = true; rider(true); }
     placeUnits(v, total);
   }
 
+  // someone new on their way, who is someone seen before: they take on that one's figure (and the 3D view's look of them)
+  function samePerson(n, was) {
+    if (!n || !was || !was.el || was === n) return;
+    const kept = was.el; n.el.replaceWith ? (n.el.isConnected ? n.el.replaceWith(kept) : (pedLayer.appendChild(kept), n.el.remove())) : null;
+    n.el = kept; n.feet = was.feet; n._look = was._look; n.speed = was.speed;
+    placePed(n, 0);
+  }
   // ── taxis ──
   function findHail(v, total) {
     if (v.passenger || v.hail || v.drop || v.dwell > 0) return;
@@ -6012,8 +6020,8 @@
       }
     }
     // 🚪 out of a place's own door and back in (where the 3D view has a building with one: HouseCity.doorWalk)
-    const dw = window.HouseCity && window.HouseCity.doorWalk, inside = k => { if (!dw || !/^D:/.test(k)) return null; const [br, bc, sd] = k.slice(2).split(','); const P = dw(+br, +bc, sd); return P && P.length ? P : null; };
-    const out = inside(nodes[0]), back = nodes.length > 1 && inside(nodes[nodes.length - 1]);
+    const dw = window.HouseCity && window.HouseCity.doorWalk, inside = (k, way) => { if (!dw || !/^D:/.test(k)) return null; const [br, bc, sd] = k.slice(2).split(','); const P = dw(+br, +bc, sd, way); return P && P.length ? P : null; };
+    const out = inside(nodes[0], 'out'), back = nodes.length > 1 && inside(nodes[nodes.length - 1], 'in');
     if (out) { pts.unshift(...out); marks.forEach(m => { m.at += out.length; if (m.end !== undefined) m.end += out.length; }); }
     if (back) pts.push(...back.slice().reverse());
     return { pts, marks, nodes, to };
@@ -6027,13 +6035,32 @@
     if (stops.length && Math.random() < 0.3) return pick(stops);
     return others.length ? pick(others) : null;
   }
-  // at a bus stop: wait there for the bus
+  // 🪑 a bench to sit on at the end of the way (where the 3D view has one there: HouseCity.isSeat)
+  const isParkDoor = d => d.br !== undefined && inGrid(d.br, d.bc) && grid[d.br][d.bc].symbol === PARK_SYMBOL;
+  const onSeat = p => { const e = p.sm[p.sm.length - 1]; return !!(window.HouseCity && HouseCity.isSeat && HouseCity.isSeat(e.x, e.y)); };
+  // at a bus stop: wait there for the bus (sitting on its bench, if there's room); in a park: sit on a bench a while
   const arriveAt = to => isStopDoor(to) ? (p => {
     const key = to.br + ',' + to.bc, taken = waitingAt(key).map(o => o.waitSlot);
     let slot = 0; while (taken.includes(slot)) slot++;                       // each waits in a spot of their own along the stop
     p.stay = true; p.waitBus = key; p.waitSlot = slot;
     p.latBase = ([0, 1, -1, 2, -2, 3, -3][slot] || 0) * 3.2;
+    if (onSeat(p)) { p.seated = true; p.latBase = 0; }
+  }) : isParkDoor(to) ? (p => {
+    if (!onSeat(p)) return;
+    p.stay = true; p.seated = true; p.latBase = 0; p.sitDoor = to; p.sitUntil = clock + 15 + Math.random() * 45;
   }) : null;
+  // up off the bench, and out of the park from it: the same person (and look), on a new way
+  function leaveSeat(p) {
+    const d = p.sitDoor, e = p.sm[p.sm.length - 1];
+    if (window.HouseCity) HouseCity.seatHint = { x: e.x, y: e.y };
+    const r = d && pedPos[d.node] ? pedRouteNodes(d.node, dist => pickPedTarget(d, dist, true)) : null;
+    if (window.HouseCity) HouseCity.seatHint = null;
+    if (!r) { removePed(p); return; }
+    const n = makePed(r.pts, r.marks, r.nodes, { onArrive: arriveAt(r.to) });
+    n.el.remove(); n.el = p.el; n.feet = p.feet; n._look = p._look; n.speed = p.speed; n.fromSeat = true;      // (already there: no fading in)
+    p.removed = true; peds = peds.filter(o => o !== p);
+    peds.forEach(o => { if (o.overtaking === p) o.overtaking = null; if (o.passedBy === p) o.passedBy = null; if (o.meeting === p) o.meeting = null; if (o.chat && o.chat.o === p) o.chat = null; });
+  }
   function makePed(pts, marks, nodes, opts = {}) {
     const { sm, vS } = pedSamples(pts);
     const waits = marks.map(m => m.rail
@@ -6204,6 +6231,7 @@
     if (pedSpawnIn <= 0) { pedSpawnIn = 0.7 + Math.random() * 1.6; spawnPed(); }
     pedOvertaking();
     peds.slice().forEach(p => {
+      if (p.sitUntil && clock > p.sitUntil && !p.removed) { leaveSeat(p); return; }               // 🪑 up, and off again
       const total = p.sm[p.sm.length - 1].s;
       let limit = total;
       p.atSignal = false;
@@ -6274,7 +6302,7 @@
       p.angle += angleDiff(p.angle, want) * Math.min(1, dt * 4);
     } else p.angle += angleDiff(p.angle, want) * Math.min(1, dt * 10);
     p.pos = { x, y, hx: Math.cos(p.angle), hy: Math.sin(p.angle) };
-    const op = Math.max(0, Math.min(1, p.s / 3, (total - p.s) / 3));
+    const op = Math.max(0, Math.min(1, p.fromSeat ? 1 : p.s / 3, p.stay ? 1 : (total - p.s) / 3));          // (someone who stays where the way ends stays to be seen)
     p.el.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${((p.angle + p.twist) * 180 / Math.PI).toFixed(1)}) scale(${PED_SCALE})`);
     p.el.setAttribute('opacity', op.toFixed(2));
     const sw = p.vel > 0.3 ? Math.sin(p.step) * 0.9 : 0;
@@ -8276,7 +8304,8 @@
       return ns && !ew ? 'ns' : ew && !ns ? 'ew' : 'flat';
     }
     if (g.kind === 'building' && g.symbol === PARK_SYMBOL) return 'flat';
-    if (g.kind === 'building' && g.symbol === SUBWAY_SYMBOL) return 'flat';              // 🚇 a station's stairs go straight down                // 🌳 a park: level
+    if (g.kind === 'building' && g.symbol === SUBWAY_SYMBOL) return 'flat';
+    if (g.kind === 'building' && g.symbol === STOP_SYMBOL) return 'flat';                  // 🚏 a bus stop's shelter stands level              // 🚇 a station's stairs go straight down                // 🌳 a park: level
     if (g.kind === 'building' && g.symbol === AIRPORT_SYMBOL && ['N', 'S', 'E', 'W'].some(d => { const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1]; return inGrid(a, b) && grid[a][b].kind === 'special' && grid[a][b].special === 'runway'; })) return 'flat';
     return 'free';
   }

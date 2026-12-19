@@ -1199,11 +1199,33 @@
       obj.userData.house = { size: 'S', face: sw.d, lot: 9 };
       return { obj, top: 14 };
     }
-    const walls = {}, doors = {}, statues = {};
+    const walls = {}, doors = {}, statues = {}, seats = {};
+    /* 🪑 BENCHES: the seats on a place's park benches (two to a bench): { x, z, yaw (the way the sitter faces), f: [fx, fz],
+       held (until when, ms: someone is on their way) }. People going to a bus stop or a park make for a free one
+       (HouseCity.doorWalk, 'in'), and sit there (the engine: arriveAt; drawn sitting: moveAll); people coming out of a
+       park start from one (the one they sat on: HouseCity.seatHint) */
+    const seatTaken = q => q.held > performance.now() || peds.some(p => !p.removed && p.sm && (e => Math.hypot(e.x - q.x, e.y - q.z) < 1)(p.sm[p.sm.length - 1]));
+    HouseCity.isSeat = (x, y) => { for (const k in seats) for (const q of seats[k]) if (Math.hypot(q.x - x, q.z - y) < 1.2) return true; return false; };
+    function seatWalk(S, s, way) {
+      const F = S.frame, [dr, dc] = DIRVEC[s], lx = dc * F.cs - dr * F.sn, lz = dc * F.sn + dr * F.cs;
+      let q = null; const h = HouseCity.seatHint;
+      if (way === 'out') q = (h && S.find(o => Math.hypot(o.x - h.x, o.z - h.y) < 1.2)) || S[Math.floor(Math.random() * S.length)];
+      else { const free = S.filter(o => !seatTaken(o)); if (!free.length) return null; q = free[Math.floor(Math.random() * free.length)]; q.held = performance.now() + 8000; }
+      const P = [{ x: q.x, y: q.z }, { x: q.x + q.f[0] * 4, y: q.z + q.f[1] * 4 }];                         // the seat, the ground in front of it
+      if (S.park) {                                                     // round the middle on a ring (not through the fountain), out to the side's edge
+        const c = F.toW(F.cols / 2, F.rows / 2), R = 4.6 * 4, a0 = Math.atan2(P[1].y - c.y, P[1].x - c.x), e = F.toW(F.cols / 2 + lx * (F.cols / 2 - 0.6), F.rows / 2 + lz * (F.rows / 2 - 0.6)), a1 = Math.atan2(e.y - c.y, e.x - c.x);
+        let d = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)); const n = Math.max(1, Math.ceil(Math.abs(d) / 0.5));
+        for (let i = 0; i <= n; i++) { const a = a0 + d * i / n; P.push({ x: c.x + Math.cos(a) * R, y: c.y + Math.sin(a) * R }); }
+        P.push(e);
+      }
+      return P;
+    }
     /* 🚪 the walk between a place's front door and its door on the map's footpaths (side s of square br, bc): from just
        inside, out onto the step, and round the building if that side isn't its front (house-city.js: pedRouteNodes) */
-    HouseCity.doorWalk = (br, bc, s) => {
-      const q = HouseCity.view3d && houses && grid[br] && grid[br][bc] && grid[br][bc].kind === 'building' && doors[br + ',' + bc]; if (!q || !DIRVEC[s]) return null;
+    HouseCity.doorWalk = (br, bc, s, way) => {
+      const here = HouseCity.view3d && houses && grid[br] && grid[br][bc] && grid[br][bc].kind === 'building';
+      if (here && DIRVEC[s] && /^(🚏|🌳)$/.test(grid[br][bc].symbol) && seats[br + ',' + bc] && seats[br + ',' + bc].length) return seatWalk(seats[br + ',' + bc], s, way);   // 🪑
+      const q = here && doors[br + ',' + bc]; if (!q || !DIRVEC[s]) return null;
       if (q.path) return q.path.map(p => ({ x: p.x, y: p.y }));                             // (🚇 up the stairs)
       const [dr, dc] = DIRVEC[s], lx = dc * q.cs - dr * q.sn, lz = dc * q.sn + dr * q.cs, [ax, ay, bx, by] = q.box, m = 1.2, [dx, dy] = q.at;
       const P = [[dx, dy - 0.7], [dx, dy + 1.1]];
@@ -1253,6 +1275,16 @@
         const pts = [[a, b], [e, f]].map(([x, y]) => { const lx = x - house.cols / 2, lz = y - house.rows / 2; return [obj.position.x + (lx * cs + lz * sn) * kx, obj.position.z + (-lx * sn + lz * cs) * kz]; });
         return [Math.min(pts[0][0], pts[1][0]), Math.min(pts[0][1], pts[1][1]), Math.max(pts[0][0], pts[1][0]), Math.max(pts[0][1], pts[1][1])];
       });
+      // 🪑 the seats on its benches (seatWalk)
+      delete seats[r + ',' + c];
+      { const W = (x, y) => { const lx = x - house.cols / 2, lz = y - house.rows / 2; return { x: obj.position.x + (lx * cs + lz * sn) * kx, y: obj.position.z + (-lx * sn + lz * cs) * kz }; };
+        const S = [];
+        ((house.floors || []).find(f => f.level === 0) || { furniture: [] }).furniture.filter(f => f.type === 'parkbench').forEach(f => {
+          const [fx, fy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][f.dir || 0], ax = -fy, ay = fx;            // (facing; along the bench)
+          const wf = [fx * cs + fy * sn, -fx * sn + fy * cs];
+          [-0.4, 0.4].forEach(t => { const p = W(f.x + ax * t - fx * 0.06, f.y + ay * t - fy * 0.06); S.push({ x: p.x, z: p.y, f: wf, yaw: Math.atan2(wf[1], wf[0]), held: 0 }); });
+        });
+        if (S.length) { S.frame = { toW: W, cs, sn, cols: house.cols, rows: house.rows }; S.park = ch === '🌳'; seats[r + ',' + c] = S; } }
       // 🗽 a park's statue: the figure on the pedestal, one of the crowd, all in its paint and standing still (moveAll)
       delete statues[r + ',' + c];
       (house.statues || []).forEach(q => {
@@ -1383,14 +1415,15 @@
     /* 🚪 a vehicle's doors: the driver's, while they get out of a parked car or back in; a taxi's back door while
        someone gets in or out; a bus's two doors while it is at a stop. A motorbike's rider is off it while it is
        parked (they pop off the seat, and back on). */
-    const doorW = new THREE.Vector3();
+    const doorW = new THREE.Vector3(), DOOR_NEAR = 4.5, PED_SHOW = 0.35;      // (a door: within about a metre; someone is there once a third faded in)
     function vehDoors(v, m) {
       const P = m.userData.parts; if (!P) return;
       if (P.rider) { kit.door(m, 'rider', !!v.parked && !v.backingOut); return; }
-      const stopped = (v.vel || 0) < 0.3, near = (name, list, R) => { const p = P[name]; if (!p) return false; p.piv.getWorldPosition(doorW); return list.some(q => q && peds.includes(q) && Math.hypot(q.pos.x - doorW.x, q.pos.y - doorW.z) < R); };
-      if (P.driver) kit.door(m, 'driver', !!v.parked && !v.backingOut && near('driver', [v.driver, v.returning], 11));
+      // (open only while someone who is to be seen stands right at it: getting in or out)
+      const stopped = (v.vel || 0) < 0.3, near = (name, list) => { const p = P[name]; if (!p || !p.mid) return false; doorW.copy(p.mid); m.localToWorld(doorW); return list.some(q => q && q.pos && peds.includes(q) && +(attr(q.el, 'opacity') || 1) > PED_SHOW && Math.hypot(q.pos.x - doorW.x, q.pos.y - doorW.z) < DOOR_NEAR); };
+      if (P.driver) kit.door(m, 'driver', !!v.parked && !v.backingOut && near('driver', [v.driver, v.returning]));
       if (v.rkind === 'bus') { const at = !!v.busAt && stopped; kit.door(m, 'front', at); kit.door(m, 'back', at); }
-      else if (P.back) kit.door(m, 'back', stopped && !!((v.hail && v.hail.boarding) || (v.drop && v.drop.busy && v.dwell > 0)));
+      else if (P.back) kit.door(m, 'back', stopped && !!(v.hail || v.drop) && near('back', peds));
     }
     function moveAll() {
       tick++;
@@ -1419,20 +1452,24 @@
       crowd.begin();
       peds.forEach(p => {
         if (!p._look) { const e = p.el.querySelectorAll('ellipse'), h = p.el.querySelector('circle'); p._look = HousePeople3D.look(1 + Math.floor(Math.random() * 1e6), { shirt: attr(e[e.length - 1], 'fill'), hair: attr(h, 'fill') }); }
-        const op = +(attr(p.el, 'opacity') || 1), q = p.pos; if (op < 0.05 || q.x < 0 || q.y < 0 || q.x > COLS * CELL || q.y > ROWS * CELL) return;
+        const op = +(attr(p.el, 'opacity') || 1), q = p.pos; if (op < PED_SHOW || q.x < 0 || q.y < 0 || q.x > COLS * CELL || q.y > ROWS * CELL) return;
+        if (p.seated && p.stay && p.s >= p.sm[p.sm.length - 1].s - 0.1) {                    // 🪑 on a bench: sitting on its seat, facing the way it does
+          let st = null; for (const k in seats) for (const o of seats[k]) if (Math.hypot(o.x - q.x, o.z - q.y) < 2.5) st = o;
+          if (st) { crowd.draw(p._look, { x: st.x, y: surf(st.x, st.z, 1, 0, 'ped') + 0.06, z: st.z, yaw: st.yaw, phase: 0, stride: 0, pose: 'sit', t: t + (p.latBase || 0) }); return; }
+        }
         const y = surf(q.x, q.y, q.hx, q.hy, 'ped'); p._y = p._y == null ? y : p._y + (y - p._y) * 0.4;
         crowd.draw(p._look, { x: q.x, y: p._y + 0.06, z: q.y, yaw: p.angle + (p.twist || 0), phase: p.step, stride: p.vel > 0.3 ? Math.min(1, p.vel / 4) : 0,
-          pose: p.hailTaxi && !p.boarding ? 'hail' : p.chat ? 'talk' : null, t: t + (p.latBase || 0), scale: 0.4 + 0.6 * op });
+          pose: p.hailTaxi && !p.boarding ? 'hail' : p.chat ? 'talk' : null, t: t + (p.latBase || 0) });          // (no growing or shrinking: there, or not)
       });
       player();
       const er = byId('errandWalker'), ep = er && poseOf(er);                                  // the one who runs the errands (out of the car, into the place, and back)
       if (ep) {
         const W = errand || (errand = { el: null }); if (W.el !== er) { const f = [...er.querySelectorAll('ellipse, circle')].map(q => attr(q, 'fill')).filter(q => /^#/.test(q)); Object.assign(W, { el: er, x: ep.x, z: ep.z, ph: 0, st: 0, look: HousePeople3D.look(11, { shirt: f[2], hair: f[5] }) }); }
         const d = Math.hypot(ep.x - W.x, ep.z - W.z); W.x = ep.x; W.z = ep.z; W.ph += d * 0.75; W.st += ((d > 0.01 ? 1 : 0) - W.st) * 0.25; const op = +(attr(er, 'opacity') || 1);
-        if (op > 0.05) crowd.draw(W.look, { x: ep.x, y: surf(ep.x, ep.z, Math.cos(ep.a), Math.sin(ep.a), 'ped') + 0.06, z: ep.z, yaw: ep.a, phase: W.ph, stride: W.st, t: clock, scale: 0.4 + 0.6 * op });
+        if (op > PED_SHOW) crowd.draw(W.look, { x: ep.x, y: surf(ep.x, ep.z, Math.cos(ep.a), Math.sin(ep.a), 'ped') + 0.06, z: ep.z, yaw: ep.a, phase: W.ph, stride: W.st, t: clock });
       } else errand = null;
-      { const who = peds.map(p => p.pos).filter(Boolean).map(q => [q.x, q.y]); if (walker && walker.el && walker.el.isConnected) who.push([walker.x, walker.z]); if (errand) who.push([errand.x, errand.z]);
-        for (const k in doors) (doors[k].leaves || []).forEach(L => L.dd.set(who.some(([x, z]) => Math.hypot(x - L.w.x, z - L.w.y) < 7))); }      // 🚪 the places' doors open for whoever is at them
+      { const who = peds.filter(p => p.pos && +(attr(p.el, 'opacity') || 1) > PED_SHOW).map(p => [p.pos.x, p.pos.y]); if (walker && walker.el && walker.el.isConnected) who.push([walker.x, walker.z]); if (errand && errand.el && errand.el.isConnected && +(attr(errand.el, 'opacity') || 1) > PED_SHOW) who.push([errand.x, errand.z]);
+        for (const k in doors) (doors[k].leaves || []).forEach(L => L.dd.set(who.some(([x, z]) => Math.hypot(x - L.w.x, z - L.w.y) < DOOR_NEAR))); }      // 🚪 the places' doors open for whoever is right at them
       for (const k in statues) statues[k].forEach(q => {                                   // 🗽 the statues (while their park is up)
         let o = q.obj; while (o.parent) o = o.parent; if (o !== scene) return;
         crowd.draw(q.look, { x: q.x, y: q.obj.position.y + q.top, z: q.z, yaw: q.yaw, phase: 0, stride: 0, t: 0, scale: 1.25 });

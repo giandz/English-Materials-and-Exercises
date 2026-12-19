@@ -18,7 +18,7 @@
    yaw    radians, as the map turns
    run    true: running with long strides (false: walking, whatever the stride); left out: running when the stride is over 1.2: 0 = +x, π/2 = +z
    phase  the walk cycle (radians); stride 0 (standing) … 1 (walking) … 1.8 (running)
-   pose   null · 'hail' (one arm up) · 'talk' (hands moving)
+   pose   null · 'hail' (one arm up) · 'talk' (hands moving) · 'sit' (on a seat: thighs level, hands in the lap; y the floor)
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
@@ -131,7 +131,9 @@
       const W = L.w, st = Math.min(1.8, p.stride || 0), ph = p.phase || 0, run = p.run != null ? !!p.run && st > 0.4 : st > 1.2, long = run && p.run != null, s = Math.sin(ph), D = Math.PI / 180;
       const TH = 86, SH = 82, hx = (L.fem ? 17 : 15.5) * W;
       /* the walk of house-character-three.js: thigh and shin angles, front to back */
+      const sit = p.pose === 'sit';                     /* sitting (on a bench): thighs level, shins straight down, hands in the lap */
       const A = (long ? 52 : run ? 38 : 24) * Math.min(1, st), leg = sd => {      /* long: a runner's long strides (p.run) */
+        if (sit) { const kn = [sd * hx, 0, TH]; return [kn, [sd * hx * 0.95, -SH, TH + 4], 0]; }
         const q = ph + (sd > 0 ? 0 : Math.PI), hip = A * Math.sin(q) * D, knee = ((run ? 18 : 5) + (long ? 95 : run ? 70 : 34) * Math.max(0, Math.cos(q))) * Math.min(1, st) * D;
         const kn = [sd * hx, -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee;
         return [kn, [sd * hx * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a];
@@ -170,6 +172,7 @@
         if (p.pose === 'hail' && sd > 0) { const w = Math.sin(t * 7) * 8; el = [S[0] + 22, S[1] + 50, S[2] + 12]; ha = [el[0] + 4 + w, el[1] + 52, el[2] + 6]; }
         else {
           if (p.pose === 'talk') { a = (10 + 8 * Math.sin(t * 2.1 + sd)) * D; e = (70 + 26 * Math.sin(t * 3.3 + sd * 1.7)) * D; }
+          if (sit) { a = 22 * D; e = 58 * D; out = 4 * D; }
           el = [S[0] + sd * 58 * Math.sin(out), S[1] - 58 * Math.cos(a), S[2] + 58 * Math.sin(a)];
           ha = [el[0] + sd * 2, el[1] - 52 * Math.cos(a + e), el[2] + 52 * Math.sin(a + e)];
         }

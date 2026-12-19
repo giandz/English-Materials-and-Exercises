@@ -962,6 +962,7 @@
     HouseCity.loadCity(G.toCityData(city));
     HouseCity.redrawStreetNames();
     $('genStatus').textContent = '🏙️ ' + level.charAt(0).toUpperCase() + level.slice(1) + ' city ' + fmt(seed) + ' (' + city.theme + ').';
+    { const t = $('toast'); if (t) { t.textContent = '🎸 We built this city'; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); clearTimeout(t._built); t._built = setTimeout(() => t.classList.remove('show'), 3000); } }      // (on rock and roll)
   });
 })();
 </script>
