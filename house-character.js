@@ -331,7 +331,7 @@ const ITEM_CATS=[['Hand shapes',['hand_closed','hand_open','hand_point','hand_po
   ['Cleaning',['broom','mop','duster']],
   ['Bags and luggage',['box','bag','purse','briefcase','suitcase']],['Umbrellas and canes',['cane','parasol','umbrella','parasolclosed','umbrellaclosed']],
   ['Music',['boombox','microphone','micstand','guitar','electricguitar','bass','violin','viola','cello','doublebass','violinbow','mandolin','bongos','accordion','concertina','trumpet','flute','tambourine','maraca','drumstick']],
-  ['Hats',['hat_cap','hat_beanie','hat_sunhat','hat_hardhat','hat_fedora']]];
+  ['Hats',['hat_cap','hat_beanie','hat_sunhat','hat_hardhat','hat_fedora','hat_motohelmet']]];
 /* Grip: items that turn with the hand (everything not marked upright or cane) can be held at an angle.
    0° = the item runs along the fingers; positive angles swing its far end away from the body's centre (arm hanging), in 45° steps.
    An item's own `grip` is its default; heldLeftGrip / heldRightGrip override it. */
@@ -590,7 +590,9 @@ const ITEMS = (()=>{
     +`<rect x="-11" y="30" width="22" height="16" rx="2" fill="#cfd6dc" stroke="#5f6870"/><circle cx="-5" cy="38" r="3" fill="#333" stroke="none"/><circle cx="5" cy="38" r="3" fill="#333" stroke="none"/><path d="M-9,54H9M-9,60H9" stroke="#b4bcc4" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M-46,20H46" stroke="#b4bcc4" stroke-width="1.6" fill="none"/>`},
   /* hats, carried rather than worn */
   hat_cap:hat('cap','Cap','cap'), hat_beanie:hat('beanie','Beanie','beanie'), hat_sunhat:hat('sunhat','Sun hat','sun hat'),
-  hat_hardhat:hat('hardhat','Hard hat','hard hat'), hat_fedora:hat('fedora','Fedora','fedora')
+  hat_hardhat:hat('hardhat','Hard hat','hard hat'), hat_fedora:hat('fedora','Fedora','fedora'),
+  /* a full-face helmet carried by the side of its shell: the dark inside shows through the window */
+  hat_motohelmet:Object.assign(hat('motohelmet','Motorcycle helmet','motorcycle helmet'),{draw:(s,c)=>`<g transform="translate(${s*12} 44)"><path d="M-25,-16Q0,-22 25,-16Q28,-3 24,10Q0,15 -24,10Q-28,-3 -25,-16Z" fill="#141414"/>${headwearSVG('motohelmet',false,c)}</g>`})
   };
 })();
 

@@ -281,6 +281,7 @@
     parasolclosed: (TH, o) => brolly(TH, o, 1, false), umbrellaclosed: (TH, o) => brolly(TH, o, 1.5, false),
     hat_cap: (TH, o) => handHat(o, 'cap'), hat_beanie: (TH, o) => handHat(o, 'beanie'), hat_sunhat: (TH, o) => handHat(o, 'sunhat'),
     hat_hardhat: (TH, o) => handHat(o, 'hardhat'), hat_fedora: (TH, o) => handHat(o, 'fedora'),
+    hat_motohelmet: (TH, o) => handHat(o, 'motohelmet'),
     /* ── kitchen and cleaning (house-character.js ITEMS): as their 2D drawings. Cutlery is shiny metal; cups, bowls, plates
        and cakes are held level (upright), their 2D side view turned round their middle ── */
     fork(TH, o) { const P = mk(); box(P, [0, Y(10.5), 0], [3.4, 39, 1.6], o.col);
@@ -686,9 +687,15 @@
      (house-head-3d.js), moved to there */
   function handHat(o, id) {
     const H3 = global.HouseHead3D; if (!H3 || !H3.hatAlone) return [mk()];
-    const pieces = H3.hatAlone(id, o.col), dx = -o.side * 24, dy = -31;
-    return pieces.map(P => { const Q = { pos: P.pos.slice(), col: P.col.slice(), idx: P.idx.slice(), decal: 0, noHull: P.noHull || 0, shine: P.shine };
+    const moto = id === 'motohelmet', pieces = H3.hatAlone(id, o.col), dx = moto ? o.side * 12 : -o.side * 24, dy = moto ? -44 : -31;
+    const out = pieces.map(P => { const Q = { pos: P.pos.slice(), col: P.col.slice(), idx: P.idx.slice(), decal: 0, noHull: P.noHull || 0, shine: P.shine };
       for (let i = 0; i < Q.pos.length; i += 3) { Q.pos[i] += dx; Q.pos[i + 1] += dy; } return Q; });
+    if (moto && out.length) {   /* an empty full-face helmet: dark inside, seen through the visor and the neck opening */
+      const S = out[0], lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (let i = 0; i < S.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], S.pos[i]); hi[i % 3] = Math.max(hi[i % 3], S.pos[i]); }
+      const I = mk(); ellipsoid(I, [0, 1, 2].map(k => (lo[k] + hi[k]) / 2), [0, 1, 2].map(k => (hi[k] - lo[k]) / 2 - 2.5), '#141414', 20); out.unshift(I);
+    }
+    return out;
   }
   /* a cup or a mug, held level by its handle: the body round its middle (−s × 12 from the grip, as in 2D), its drink inside,
      the handle a half ring on the hand's side */

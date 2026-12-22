@@ -17,6 +17,13 @@
      · characters on the same side stand next to each other;
      · someone who comes on walks in toward the camera along their line from the arc's centre, fading in; someone who
        leaves turns their back and walks out along it, fading out;
+     · the semicircle grows and shrinks with the number of people on it; those already there sidestep to their new
+       places, and nobody walks or steps into anybody (they wait until the way is clear); someone next to a wide
+       gesture (an arm out over 22.5°, the elbow straight) steps back out of its way until it is over;
+     · at a scene cut (a caption or black card, insert, or a new backdrop) whoever is on at the start of the new scene
+       is already standing in their place, whoever goes off at it is gone at once, and the camera cuts;
+     · the camera stands about two and a half heads lower than the height that frames the waists at the top of the text box, and
+       looks up a little to keep them there;
      · a shouted line gives the speaker a jolt;
      · a thought (think: true) is shown in a thought bubble over the thinker's head, with the people it is about drawn
        in it in 2D: line.bubble: ['sam', { who:'mia', pose:'em_joy', emotion:'joy' }] names them; without it, the
@@ -27,6 +34,8 @@
 
    3D options (script level; view3d can also be a cast member's own):
      view3d: { yaw: 0, pitch: 0 }   the camera turned round what it looks at (degrees)
+     cast member's patience: 0.5    how quickly they turn (0 quick … 1 slow and calm): the head first, the torso after it,
+                                    and for more than 45° the whole body, shuffling the feet round
      turn3d: 0.6                    how far people turn toward the one they look at (1: all the way; 0: everyone faces
                                     the front, as in 2D). Profile poses keep their side.
      stage3d: false                 keep the 2D backdrops
@@ -84,6 +93,10 @@
     scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 2.3)); { const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(2, 5, 4); scene.add(dl); }
     const camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.05, 200);
     const crowd = HCT.crowd(THREE, { scene, renderer, max: 24, heads: 32, items: 24, atlas: 2048 });
+    /* scene cuts: a caption or black card (insert), or a new backdrop. Whoever is on at the start of the scene after
+       one is already standing in their place, whoever goes off at one is gone at once, and the camera cuts too */
+    let bgCut = false, prevInsert = false, cutLine = false, snapCam = false;
+    const cutting = leaving => inserting() || (leaving ? cutLine : prevInsert || bgCut);
     const sprites = new Map();   // element → sprite: { el, id, p, d, want, x, shown, entering, leaving, … }
     let raf = 0, dead = false, pendingTries = 0, stageEl = null, castEl = null, boxEl = null, creating = true, dirty = true;
     const profile = d => Math.abs(d.torsoOrientation || 0) >= 45;
@@ -104,7 +117,19 @@
       for (const sp of sprites.values()) if (sp.p && !sp.leaving && isFinite(sp.want)) G[sideOf(sp.want)].push(sp);
       for (const list of Object.values(G)) { const wants = list.map(q => q.want).sort((a, b) => a - b); list.sort((a, b) => a.order - b.order).forEach((q, k) => { q.slot = wants[k]; }); }
     }
-    const angleOf = sp => { const v = isFinite(sp.slot) ? sp.slot : isFinite(sp.want) ? sp.want : 50; return (v - 50) / 50 * ARC.deg * Math.PI / 180; };
+    /* the semicircle grows and shrinks with the number of people on it: everyone in order from left to right (their
+       side, then their place in it), shoulder to shoulder within a side (GAP_IN), a little further apart between
+       sides (GAP_SIDE), the whole row centred in front of the camera; if it would wrap more than 70° either way,
+       the circle gets bigger instead. Someone leaving keeps their place until they are a step away. */
+    const GAP_IN = 0.66, GAP_SIDE = 1.15, R0 = ARC.r, MAXA = 70 * Math.PI / 180;
+    const onArc = sp => sp.p && isFinite(sp.slot != null ? sp.slot : sp.want) && (!sp.leaving || (!sp.leaving.done && sp.leaving.left > OUT - 0.7 && !sp.leaving.cut));
+    function arrange() {
+      const list = [...sprites.values()].filter(onArc).sort((a, b) => ((isFinite(a.slot) ? a.slot : a.want) - (isFinite(b.slot) ? b.slot : b.want)) || a.order - b.order);
+      let at = 0; const pos = list.map((q, i) => { if (i) at += sideOf(q.want) === sideOf(list[i - 1].want) ? GAP_IN : GAP_SIDE; return at; });
+      ARC.r = Math.max(R0, at / 2 / MAXA);
+      list.forEach((q, i) => { q.ang = (pos[i] - at / 2) / ARC.r; });
+    }
+    const angleOf = sp => { if (isFinite(sp.ang)) return sp.ang; const v = isFinite(sp.slot) ? sp.slot : isFinite(sp.want) ? sp.want : 50; return (v - 50) / 50 * ARC.deg * Math.PI / 180; };
     /* walking speed that matches the stride (house-character-three.js's walk: 22° at the hips, 6.4 rad/s): no sliding */
     const HIP = 22 * Math.PI / 180, OMEGA = 6.4;
     const strideSpeed = sp => { const S = sp.p.spec, L = S ? (S.TH + S.SH) * HCT.METRES_PER_PX : 0.85; return 2 * L * Math.sin(HIP) * OMEGA / Math.PI * (sp.p.speed || 1); };
@@ -141,21 +166,132 @@
       const lk = lookKey(d);
       if (!sp.p) {
         const s = spotAt(angleOf(sp)); sp.a = angleOf(sp);
-        sp.p = crowd.add(d, { x: s.x, z: s.z, facing: 0, action: null }); sp.look = lk; sp.fade = 1;
-        sp.p.facing = sp.goal = facingTo(sp, 0, CAM_Z);
-        if (!creating && !inserting() && !REDUCED) enter(sp);
+        sp.p = crowd.add(d, { x: s.x, z: s.z, facing: 0, action: standAction(sp) }); sp.look = lk; sp.fade = 1;
+        sp.p.facing = sp.goal = facingTo(sp, 0, CAM_Z); sp.px = s.x; sp.pz = s.z;
+        if (!creating && !cutting() && !REDUCED) enter(sp); else sp.snapUntil = performance.now() + 500;   // a new scene: already in place
       } else if (lk !== sp.look) { sp.p.set({ character: d }); sp.look = lk; }
       const D = sp.p.data;
       for (const k of POSE_KEYS) if (k !== 'name' && d[k] !== undefined) D[k] = (k === 'joints' || k === 'held') ? Object.assign({}, d[k]) : d[k];
-      const x3 = d.pose3d || d.x3; sp.p.x3 = x3 && typeof x3 === 'object' ? x3 : null;
+      const x3 = d.pose3d || d.x3; sp.baseX3 = x3 && typeof x3 === 'object' ? x3 : null;
       kick();
+    }
+    /* ── turning: the head first, the torso after it, and for a turn of more than 45° the whole body, shuffling the
+       feet round: the leading foot (on the side they turn to) lifts and turns half the way and goes down, then the
+       trailing one lifts, turns all the way and goes down; the body turns with the feet as they go. How quickly
+       is the cast member's patience (0 quick … 1 slow and calm; 0.5 if not given). ── */
+    const patienceOf = sp => { const c = cast[sp.id] || {}, v = c.patience != null ? c.patience : c.character && c.character.patience; return isFinite(+v) && v !== '' && v != null ? Math.max(0, Math.min(1, +v)) : 0.5; };
+    const smooth01 = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+    const KNEE = 22;   // how high a foot lifts (a little): the knee bent back this far (and the thigh a little forward)
+    function standAction(sp) {   /* their own pose (house-vn.js's), with the head, torso and feet turns on top */
+      return () => {
+        const d = sp.p.data, j = Object.assign({}, d.joints), X = Object.assign({}, sp.baseX3 || {});
+        X.headYaw = (X.headYaw || 0) + (sp.hd || 0);                     // + toward their left, as facing
+        X.torsoTwist = (X.torsoTwist || 0) - (sp.tw || 0);               // (torsoTwist: + toward their right)
+        const F = sp.feet;
+        if (F) for (const [L, s] of [['L', 1], ['R', -1]]) {
+          const rel = wrap(F[L].yaw - sp.p.facing), lift = F[L].lift;
+          X['ankle' + L + 'Turn'] = (X['ankle' + L + 'Turn'] || 0) + s * rel;   // + toes out
+          if (lift > 0.001) { X['hip' + L + 'Swing'] = (X['hip' + L + 'Swing'] || 0) + 7 * lift; j['knee' + L] = (j['knee' + L] || 0) + s * KNEE * lift; }
+        }
+        const O = sp.side && sp.side.off;   // a sidestep: each foot's offset from under the hip (toward their left, forward) and its lift
+        if (O) { const len = legLen(sp); for (const [L, s] of [['L', 1], ['R', -1]]) {
+          const o = O[L];
+          j['hip' + L] = (j['hip' + L] || 0) - Math.atan2(o.lat, len) * 180 / Math.PI;                     // (the 2D hip angle: + takes either foot to their right)
+          X['hip' + L + 'Swing'] = (X['hip' + L + 'Swing'] || 0) + Math.atan2(o.fwd, len) * 180 / Math.PI + 5 * o.lift;
+          if (o.lift > 0.001) j['knee' + L] = (j['knee' + L] || 0) + s * KNEE * 0.6 * o.lift;
+        } }
+        return { j, turn: d.torsoOrientation || 0, head: d.head, nod: d.headNod || 0, x3: X, held: d.held };
+      };
+    }
+    const legLen = sp => { const S = sp.p.spec; return S ? (S.TH + S.SH) * HCT.METRES_PER_PX : 0.85; };
+    /* nobody walks into anybody: a step (or a walk) that would take someone nearer than CLEAR to someone else, and
+       nearer than they are now, waits until the way is clear */
+    const CLEAR = 0.5;
+    const posOf = q => q.px != null && !q.entering && !q.leaving ? [q.px, q.pz] : [q.p.x, q.p.z];
+    function blocked(sp, x, z, x0, z0) {
+      for (const q of sprites.values()) {
+        if (q === sp || !q.p || (q.leaving && (q.leaving.done || q.leaving.walking)) || q.el.classList.contains('out') && !q.leaving) continue;
+        if (sp.entering && q.entering && q.order > sp.order) continue;   // two walking in: the first has the right of way
+        const [qx, qz] = posOf(q), dn = Math.hypot(x - qx, z - qz);
+        if (dn < CLEAR && dn < Math.hypot(x0 - qx, z0 - qz) - 1e-4) return true;
+      }
+      return false;
+    }
+    /* moving along the semicircle: sidesteps, like the turning shuffle but without the turn: the foot on the side they
+       move to lifts and steps out (the body goes half the way), then the other one lifts and closes up to it */
+    /* someone gesturing widely (an arm out to the side, over 22.5° from the body, the elbow straight) makes whoever
+       stands on that side, within reach, step back out of the way (back and a little away), until a moment after */
+    const REACH = 1.3, BACK = 0.38;
+    function wideArms(sp) {
+      const d = sp.p && sp.p.data, j = d && d.joints; if (!j || Math.abs(d.torsoOrientation || 0) >= 45) return [];
+      const out = [];
+      for (const [L, abd] of [['L', -(j.shoulderL || 0)], ['R', j.shoulderR || 0]]) if (abd > 22.5 && abd < 160 && Math.abs(j['elbow' + L] || 0) < 25) out.push(L === 'L' ? 1 : -1);   // +1: toward their left
+      return out;
+    }
+    function gestures(now) {
+      const here = [...sprites.values()].filter(q => q.p && !q.entering && !q.leaving && !q.el.classList.contains('out'));
+      for (const g of here) for (const sd of wideArms(g)) {
+        const f = g.p.facing * Math.PI / 180, lx = Math.cos(f) * sd, lz = -Math.sin(f) * sd;   // the arm's way
+        for (const q of here) {
+          if (q === g) continue;
+          const dx = q.p.x - g.p.x, dz = q.p.z - g.p.z, dist = Math.hypot(dx, dz);
+          if (dist > REACH || dx * lx + dz * lz < 0.35 * dist) continue;
+          const o = spotAt(angleOf(q)), vx = 0.8 * o.ux + 0.6 * dx / (dist || 1), vz = 0.8 * o.uz + 0.6 * dz / (dist || 1), n = Math.hypot(vx, vz) || 1;
+          q.push = { x: vx / n * BACK, z: vz / n * BACK, until: now + 900 };
+        }
+      }
+    }
+    function sideStep(sp, dt, T) {
+      if (!sp.side) {
+        const dx = T.x - sp.px, dz = T.z - sp.pz, dist = Math.hypot(dx, dz);
+        if (dist < 0.02) { sp.px = T.x; sp.pz = T.z; return false; }
+        if (REDUCED) { sp.px = T.x; sp.pz = T.z; return true; }
+        const w = Math.min(0.24, dist), ux = dx / dist, uz = dz / dist;
+        if (blocked(sp, sp.px + ux * w, sp.pz + uz * w, sp.px, sp.pz)) return true;   // wait for the way to clear
+        const f = sp.p.facing * Math.PI / 180, lat = (ux * Math.cos(f) - uz * Math.sin(f)) * w, fwd = (ux * Math.sin(f) + uz * Math.cos(f)) * w;
+        const lead = lat >= 0 ? 'L' : 'R';
+        sp.side = { t: 0, d: 0.2 + 0.3 * patienceOf(sp), x0: sp.px, z0: sp.pz, ex: ux * w, ez: uz * w, lat, fwd, lead, trail: lead === 'L' ? 'R' : 'L', off: null };
+      }
+      const S = sp.side; S.t += dt;
+      const u1 = smooth01(S.t / S.d), u2 = smooth01((S.t - S.d) / S.d), m = (u1 - u2) / 2;
+      sp.px = S.x0 + S.ex * (u1 + u2) / 2; sp.pz = S.z0 + S.ez * (u1 + u2) / 2;
+      const l1 = S.t < S.d ? Math.sin(Math.PI * S.t / S.d) : 0, l2 = S.t > S.d && S.t < 2 * S.d ? Math.sin(Math.PI * (S.t - S.d) / S.d) : 0;
+      S.off = { [S.lead]: { lat: S.lat * m, fwd: S.fwd * m, lift: l1 }, [S.trail]: { lat: -S.lat * m, fwd: -S.fwd * m, lift: l2 } };
+      if (S.t >= 2 * S.d) { sp.px = S.x0 + S.ex; sp.pz = S.z0 + S.ez; sp.side = null; }
+      return true;
+    }
+    function turnStep(sp, dt, now) {
+      const P = patienceOf(sp), G = sp.goal, k = (tau) => Math.min(1, dt / tau);
+      let moving = false;
+      /* a big turn: shuffle round */
+      if (!sp.shuffle && !sp.feet && !sp.side && Math.abs(wrap(G - sp.p.facing)) > 45 && !REDUCED) {
+        const T = wrap(G - sp.p.facing), lead = T > 0 ? 'L' : 'R', trail = lead === 'L' ? 'R' : 'L', B0 = sp.p.facing;
+        sp.shuffle = { t: 0, T, B0, lead, trail, d: 0.26 + 0.45 * P };
+        sp.feet = { L: { yaw: B0, lift: 0 }, R: { yaw: B0, lift: 0 } };
+      } else if (REDUCED && Math.abs(wrap(G - sp.p.facing)) > 45) sp.p.facing = G;
+      if (sp.shuffle) {
+        const S = sp.shuffle; S.t += dt;
+        const u1 = smooth01(S.t / S.d), u2 = smooth01((S.t - S.d) / S.d), F = sp.feet;
+        F[S.lead].yaw = S.B0 + S.T * 0.5 * u1; F[S.lead].lift = S.t < S.d ? Math.sin(Math.PI * S.t / S.d) : 0;
+        F[S.trail].yaw = S.B0 + S.T * u2; F[S.trail].lift = S.t > S.d && S.t < 2 * S.d ? Math.sin(Math.PI * (S.t - S.d) / S.d) : 0;
+        sp.p.facing = (F.L.yaw + F.R.yaw) / 2;   // the body turns with the feet
+        if (S.t >= 2 * S.d) { sp.p.facing = S.B0 + S.T; sp.shuffle = null; sp.feet = null; }
+        moving = true;
+      }
+      /* the rest of the way: the torso takes a third of it (up to 30°), the head the remainder (up to 60° more) */
+      const rel = wrap(G - sp.p.facing), twGoal = Math.max(-30, Math.min(30, rel * 0.35)), hdGoal = Math.max(-60, Math.min(60, rel - twGoal));
+      const th = 0.08 + 0.32 * P, tt = 0.22 + 0.7 * P;
+      const dh = hdGoal - (sp.hd || 0), dtw = twGoal - (sp.tw || 0);
+      if (Math.abs(dh) > 0.2) { sp.hd = (sp.hd || 0) + dh * k(th); moving = true; } else sp.hd = hdGoal;
+      if (Math.abs(dtw) > 0.2) { sp.tw = (sp.tw || 0) + dtw * k(tt); moving = true; } else sp.tw = twGoal;
+      return moving;
     }
     function enter(sp) {   /* comes on: from further out along their line from the arc's centre, walking in, fading in */
       sp.entering = { start: true }; sp.fade = 0;   // (where from is worked out on the next frame, once house-vn.js has given them their place)
     }
     function leave(sp) {   /* goes off: turns its back and walks out along its line, fading out */
       if (sp.leaving || !sp.p) return;
-      if (REDUCED || inserting()) { sp.leaving = { done: true }; return; }
+      if (REDUCED || cutting(true)) { sp.leaving = { done: true, cut: true }; return; }
       const s = spotAt(sp.a);
       sp.entering = null; sp.leaving = { left: OUT, ux: s.ux, uz: s.uz, face: Math.atan2(s.ux, s.uz) * 180 / Math.PI, walking: false };
     }
@@ -195,9 +331,9 @@
       const pi = (PITCH0 + V.pitch + drag.pitch) * Math.PI / 180, yo = (V.yaw + drag.yaw) * Math.PI / 180;
       /* how far back: everyone (and an arm's length either side) inside the picture's width */
       let need = ARC.back + ARC.r;
-      for (const sp of sprites.values()) if (sp.p && !sp.leaving && !sp.entering) { const sx = spotAt(angleOf(sp)); need = Math.max(need, (Math.abs(sx.x) + 0.32) / tanW + (sx.z - mid)); }
+      for (const sp of sprites.values()) if (sp.p && !sp.leaving && !sp.entering) { const sx = spotAt(angleOf(sp)); need = Math.max(need, (Math.abs(sx.x) + 0.45) / tanW + (sx.z - mid)); }
       const goal = need * Math.max(1, 1.0);
-      backNow = backNow ? backNow + (goal - backNow) * Math.min(1, (dt || 1) * 2) : goal;
+      backNow = backNow && !snapCam ? backNow + (goal - backNow) * Math.min(1, (dt || 1) * 2) : goal;
       const d0 = backNow / Math.cos(pi), h = d0 * Math.cos(pi), fx = -Math.sin(yo), fz = -Math.cos(yo), c = Math.cos(cam.pan), sn = Math.sin(cam.pan), low = boxNDC();
       const put = py => {   // the point looked at is py high over the middle of the arc; the pan turns the camera where it stands
         camera.position.set(Math.sin(yo) * h, py + d0 * Math.sin(pi), mid + Math.cos(yo) * h);
@@ -210,6 +346,16 @@
       let lo = -1, hi = 4;
       for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; put(m); let ny = 0; for (const w of waists) ny += v3.set(w[0], w[1], w[2]).project(camera).y; if (ny / waists.length > low) lo = m; else hi = m; }
       put((lo + hi) / 2);
+      /* then lower by their heads (on average): crown to neck, and a head again (crown to chin), looking up a little more to keep the
+         waists where they were */
+      let hs = 0, hn = 0;
+      for (const sp of sprites.values()) { const P = sp.p && !sp.leaving && sp.p.placed, g = P && P.g && P.g.pts; if (g && g.crown && g.neck && g.head) { const cr = HCT.toWorld(P, g.crown)[1]; hs += cr - HCT.toWorld(P, g.neck)[1] + 2 * (cr - HCT.toWorld(P, g.head)[1]); hn++; } }
+      const drop = hn ? hs / hn : 0.6, cx = camera.position.x, cy = camera.position.y - drop, cz = camera.position.z;
+      const tx = cx + (fx * c - fz * sn) * h, tz = cz + (fz * c + fx * sn) * h;
+      const aim = ty => { camera.position.set(cx, cy, cz); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); };
+      lo = -2; hi = 4;
+      for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; aim(m); let ny = 0; for (const w of waists) ny += v3.set(w[0], w[1], w[2]).project(camera).y; if (ny / waists.length > low) lo = m; else hi = m; }
+      aim((lo + hi) / 2);
     }
 
     /* ── fading: a fading person is drawn on their own, into a canvas of their own over the picture, at their opacity ── */
@@ -230,7 +376,7 @@
       if (canvas.width !== Math.round(w * DPR()) || canvas.height !== Math.round(h * DPR())) renderer.setSize(w, h, false);
       camera.aspect = w / h;
       const hide = inserting(), fadeStep = dt / 1.1;
-      slots();
+      slots(); arrange(); gestures(now);
       for (const sp of [...sprites.values()]) {
         if (!sp.p) continue;
         const out = sp.el.classList.contains('out');
@@ -246,8 +392,14 @@
           sp.fade = Math.min(1, sp.fade + fadeStep);
           /* they stop as their legs pass each other (feet together), on their place or a hand's breadth from it */
           const stop = hide || left < 0.02 || (left < 0.16 && Math.abs(gaitSin(sp, now)) < 0.2);
-          if (stop) { sp.p.x = s.x; sp.p.z = s.z; sp.entering = null; sp.arrived = now; sp.fade = 1; sp.p.set({ action: null }); }
-          else { const k = Math.min(step, left) / (left || 1); sp.p.x += dx * k; sp.p.z += dz * k; sp.p.facing = sp.goal = Math.atan2(dx, dz) * 180 / Math.PI; }
+          const k = Math.min(step, left) / (left || 1), E = sp.entering;
+          if (stop) { sp.p.x = sp.px = s.x; sp.p.z = sp.pz = s.z; sp.entering = null; sp.arrived = now; sp.fade = 1; sp.p.set({ action: standAction(sp) }); sp.hd = sp.tw = 0; }
+          else if (blocked(sp, sp.p.x + dx * k, sp.p.z + dz * k, sp.p.x, sp.p.z)) {   // someone in the way: stand and wait
+            if (!E.wait) { E.wait = true; sp.p.set({ action: standAction(sp) }); }
+          } else {
+            if (E.wait) { E.wait = false; sp.p.set({ action: 'walk' }); }
+            sp.p.x += dx * k; sp.p.z += dz * k; sp.p.facing = sp.goal = Math.atan2(dx, dz) * 180 / Math.PI;
+          }
           busy = true;
         } else if (sp.leaving) {
           const L = sp.leaving;
@@ -255,7 +407,7 @@
             const df = wrap(L.face - sp.p.facing);
             if (!L.walking && Math.abs(df) > 3) sp.p.facing += df * Math.min(1, dt * 7);
             else {
-              if (!L.walking) { L.walking = true; sp.p.facing = L.face; sp.p.set({ action: 'walk' }); }
+              if (!L.walking) { L.walking = true; sp.p.facing = L.face; sp.hd = sp.tw = 0; sp.feet = sp.shuffle = null; sp.p.set({ action: 'walk' }); }
               const step = strideSpeed(sp) * dt; L.left -= step; sp.p.x += L.ux * step; sp.p.z += L.uz * step;
               sp.fade = Math.max(0, sp.fade - fadeStep);
               if (L.left <= 0 || sp.fade <= 0) L.done = true;
@@ -265,20 +417,27 @@
           if (L.done && sp.removeWanted) { Element.prototype.remove.call(sp.el); continue; }
         } else {
           /* standing in their place: glide round the arc if it changed, and turn to whoever they look at */
-          const a = angleOf(sp); if (Math.abs(a - sp.a) > 1e-4) { sp.a = ease(sp.a, a, Math.min(1, dt * 4)); busy = true; } else sp.a = a;
-          base = spotAt(sp.a); sp.p.x = base.x; sp.p.z = base.z;
+          /* standing on the semicircle: sidestep to their place if it moved, and turn to whoever they look at */
+          sp.a = angleOf(sp); base = spotAt(sp.a);
+          if (sp.push && now < sp.push.until) base = { x: base.x + sp.push.x, z: base.z + sp.push.z, ux: base.ux, uz: base.uz }; else sp.push = null;   // out of a gesture's way
+          if (sp.push) busy = true;
+          if (sp.px == null) { sp.px = base.x; sp.pz = base.z; }
+          const snap = sp.snapUntil && now < sp.snapUntil;
+          if (snap) { sp.px = base.x; sp.pz = base.z; sp.side = null; busy = true; }
+          else if (!sp.shuffle && sideStep(sp, dt, base)) busy = true;
+          sp.p.x = sp.px; sp.p.z = sp.pz;
           sp.goal = turnOf(sp, now);
-          const df = wrap(sp.goal - sp.p.facing);
-          if (Math.abs(df) > 0.3) { sp.p.facing += df * Math.min(1, dt * 5); busy = true; } else sp.p.facing = sp.goal;
+          if (snap) { sp.p.facing = sp.goal; sp.hd = sp.tw = 0; sp.shuffle = sp.feet = null; }
+          else if (turnStep(sp, dt, now)) busy = true;
         }
         /* a shout: a jolt that dies away (house-vn.js shakes the speaker's picture: class quake) */
         if (sp.quake) { const t = (now - sp.quake) / 1000; if (t < 1) { sp.p.x += 0.035 * Math.exp(-t * 4) * Math.sin(t * 55); busy = true; } else sp.quake = 0; }
       }
       /* the camera turns to its goal */
-      const g = camGoal(now), k = cam.ok ? Math.min(1, dt * (REDUCED ? 99 : 2.2)) : 1;
+      const g = camGoal(now), k = cam.ok && !snapCam ? Math.min(1, dt * (REDUCED ? 99 : 2.2)) : 1;
       for (const key of ['pan', 'fov']) { const d0 = g[key] - cam[key]; if (Math.abs(d0) > 1e-4) { cam[key] += d0 * k; busy = true; } else cam[key] = g[key]; }
       cam.ok = true;
-      placeCamera(dt);
+      placeCamera(dt); snapCam = false;
       /* the people fading in or out, each on their own over the picture; then everyone else with the room */
       const fading = hide ? [] : [...sprites.values()].filter(sp => sp.p && sp.fade < 0.999 && !(sp.leaving && sp.leaving.done));
       const all = [...sprites.values()].filter(sp => sp.p);
@@ -310,11 +469,12 @@
     global.addEventListener('house-items-ready', () => kick());
 
     /* ── the 3D stages ── */
-    let stageGroup = null, stageId = null, stageKit = null;
+    let stageGroup = null, stageId = null, stageKit = null, bgHtml = null;
     const STAGES = (global.HouseVN3D && global.HouseVN3D.STAGES) || {};
     const innerSet = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').set;
     function setBackdrop(bgEl, html) {
       const id = script.stage3d === false ? null : Object.keys(STAGES).find(k => VN.background && VN.background(k) === html);
+      if (html !== bgHtml) { if (bgHtml != null && !creating) bgCut = true; bgHtml = html; }
       if (id !== stageId) {
         if (stageGroup) { scene.remove(stageGroup); stageKit.dispose(stageGroup); stageGroup = null; }
         stageId = id;
@@ -329,7 +489,12 @@
     let bubble = null, dots = null, bubbleLine = null, lineNow = null;
     const PRON = { me: /\b(I|I'm|I've|I'll|me|my|we|we're|us|our)\b/i, them: /\b(he|she|they|him|her|them|his|hers|their)\b/i };
     const userOnLine = script.onLine;
-    script.onLine = (i, L) => { lineNow = L; kick(); if (typeof userOnLine === 'function') return userOnLine(i, L); };
+    script.onLine = (i, L) => {
+      lineNow = L;
+      const startOfScene = prevInsert || bgCut;
+      cutLine = !!(L && L.insert) || bgCut; prevInsert = !!(L && L.insert); bgCut = false;
+      if (startOfScene || cutLine) { snapCam = true; for (const q of sprites.values()) if (q.p && !q.leaving) q.snapUntil = performance.now() + 500; }
+      kick(); if (typeof userOnLine === 'function') return userOnLine(i, L); };
     function bubbleCast(thinker, text) {
       const L = lineNow, out = [], seen = new Set();
       const put = (id, extra) => { if (!cast[id] || seen.has(id)) return; seen.add(id); out.push({ id, extra: extra || {} }); };

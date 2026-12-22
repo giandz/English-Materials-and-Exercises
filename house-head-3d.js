@@ -674,13 +674,13 @@
           if (inWin(c) || c[1] < cy - ry * 0.9) continue;   // the window, and the opening for the neck
           keep.push(...t3);
         }
-        shell.idx = keep; out.push(shell);
+        shell.idx = keep; shell.shine = 2; out.push(shell);   // (a glossy shell: a soft glint, as polished leather's)
         /* the visor: tinted glass over the window, on the shell's curve, a little proud of it */
         const V = new Piece(LIN('#1d2a3a')); V.glass = 1; V.alpha = [];
         const zAt = (x, y) => cz + (rz + 1.4) * Math.sqrt(Math.max(0, 1 - (x / (rx + 1.4)) ** 2 - ((y - cy) / (ry + 1.4)) ** 2));
         const half = (y, m) => { const t = (y - (WY0 + WY1) / 2) / ((WY1 - WY0) / 2); return (WX + m) * (1 - 0.12 * Math.min(1, t * t)); };
         V.grid(20, 8, (u, v) => { const y = WY0 - 2 + (WY1 - WY0 + 4) * v, L = half(y, 3), x = -L + 2 * L * u; V.alpha.push(0.42); return [x, y, zAt(x, y)]; }, false, () => [0, 0, 1]);
-        out.push(V);
+        V.shine = 2; out.push(V);
         /* a rubber seal round the window (it also hides the shell's cut edge) */
         const seal = [], NS = 12, put = (x, y) => seal.push([x, y, zAt(x, y) - 0.6]), xb = half(WY0, 0.5), xt = half(WY1, 0.5);
         for (let i = 0; i < NS; i++) { const y = WY1 - (WY1 - WY0) * i / NS; put(half(y, 0.5), y); }   // down the right, along the bottom, up the left, along the top

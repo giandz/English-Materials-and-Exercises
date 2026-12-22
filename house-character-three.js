@@ -144,7 +144,11 @@
      the camera; added to the lit colour, so it stays white whatever the part's colour */
   /* (the light: a little up and to the right of the camera, so on an eye the glint falls where the 2D drawing's catchlight
      was, up and right of the iris's middle; SPEC_LO, SPEC_HI: how small the glint is, as cosines) */
-  const SPEC_GLSL = k => `if (${k}) { vec3 Lh = normalize(vec3(0.2, 0.35, 0.9)), Hh = normalize(Lh + normalize(vViewPosition));
+  const SPEC_GLSL = k => `
+#ifndef SPEC_L
+#define SPEC_L vec3(0.2, 0.35, 0.9)
+#endif
+if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosition));
             float sp = smoothstep(SPEC_LO, SPEC_HI, dot(normalize(normal), Hh)); gl_FragColor.rgb += vec3(0.85) * sp * SPEC_W; }`;
   function crowd(THREE, o) {
     loadItems();
@@ -330,7 +334,7 @@
           }`);
       sh.fragmentShader = 'varying float vPatS; varying vec2 vUv3;\n' + PAT_GLSL + '\nuniform sampler2D uAtlas; uniform highp sampler2D uNeck; uniform vec2 uCell; uniform float uCols; uniform vec4 uF; varying vec3 vLoc; varying vec3 vNo; varying float vDecal; varying float vCell; varying float vHull;\n' +
         sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-          float shn = step(9.5, vDecal), dcl = vDecal - 10.0 * shn, wDec = 0.0, tA = 0.0;   // (aDecal + 10: shiny, see SPEC_GLSL)
+          float shn = step(9.5, vDecal), shn2 = step(19.5, vDecal), dcl = vDecal - 10.0 * shn - 10.0 * shn2, wDec = 0.0, tA = 0.0;   // (aDecal + 10: shiny, + 20: a softer, smaller glint, as polished leather's; see SPEC_GLSL)
           vec2 uv = vec2((vLoc.x - uF.x) / uF.z, (-vLoc.y - uF.y) / uF.w), uvX = dFdx(uv) * uCell, uvY = dFdy(uv) * uCell;   // (derivatives outside the branches: the mipmap level)
           float nkPx = 0.5 * (fwidth(vLoc.x) + fwidth(vLoc.y)) + 1e-4;
           vec2 uv3X = dFdx(vUv3) * uCell, uv3Y = dFdy(vUv3) * uCell;
@@ -361,9 +365,10 @@
           /* on an eye: only on its white and iris (drawn 90% opaque, 99% one over the other: the pupil, lashes and lid lines over
              them are opaque, house-head-3d.js), and as
              small as the 2D catchlight (0.7 across an eyeball about 6 round: the normal within about 6.5° of the half-way vector) */
-          #define SPEC_W (dcl > 0.5 ? wDec * (1.0 - smoothstep(0.993, 0.997, tA)) : 1.0)
-          #define SPEC_LO (dcl > 0.5 ? 0.9958 : 0.95)
-          #define SPEC_HI (dcl > 0.5 ? 0.9972 : 0.968)
+          #define SPEC_W (dcl > 0.5 ? wDec * (1.0 - smoothstep(0.993, 0.997, tA)) : shn2 > 0.5 ? 0.55 : 1.0)
+          #define SPEC_LO (dcl > 0.5 ? 0.9958 : shn2 > 0.5 ? 0.978 : 0.95)
+          #define SPEC_L (shn2 > 0.5 ? vec3(0.55, 0.8, 0.35) : vec3(0.2, 0.35, 0.9))   // (a helmet's glint: up on its crown, clear of the visor)
+          #define SPEC_HI (dcl > 0.5 ? 0.9972 : shn2 > 0.5 ? 0.994 : 0.968)
           ${SPEC_GLSL('vHull < 0.5 && shn > 0.5')}`);   // (on an eye, only where the eye is drawn: not on the lid)
     };
     headMat.customProgramCacheKey = () => 'hc3-head-geo';
@@ -1716,7 +1721,7 @@
       for (let i = 0; i < P.pos.length / 3; i++) { hw.push(P.hangW ? P.hangW[i] : 0); const q = P.pin || [0, 0, 0]; pin.push(q[0], q[1], q[2]); }   // hair that hangs (see the shader)
       for (let i = 0; i < P.pos.length; i++) pos.push(P.pos[i]);
       for (let i = 0; i < P.col.length; i++) col.push(P.col[i]);
-      for (let i = 0; i < P.pos.length / 3; i++) { dec.push(P.decal + (P.shine ? 10 : 0)); pat.push(P.pat ? P.pat[i] : 0); uv3.push(P.uv2 ? P.uv2[i * 2] : 0, P.uv2 ? P.uv2[i * 2 + 1] : 0); }
+      for (let i = 0; i < P.pos.length / 3; i++) { dec.push(P.decal + (P.shine ? (P.shine > 1.5 ? 20 : 10) : 0)); pat.push(P.pat ? P.pat[i] : 0); uv3.push(P.uv2 ? P.uv2[i * 2] : 0, P.uv2 ? P.uv2[i * 2 + 1] : 0); }
       for (let i = 0; i < P.idx.length; i++) idx.push(P.idx[i] + o);
     }
     const g = new THREE.BufferGeometry();
