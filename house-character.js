@@ -830,7 +830,8 @@ const HEADWEAR = {
   bow:{label:'Bow hairband',noun:'bow hairband',col:'#CC0000'},
   headphones:{label:'Headphones',noun:'headphones',pl:1,col:'#333333'},
   headset:{label:'Headset',noun:'headset',col:'#333333'},
-  skimask:{label:'Ski mask',noun:'ski mask',col:'#333333',mask:true}
+  skimask:{label:'Ski mask',noun:'ski mask',col:'#333333',mask:true},
+  motohelmet:{label:'Motorcycle helmet',noun:'motorcycle helmet',col:'#222222',mask:true}
 };
 const ACCESSORIES = {
   watchL:{label:'Watch (L)'},watchR:{label:'Watch (R)'},braceletL:{label:'Bracelet (L)'},braceletR:{label:'Bracelet (R)'},
@@ -962,7 +963,7 @@ function headwearSVG(id,side,col,rear,nod){
   if(!nod||!out) return out;
   /* a front nod: hats and headbands ride on the front of the crown and dip or lift with it; bands from ear to
      ear (bow, headphones, headset) go with the ears; the ski mask is the head itself (only its eye hole moves) */
-  const dy=['bow','headphones','headset'].includes(id)?-nod*0.12:id==='skimask'?0:crownDy(nod,45,40);
+  const dy=['bow','headphones','headset'].includes(id)?-nod*0.12:id==='skimask'||id==='motohelmet'?0:crownDy(nod,45,40);
   if(!dy) return out;
   if(id==='headband'||dy===-nod*0.12) return `<g transform="translate(0 ${n2(dy)})">${out}</g>`;
   /* a hat keeps its crown where it is and its brim dips (more of the top shows) or lifts (less of it) */
@@ -1008,6 +1009,16 @@ function headwearRaw(id,side,col,rear,nod){
         :`<path fill-rule="evenodd" d="M-36,2C-36,-30 -20,-41 0,-41C20,-41 36,-30 36,2C36,20 31,31 22,37L21,46H-21L-22,37C-31,31 -36,20 -36,2Z${rear?'':nod?`M-23,${n2(-10+nod*0.3)}H23Q27,${n2(-2+nod*0.3)} 23,${n2(7+nod*0.3)}H-23Q-27,${n2(-2+nod*0.3)} -23,${n2(-10+nod*0.3)}Z`:'M-23,-10H23Q27,-2 23,7H-23Q-27,-2 -23,-10Z'}" ${A}/>`;   /* from behind: no eye opening */
       return t+m+knit+'</g>'; }
     case 'headband': return t+`<path d="M-30.5,-19Q0,-30 30.5,-19L30.5,-13Q0,-24 -30.5,-13Z" ${A}/></g>`;
+    case 'motohelmet': {   /* a full-face helmet: a round shell over the whole head down to under the chin, a chin bar, and a tinted
+                              visor over a window from the brows to under the nose */
+      const vis='fill="#1d2a3a" fill-opacity=".38" stroke="#111" stroke-width="1.6"', rim=`fill="none" stroke="${shade(h.col,-0.45)}" stroke-width="2.2"`;
+      if(rear) return t+`<path d="M-40,10C-42,-40 -22,-56 0,-56C22,-56 42,-40 40,10C39,30 30,44 20,48H-20C-30,44 -39,30 -40,10Z" ${A}/><path d="M-36,30Q0,40 36,30" ${rim}/></g>`;
+      if(side){ const win='M-44,-15Q-30,-19 -14,-16Q-12,-4 -14,9Q-30,11 -45,8Q-46,-3 -44,-15Z';
+        return t+`<path fill-rule="evenodd" d="M-42,8C-44,-42 -10,-58 14,-54C36,-50 44,-26 42,6C41,26 34,42 22,48H-14C-30,44 -40,30 -42,8Z${win}" ${A}/><path d="${win}" ${vis}/>`
+          +`<path d="M-38,30Q-14,38 14,40" ${rim}/><path d="M-36,18H-24M-36,23H-24" stroke="${shade(h.col,-0.55)}" stroke-width="1.6"/></g>`; }
+      const win='M-25,-16Q0,-22 25,-16Q28,-3 24,10Q0,15 -24,10Q-28,-3 -25,-16Z';
+      return t+`<path fill-rule="evenodd" d="M-40,10C-42,-40 -22,-56 0,-56C22,-56 42,-40 40,10C39,30 30,44 20,48H-20C-30,44 -39,30 -40,10Z${win}" ${A}/><path d="${win}" ${vis}/>`
+        +`<path d="M-26,-19Q0,-26 26,-19" ${rim}/><path d="M-8,26H8M-8,31H8M-8,36H8" stroke="${shade(h.col,-0.55)}" stroke-width="1.8" stroke-linecap="round"/></g>`; }
   }
   return '';
 }
@@ -1514,7 +1525,7 @@ function build(d){
 
   if(hd.top) add(50.7+hz,mHead,hd.top,'neck');
   for(const g of hd.drops){ const p=Mx.pt(mHead,g.x,g.y); add(50.8+hz,[HS*flip,0,0,HS,p[0],p[1]],g.svg,'neck'); }
-  mark(mHead,0,0,d.hairStyle==='afro'?52:40); if(d.headwear) mark(mHead,0,-8,d.headwear==='sunhat'?56:45);
+  mark(mHead,0,0,d.hairStyle==='afro'?52:40); if(d.headwear) mark(mHead,0,-8,d.headwear==='sunhat'?56:d.headwear==='motohelmet'?52:45);
 
   /* arms */
   for(const [side,L] of [[-1,'R'],[1,'L']]){

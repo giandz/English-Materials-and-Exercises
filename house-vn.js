@@ -13,6 +13,9 @@
      vn.start()     start playing (also a click or tap anywhere on the stage, the 🎬 Start button, 🔽, Space or Enter);
                     until then the first scene waits, blurred, behind the 🎬 Start button
      vn.started     whether it has started      script.autostart: true   plays at once, with no 🎬 Start screen
+     vn.setFullscreen(on)   full screen (also the ⛶ button, or F; Esc leaves it): the picture as large as the screen
+                    allows, with the text box, questions and buttons; where the browser can't make part of a page full
+                    screen (iPhone Safari) it fills the browser window instead.   vn.fullscreen   whether it is
      HouseVN.addBackground(id, '<svg …>')   a backdrop for any scene on the page (or script.backgrounds: { id: svg })
      script.onLine = (i, line) => …          called as each line starts
 
@@ -261,6 +264,17 @@ const CSS = `
 .vn-bar button{ display:inline-flex; flex-direction:column; align-items:center; gap:1px; min-width:4.2rem; padding:5px 8px 4px; line-height:1; }
 .vn-bar .ic{ font-size:1.3rem; }
 .vn-bar .lb{ font-size:.6667rem; font-weight:600; color:var(--text-secondary, #555); }
+.vn:fullscreen, .vn.vn-fs{ max-width:none; width:100vw; height:100vh; margin:0; box-sizing:border-box; padding:8px 8px 6px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; background:#000; }
+.vn.vn-fs{ position:fixed; inset:0; z-index:2147483000; height:100dvh; }
+.vn:fullscreen .vn-stage, .vn.vn-fs .vn-stage{ width:min(100%, calc((100vh - 70px) * 16 / 9)); aspect-ratio:16/9; flex:0 0 auto; border-color:#000; }
+.vn.vn-fs .vn-stage{ width:min(100%, calc((100dvh - 70px) * 16 / 9)); }
+.vn:fullscreen .vn-bar, .vn.vn-fs .vn-bar{ margin-top:0; }
+.vn:fullscreen .vn-count, .vn.vn-fs .vn-count{ color:#ccc; }
+.vn:fullscreen .vn-text, .vn.vn-fs .vn-text{ font-size:clamp(1rem, 2.1vw, 1.9rem); }
+.vn:fullscreen .vn-name, .vn.vn-fs .vn-name{ font-size:clamp(.9rem, 1.7vw, 1.5rem); }
+@media (max-aspect-ratio: 4/3){ .vn:fullscreen .vn-stage, .vn.vn-fs .vn-stage{ aspect-ratio:4/3; width:min(100%, calc((100vh - 70px) * 4 / 3)); } }
+body.vn-fs-on{ overflow:hidden; }
 .vn-count{ font-family:var(--font-mono, monospace); font-size:.8rem; color:var(--text-secondary, #555); min-width:4.5em; text-align:center; }
 .vn.bionic .c.bi{ font-weight:700; }
 /* pronunciation marks: one overlay over the text; each word gets a strut for the circles above it (and the arrow, the
@@ -375,6 +389,7 @@ function create(host, script){
       <span class="vn-count" aria-live="off"></span>
       <button type="button" data-act="next" title="Next (Space, Enter or a click)"><span class="ic" aria-hidden="true">🔽</span><span class="lb">Next</span></button>
       <button type="button" data-act="auto" aria-pressed="false" title="Auto: go on by itself after each line, leaving time to read (A). It waits at questions."><span class="ic" aria-hidden="true">⏯️</span><span class="lb">Auto</span></button>
+      <button type="button" data-act="fullscreen" aria-pressed="false" title="Full screen (F)"><span class="ic" aria-hidden="true">⛶</span><span class="lb">Full screen</span></button>
     </div>`;
   host.appendChild(root);
   const $ = c => root.querySelector(c);
@@ -1005,6 +1020,7 @@ function create(host, script){
   root.querySelector('.vn-bar').addEventListener('click', e => {
     const b = e.target.closest('button'); if(!b) return;
     if(!started && (b.dataset.act === 'next' || b.dataset.act === 'restart')){ start(); return; }
+    if(b.dataset.act === 'fullscreen'){ setFullscreen(!isFull()); return; }
     const act = ({next, back, restart, auto:() => setAuto(!auto)})[b.dataset.act]; if(act) act();
   });
   root.addEventListener('keydown', e => {
@@ -1018,7 +1034,31 @@ function create(host, script){
     else if(e.key === 'a' || e.key === 'A'){ e.preventDefault(); setAuto(!auto); }
     else if(e.key === 'b' || e.key === 'B'){ e.preventDefault(); setBionic(!bionicOn()); }
     else if(e.key === 'm' || e.key === 'M'){ e.preventDefault(); setPron(!pronOn()); }
+    else if((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); setFullscreen(!isFull()); }
+    else if(e.key === 'Escape' && root.classList.contains('vn-fs')){ e.preventDefault(); setFullscreen(false); }
   });
+  /* ── full screen: the browser's own for the visual novel (stage and buttons), or, where there is none for part of a
+     page (iPhone Safari), the visual novel filling the window ── */
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  const isFull = () => fsEl() === root || root.classList.contains('vn-fs');
+  const fakeFull = on => { root.classList.toggle('vn-fs', on); document.body.classList.toggle('vn-fs-on', on); syncFull(); };
+  function setFullscreen(on){
+    if(on === isFull()) return;
+    if(!on){ if(fsEl() === root) (document.exitFullscreen || document.webkitExitFullscreen).call(document); fakeFull(false); }
+    else {
+      const req = root.requestFullscreen || root.webkitRequestFullscreen;
+      if(req){ const pr = req.call(root); if(pr && pr.catch) pr.catch(() => fakeFull(true)); }
+      else fakeFull(true);
+    }
+    syncFull();
+    setTimeout(() => stage.focus({preventScroll:true}), 60);
+  }
+  function syncFull(){
+    const b = root.querySelector('[data-act="fullscreen"]'), on = isFull(); if(!b) return;
+    b.setAttribute('aria-pressed', String(on)); b.querySelector('.lb').textContent = on ? 'Exit full' : 'Full screen';
+    b.title = on ? 'Leave full screen (F or Esc)' : 'Full screen (F)';
+  }
+  document.addEventListener('fullscreenchange', syncFull); document.addEventListener('webkitfullscreenchange', syncFull);
 
   /* ── reading aids: bionic reading and pronunciation marks ──
      Both follow the page's own switches (house.js 🦾, pron-adapter.js 🎵) and drive them, so the bubbles and the
@@ -1195,13 +1235,16 @@ function create(host, script){
     talk = null; sprites.clear(); host.innerHTML = '';
     modeObs.disconnect(); if(pronRO) pronRO.disconnect(); clearInterval(pronWait);
     if(ownPron && global.HouseRail) global.HouseRail.remove('vnPron');
+    if(fsEl() === root) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    document.body.classList.remove('vn-fs-on');
+    document.removeEventListener('fullscreenchange', syncFull); document.removeEventListener('webkitfullscreenchange', syncFull);
   }
 
   setAuto(auto);
   if(started){ gate.remove(); restart(); }
   else { stage.classList.add('gated'); preview(); }
   syncModes();
-  return {destroy, setAuto, get auto(){ return auto; }, start, get started(){ return started; },
+  return {destroy, setAuto, get auto(){ return auto; }, start, get started(){ return started; }, setFullscreen, get fullscreen(){ return isFull(); },
     next:() => started ? next() : start(), back:() => { if(started) back(); }, restart:() => started ? restart() : start(),
     go:g => { if(!started) start(); go(g); }, get index(){ return index; }, get length(){ return lines.length; }, get vars(){ return {...vars}; }};
 }

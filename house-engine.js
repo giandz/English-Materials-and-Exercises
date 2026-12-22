@@ -371,6 +371,9 @@ html[data-theme="dark"] .stair-rail{ stroke:#c9a77e; }
 .deco-fanring{ fill:none; stroke:#7b8389; stroke-width:1.3; }  .deco-fanblade{ fill:#9aa0a5; stroke:none; }
 .m-cushion.fl{ fill:var(--cushion-l); stroke:var(--cushion-r); stroke-width:.5; }  .m-cushion.fr{ fill:var(--cushion-r); stroke:var(--cushion-r); stroke-width:.5; }  .m-cushion.ft{ fill:var(--cushion-t); stroke:var(--cushion-r); stroke-width:.5; }
 .deco-ovenwin{ fill:#1c2024; stroke:#8b9196; stroke-width:1; }
+.deco-dwpanel{ fill:#2a3036; stroke:#8b9196; stroke-width:.8; }
+.deco-dwled{ fill:#5fd38a; }
+.deco-dwhandle{ stroke:#8b9196; stroke-width:2.2; stroke-linecap:round; fill:none; }
 .deco-fold{ stroke:rgba(0,0,0,.18); stroke-width:1; fill:none; }
 .deco-screen{ fill:#22394f; stroke:#0f1215; stroke-width:.6; }
 .deco-shine{ stroke:rgba(255,255,255,.28); stroke-width:3; fill:none; stroke-linecap:round; }
@@ -667,6 +670,7 @@ ${pastelCSS()}
       lawnlight: { emoji: '', word: 'Lawn light', hint: 'A small light on a short post, for a garden or a path: tap the ground. It comes on by itself after dark (🌗); tap it again to switch it off, or back on. Drag it to move it.' },
       walllamp:  { emoji: '', word: 'Wall lamp', hint: 'Tap a wall, on the side you want (inside or out), to put a lamp on it (1.8 m up): towards either end of the wall or in the middle, wherever you tap. Round, square or long: pick with 🎨 Style (new ones come in the style you picked last). Tap it again to switch it on or off; in walk mode, tap it and the person goes and does it (💡).' },
       standlamp: { emoji: '', word: 'Stand lamp', hint: 'A tall floor lamp. Tap the floor. Tap it again to switch it on or off (in walk mode, tap it and the person goes and does it: 💡). Drag it to move it.' },
+      dishwasher: { emoji: '', word: 'Dishwasher', hint: 'A free-standing dishwasher (60 cm, as tall as a counter), with its controls along the top of the door. Tap the floor. Tap it again to turn it. Drag it to move it.' },
       oven:      { emoji: '', word: 'Oven', hint: 'A free-standing oven, with a window and control dials. Tap the floor. Tap it again to turn it. Drag it to move it.' },
       toaster:   { emoji: '', word: 'Toaster', hint: 'Tap a level of a countertop, table or similar surface where it fits — or the floor. Tap it again to turn it. Drag it to move it.' },
       blender:   { emoji: '', word: 'Blender', hint: 'Tap a level of a countertop, table or similar surface where it fits — or the floor. Tap it again to turn it. Drag it to move it.' },
@@ -749,7 +753,7 @@ ${pastelCSS()}
     }
     const signOf = (kind, sg) => ({ ...SIGN_DEFAULT[kind] || SIGN_DEFAULT.wallsign, ...(sg || {}) });
     // the big "white goods" — the only appliances the Style tool's black finish applies to
-    const STYLABLE_APPL = new Set(['fridge', 'freezer', 'washer', 'dryer', 'washdryer', 'oven']);
+    const STYLABLE_APPL = new Set(['fridge', 'freezer', 'washer', 'dryer', 'washdryer', 'oven', 'dishwasher']);
     // the porcelain bathroom fixtures, which the Style tool can colour (white, or a pastel)
     const STYLABLE_FIX = new Set(['toilet', 'washbasin', 'bathtub']);
     const ROOF_MAT = { clay: 'clay', concrete: 'rconc', metal: 'rmetal' };
@@ -1222,6 +1226,7 @@ ${pastelCSS()}
       washdryer: { w: 0.6,  d: 0.65, h: 1.7,  floorOnly: true },
       watertank: { w: 0.5,  d: 0.5,  h: 1.3,  floorOnly: true },   // a true cylinder, plus the pump beside it
       oven:      { w: 0.6,  d: 0.6,  h: 0.85, floorOnly: true },
+      dishwasher: { w: 0.6, d: 0.6,  h: 0.85, floorOnly: true },
       toaster:   { w: 0.25, d: 0.2,  h: 0.18 },
       blender:   { w: 0.16, d: 0.16, h: 0.38 },
       standlamp: { w: 0.3,  d: 0.3,  h: 1.5,  floorOnly: true },
@@ -1244,7 +1249,7 @@ ${pastelCSS()}
       fountain:  { w: 2.0, d: 2.0, h: 1.6, floorOnly: true, park: true },
       statue:    { w: 0.8, d: 0.8, h: 2.9, floorOnly: true, park: true, top: 1.05 }
     };
-    const APPL_ORDER = ['tv', 'monitor', 'console', 'stereo', 'laptop', 'desktop', 'lamp', 'standlamp', 'lamppost', 'lawnlight', 'microwave', 'stove', 'sink', 'oven', 'toaster', 'blender',
+    const APPL_ORDER = ['tv', 'monitor', 'console', 'stereo', 'laptop', 'desktop', 'lamp', 'standlamp', 'lamppost', 'lawnlight', 'microwave', 'stove', 'sink', 'oven', 'dishwasher', 'toaster', 'blender',
       'fridge', 'freezer', 'washer', 'dryer', 'washdryer', 'watertank', 'rug', 'cushion', 'planter', 'book', 'books',
       'cashregister', 'shoppingcart', 'pinetree', 'oaktree', 'palmtree', 'fountain', 'statue'];
     /* (moved to S) */
@@ -1278,6 +1283,7 @@ ${pastelCSS()}
         P_(-0.25, 0.25, -0.25, 0.25, 0, 1.3, 'tank', { cyl: 'mat' }),
         P_(0.3, 0.55, -0.15, 0.15, 0, 0.3, 'appdark', { front, fdeco: 'pump' })];
       if (type === 'oven') return [P_(-0.3, 0.3, -0.3, 0.3, 0, 0.85, matOf('appl'), { front, fdeco: 'oven' })];
+      if (type === 'dishwasher') return [P_(-0.3, 0.3, -0.3, 0.3, 0, 0.85, matOf('appl'), { front, fdeco: 'dishwasher' })];
       if (type === 'toaster') return [P_(-0.125, 0.125, -0.1, 0.1, 0, 0.18, 'appl', { tp: 'toaster' })];
       if (type === 'blender') return [P_(-0.08, 0.08, -0.08, 0.08, 0, 0.1, 'appdark'), P_(-0.06, 0.06, -0.06, 0.06, 0.1, 0.38, 'appl'),
         P_(-0.066, 0.066, -0.066, 0.066, 0.38, 0.41, 'appdark'), P_(-0.022, 0.022, -0.022, 0.022, 0.41, 0.43, 'appdark')];  // a black lid, with its knob
@@ -2232,6 +2238,13 @@ ${pastelCSS()}
           return quad(0.1, 0.9, bx.z0 + H * 0.08, bx.z0 + H * 0.62, 'deco-ovenwin') + quad(0.08, 0.92, bx.z0 + H * 0.64, bx.z0 + H * 0.68, 'deco-vent') +
             [0.3, 0.5, 0.7].map(u => { const [cx, cy] = face.pt(u, bx.z0 + H * 0.82).split(' ').map(Number); return `<circle class="deco-knob" cx="${cx}" cy="${cy}" r="1.1"/>`; }).join('');
         }
+        case 'dishwasher': { const H = bx.z1 - bx.z0;   // the control strip along the top (buttons and a light), the handle under it, the kick plate
+          return quad(0.04, 0.96, bx.z1 - H * 0.12, bx.z1 - H * 0.02, 'deco-dwpanel') +
+            [0.62, 0.71, 0.8].map(u => { const [cx, cy] = face.pt(u, bx.z1 - H * 0.07).split(' ').map(Number); return `<circle class="deco-knob" cx="${cx}" cy="${cy}" r="0.9"/>`; }).join('') +
+            (([cx, cy]) => `<circle class="deco-dwled" cx="${cx}" cy="${cy}" r="0.9"/>`)(face.pt(0.9, bx.z1 - H * 0.07).split(' ').map(Number)) +
+            `<path class="deco-dwhandle" d="${line(0.3, bx.z1 - H * 0.17, 0.7, bx.z1 - H * 0.17)}"/>` +
+            quad(0.02, 0.98, bx.z0 + 0.01, bx.z0 + H * 0.09, 'deco-vent');
+        }
         case 'lanternframe': return `<path class="deco-lantern" d="${line(0.5, bx.z0 + 0.01, 0.5, bx.z1 - 0.01)}${line(0.02, (bx.z0 + bx.z1) / 2, 0.98, (bx.z0 + bx.z1) / 2)}"/>`;
         case 'pleats': { let d = ''; const n = Math.max(2, Math.round(L / 0.07)); for (let i = 1; i < n; i++) d += line(i / n, bx.z0 + 0.02, i / n, bx.z1 - 0.04); return `<path class="deco-fold" d="${d}"/>`; }
         case 'slats': { let d = ''; for (let z = bx.z0 + 0.05; z < bx.z1 - 0.02; z += 0.06) d += line(0.01, z, 0.99, z); return `<path class="deco-fold" d="${d}"/>`; }
@@ -2671,20 +2684,6 @@ ${pastelCSS()}
       });
       return new Set([...best.values()].map(o => o.k));
     }
-    /* How high a column reaches, up to whatever is over it: its own storey's roof (up to its underside, where the roof
-       slopes too), or on the storey above (when it's shown) a column at the same spot (up to that storey's floor) or
-       that storey's roof (up under it). null: nothing over it, as high as its own storey's walls. */
-    function colReach(k, st, L) {
-      if (state.wallsDown && L === state.level) return null;
-      const [X, Y] = colXY(k), x = X / 2, y = Y / 2, E = 1e-6;
-      const over = r => { const R_ = roofRect(r.r || r); return x > R_.x0 - E && x < R_.x1 + E && y > R_.y0 - E && y < R_.y1 + E; };
-      const under = r => roofZ(r, WALL_H, x, y) - 0.02;                // (up to the roof's underside: a slope's too)
-      const mine = (st.roofs || []).find(over); if (mine) return under(mine.r || mine);
-      const up = L + 1 <= state.level && state.floors[L + 1]; if (!up) return null;
-      if (up.columns && up.columns.has(k)) return LEVEL_H;
-      const theirs = (up.roofs || []).find(over); if (theirs) return LEVEL_H + under(theirs.r || theirs);
-      return null;
-    }
     function buildDrawables(st, L) {
       const baseH = (state.wallsDown && L === state.level) ? cutH() : WALL_H;   // walls down: every wall at the cut height
       const full = (state.cutout && !state.wallsDown && L === state.level) ? cutoutFull(st) : null;
@@ -2864,7 +2863,7 @@ ${pastelCSS()}
       (st.columns || []).forEach(({ k, cls }) => {
         const fp = colFootprint(k), round = (st.colStyles && st.colStyles.get(k)) === 'round';
         const [CX, CY] = colXY(k), ch = CX % 2 ? (full ? CUT_H : baseH) : vertexH(CX / 2, CY / 2);
-        items.push({ fp, cls, src: 'col:' + k, boxes: [box(fp, 0, Math.max(ch, colReach(k, st, L) || 0), 'col', { cyl: round })] });
+        items.push({ fp, cls, src: 'col:' + k, boxes: [box(fp, 0, ch, 'col', { cyl: round })] });
       });
       // basement: the pool's concrete basin fills the top of the storey under it —
       // but only over squares where a basement room actually exists there, or the
@@ -2923,7 +2922,6 @@ ${pastelCSS()}
        Every shape is a convex solid, so back-face culling is all the depth
        sorting needed inside one roof. */
     const roofRect = r => ({ x0: r.X0 / 2, x1: r.X1 / 2, y0: r.Y0 / 2, y1: r.Y1 / 2 });
-    const GABLE_EAVE = T / 2 + 0.1;   // how far a gable roof reaches past its square (m): past the walls' outer faces
     function roofRise(r) {
       const R_ = roofRect(r);
       if (r.type === 'flat') return 0.25;
@@ -2942,15 +2940,12 @@ ${pastelCSS()}
                  { p: [C, D, Dt, Ct], kind: 'side' }, { p: [D, A, At, Dt], kind: 'side' }, { p: [A, D, C, B], kind: 'bottom' }];
         faces[0].kind = 'top';
       } else if (isGable(r.type)) {
-        // the eaves and the ends reach a little past the roof's square (GABLE_EAVE), so that it covers the walls' full
-        // thickness; the slope carries on down past the walls' tops, so the ridge stays where it was
-        const o = GABLE_EAVE, ez = ze - h * o / ((r.dir ? x1 - x0 : y1 - y0) / 2);
-        const A = [x0 - o, y0 - o, ez], B = [x1 + o, y0 - o, ez], C = [x1 + o, y1 + o, ez], D = [x0 - o, y1 + o, ez];
+        const A = [x0, y0, ze], B = [x1, y0, ze], C = [x1, y1, ze], D = [x0, y1, ze];
         if (!r.dir) {
-          const ym = (y0 + y1) / 2, E = [x0 - o, ym, zr], F = [x1 + o, ym, zr];
+          const ym = (y0 + y1) / 2, E = [x0, ym, zr], F = [x1, ym, zr];
           faces = [slope([A, B, F, E], A, B, E), slope([D, C, F, E], D, C, E), { p: [A, E, D], kind: 'end' }, { p: [B, F, C], kind: 'end' }, { p: [A, B, C, D], kind: 'bottom' }];
         } else {
-          const xm = (x0 + x1) / 2, E = [xm, y0 - o, zr], F = [xm, y1 + o, zr];
+          const xm = (x0 + x1) / 2, E = [xm, y0, zr], F = [xm, y1, zr];
           faces = [slope([A, D, F, E], A, D, E), slope([B, C, F, E], B, C, E), { p: [A, B, E], kind: 'end' }, { p: [D, C, F], kind: 'end' }, { p: [A, B, C, D], kind: 'bottom' }];
         }
       } else {   // shed (box or open)
@@ -3327,12 +3322,8 @@ ${pastelCSS()}
       }
       const below = (rm[L - 1] || EMPTY_ROOMS).inRoom;
       const holes = holeSquares(L);
-      // the lid over the top storey (a square with nothing of this storey on it) is left off where a roof covers it
-      const roofsBelow = (state.floors[L - 1] && state.floors[L - 1].roofs) || [];
-      const roofed = (r, c) => roofsBelow.some(q => { const R_ = roofRect(q.r || q); return c + 0.5 > R_.x0 && c + 0.5 < R_.x1 && r + 0.5 > R_.y0 && r + 0.5 < R_.y1; });
-      const lidOnly = (r, c) => !inRoomL(r, c) && !fencedL(r, c);
       // a fenced area up here is a balcony: it gets a floor too
-      const has = (r, c) => (below(r, c) || inRoomL(r, c) || fencedL(r, c)) && !holes.has(r + ',' + c) && !(lidOnly(r, c) && roofed(r, c));
+      const has = (r, c) => (below(r, c) || inRoomL(r, c) || fencedL(r, c)) && !holes.has(r + ',' + c);
       const z1 = baseZ(L), z0 = z1 - FLOOR_T;
       for (let r = 0; r < state.ROWS; r++) for (let c = 0; c < state.COLS; c++) {
         if (!has(r, c)) continue;
@@ -3604,6 +3595,7 @@ ${pastelCSS()}
         if (type === 'stereo') return [[-0.45, -0.3], [-0.15, 0.15], [0.3, 0.45]].map(([u0, u1]) => { const B_ = frameRect(fr, u0, u1, -0.12, 0.12); return `<rect class="bp-appl" x="${f(B_.x0)}" y="${f(B_.y0)}" width="${f(B_.x1 - B_.x0)}" height="${f(B_.y1 - B_.y0)}"/>`; }).join('');
         if (type === 'rug') { const B_ = frameRect(fr, -0.9, 0.9, -0.6, 0.6); return `<rect class="bp-appl bp-dash" x="${f(R_.x0)}" y="${f(R_.y0)}" width="${f(R_.x1 - R_.x0)}" height="${f(R_.y1 - R_.y0)}"/><rect class="bp-furnthin" x="${f(B_.x0)}" y="${f(B_.y0)}" width="${f(B_.x1 - B_.x0)}" height="${f(B_.y1 - B_.y0)}"/>`; }
         if (type === 'oven') return box2 + pl(0, -0.3, 0, 0.3, 'bp-furnline');
+        if (type === 'dishwasher') return box2 + pl(-0.22, 0.22, 0.22, 0.22, 'bp-furnline') + pl(-0.3, -0.05, 0.3, -0.05, 'bp-furnthin');
         if (type === 'toaster') return box2 + pl(-0.05, -0.06, -0.05, 0.06, 'bp-furnthin') + pl(0.05, -0.06, 0.05, 0.06, 'bp-furnthin');
         if (type === 'blender') return `<circle class="bp-appl" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(0.08)}"/>`;
         if (type === 'lamppost' || type === 'lawnlight') { const r = type === 'lamppost' ? 0.13 : 0.06; return `<circle class="bp-appl" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(r)}"/>` + `<circle class="bp-furnthin" cx="${f(fr.cx)}" cy="${f(fr.cy)}" r="${f(r * 2.2)}"/>`; }

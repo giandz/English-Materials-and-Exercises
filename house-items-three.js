@@ -189,6 +189,250 @@
       for (const y of [28, 34.5]) { const r = 9.5 * Math.sqrt(1 - Math.pow((y - 31) / 12.5, 2)); torus(P, [0, Y(y), 0], [0, 1, 0], r, 0.9, '#FFCC00', 20); }   // the yellow bands
       return [P]; },
     drumstick(TH, o) { const P = mk(); cyl(P, [0, Y(-10), 0], [0, Y(47), 0], 1.6, 1.3, o.col, 10); ellipsoid(P, [0, Y(49), 0], [2.6, 3.6, 2.6], o.col, 10); return [P]; },
+    /* ── sports (house-character.js ITEMS, 'Sports'): as their 2D drawings. The balls are spheres with their seams and
+       panels; the racket, the bat, the skateboard, the skis, the snowboard and the pole as drawn ── */
+    beachball(TH, o) { const c = o.col, P = mk(), h = c.slice(1), r = 36, cy = Y(30);   // six panels: the colour and its two triad partners, white between
+      const cols = [c, '#FFFFFF', '#' + h.slice(2) + h.slice(0, 2), '#FFFFFF', '#' + h.slice(4) + h.slice(0, 4), '#FFFFFF'];
+      for (let i = 0; i < 6; i++) lune(P, [0, cy, 0], r, i / 6 * Math.PI * 2 - Math.PI / 2, (i + 1) / 6 * Math.PI * 2 - Math.PI / 2, cols[i]);
+      /* (built round y, then turned so its poles face the viewer and the back, the panels radiating from the middle as in 2D) */
+      for (let i = 0; i < P.pos.length; i += 3) { const y = P.pos[i + 1] - cy, z = P.pos[i + 2]; P.pos[i + 1] = cy - z; P.pos[i + 2] = y; }
+      ellipsoid(P, [0, cy, r], [4, 4, 1.2], '#FFFFFF', 10); ellipsoid(P, [0, cy, -r], [4, 4, 1.2], '#FFFFFF', 10); P.shine = 1; return [P]; },
+    soccerball(TH, o) { const P = mk(), D = mk(), r = 25, c0 = [0, Y(22), 0];
+      ellipsoid(P, c0, [r, r, r], o.col, 24);
+      const ph = (1 + Math.sqrt(5)) / 2, V12 = [[-1, ph, 0], [1, ph, 0], [-1, -ph, 0], [1, -ph, 0], [0, -1, ph], [0, 1, ph], [0, -1, -ph], [0, 1, -ph], [ph, 0, -1], [ph, 0, 1], [-ph, 0, -1], [-ph, 0, 1]];
+      for (const v of V12) patch(D, c0, r, norm(v), 0.27, 5, '#222222');   // twelve black pentagons
+      return [P, D]; },
+    basketball(TH, o) { const P = mk(), r = 27, c0 = [0, Y(24), 0];
+      ellipsoid(P, c0, [r, r, r], o.col, 24);
+      for (const n of [[0, 1, 0], [1, 0, 0], [0, 0, 1]]) torus(P, c0, n, r + 0.1, 0.7, '#222222', 40);   // the equator and two meridians
+      for (const k of [-1, 1]) torus(P, [c0[0] + k * r * 0.62, c0[1], c0[2]], [1, 0, 0], r * Math.cos(Math.asin(0.62)) + 0.1, 0.7, '#222222', 32);   // the two curved seams
+      return [P]; },
+    volleyball(TH, o) { const P = mk(), r = 24, c0 = [0, Y(21), 0];
+      ellipsoid(P, c0, [r, r, r], o.col, 24);
+      for (const [n, off] of [[[1, 0.3, 0], 0.35], [[-1, 0.3, 0], 0.35], [[0, 1, 0.4], 0.45], [[0, -1, 0.4], 0.45], [[0.3, 0, 1], 0.4], [[0.3, 0, -1], 0.4]]) {
+        const d = norm(n); torus(P, [c0[0] + d[0] * r * off, c0[1] + d[1] * r * off, c0[2] + d[2] * r * off], d, r * Math.sqrt(1 - off * off) + 0.1, 0.35, '#5f6870', 32); }
+      return [P]; },
+    football(TH, o) { const c = o.col, P = mk(), cy = Y(24);   // pointed at both ends, along the hand
+      const prof = []; for (let i = 0; i <= 16; i++) { const t = i / 16, y = -32 + 64 * t, rr = 20 * Math.pow(Math.max(0, 1 - Math.pow((y) / 32, 2)), 0.75); prof.push([Math.max(0.3, rr), cy - y]); }
+      lathe(P, prof, 20, c, 0, 0, [0, cy, 0]);
+      for (const k of [-1, 1]) { const yy = 22 * k, rr = 20 * Math.pow(1 - Math.pow(yy / 32, 2), 0.75); torus(P, [0, cy + yy, 0], [0, 1, 0], rr + 0.2, 1, '#ffffff', 24); }
+      box(P, [0, cy, 19.6], [1.6, 28, 1], '#ffffff'); for (let i = 0; i < 5; i++) box(P, [0, cy + 12 - i * 6, 19.8], [8, 1.4, 1], '#ffffff');   // the laces
+      return [P]; },
+    tennisball: (TH, o) => seamBall(o, 8.6, 11, '#ffffff', 0.7, false),
+    baseball: (TH, o) => seamBall(o, 9.4, 11, '#CC0000', 0.55, true),
+    tennisracket(TH, o) { const c = o.col, P = mk(), Sg = mk();   // behind the arms: the grip in the fist, the throat, the head and its strings
+      box(P, [0, Y(7), 0], [5.6, 34, 4.4], '#222222');
+      for (const k of [-1, 1]) cyl(P, [k * 2, Y(24), 0], [k * 9, Y(46), 0], 1.6, 1.6, c, 8);
+      const ring = []; for (let i = 0; i <= 40; i++) { const t = i / 40 * Math.PI * 2; ring.push([19 * Math.cos(t), Y(70 + 27 * Math.sin(t)), 0]); }
+      for (let i = 0; i < 40; i++) cyl(P, ring[i], ring[i + 1], 1.9, 1.9, c, 8);
+      const inE = (x) => 27 * Math.sqrt(Math.max(0, 1 - x * x / 361)), inX = y => 19 * Math.sqrt(Math.max(0, 1 - y * y / 729));
+      for (const x of [-12, -6, 0, 6, 12]) { const h = inE(x) - 1; cyl(Sg, [x, Y(70 - h), 0], [x, Y(70 + h), 0], 0.35, 0.35, '#c9cdd2', 4); }
+      for (const y of [-18, -10, 0, 10, 18]) { const w = inX(y) - 1; cyl(Sg, [-w, Y(70 + y), 0], [w, Y(70 + y), 0], 0.35, 0.35, '#c9cdd2', 4); }
+      return [P, Sg]; },
+    baseballbat(TH, o) { const c = o.col, P = mk(), k = 1.25, yy = y => Y(y * k - 30);   // 25% longer, held up from the knob
+      const prof = [[0.3, -10], [4, -10.5], [4, -9], [2.2, -8], [2.4, 20], [3.6, 50], [5.6, 75], [6.4, 84], [6.4, 92], [5, 98], [2.5, 100], [0.3, 100.3]];
+      lathe(P, prof.map(([r, y]) => [r * 1, yy(y)]), 18, c, 0, 0, [0, yy(45), 0]); return [P]; },
+    mitt(TH, o) { const c = o.col, P = mk();
+      extrude(TH, P, up(path('M-13,2Q-19,-12 -11,-16Q-6,-17 -5,-9Q-3,-22 3,-21Q8,-20 7,-9Q11,-18 15,-14Q19,-9 15,4Q22,10 18,22Q12,34 -2,33Q-16,31 -17,16Q-18,8 -13,2Z', 6), 1), -6, 6, c);
+      for (const dd of ['M-5,-9V2', 'M7,-9V1', 'M15,4Q8,10 -2,9Q-10,8 -13,2']) { const pts = path(dd, 6).map(([x, y]) => [x, Y(y), 6.2]); for (let i = 0; i < pts.length - 1; i++) cyl(P, pts[i], pts[i + 1], 0.6, 0.6, shade(c, -0.4), 5); }
+      return [P]; },
+    skateboard(TH, o) { const s = o.side, c = o.col, P = mk(), W = mk();   // carried by one end, upright, the wheels turned away from the body
+      { const n0 = P.pos.length / 3; extrude(TH, P, up(path(`M${-s * 7},-18Q0,-12 0,-2V96Q0,106 ${-s * 7},112L${-s * 4},114Q${s * 5.5},108 ${s * 5.5},96V-2Q${s * 5.5},-14 ${-s * 4},-20Z`, 6), 1), -13, 13, c); }
+      for (const y of [8, 86]) { box(W, [s * 6, Y(y), 0], [4, 5, 24], '#5f6870');
+        for (const z of [-9.5, 9.5]) cyl(W, [s * 9.5, Y(y), z - 3.5], [s * 9.5, Y(y), z + 3.5], 5.5, 5.5, '#f1ede0', 14); }
+      return [P, W]; },
+    skis(TH, o) { const s = o.side, c = o.col, P = mk(), x = s > 0 ? -6 : -12;   // a pair standing beside the hand, tips up
+      for (const k of [0, 11]) { const X = x + k; extrude(TH, P, up(path(`M${X},232V-196Q${X},-214 ${X + 5},-222L${X + 9},-218Q${X + 9},-206 ${X + 9},-196V232Z`, 6), 1), -1.3, 1.3, c); }
+      box(P, [x + 10, Y(128), 0], [24, 16, 5], '#333333'); return [P]; },
+    snowboard(TH, o) { const s = o.side, c = o.col, P = mk(), x = s > 0 ? -26 : -6;   // standing on its tail beside the hand
+      extrude(TH, P, up(path(`M${x},-189Q${x},-205 ${x + 16},-205Q${x + 32},-205 ${x + 32},-189V216Q${x + 32},232 ${x + 16},232Q${x},232 ${x},216Z`, 6), 1), -1.8, 1.8, c);
+      for (const [a, b] of [[-120, -60], [-90, -30]]) { const p0 = [x + 5, Y(a), 1.9], p1 = [x + 27, Y(b), 1.9]; cyl(P, p0, p1, 3, 3, '#ffffff', 6); }
+      for (const y of [50, 160]) box(P, [x + 16, Y(y), 3.5], [26, 20, 3.4], '#333333'); return [P]; },
+    skipole(TH, o) { const c = o.col, P = mk(), M = mk();   // from the hand down to the snow
+      cyl(M, [0, Y(-14), 0], [5, Y(232), 0], 1.7, 1.2, '#9aa3ad', 8); M.shine = 1;
+      torus(P, [4.6, Y(212), 0], [0, 1, 0], 10, 1.1, '#333333', 20);
+      cyl(P, [0, Y(-26), 0], [0, Y(-4), 0], 5, 4.6, c, 12);
+      handleArc(P, 'M-5,-24Q-11,-12 -5,-4', 1, 0, 0, 0.8, c); return [P, M]; },
+    /* ── bags and luggage, umbrellas and canes, hats in the hand (house-character.js ITEMS): as their 2D drawings ── */
+    box(TH, o) { const s = o.side, c = o.col, P = mk(), ox = -s * 36;   // carried level, the hands under it
+      box(P, [ox, Y(-20), 0], [74, 56, 56], c); box(P, [ox, Y(-34), 0], [74.6, 0.6, 56.6], shade(c, -0.3));
+      box(P, [ox, Y(-38), 0], [12, 20.6, 56.4], shade(c, 0.4)); return [P]; },   // the tape over the top and down the sides
+    bag(TH, o) { const c = o.col, P = mk(); handleArc(P, 'M-11,24Q0,-8 11,24', 1, 0, 0, 1.3, shade(c, -0.4));
+      extrude(TH, P, up(path('M-22,22H22L25,62Q25,66 21,66H-21Q-25,66 -25,62Z', 5), 1), -9, 9, c); return [P]; },
+    purse(TH, o) { const c = o.col, P = mk(), G = mk(), k = 1.4, ty = -18;
+      handleArc(P, 'M-9,36Q0,-10 9,36', k, 0, ty, 1.1 * k, shade(c, -0.4));
+      extrude(TH, P, up(path('M-15,33H15Q18.5,33 18,37L16,53Q15.6,57 12,57H-12Q-15.6,57 -16,53L-18,37Q-18.5,33 -15,33Z', 5), k, 0, ty / k), -5 * k, 5 * k, c);
+      const fl = path('M-17.6,40Q0,50 17.6,40', 8).map(([x, y]) => [x * k, Y(y * k + ty), 5 * k + 0.3]); for (let i = 0; i < fl.length - 1; i++) cyl(P, fl[i], fl[i + 1], 0.5, 0.5, shade(c, -0.35), 5);   // the flap's edge
+      ellipsoid(G, [0, Y(45.5 * k + ty), 5 * k + 0.5], [2.2 * k, 2.2 * k, 1.2], GOLD, 10); G.shine = 1; return [P, G]; },
+    briefcase(TH, o) { const c = o.col, P = mk(), G = mk(), k = 1.35, ty = -16;
+      handleArc(P, 'M-8,22V15Q-8,11 -4,11H4Q8,11 8,15V22', k, 0, ty, 1.3 * k, shade(c, -0.4));
+      box(P, [0, Y(39 * k + ty), 0], [54 * k, 36 * k, 16 * k], c); box(P, [0, Y(33 * k + ty), 0], [54 * k + 0.6, 0.6, 16 * k + 0.6], shade(c, -0.35));
+      box(G, [0, Y(33 * k + ty), 8 * k + 0.3], [8 * k, 6 * k, 1], GOLD); G.shine = 1; return [P, G]; },
+    suitcase(TH, o) { const c = o.col, P = mk(), k = 1.3, ty = -12;
+      handleArc(P, 'M-9,24V12Q-9,8 -5,8H5Q9,8 9,12V24', k, 0, ty, 1.4 * k, shade(c, -0.4));
+      box(P, [0, Y(57 * k + ty), 0], [50 * k, 68 * k, 26 * k], c);
+      for (const x of [-12, 12]) box(P, [x * k, Y(57 * k + ty), 13 * k + 0.2], [1, 68 * k, 0.4], shade(c, -0.35));
+      for (const x of [-16, 16]) cyl(P, [x * k, Y(93 * k + ty), -9 * k - 2], [x * k, Y(93 * k + ty), -9 * k + 2], 3.4 * k, 3.4 * k, '#222222', 12);
+      return [P]; },
+    cane(TH, o) { const s = o.side, c = o.col, P = mk(), L = Math.max(40, o.len || 200);   // down to the floor (len), its crook over the fist
+      cyl(P, [0, 0, 0], [0, -(L - 5), 0], 1.8, 1.8, c, 10); cyl(P, [0, -(L - 5), 0], [0, -(L - 1.5), 0], 2.5, 2.5, '#222222', 10);
+      handleArc(P, `M0,0Q0,-9 ${-s * 8},-9Q${-s * 14},-9 ${-s * 14},-3`, 1, 0, 0, 1.8, c); return [P]; },
+    parasol: (TH, o) => brolly(TH, o, 1, true), umbrella: (TH, o) => brolly(TH, o, 1.5, true),
+    parasolclosed: (TH, o) => brolly(TH, o, 1, false), umbrellaclosed: (TH, o) => brolly(TH, o, 1.5, false),
+    hat_cap: (TH, o) => handHat(o, 'cap'), hat_beanie: (TH, o) => handHat(o, 'beanie'), hat_sunhat: (TH, o) => handHat(o, 'sunhat'),
+    hat_hardhat: (TH, o) => handHat(o, 'hardhat'), hat_fedora: (TH, o) => handHat(o, 'fedora'),
+    /* ── kitchen and cleaning (house-character.js ITEMS): as their 2D drawings. Cutlery is shiny metal; cups, bowls, plates
+       and cakes are held level (upright), their 2D side view turned round their middle ── */
+    fork(TH, o) { const P = mk(); box(P, [0, Y(10.5), 0], [3.4, 39, 1.6], o.col);
+      extrude(TH, P, up([[-4.6, 29], [4.6, 29], [4.6, 46], [3, 46], [3, 35], [0.8, 35], [0.8, 46], [-0.8, 46], [-0.8, 35], [-3, 35], [-3, 46], [-4.6, 46]], 1), -0.7, 0.7, o.col); P.shine = 1; return [P]; },
+    knife(TH, o) { const P = mk(); box(P, [0, Y(5.5), 0], [4.2, 29, 2], o.col);
+      extrude(TH, P, up(path('M-2.1,19V44Q-2,50 2.6,48Q5.2,40 4.2,19Z', 6), 1), -0.6, 0.6, o.col); P.shine = 1; return [P]; },
+    spoon(TH, o) { const P = mk(); box(P, [0, Y(12.5), 0], [3.4, 43, 1.4], o.col); ellipsoid(P, [0, Y(41), 0], [5.2, 7.2, 2], o.col, 14); P.shine = 1; return [P]; },
+    pan(TH, o) { const c = o.col, P = mk(), cy = Y(45);   // its handle in the fist, the pan face on to the viewer
+      box(P, [0, Y(9.5), 0], [4.8, 37, 3.4], shade(c, -0.2));
+      cyl(P, [0, cy, -1.5], [0, cy, 1.5], 18, 18, c, 28); torus(P, [0, cy, 2.6], [0, 0, 1], 16.6, 1.7, c, 28);
+      cyl(P, [0, cy, 1.55], [0, cy, 1.8], 14, 14, shade(c, 0.18), 24); return [P]; },
+    cup: (TH, o) => drink(TH, o, { top: -12, bot: 13, r0: 10, r1: 8, hR: 7.5, hr: 1.6, hy: 1.5, fill: '#6b4226' }),
+    mug: (TH, o) => drink(TH, o, { top: -16, bot: 13, r0: 9, r1: 9, hR: 8, hr: 2.4, hy: -1, fill: '#4a2c18' }),
+    bowl(TH, o) { const s = o.side, c = o.col, P = mk(), ox = -s * 14, oy = -2, at = y => Y(y + oy);
+      const q = t => { const u = 1 - t; return [u * u * 17 + 2 * u * t * 17, u * u * -6 + 2 * u * t * 12 + t * t * 13]; };   // the 2D side outline, round its middle
+      for (let i = 0; i < 8; i++) { const a = q(i / 8), b2 = q((i + 1) / 8); cyl(P, [ox, at(a[1]), 0], [ox, at(b2[1]), 0], a[0], Math.max(0.5, b2[0]), c, 24); }
+      cyl(P, [ox, at(-5.4), 0], [ox, at(-6.2), 0], 16.4, 16.4, '#f4d58a', 24); return [P]; },
+    plate(TH, o) { const s = o.side, c = o.col, P = mk(), ox = -s * 16, at = (x, y, z) => [x + ox, Y(y), z || 0];
+      cyl(P, at(0, 4), at(0, 1.2), 21, 23, c, 28);
+      { const n0 = P.pos.length; ellipsoid(P, at(0, 1), [13, 13, 12], '#CC6600', 16);   // the food: its lower half cut off at the plate's top, so nothing shows underneath
+        const top = Y(1.2) - 0.05; for (let i = n0 + 1; i < P.pos.length; i += 3) if (P.pos[i] < top) P.pos[i] = top; }
+      ellipsoid(P, at(6, -6, 4), [3.4, 3.4, 3.4], '#00CC66', 10); ellipsoid(P, at(-6, -4, -3), [2.6, 2.6, 2.6], '#CC0000', 10);
+      return [P]; },
+    cake(TH, o) { const s = o.side, c = o.col, P = mk(), ox = -s * 20, at = (x, y, z) => [x + ox, Y(y - 2), z || 0];
+      cyl(P, at(0, 4), at(0, 1.5), 25, 27, '#ffffff', 30);
+      cyl(P, at(0, 1.5), at(0, -18), 22, 22, shade(c, 0.55), 28); cyl(P, at(0, -18), at(0, -28), 22.4, 22.4, c, 28);
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; ellipsoid(P, at(Math.cos(a) * 22.2, -17, Math.sin(a) * 22.2), [3.2, 3.6, 3.2], c, 8); }   // the icing's drips
+      for (const x of [-11, 0, 11]) { cyl(P, at(x, -27), at(x, -40), 1.6, 1.6, '#0066CC', 8); ellipsoid(P, at(x, -44), [2.6, 4.4, 2.6], '#FFCC00', 10); }
+      return [P]; },
+    pizzabox(TH, o) { const s = o.side, c = o.col, P = mk(), ox = -s * 30, at = (x, y, z) => [x + ox, Y(y - 1), z || 0];
+      box(P, at(0, -4), [66, 12, 66], c); box(P, at(0, -5.5), [66.6, 0.6, 66.6], shade(c, -0.3));
+      cyl(P, at(0, -5, 33), at(0, -5, 33.5), 3.6, 3.6, '#CC0000', 14); return [P]; },
+    broom(TH, o) { const c = o.col, P = mk(), k = 1.25, at = y => Y(y * k);   // behind the arms, stretched a quarter longer as in 2D
+      box(P, [0, at(11), 0], [4.8, 162 * k, 4.8], WOOD);
+      extrude(TH, P, up([[-9, 90], [9, 90], [17, 128], [-17, 128]], 1).map(([x, y]) => [x, y * k]), -5, 5, c);
+      box(P, [0, at(96), 0], [18.4, 3 * k, 10.6], '#CC0000'); return [P]; },
+    mop(TH, o) { const c = o.col, P = mk(), k = 1.25, at = y => Y(y * k);
+      box(P, [0, at(13), 0], [4.8, 166 * k, 4.8], WOOD);
+      extrude(TH, P, up(path('M-12,94H12Q20,106 18,124Q14,132 10,124Q8,132 4,125Q0,133 -4,125Q-8,132 -10,124Q-14,132 -18,124Q-20,106 -12,94Z', 5), 1).map(([x, y]) => [x, y * k]), -7, 7, c);
+      box(P, [0, at(93), 0], [24, 6 * k, 15], '#0066CC'); return [P]; },
+    duster(TH, o) { const c = o.col, P = mk(); box(P, [0, Y(8), 0], [4, 34, 4], WOOD);
+      for (const [x, y, rx, ry] of [[0, 60, 9, 14], [-8, 50, 8, 13], [8, 50, 8, 13], [-5, 38, 8, 12], [5, 38, 8, 12], [0, 28, 7, 9]]) ellipsoid(P, [x, Y(y), 0], [rx, ry, rx * 0.8], c, 12);
+      return [P]; },
+    /* ── tools (house-character.js ITEMS, 'Tools'): as their 2D drawings, down the fingers from the grip; metal catches the
+       light (shine), handles are the item's colour or wood ── */
+    wrench(TH, o) { const P = mk(); extrude(TH, P, up(path('M-3,-8L3,-8L3,33C9,35 10,42 8,48L4,47L4,40L-4,40L-4,47L-8,48C-10,42 -9,35 -3,33Z', 6), 1), -1.6, 1.6, o.col); P.shine = 1; return [P]; },
+    hammer(TH, o) { const P = mk(), H = mk();
+      box(P, [0, Y(13.5), 0], [4.4, 45, 4.4], WOOD);
+      extrude(TH, H, up(path('M-11,29H7Q10,29 10,32V37Q10,40 7,40H-11Z', 4), 1), -3.6, 3.6, o.col); H.shine = 1; return [P, H]; },
+    screwdriver(TH, o) { const P = mk(), M = mk();
+      cyl(P, [0, Y(-10), 0], [0, Y(14), 0], 4.4, 4.6, o.col, 12);
+      cyl(M, [0, Y(12), 0], [0, Y(40), 0], 1.2, 1.2, METAL, 8); cyl(M, [0, Y(40), 0], [0, Y(44), 0], 1.4, 0.4, METAL, 8); M.shine = 1; return [P, M]; },
+    pliers(TH, o) { const P = mk(), M = mk();
+      for (const k of [-1, 1]) {
+        extrude(TH, P, up([[k, 13], [k * 6.5, -12], [k * 5, -14], [k * 3.2, -12], [-k * 1.5, 13]], 1), k > 0 ? 0 : -2.6, k > 0 ? 2.6 : 0, o.col);
+        extrude(TH, M, up([[-k * 3.2, 13], [-k * 4, 31], [-k * 0.4, 35], [k * 0.6, 15]], 1), k > 0 ? 0 : -2.2, k > 0 ? 2.2 : 0, METAL); }
+      cyl(M, [0, Y(14), -2.8], [0, Y(14), 2.8], 2.6, 2.6, METAL, 12); M.shine = 1; return [P, M]; },
+    paintbrush(TH, o) { const P = mk(), M = mk();
+      cyl(P, [0, Y(-9), 0], [0, Y(25), 0], 2.2, 2.4, WOOD, 10);
+      cyl(M, [0, Y(24), 0], [0, Y(31), 0], 3.6, 3.6, METAL, 12); M.shine = 1;
+      const br = mk(); extrude(TH, br, up(path('M-3.6,31Q-4.8,39 0,47Q4.8,39 3.6,31Z', 6), 1), -2.4, 2.4, o.col); return [P, M, br]; },
+    flashlight(TH, o) { const P = mk(), L = mk();
+      cyl(P, [0, Y(-10), 0], [0, Y(22), 0], 4.2, 4.2, o.col, 14); cyl(P, [0, Y(22), 0], [0, Y(29), 0], 4.2, 8.5, o.col, 18); cyl(P, [0, Y(29), 0], [0, Y(33), 0], 8.5, 8.5, o.col, 18);
+      cyl(L, [0, Y(33), 0], [0, Y(33.6), 0], 7.6, 7.6, '#FFFF99', 18); torus(L, [0, Y(33), 0], [0, 1, 0], 8.1, 0.8, '#FFCC00', 18); L.shine = 1; return [P, L]; },
+    multimeter(TH, o) { const P = mk(), G = mk(), W2 = mk();
+      box(P, [0, Y(7), 0], [22, 42, 8], o.col);
+      box(G, [0, Y(-5), 4.1], [16, 10, 0.4], '#cfe0c8'); G.shine = 1;
+      cyl(P, [0, Y(12), 4], [0, Y(12), 5.6], 6.5, 6.5, '#333333', 18); box(P, [1.75, Y(9.75), 5.8], [1.2, 5.5, 0.3], '#ffffff');
+      for (const [x, cc] of [[-5, '#CC0000'], [5, '#111111']]) cyl(P, [x, Y(24), 4], [x, Y(24), 4.6], 1.6, 1.6, cc, 8);
+      /* the leads, from their jacks down to the probes */
+      const lead = (dd, cc) => { const pts = path(dd, 8).map(([x, y]) => [x, Y(y), 3.5]); for (let i = 0; i < pts.length - 1; i++) cyl(W2, pts[i], pts[i + 1], 0.65, 0.65, cc, 5); };
+      lead('M-5,25Q-22,44 -10,58Q2,72 -16,78', '#CC0000'); lead('M5,25Q24,42 12,58Q0,74 18,80', '#111111');   // (the 2D T curves written out)
+      cyl(W2, [-16, Y(76), 3.5], [-20, Y(98), 3.5], 2, 1.8, '#CC0000', 10); cyl(W2, [18, Y(78), 3.5], [22, Y(100), 3.5], 2, 1.8, '#222222', 10);
+      const tips = mk(); cyl(tips, [-20.4, Y(100), 3.5], [-22, Y(110), 3.5], 0.8, 0.3, '#8a9299', 6); cyl(tips, [22.4, Y(102), 3.5], [24, Y(112), 3.5], 0.8, 0.3, '#8a9299', 6); tips.shine = 1;
+      return [P, G, W2, tips]; },
+    solderingiron(TH, o) { const s = o.side, P = mk(), M = mk(), Cd = mk();
+      cyl(P, [0, Y(-11), 0], [0, Y(17), 0], 4.4, 4.4, o.col, 14); cyl(P, [0, Y(16), 0], [0, Y(21), 0], 4, 4, '#222222', 12);
+      cyl(M, [0, Y(18), 0], [0, Y(44), 0], 1.8, 1.8, METAL, 10); cyl(M, [0, Y(44), 0], [0, Y(54), 0], 1.8, 0.2, METAL, 10); M.shine = 1;
+      const pts = path(`M0,-11Q${-s * 10},-26 ${-s * 4},-38Q${s * 2},-50 ${-s * 12},-58`, 8).map(([x, y]) => [x, Y(y), 0]);
+      for (let i = 0; i < pts.length - 1; i++) cyl(Cd, pts[i], pts[i + 1], 1, 1, '#222222', 6);   // the cord
+      return [P, M, Cd]; },
+    toolbox(TH, o) { const c = o.col, P = mk(), M = mk();   // carried by its handle, level
+      const hp = path('M-18,14V4Q-18,0 -14,0H14Q18,0 18,4V14', 6).map(([x, y]) => [x, Y(y), 0]);
+      for (let i = 0; i < hp.length - 1; i++) cyl(P, hp[i], hp[i + 1], 1.6, 1.6, '#444444', 8);
+      { const n0 = P.pos.length / 3; extrude(TH, P, up([[-40, 26], [-34, 12], [34, 12], [40, 26]], 1), -15, 15, shade(c, -0.18)); }   // the lid
+      box(P, [0, Y(43), 0], [84, 34, 32], c); box(P, [0, Y(34), 0], [84.6, 0.8, 32.6], shade(c, -0.4));
+      for (const x of [-23.5, 23.5]) box(M, [x, Y(32), 16.2], [9, 10, 1.2], METAL); M.shine = 1;
+      return [P, M]; },
+    /* ── everyday things (house-character.js ITEMS, 'Everyday'): their 2D drawings' sizes, x across, 2D y down as −y, z toward
+       the viewer, the grip point at the origin. Screens and keys catch the light (shine). Printed pages carry the 2D
+       drawing itself as a picture (P.tex: house-character-three.js paints it on): the masthead, the text and the photo of a
+       person (one of the 2D characters, chosen by the holder's name, as in 2D) ── */
+    book(TH, o) { const c = o.col, P = mk(), cy = Y(11), pg = '#f1ece0';
+      box(P, [0, cy, 3.1], [30, 42, 1.2], c); box(P, [0, cy, -3.1], [30, 42, 1.2], c); box(P, [-14.3, cy, 0], [1.4, 42, 7.4], c);   // the covers and the spine
+      box(P, [0.8, cy, 0], [27.6, 40.4, 5], pg);                                    // the pages
+      box(P, [-11, cy, 3.75], [0.8, 42, 0.2], shade(c, -0.35));                      // the spine's crease on the front
+      box(P, [2, Y(0.5), 3.8], [14, 5, 0.3], '#f1dcc0');                             // the label
+      return [P]; },
+    phone(TH, o) { const P = mk(), S = mk(); box(P, [0, Y(3.5), 0], [16, 31, 2.2], o.col);
+      box(S, [0, Y(3), 1.15], [12, 24, 0.3], '#7fb6e6'); S.shine = 1; return [P, S]; },
+    tablet(TH, o) { const P = mk(), S = mk(); box(P, [0, Y(8), 0], [34, 48, 2.6], o.col);
+      box(S, [0, Y(7), 1.35], [28, 40, 0.3], '#7fb6e6'); S.shine = 1; return [P, S]; },
+    keys(TH, o) { const P = mk(), K = mk();   // hanging from the fist: the ring, a gold key, a fob
+      torus(K, [0, Y(13), 0], [0, 0, 1], 5, 0.8, '#9aa3ab', 18);
+      extrude(TH, K, up([[-2.5, 17.5], [-6, 36], [-3.6, 36.5], [-3.4, 32.5], [-1.6, 32.8], [-1.2, 29], [0.6, 29.2], [0, 18]], 1), -0.6, 0.6, '#d7b54a');
+      K.shine = 1;
+      box(P, [5.75, Y(24.5), 0], [7.5, 14, 2.6], o.col);
+      return [P, K]; },
+    balloon(TH, o) { const P = mk(), B = mk();   // floating on its string, straight up
+      const q = t => { const u = 1 - t; return [2 * u * t * 9, Y(u * u * 8 + 2 * u * t * -30 + t * t * -66)]; };
+      for (let i = 0; i < 10; i++) { const a = q(i / 10), b2 = q((i + 1) / 10); cyl(P, [a[0], a[1], 0], [b2[0], b2[1], 0], 0.45, 0.45, '#777777', 5); }
+      cyl(B, [0, Y(-64), 0], [0, Y(-70), 0], 0.8, 4, o.col, 10);
+      ellipsoid(B, [0, Y(-98), 0], [24, 30, 24], o.col, 20); B.shine = 1;
+      return [P, B]; },
+    teddy(TH, o) { const s = o.side, c = o.col, l = shade(c, 0.45), P = mk(), ox = s * 9, oy = 4, at = (x, y, z) => [x + ox, Y(y + oy), z || 0];   // dangling by one paw
+      cyl(P, at(-s * 7, 4), at(-s * 10, -4), 3.5, 3.5, c, 10);
+      ellipsoid(P, at(s * 9, 22), [3.6, 6, 3.6], c, 10);
+      for (const x of [-5.5, 5.5]) ellipsoid(P, at(x, 41), [4.6, 6, 4.6], c, 10);
+      ellipsoid(P, at(0, 28), [10.5, 12.5, 9], c, 16); ellipsoid(P, at(0, 30, 5.6), [6, 7.5, 4], l, 12);
+      for (const x of [-7, 7]) ellipsoid(P, at(x, 3), [3.6, 3.6, 2.4], c, 10);
+      ellipsoid(P, at(0, 10.5), [9.5, 9.5, 8.5], c, 16); ellipsoid(P, at(0, 13.5, 7), [4.4, 3.4, 3], l, 10);
+      for (const x of [-3.4, 3.4]) ellipsoid(P, at(x, 8.5, 7.6), [1.1, 1.1, 0.8], '#111111', 8);
+      ellipsoid(P, at(0, 12.2, 9.6), [1.3, 1.1, 0.9], '#111111', 8);
+      return [P]; },
+    camera(TH, o) { const s = o.side, c = o.col, P = mk(), G = mk(), ox = -s * 14, oy = -4, at = (x, y, z) => [x + ox, Y(y + oy), z || 0];   // level, the lens toward the viewer
+      box(P, at(0, 0), [34, 22, 13], c); box(P, at(s > 0 ? -11 : 11, -13), [6, 4, 5], shade(c, -0.25));
+      cyl(P, at(-s * 3, 1, 6.5), at(-s * 3, 1, 12), 8, 7.4, '#333333', 20);
+      cyl(G, at(-s * 3, 1, 12), at(-s * 3, 1, 12.6), 5, 5, '#2a3b55', 18); G.shine = 1;
+      box(P, at(s > 0 ? 10.5 : -10.5, -6, 6.6), [7, 4, 0.4], '#fffbe0');
+      return [P, G]; },
+    dslr(TH, o) { const s = o.side, c = o.col, P = mk(), G = mk(), ox = -s * 19, oy = -6, at = (x, y, z) => [x + ox, Y(y + oy), z || 0];
+      extrude(TH, P, up([[-24, -12], [-9, -12], [-6, -20], [6, -20], [9, -12], [24, -12], [26, -10], [26, 13], [24, 15], [-24, 15], [-26, 13], [-26, -10]], 1, ox, oy), -8, 8, c);
+      box(P, at(s * 21.5, 1.5), [15, 27, 19], shade(c, -0.25));                     // the grip
+      box(P, at(-s * 21, -14.5), [6, 5, 6], shade(c, 0.2)); box(P, at(0, -17, 0), [8, 0.6, 3], '#CC0000');
+      cyl(P, at(-s * 2, 3, 8), at(-s * 2, 3, 24), 13, 12.4, '#1b1b1b', 24);         // the lens barrel
+      cyl(P, at(-s * 2, 3, 16), at(-s * 2, 3, 19), 13.6, 13.6, '#555555', 24);       // its focus ring
+      cyl(G, at(-s * 2, 3, 24), at(-s * 2, 3, 24.6), 6.5, 6.5, '#24324a', 20); G.shine = 1;
+      return [P, G]; },
+    camcorder(TH, o) { const s = o.side, c = o.col, P = mk(), G = mk(), oy = -2, at = (x, y, z) => [s * x, Y(y + oy), z || 0];   // in profile, its lens pointing away from the body
+      box(P, at(0, 0), [40, 20, 18], c);
+      cyl(P, at(20, 0), at(32, 0), 7.5, 7.5, shade(c, -0.25), 20);
+      cyl(G, at(32, 0), at(33, 0), 6, 6, '#24324a', 18); G.shine = 1;
+      const st = t => { const u = 1 - t; return at(-16 * u * u + 16 * t * t, u * u * 11 + 2 * u * t * 17 + t * t * 11, 0); };
+      for (let i = 0; i < 6; i++) cyl(P, st(i / 6), st((i + 1) / 6), 1.5, 1.5, '#1b1b1b', 6);   // the hand strap
+      box(P, at(-18.5, -6.5, 10), [15, 11, 1.6], shade(c, 0.15));                    // the screen, flipped open on the near side
+      box(G, at(-18.5, -6.5, 10.9), [12, 8, 0.3], '#7fb6e6');
+      ellipsoid(P, at(-14, -13, 6), [2, 2, 2], '#CC0000', 8);
+      return [P, G]; },
+    newspaper: (TH, o) => printed(TH, o, 'newspaper', s => [s > 0 ? -112 : -8, -50, 120, 88], 0.6, 1),
+    newspaperfolded: (TH, o) => printed(TH, o, 'newspaperfolded', s => [-s * 12 - 14, 0, 28, 44], 3, 0),
+    magazine: (TH, o) => printed(TH, o, 'magazine', s => [-s * 16 - 22, -19, 44, 59], 2.4, 0),
+    magazineopen: (TH, o) => printed(TH, o, 'magazineopen', s => [s > 0 ? -98 : -8, -42, 106, 72], 1.2, 1),
     microphone(TH, o) { const P = mk(); cyl(P, [0, Y(-8), 0], [0, Y(19), 0], 2.4, 3.4, o.col, 12); ellipsoid(P, [0, Y(24), 0], [6.8, 6.8, 6.8], METAL, 14); return [P]; },
     /* the stand, held: from the floor (len below the grip) to the microphone 48 above it */
     micstand(TH, o) { const c = o.col, P = mk(), L = Math.max(40, o.len || 200), s = o.side;
@@ -304,9 +548,242 @@
       box(P, [0, h * 0.56 - 6, z], [8, 12, 8], METAL);
       ellipsoid(P, [0, h, z], [3, 3, 3], METAL, 10);
       cyl(P, [0, h, z], [0, h + 9, z - 9], 2, 2, '#333333', 10);
-      torus(P, [0, h + 12.5, z - 12.5], [1, 0, 0], 5, 1.3, '#111111', 18, 290, 260);
+      /* the clip: turned to face the singer (its ring across the stand's front–back line), open at the top, sitting on the arm's end */
+      torus(P, [0, h + 9 + 5, z - 9], [0, 0, 1], 5, 1.3, '#111111', 18, 290, 305);
+      return [P]; },
+
+    /* the seats and the desk, as the 2D ones (house-character.js propSVG): the seat's top 13 px under the hips, the chair's
+       back and the beach chair's sling behind the sitter (−z), the desk in front (+z) */
+    chair(TH, o) { const c = o.col, d = shade(c, -0.25), P = mk(), sy = Math.max(30, o.hipH - 13), top = o.hipH + 68;
+      for (const x of [-20.5, 20.5]) { box(P, [x, top / 2, -20], [7, top, 7], c); box(P, [x * 23 / 20.5, (sy - 6) / 2, 20], [6, sy - 6, 6], c); }   // the back posts up to the backrest, the front legs
+      box(P, [0, sy - 4, 0], [56, 8, 54], c);                                   // the seat
+      box(P, [0, o.hipH + 51, -20], [48, 30, 4], d);                            // the backrest, between the posts
+      return [P]; },
+    stool(TH, o) { const c = o.col, d = shade(c, -0.25), P = mk(), sy = Math.max(30, o.hipH - 13);
+      cyl(P, [0, sy - 8, 0], [0, sy, 0], 20, 20, c, 22);                        // the round seat
+      for (let i = 0; i < 4; i++) { const a = (i + 0.5) / 4 * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);   // legs splayed out to the floor
+        cyl(P, [cs * 12, sy - 6, sn * 12], [cs * 21, 0, sn * 21], 2.4, 2.4, c, 8); }
+      torus(P, [0, (sy - 6) / 2, 0], [0, 1, 0], 16.5, 1.8, d, 24);              // the ring between the legs, halfway down
+      return [P]; },
+    desk(TH, o) { const c = o.col, d = shade(c, -0.25), P = mk(), h = 150, z = 74, w = 82, dp = 52;   // about 75 cm high, in front of the person
+      box(P, [0, h - 5, z], [w * 2, 10, dp * 2], c);                            // the top
+      for (const x of [-(w - 9), w - 9]) for (const zz of [z - dp + 9, z + dp - 9]) box(P, [x, (h - 6) / 2, zz], [6, h - 6, 6], METAL);   // metal legs
+      box(P, [0, h - 25, z + 3], [w * 2 - 20, 6, dp * 2 - 14], d);              // the book tray under the top
+      box(P, [0, h - 31, z + dp - 9], [w * 2 - 20, 46, 3], d);                  // its front panel (the far side), as the 2D front view shows it
+      return [P]; },
+    beachchair(TH, o) { const c = o.col, P = mk(), y = o.hipH, sy = Math.max(20, y - 13), WD = '#b98a55';
+      /* a low folding deck chair: two crossed wooden frames each side, a striped sling from the top of the back down to the
+         front rail, as the 2D side view (z = the 2D x × the way the person faces; heights up from the floor) */
+      for (const x of [-34, 34]) {
+        cyl(P, [x, y + 80, -60], [x, 0, 34], 2.6, 2.6, WD, 10);                  // the back upright, down to the front foot
+        cyl(P, [x, sy + 7, 50], [x, 0, -44], 2.6, 2.6, WD, 10);                  // the seat rail, down to the back foot
+      }
+      for (const [yy, zz] of [[y + 78, -59], [sy + 6, 48], [4, -42], [4, 32]]) cyl(P, [-35, yy, zz], [35, yy, zz], 2.2, 2.2, WD, 10);   // cross bars
+      /* the sling: a quadratic from the top bar down to the seat, then straight to the front bar */
+      const q = t => { const u = 1 - t; return [u * u * -56 + 2 * u * t * -22 + t * t * 2, u * u * (y + 74) + 2 * u * t * (sy - 10) + t * t * (sy - 6)]; };
+      const path = []; for (let i = 0; i <= 14; i++) path.push(q(i / 14)); path.push([24, sy - 4], [46, sy + 2]);
+      const bands = [[-30, -20, c], [-20, -13, '#ffffff'], [-13, -6, c], [-6, 1, '#ffffff'], [1, 8, c], [8, 15, '#ffffff'], [15, 30, c]];
+      for (const [x0, x1, col] of bands) sling(P, path, x0, x1, 1.6, col);
+      return [P]; }
+    ,
+    /* ── the rest (house-character.js propSVG): bicycles, a scooter, a skateboard, skis, a snowboard, a stroller ── */
+    bmx: (TH, o) => bike(o, 'bmx'), roadbike: (TH, o) => bike(o, 'roadbike'), mtb: (TH, o) => bike(o, 'mtb'),
+    /* a kick scooter on the floor: deck 24 up between two wheels, the stem up from the front wheel to the bar (2D side view:
+       z = its x, facing the way the person does) */
+    scooter(TH, o) { const c = o.col, P = mk();
+      for (const z of [-66, 80]) wheel(P, [0, 22, z], 22, 5, 3, 0);
+      box(P, [0, 25.5, 0], [16, 7, 116], c); cyl(P, [0, 25.5, 58], [0, 22, 80], 3.5, 3.5, c, 10);
+      cyl(P, [0, 22, 80], [0, 236, 66], 2.6, 2.6, METAL, 10);
+      cyl(P, [-46, 238, 66], [46, 238, 66], 2.4, 2.4, '#5f6870', 10);
+      for (const k of [-1, 1]) cyl(P, [k * 34, 238, 66], [k * 48, 238, 66], 4, 4, '#111111', 10);
+      return [P]; },
+    /* a skateboard: the deck under the feet, its kicked-up ends, the trucks and the four wheels below it */
+    skateboard(TH, o) { const c = o.col, P = mk();
+      const n0 = P.pos.length / 3, t0 = P.idx.length;
+      extrude(TH, P, [[-66, 4], [-60, -1], [-48, -5.5], [48, -5.5], [60, -1], [66, 4], [64, 7], [48, 0], [-48, 0], [-64, 7]].map(([x, y]) => [x, y]), -13, 13, c);
+      swapXZ(P, n0, t0);
+      box(P, [0, -0.6, 0], [24, 1.2, 96], '#222222');   // the grip tape on top
+      for (const z of [-38, 38]) { box(P, [0, -7.5, z], [30, 4, 5], METAL); for (const k of [-1, 1]) { cyl(P, [k * 12, -9.5, z], [k * 19, -9.5, z], 5.5, 5.5, '#f1ede0', 14); } }
+      return [P]; },
+    /* a pair of skis under the feet, tips curling up in front, the bindings */
+    skis(TH, o) { const c = o.col, P = mk(), fx = Math.max(10, (o.hw || 24) * 0.55);
+      for (const k of [-1, 1]) { const n0 = P.pos.length / 3, t0 = P.idx.length;
+        extrude(TH, P, [[-200, 0], [168, 0], [182, 2], [195, 8], [202, 15], [208, 12], [198, 2], [168, -6], [-200, -6], [-205, -3]], k * fx - 8, k * fx + 8, c);
+        swapXZ(P, n0, t0);
+        box(P, [k * fx, 3.5, 0], [18, 7, 40], '#2b2b2b'); }
+      return [P]; },
+    /* a snowboard across the stance (long left to right, 60 deep), its ends turned up, and the two bindings */
+    snowboard(TH, o) { const c = o.col, P = mk(), fx = Math.max(14, (o.hw || 24) * 0.75);
+      extrude(TH, P, [[-150, 0], [150, 0], [166, 3], [170, 10], [176, 8], [170, -2], [150, -8], [-150, -8], [-170, -2], [-176, 8], [-170, 10], [-166, 3]], -30, 30, c);
+      for (const k of [-1, 1]) box(P, [k * fx, 2.5, 0], [26, 7, 44], '#2b2b2b');
+      return [P]; },
+    /* a baby stroller in front of the person (170 ahead, twice the 2D size), the handle toward them */
+    stroller(TH, o) { const c = o.col, P = mk(), d = shade(c, -0.25), z0 = 170, K2 = 2, Z = x => z0 + x * K2;
+      for (const zz of [-24, 24]) for (const k of [-1, 1]) wheel(P, [k * 48, 13 * K2, Z(zz)], 13 * K2, 3 * K2, 2.5, 1);
+      for (const k of [-1, 1]) { cyl(P, [k * 44, 36 * K2, Z(-22)], [k * 48, 14 * K2, Z(-24)], 1.6, 1.6, '#555555', 8); cyl(P, [k * 44, 36 * K2, Z(22)], [k * 48, 14 * K2, Z(24)], 1.6, 1.6, '#555555', 8);
+        cyl(P, [k * 44, 36 * K2, Z(-22)], [k * 48, 14 * K2, Z(24)], 1.5, 1.5, '#555555', 8);
+        cyl(P, [k * 50, 70 * K2, Z(-30)], [k * 46, 104 * K2, Z(-56)], 2, 2, '#333333', 8); }   // the handle's sides
+      cyl(P, [-50, 104 * K2, Z(-57)], [50, 104 * K2, Z(-57)], 3, 3, '#111111', 10);   // its bar
+      /* the seat: a tub, its sides the 2D side outline */
+      { const n0 = P.pos.length / 3, t0 = P.idx.length; extrude(TH, P, samplePts([[-32, -72], [32, -72], [32, -60], [24, -42], [0, -34], [-24, -42], [-32, -60]]).map(([x, y]) => [Z(x) , -y * K2]), -56, 56, c); swapXZ(P, n0, t0, true); }
+      /* the hood over its front half */
+      { const n0 = P.pos.length / 3, t0 = P.idx.length; const pts = [[-2, -72]]; for (let i = 0; i <= 8; i++) { const a = Math.PI - i / 8 * Math.PI / 2; pts.push([32 + 34 * Math.cos(a), -72 - 34 * Math.sin(a)]); } pts.push([32, -72]);
+        extrude(TH, P, pts.map(([x, y]) => [Z(x), -y * K2]), -54, 54, d); swapXZ(P, n0, t0, true); }
       return [P]; }
   };
+  /* a slice of a sphere (c, r) between two longitudes (about y), its own colour */
+  function lune(P, c, r, a0, a1, col) { const C = LIN(col), nu = 6, nv = 14, R = [];
+    for (let j = 0; j <= nv; j++) { const ph = j / nv * Math.PI, row = []; for (let i = 0; i <= nu; i++) { const t = a0 + (a1 - a0) * i / nu; row.push(V(P, [c[0] + r * Math.sin(ph) * Math.cos(t), c[1] + r * Math.cos(ph), c[2] + r * Math.sin(ph) * Math.sin(t)], C)); } R.push(row); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { T(P, R[j][i], R[j][i + 1], R[j + 1][i + 1], c); T(P, R[j][i], R[j + 1][i + 1], R[j + 1][i], c); } }
+  /* a flat patch lying on a sphere (c, r) round the direction d, n sides, ang (radians) across: a soccer ball's pentagon */
+  function patch(P, c, r, d, ang, n, col) { const C = LIN(col), u = norm(Math.abs(d[1]) < 0.9 ? cross(d, [0, 1, 0]) : cross(d, [1, 0, 0])), w = cross(d, u), lift = r + 0.25;
+    const ci = V(P, [c[0] + d[0] * lift, c[1] + d[1] * lift, c[2] + d[2] * lift], C), ring = [];
+    for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2, q = norm([d[0] + (u[0] * Math.cos(t) + w[0] * Math.sin(t)) * Math.tan(ang), d[1] + (u[1] * Math.cos(t) + w[1] * Math.sin(t)) * Math.tan(ang), d[2] + (u[2] * Math.cos(t) + w[2] * Math.sin(t)) * Math.tan(ang)]);
+      ring.push(V(P, [c[0] + q[0] * lift, c[1] + q[1] * lift, c[2] + q[2] * lift], C)); }
+    for (let i = 0; i < n; i++) T(P, ci, ring[i], ring[(i + 1) % n], c); }
+  /* a tennis ball or a baseball: a sphere with the classic seam (two lobes) round it */
+  function seamBall(o, r, cy2, seamCol, sr, stitched) {
+    const P = mk(), S = mk(), c0 = [0, Y(cy2), 0], a = 0.75, b = 0.25, cz = Math.sqrt(4 * a * b), pts = [];
+    ellipsoid(P, c0, [r, r, r], o.col, 20);
+    for (let i = 0; i <= 64; i++) { const t = i / 64 * Math.PI * 2, q = norm([a * Math.cos(t) + b * Math.cos(3 * t), cz * Math.sin(2 * t), a * Math.sin(t) - b * Math.sin(3 * t)]); pts.push([c0[0] + q[0] * (r + 0.15), c0[1] + q[1] * (r + 0.15), c0[2] + q[2] * (r + 0.15)]); }
+    for (let i = 0; i < 64; i++) if (!stitched || i % 2 === 0) cyl(S, pts[i], pts[i + 1], sr, sr, seamCol, 5);
+    return [P, S];
+  }
+  /* a handle, strap or crook along a 2D path (scaled by k, moved down by ty), r round */
+  function handleArc(P, dd, k, tx, ty, r, col) { const pts = path(dd, 8).map(([x, y]) => [x * k + tx, Y(y * k + ty), 0]); for (let i = 0; i < pts.length - 1; i++) cyl(P, pts[i], pts[i + 1], r, r, col, 8); }
+  /* a surface of revolution about y through (cx, cz): rows of [radius, height], seg round; faces away from `inside` */
+  function lathe(P, rows, seg, col, cx, cz, inside) { const C = LIN(col), R = [];
+    for (const [r, y] of rows) { const row = []; for (let i = 0; i < seg; i++) { const t = i / seg * Math.PI * 2; row.push(V(P, [cx + Math.cos(t) * r, y, cz + Math.sin(t) * r], C)); } R.push(row); }
+    for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < seg; i++) { const i2 = (i + 1) % seg; T(P, R[j][i], R[j][i2], R[j + 1][i2], inside); T(P, R[j][i], R[j + 1][i2], R[j + 1][i], inside); } }
+  /* an umbrella or a parasol (k: 1.5 or 1): open, held upright, the canopy's top 96k above the grip, a dome 64k across to its
+     scalloped rim (eight ribs), dark inside, a hooked handle under the fist; furled, along the hand, the folded canopy beyond
+     the fist and the hook over it */
+  function brolly(TH, o, k, open) {
+    const s = o.side, c = o.col, P = mk(), Sh = '#5b4636';
+    if (open) {
+      cyl(P, [0, -8, 0], [0, (96 * k + 9), 0], 1.2, 1.2, Sh, 8);
+      handleArc(P, 'M0,8Q0,17 7,17Q13,17 13,10', 1, 0, 0, 1.5, Sh);
+      const q = t => { const u = 1 - t; return [2 * u * t * 60 * k + t * t * 64 * k, u * u * 96 * k + 2 * u * t * 92 * k + t * t * 52 * k]; };
+      const seg = 48, C = LIN(c), Ci = LIN(shade(c, -0.3)), rows = 12, top = [], bot = [];
+      for (const [col, out, list] of [[C, 1, top], [Ci, -1, bot]]) for (let j = 0; j <= rows; j++) { const row = []; const [r0, y0] = q(j / rows);
+        for (let i = 0; i < seg; i++) { const t = i / seg * Math.PI * 2, sc = j === rows ? 9 * k * Math.pow(Math.sin(4 * t), 2) : 0, r = r0 - (j === rows ? sc * 0.25 : 0), y = y0 + sc - (out < 0 ? 0.4 : 0);
+          row.push(V(P, [Math.cos(t) * r * (out < 0 ? 0.995 : 1), y, Math.sin(t) * r * (out < 0 ? 0.995 : 1)], col)); } list.push(row); }
+      const tri = (R, inside) => { for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < seg; i++) { const i2 = (i + 1) % seg; T(P, R[j][i], R[j][i2], R[j + 1][i2], inside); T(P, R[j][i], R[j + 1][i2], R[j + 1][i], inside); } };
+      tri(top, [0, 30 * k, 0]); tri(bot, [0, 400, 0]);   // (the outside faces up and out, the inside down)
+      for (let i = 0; i < 8; i++) { const t = i / 8 * Math.PI * 2, pts = [];   /* (at the scallops' low points, where the rim meets each rib) */ for (let j = 0; j <= 8; j++) { const [r, y] = q(j / 8); pts.push([Math.cos(t) * r * 0.99, y - 0.6, Math.sin(t) * r * 0.99]); }
+        for (let j = 0; j < 8; j++) cyl(P, pts[j], pts[j + 1], 0.5, 0.5, '#333333', 4); }   // the ribs, under it
+      return [P];
+    }
+    const L = 96 * k;
+    handleArc(P, `M0,12V-8Q0,-17 ${-s * 7},-17Q${-s * 13},-17 ${-s * 13},-10`, 1, 0, 0, 1.7, Sh);
+    const prof = [[0.3, 10], [3, 14], [5 + 2 * k, 22], [4.6 + 1.6 * k, 40], [4 + k, L - 12], [2, L - 5], [0.3, L]];
+    lathe(P, prof.map(([r, y]) => [r, Y(y)]), 16, c, 0, 0, [0, Y(L / 2), 0]);
+    cyl(P, [0, Y(L), 0], [0, Y(L + 9), 0], 1.2, 1.2, Sh, 8);
+    cyl(P, [0, Y(28.9), 0], [0, Y(31.1), 0], 5.9 + 2 * k, 5.9 + 2 * k, shade(c, -0.35), 16);   // the strap round it
+    return [P];
+  }
+  /* a hat held by its brim (2D: the front-view hat, 24 out to the side and 31 below the grip): the 3D hat as it sits on a head
+     (house-head-3d.js), moved to there */
+  function handHat(o, id) {
+    const H3 = global.HouseHead3D; if (!H3 || !H3.hatAlone) return [mk()];
+    const pieces = H3.hatAlone(id, o.col), dx = -o.side * 24, dy = -31;
+    return pieces.map(P => { const Q = { pos: P.pos.slice(), col: P.col.slice(), idx: P.idx.slice(), decal: 0, noHull: P.noHull || 0, shine: P.shine };
+      for (let i = 0; i < Q.pos.length; i += 3) { Q.pos[i] += dx; Q.pos[i + 1] += dy; } return Q; });
+  }
+  /* a cup or a mug, held level by its handle: the body round its middle (−s × 12 from the grip, as in 2D), its drink inside,
+     the handle a half ring on the hand's side */
+  function drink(TH, o, g) {
+    const s = o.side, c = o.col, P = mk(), ox = -s * 12, at = y => Y(y - 4);
+    cyl(P, [ox, at(g.bot), 0], [ox, at(g.top), 0], g.r1, g.r0, c, 24, g.fill);   // (its top: the drink)
+    torus(P, [ox, at(g.top), 0], [0, 1, 0], g.r0 - 0.6, 0.7, c, 24);            // the rim
+    torus(P, [ox + s * (g.r0 - 1.5), at(g.hy), 0], [0, 0, 1], g.hR, g.hr, c, 16, 180, s > 0 ? 90 : 270);
+    return [P];
+  }
+  /* a printed thing: a slab (its 2D rectangle [x, y, w, h], th thick; folded down the middle a little when open), its front the
+     2D drawing as a picture over the whole rectangle */
+  function printed(TH, o, id, rectOf, th, open) {
+    const HC = global.HouseCharacter, it = HC && HC.ITEMS && HC.ITEMS[id], [x0, y0, w, h] = rectOf(o.side), P = mk();
+    const fold = open ? 0.17 : 0, xm = x0 + w / 2, zAt = x => -Math.abs(x - xm) * Math.tan(fold);   // (the two halves back toward the reader)
+    const half = (xa, xb) => { const n0 = P.pos.length / 3, ya = Y(y0), yb = Y(y0 + h);
+      const q = [[xa, ya], [xb, ya], [xb, yb], [xa, yb]], C = LIN(o.col), F = q.map(([x, y]) => V(P, [x, y, zAt(x) + th / 2], C)), B = q.map(([x, y]) => V(P, [x, y, zAt(x) - th / 2], C));
+      P.idx.push(F[0], F[2], F[1], F[0], F[3], F[2], B[0], B[1], B[2], B[0], B[2], B[3]);
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; P.idx.push(F[i], F[j], B[j], F[i], B[j], B[i]); } };
+    if (open) { half(x0, xm); half(xm, x0 + w); } else half(x0, x0 + w);
+    for (let i = 0; i < P.idx.length; i += 3) { const a = at(P, P.idx[i]), b = at(P, P.idx[i + 1]), c = at(P, P.idx[i + 2]), n = cross(sub(b, a), sub(c, a)), m = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+      const out = sub(m, [m[0], m[1], zAt(m[0])]); if (Math.abs(out[2]) < 1e-4) { const cx = [xm, Y(y0 + h / 2)]; out[0] = m[0] - cx[0]; out[1] = m[1] - cx[1]; }
+      if (dot(n, out) < 0) { const t = P.idx[i + 1]; P.idx[i + 1] = P.idx[i + 2]; P.idx[i + 2] = t; } }
+    { const C = LIN(o.col); for (let i = 0; i <= 8; i++) for (let j = 0; j <= 6; j++) { const x = x0 + w * i / 8; V(P, [x, Y(y0 + h * j / 6), zAt(x)], C); } }   // (points over the page, drawn nowhere: what keeps it out of the body, house-character-three.js clearOfBody)
+    if (!it || !it.draw) return [P];
+    /* the picture: the front, a little in front of the slab, in strips across x (so it folds with it), uv over the rectangle */
+    const T = mk(), N = open ? 2 : 1; T.decal = 3; T.uv2 = []; const C = LIN('#ffffff');
+    for (let k = 0; k < N; k++) { const xa = x0 + w * k / N, xb = x0 + w * (k + 1) / N, n0 = T.pos.length / 3;
+      for (const [x, yy] of [[xa, y0], [xb, y0], [xb, y0 + h], [xa, y0 + h]]) { V(T, [x, Y(yy), zAt(x) + th / 2 + 0.06], C); T.uv2.push((x - x0) / w, (yy - y0) / h); }
+      T.idx.push(n0, n0 + 2, n0 + 1, n0, n0 + 3, n0 + 2); }
+    let body = ''; try { body = it.draw(o.side, o.col, o.d || {}); } catch (e) { body = ''; }
+    T.tex = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="${x0} ${y0} ${w} ${h}" preserveAspectRatio="none"><rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${o.col}"/>${body}</svg>`;
+    return [P, T];
+  }
+  /* a wheel square to x at c: the tyre (radius R, tw thick, dark), the rim inside it, a hub and spokes */
+  function wheel(P, c, R, tw, hubR, noSpokes) {
+    torus(P, c, [1, 0, 0], R - tw / 2, tw / 2, '#222222', 28);
+    torus(P, c, [1, 0, 0], R - tw - 1.5, 0.9, '#9aa3ab', 24);
+    cyl(P, [c[0] - 3, c[1], c[2]], [c[0] + 3, c[1], c[2]], Math.max(2.5, R * 0.07), Math.max(2.5, R * 0.07), METAL, 10);
+    if (!noSpokes) for (let i = 0; i < 14; i++) { const a = i * Math.PI / 7, s = i % 2 ? 1 : -1; cyl(P, [c[0] + s * 2.4, c[1], c[2]], [c[0], c[1] + (R - tw - 1.5) * Math.sin(a), c[2] + (R - tw - 1.5) * Math.cos(a)], 0.35, 0.35, '#c4cbd2', 4); }
+  }
+  const samplePts = pts => pts;
+  /* an outline built in x–y and extruded along z, turned to lie in z–y (extruded along x): its x becomes z */
+  function swapXZ(P, n0, t0, already) {
+    for (let i = n0 * 3; i < P.pos.length; i += 3) { const x = P.pos[i]; P.pos[i] = P.pos[i + 2]; P.pos[i + 2] = x; }
+    for (let i = t0; i < P.idx.length; i += 3) { const t = P.idx[i + 1]; P.idx[i + 1] = P.idx[i + 2]; P.idx[i + 2] = t; }
+  }
+  /* a bicycle (house-character.js BIKES: its side-view geometry, saddle at the origin, y down, in px / k), the saddle 13
+     under the hips; x across it */
+  function bike(o, id) {
+    const B = { bmx: { k: 1.6, G: 104, R: 34, tw: 5, A: [-48, 70], F: [87, 70], BB: [18, 68], J: [4, 18], HT: [67.4, 4.4], HB: [67.4, 4.4], bar: [63.4, -21.6], barW: 30, rx: 4.5 },
+      roadbike: { k: 1, G: 192, R: 80, tw: 5, A: [-60, 112], F: [165, 112], BB: [30, 128], J: [8, 34], HT: [128, 2], HB: [135, 28], bar: [140, -12], barW: 44, drop: 1, rx: 5 },
+      mtb: { k: 1, G: 197, R: 77, tw: 10, A: [-66, 120], F: [186, 120], BB: [34, 128], J: [10, 40], HT: [142, 4], HB: [152, 36], bar: [150, -12], barW: 76, susp: 1, rx: 10 } }[id];
+    const c = o.col, P = mk(), k = B.k, s0 = Math.max(60, o.hipH - 13), Pt = (q, x) => [x || 0, s0 - q[1] * k, q[0] * k];
+    const rod = (a, b, r, col, x) => cyl(P, Pt(a, x), Pt(b, x), r * k, r * k, col || c, 10);
+    for (const q of [B.A, B.F]) wheel(P, Pt(q), B.R * k, Math.max(B.tw, B.rx) * k, 3);
+    const w = id === 'bmx' ? 2 : 2.25, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (B.susp) {
+      const p1 = [B.BB[0] - 2, B.BB[1] - 26], p2 = [B.J[0] + 6, B.J[1] + 34];
+      for (const x of [-4, 4]) { rod(p1, B.A, 2.5, c, x * k); rod(B.A, p2, 2.5, c, x * k); }
+      rod([B.J[0] + 8, B.J[1] + 30], [B.BB[0] + 22, B.BB[1] - 44], 4.5, '#333333'); rod([B.J[0] + 9, B.J[1] + 31], [B.BB[0] + 21, B.BB[1] - 43], 5, '#FFCC00');
+      rod(B.BB, B.J, 3.5); rod(B.J, B.HT, 3.5); rod(B.HT, B.HB, 3.5); rod(B.HB, B.BB, 3.5);
+      const m = mid(B.HB, B.F); for (const x of [-5, 5]) { rod(B.HB, m, 2.5, METAL, x * k); rod(m, B.F, 4, '#333333', x * k); }
+    } else {
+      for (const x of [-3.5, 3.5]) { rod(B.BB, B.A, w, c, x * k); rod(B.A, B.J, w, c, x * k); }
+      rod(B.J, B.HT, w); rod(B.HT, B.HB, w * 1.3); rod(B.HB, B.BB, w * 1.1); rod(B.BB, B.J, w);
+      if (id === 'roadbike') { const q = t => { const u = 1 - t, cq = [B.HB[0] + 14, B.F[1] - 30]; return [u * u * B.HB[0] + 2 * u * t * cq[0] + t * t * B.F[0], u * u * B.HB[1] + 2 * u * t * cq[1] + t * t * B.F[1]]; };
+        for (const x of [-4, 4]) for (let i = 0; i < 6; i++) rod(q(i / 6), q((i + 1) / 6), 2, c, x * k); }
+      else for (const x of [-4, 4]) rod(B.HB, B.F, 2, c, x * k);
+    }
+    rod(B.J, [0, 3], id === 'bmx' ? 1.5 : 2, METAL);                                          // the seat post
+    ellipsoid(P, Pt([-2, -1]), [5 * k, 2.6 * k, 18 * k], '#222222', 12);                      // the saddle
+    rod(B.HT, B.bar, id === 'bmx' ? 1.5 : 2.2, METAL);                                        // the stem
+    const bw = B.barW * k, by = Pt(B.bar);
+    cyl(P, [-bw, by[1], by[2]], [bw, by[1], by[2]], 2 * k, 2 * k, '#5f6870', 10);
+    if (B.drop) for (const x of [-bw, bw]) { const hook = [[0, 0], [16, 0], [26, 6], [26, 18], [20, 26], [6, 28]]; for (let i = 0; i < hook.length - 1; i++) cyl(P, [x, by[1] - hook[i][1], by[2] + hook[i][0] * 0.6], [x, by[1] - hook[i + 1][1], by[2] + hook[i + 1][0] * 0.6], 2.5, 2.5, '#222222', 8); }
+    else for (const s of [-1, 1]) cyl(P, [s * (bw - 12 * k), by[1], by[2]], [s * (bw + 2 * k), by[1], by[2]], 3.5 * k, 3.5 * k, '#111111', 10);
+    /* the cranks and pedals: the chainring on the right (−x), one crank down forward on each side, opposite */
+    const bb = Pt(B.BB), cr = id === 'bmx' ? 7 : 11, cl = id === 'bmx' ? [10, 16] : [14, 34];
+    cyl(P, [-6 * k, bb[1], bb[2]], [-4 * k, bb[1], bb[2]], cr * k * 1.6, cr * k * 1.6, METAL, 20);
+    cyl(P, [-7 * k, bb[1], bb[2]], [7 * k, bb[1], bb[2]], 2.5 * k, 2.5 * k, METAL, 10);
+    for (const [x, sg] of [[-8, 1], [8, -1]]) { const e = Pt([B.BB[0] + sg * cl[0], B.BB[1] + sg * cl[1]], x * k);
+      cyl(P, [x * k, bb[1], bb[2]], e, 1.8 * k, 1.8 * k, '#333333', 8);
+      box(P, [e[0] + Math.sign(x) * 6 * k, e[1], e[2]], [12 * k, 2.5 * k, 6 * k], '#333333'); }
+    return [P];
+  }
+  /* a thin cloth slab across x0..x1 along a path of [z, y] points, th thick */
+  function sling(P, path, x0, x1, th, col) {
+    const C = LIN(col), n = path.length, tg = path.map((p, i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(n - 1, i + 1)], dz = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dz, dy) || 1; return [dz / l, dy / l]; });
+    const pt = (i, x, s) => [x, path[i][1] + s * th / 2 * tg[i][0], path[i][0] - s * th / 2 * tg[i][1]];   // out along the path's normal in the (z, y) plane
+    const ids = []; for (let i = 0; i < n; i++) ids.push([V(P, pt(i, x0, 1), C), V(P, pt(i, x1, 1), C), V(P, pt(i, x1, -1), C), V(P, pt(i, x0, -1), C)]);
+    for (let i = 0; i < n - 1; i++) { const A = ids[i], B = ids[i + 1], m = [(x0 + x1) / 2, (path[i][1] + path[i + 1][1]) / 2, (path[i][0] + path[i + 1][0]) / 2];
+      for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; T(P, A[k], A[k2], B[k2], m); T(P, A[k], B[k2], B[k], m); } }
+    for (const [A, m] of [[ids[0], [(x0 + x1) / 2, path[0][1], path[0][0] - 3]], [ids[n - 1], [(x0 + x1) / 2, path[n - 1][1], path[n - 1][0] + 3]]]) { T(P, A[0], A[1], A[2], m); T(P, A[0], A[2], A[3], m); }
+  }
 
   /* a model, its colour from the hex the person's data has, mirrored for a handed item in the right hand */
   /* a near-black body (the piano, a microphone) would show no shading at all: lift it a little */
@@ -318,6 +795,199 @@
     if (o.mirror) for (const P of pieces) { for (let i = 0; i < P.pos.length; i += 3) P.pos[i] = -P.pos[i]; for (let i = 0; i < P.idx.length; i += 3) { const t = P.idx[i + 1]; P.idx[i + 1] = P.idx[i + 2]; P.idx[i + 2] = t; } }
     return pieces;
   }
+  /* ── road vehicles: the City Playground's 3D models (house-vehicles-three.js), adapted as props to sit in ─────────
+     Built as there (units of the map, the model along +x, its right-hand side +z), then turned and scaled into prop
+     units: U px a unit (a car 3.6 m long and 1.6 m high next to the 1.72 m people), the seat under the hips. Where
+     someone sits, the windows are see-through glass (P.glass); in front of the driver, a steering wheel.
+     VEHICLES[id].seat: the seat's height over the road (px). The body is lifted so the wheels are on the floor
+     (house-character-three.js: META[id].seat). */
+  const U = 65, VGLASS = '#9cc6de', TYRE = '#24272b', HUB = '#b9c0c7', VDARK = '#34383e', STEEL = '#8f989f', LAMP = '#fff3a8', TAILC = '#7a2a26';
+  function vehicle(TH, id, o) {
+    const S = VEHICLES[id], seat = S.seat, y0 = o.hipH - 13 - seat * U, M = new TH.Matrix4();
+    const tf = (x, y, z) => [-(z - S.at[1]) * U, y * U + y0, (x - S.at[0]) * U];   // map → prop px
+    const body = mk(), glass = mk(1); glass.glass = 1; glass.alpha = [];
+    function Build() {}
+    Build.prototype = {
+      geo(g, col, m, gl) {
+        if (m) g.applyMatrix4(m);
+        const q = g.index ? g.toNonIndexed() : g, A = q.attributes.position.array, P = gl ? glass : body, C = LIN(col);
+        for (let i = 0; i < A.length; i += 3) { V(P, tf(A[i], A[i + 1], A[i + 2]), C); if (gl) P.alpha.push(0.28); }
+        const n0 = P.pos.length / 3 - A.length / 3; for (let i = 0; i < A.length / 3; i++) P.idx.push(n0 + i);
+        g.dispose(); if (q !== g) q.dispose(); return this;
+      },
+      box(x0, x1, ya, yb, z0, z1, col, gl) { return this.geo(new TH.BoxGeometry(x1 - x0, yb - ya, z1 - z0).translate((x0 + x1) / 2, (ya + yb) / 2, (z0 + z1) / 2), col, null, gl); },
+      pair(x0, x1, ya, yb, z0, z1, col) { return this.box(x0, x1, ya, yb, z0, z1, col).box(x0, x1, ya, yb, -z1, -z0, col); },
+      taper(a, ya, b, yb, col, gl) {
+        const v = [[a[0], ya, -a[2]], [a[1], ya, -a[2]], [a[1], ya, a[2]], [a[0], ya, a[2]], [b[0], yb, -b[2]], [b[1], yb, -b[2]], [b[1], yb, b[2]], [b[0], yb, b[2]]];
+        return this.quads(v, [[4, 7, 6, 5], [0, 1, 2, 3], [3, 2, 6, 7], [1, 0, 4, 5], [2, 1, 5, 6], [0, 3, 7, 4]], col, gl);
+      },
+      quads(v, f, col, gl) {
+        const P = gl ? glass : body, C = LIN(col);
+        f.forEach(q => { const [a, b, c, d] = q.map(i => v[i]); [a, b, c, a, c, d].forEach(p => { P.idx.push(V(P, tf(p[0], p[1], p[2]), C)); if (gl) P.alpha.push(0.28); }); });
+        return this;
+      },
+      side(pts, half, col, bevel) {
+        const b = bevel == null ? 0.35 : bevel;
+        const g = new TH.ExtrudeGeometry(new TH.Shape(pts.map(p => new TH.Vector2(p[0], p[1]))),
+          { depth: Math.max(0.01, 2 * half - 2 * b), bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 4 });
+        return this.geo(g.translate(0, 0, -(half - b)), col);
+      },
+      cyl(r0, r1, h, x, y, z, col, axis, n) {
+        const g = new TH.CylinderGeometry(r1, r0, h, n || 14);
+        if (axis === 'x') g.rotateZ(-Math.PI / 2); else if (axis === 'z') g.rotateX(Math.PI / 2);
+        return this.geo(g.translate(x, y, z), col);
+      },
+      ball(rx, ry, rz, x, y, z, col) { return this.geo(new TH.SphereGeometry(1, 12, 8).scale(rx, ry, rz).translate(x, y, z), col); },
+      rod(a, b, r, col) {
+        const A = new TH.Vector3(...a), B = new TH.Vector3(...b), l = A.distanceTo(B), g = new TH.CylinderGeometry(r, r, l, 8);
+        M.compose(A.clone().lerp(B, 0.5), new TH.Quaternion().setFromUnitVectors(new TH.Vector3(0, 1, 0), B.clone().sub(A).normalize()), new TH.Vector3(1, 1, 1));
+        return this.geo(g, col, M);
+      },
+      wheels(xs, r, z, w) {
+        xs.forEach(x => [-1, 1].forEach(s => {
+          this.cyl(r * 1.22, r * 1.22, w * 0.9, x, r * 1.02, s * (z - w * 0.62), '#17191c', 'z', 16);
+          this.cyl(r, r, w, x, r, s * (z - w / 2 + 0.12), TYRE, 'z', 16);
+          this.cyl(r * 0.55, r * 0.55, 0.12, x, r, s * (z + 0.16), HUB, 'z', 10);
+        }));
+        return this;
+      },
+      lamps(L, half, y, dz, noTail) {
+        this.pair(L / 2 - 0.35, L / 2 + 0.08, y - 0.34, y + 0.3, half - dz - 0.8, half - dz + 0.6, LAMP);
+        if (!noTail) this.tails(-L / 2, half, y, dz);
+        return this;
+      },
+      tails(x, half, y, dz) { [-1, 1].forEach(s => this.box(x - 0.1, x + 0.3, y - 0.45, y + 0.45, s * (half - dz) - 0.75, s * (half - dz) + 0.75, TAILC)); return this; },
+      /* the steering wheel, in front of the seat: its rim, hub and column, leaning back toward the driver */
+      steer(x, y, z, r, lean) {
+        const R = new TH.Matrix4().makeRotationY(Math.PI / 2), T = new TH.Matrix4().makeRotationZ(lean || 0.45), Tr = new TH.Matrix4().makeTranslation(x, y, z);
+        const m = Tr.multiply(T).multiply(R);
+        this.geo(new TH.TorusGeometry(r, 0.09, 6, 22), '#1d1f22', m.clone());
+        this.geo(new TH.CylinderGeometry(0.16, 0.16, 0.12, 10).rotateX(Math.PI / 2), '#2b2f34', m.clone());
+        for (const a of [0, 2.2, -2.2]) this.geo(new TH.BoxGeometry(0.06, r, 0.08).translate(0, -r / 2, 0).rotateZ(a).rotateY(Math.PI / 2), '#2b2f34', m.clone());
+        const d = [Math.cos(lean || 0.45), -Math.sin(lean || 0.45)];   // down the column, forward and down
+        return this.rod([x, y, z], [x + d[0] * 1.6, y - Math.abs(d[1]) * 1.6 - 0.4, z], 0.1, '#2b2f34');
+      }
+    };
+    const shade2 = (hex, f) => shade(hex, f);
+    /* windows all round: a see-through block with a roof on top, and pillars on the two sides */
+    function cabin(b, a, ya, t, yb, col, posts) {
+      b.taper(a, ya, t, yb, VGLASS, true);
+      b.taper([t[0] - 0.12, t[1] + 0.12, t[2] + 0.12], yb - 0.12, [t[0] + 0.2, t[1] - 0.2, t[2] - 0.25], yb + 0.32, col);
+      (posts || []).forEach(u => {
+        const x0 = a[0] + (a[1] - a[0]) * u, x1 = t[0] + (t[1] - t[0]) * u, w = 0.28;
+        [-1, 1].forEach(s => {
+          const zb = s * (a[2] + 0.05), zt = s * (t[2] + 0.05), i = s * 0.3;
+          b.quads([[x0 - w, ya, zb], [x0 + w, ya, zb], [x1 + w, yb, zt], [x1 - w, yb, zt], [x0 - w, ya, zb - i], [x0 + w, ya, zb - i], [x1 + w, yb, zt - i], [x1 - w, yb, zt - i]],
+            s > 0 ? [[0, 1, 2, 3], [4, 0, 3, 7], [1, 5, 6, 2]] : [[3, 2, 1, 0], [7, 3, 0, 4], [2, 6, 5, 1]], col);
+        });
+      });
+    }
+    S.build(new Build(), o.col, cabin, shade2);
+    return glass.pos.length ? [body, glass] : [body];
+  }
+  /* at: the seat's place on the map model [x along, z across (− the left)]; seat: its height (map units) */
+  const VEHICLES = {
+    car: { at: [-0.2, -1.55], seat: 1.95, build(b, color, cabin, sh) {
+      const W = 3.7, dk = sh(color, -0.25);
+      b.side([[-6.45, 1.1], [-6.45, 3.1], [-5.9, 3.75], [2.6, 3.7], [5.7, 3.1], [6.45, 2.5], [6.45, 1.1]], W, color, 0.45);
+      b.box(-6.2, 6.2, 0.75, 1.3, -3.4, 3.4, VDARK);
+      cabin(b, [-5.3, 3.0, 3.2], 3.6, [-3.9, 0.9, 2.65], 5.5, color, [0.03, 0.46, 0.97]);
+      b.box(6.3, 6.55, 1.5, 2.1, -1.6, 1.6, VDARK).pair(6.2, 6.6, 1.0, 1.45, 0, 3.2, dk).pair(-6.6, -6.2, 1.0, 1.45, 0, 3.2, dk);
+      b.box(-6.58, -6.4, 1.7, 2.3, -0.9, 0.9, '#f5f5f5');
+      b.pair(1.7, 2.3, 3.7, 4.3, 3.2, 4.05, color);
+      b.pair(-1.9, -1.1, 2.95, 3.15, 3.68, 3.8, dk).pair(1.0, 1.75, 2.95, 3.15, 3.68, 3.8, dk);
+      b.steer(1.45, 3.6, -1.55, 0.6);
+      b.wheels([-4.1, 4.1], 1.35, W, 1.15).lamps(12.9, W, 2.2, 0.95);
+    } },
+    taxi: { at: [-0.2, -1.55], seat: 1.95, col: '#fbc02d', build(b, color, cabin, sh) {
+      VEHICLES.car.build(b, color, cabin, sh);
+      for (let i = 0; i < 12; i++) [0, 1].forEach(k => b.pair(-4.2 + i * 0.7, -3.5 + i * 0.7, 2.05 + k * 0.4, 2.45 + k * 0.4, 3.66, 3.76, (i + k) % 2 ? '#212121' : '#ffffff'));
+      b.box(-2.5, -0.5, 5.8, 6.1, -1.3, 1.3, VDARK).box(-2.3, -0.7, 6.1, 7.0, -1.5, 1.5, '#fff8c4').box(-2.38, -0.62, 6.35, 6.75, -0.9, 0.9, '#212121');
+    } },
+    pickup: { at: [1.5, -1.65], seat: 2.45, build(b, color, cabin) {
+      const W = 3.9;
+      b.side([[-7.7, 1.5], [-7.7, 2.7], [1.4, 2.7], [1.4, 4.1], [4.4, 4.0], [7.2, 3.6], [7.7, 3.0], [7.7, 1.5]], W, color, 0.4);
+      b.box(-7.5, 7.4, 0.95, 1.6, -3.4, 3.4, VDARK);
+      b.pair(-7.65, -1.4, 2.5, 4.3, W - 0.6, W - 0.05, color).box(-7.7, -7.2, 2.5, 4.3, -W + 0.1, W - 0.1, color).box(-7.2, -1.5, 2.6, 2.85, -3.4, 3.4, '#4a4e53');
+      b.box(-1.7, 2.0, 2.6, 4.2, -W + 0.05, W - 0.05, color);   // the cab, up to its windows
+      cabin(b, [-1.6, 4.3, 3.35], 4.05, [-1.1, 2.6, 2.85], 6.3, color, [0.04, 0.5, 0.97]);
+      b.box(7.55, 7.85, 1.7, 3.0, -1.9, 1.9, VDARK).box(7.5, 7.95, 1.05, 1.6, -3.6, 3.6, STEEL).box(-7.95, -7.5, 1.05, 1.6, -3.6, 3.6, STEEL);
+      b.pair(3.1, 3.8, 4.2, 5.0, 3.4, 4.4, VDARK);
+      b.steer(2.85, 4.15, -1.65, 0.62);
+      b.wheels([-4.9, 4.9], 1.65, W, 1.3).lamps(15.4, W, 2.8, 0.9);
+    } },
+    van: { at: [2.3, -1.7], seat: 2.6, build(b, color, cabin, sh) {
+      const W = 3.95, dk = sh(color, -0.22);
+      b.side([[-7.7, 1.2], [-7.7, 7.2], [-7.2, 7.7], [0.9, 7.7], [0.9, 1.2]], W, color, 0.45);                       // the load space
+      b.side([[0.6, 1.2], [0.6, 4.5], [5.6, 4.5], [7.4, 3.7], [7.7, 3.0], [7.7, 1.2]], W, color, 0.45);                // the cab, up to the windows
+      cabin(b, [0.9, 5.55, 3.8], 4.5, [0.9, 3.35, 3.6], 7.35, color, [0.04]);
+      b.box(-7.4, 7.4, 0.85, 1.35, -3.5, 3.5, VDARK);
+      b.pair(-5.9, -0.2, 4.15, 4.35, 3.9, 4.02, dk).pair(0.3, 0.45, 1.8, 7.1, 3.9, 4.0, dk);
+      b.box(-7.82, -7.6, 1.9, 7.0, -0.1, 0.1, sh(color, -0.3)).pair(-7.8, -7.62, 4.7, 6.6, 0.5, 3.0, VGLASS);
+      b.box(7.6, 7.85, 1.7, 2.6, -2.1, 2.1, VDARK).pair(4.5, 5.1, 4.6, 5.8, 3.9, 4.7, VDARK);
+      b.steer(3.75, 4.25, -1.7, 0.62, 0.7);
+      b.wheels([-4.9, 4.9], 1.45, W, 1.2).lamps(15.5, W, 3.0, 0.8);
+    } },
+    bus: { at: [14.4, -2.5], seat: 3.0, col: '#1e88e5', build(b, body, cabin) {
+      const W = 4.3, trim = '#fafafa';
+      b.side([[-17, 1.2], [-17, 4.7], [17, 4.7], [17, 1.2]], W, body, 0.5);                                            // up to the windows
+      b.taper([-16.9, 16.9, W - 0.12], 4.6, [-16.6, 16.6, W - 0.12], 8.95, VGLASS, true);                              // windows all round
+      b.taper([-17, 16.8, W], 8.9, [-16.4, 16.1, W - 0.3], 9.5, body);                                                    // the roof
+      for (let i = 0; i <= 8; i++) b.pair(-15.95 + i * 3.55, -15.55 + i * 3.55, 4.65, 8.95, W - 0.2, W + 0.02, body); // pillars
+      b.box(16.55, 16.95, 4.65, 8.95, -W + 0.1, -W + 0.6, body).box(16.55, 16.95, 4.65, 8.95, W - 0.6, W - 0.1, body);
+      b.box(-16.95, -16.55, 4.65, 8.95, -W + 0.1, -W + 0.6, body).box(-16.95, -16.55, 4.65, 8.95, W - 0.6, W - 0.1, body);
+      b.box(-16.5, 16.5, 0.85, 1.4, -4, 4, VDARK);
+      b.pair(-16.6, 16.4, 2.6, 3.1, W - 0.04, W + 0.06, trim);
+      b.box(12.8, 15.9, 1.6, 4.7, W - 0.02, W + 0.09, '#7fa9c2').box(14.3, 14.45, 1.6, 4.7, W, W + 0.13, trim);
+      b.box(-4.5, -1.5, 1.6, 4.7, W - 0.02, W + 0.09, '#7fa9c2').box(-3.07, -2.93, 1.6, 4.7, W, W + 0.13, trim);
+      b.box(16.8, 17.15, 8.15, 9.1, -2.9, 2.9, '#1d1f22').box(17.1, 17.2, 8.4, 8.85, -2.1, 2.1, '#ffb300');
+      b.box(-5, 4, 9.4, 10.4, -2.3, 2.3, '#cfd8dc').box(-12.5, -9.5, 9.4, 9.8, -1.5, 1.5, '#b0bec5').box(9, 12, 9.4, 9.8, -1.5, 1.5, '#b0bec5');
+      b.pair(16.6, 17.6, 6.2, 7.8, 4.2, 4.9, VDARK);
+      for (let x = -14; x < 12; x += 2.6) b.pair(x, x + 1.4, 1.4, 3.9, 0.6, 3.6, '#5d6b75');                           // the seats, seen through the windows
+      b.steer(16.0, 4.3, -2.5, 0.85, 1.05);
+      b.wheels([-10, 10.5], 1.75, W, 1.3).lamps(34.1, W, 2.2, 1.0);
+    } },
+    motorcycle: { at: [-1.0, 0], seat: 2.75, build(b, color) {
+      const r = 1.15;
+      [-2.15, 2.15].forEach(x => { b.cyl(r, r, 0.62, x, r, 0, TYRE, 'z', 18); b.cyl(0.6, 0.6, 0.7, x, r, 0, HUB, 'z', 10); });
+      b.rod([2.15, r, 0.36], [1.35, 3.3, 0.36], 0.12, STEEL).rod([2.15, r, -0.36], [1.35, 3.3, -0.36], 0.12, STEEL);
+      b.side([[-1.2, 1.1], [-0.9, 2.1], [1.0, 2.2], [1.1, 1.1]], 0.55, '#5b636a', 0.15);
+      b.side([[-0.4, 2.1], [0.0, 3.0], [1.1, 3.1], [1.5, 2.5], [1.0, 2.1]], 0.62, color, 0.25);
+      b.side([[-2.7, 2.6], [-2.6, 2.95], [-0.3, 2.75], [-0.3, 2.3], [-1.8, 2.2]], 0.5, '#212121', 0.15);
+      b.side([[-3.0, 2.2], [-2.9, 2.6], [-1.6, 2.3], [-1.6, 1.9]], 0.4, color, 0.1);
+      b.rod([1.35, 3.35, -1.35], [1.35, 3.35, 1.35], 0.13, VDARK).pair(1.2, 1.5, 3.2, 3.5, 1.0, 1.6, '#17191c');
+      b.ball(0.5, 0.5, 0.5, 1.85, 2.8, 0, LAMP).rod([-1.0, 1.0, 0.75], [-3.0, 1.3, 0.75], 0.22, STEEL);
+      b.box(-3.15, -2.95, 2.25, 2.65, -0.3, 0.3, TAILC);
+      [-1, 1].forEach(s => b.box(-0.6, 0.1, 1.0, 1.15, s * 0.8, s * 0.8 + s * 0.6, STEEL));   // foot pegs
+    } },
+    truck: { at: [3.2, -1.9], seat: 4.3, col: '#c62828', build(b, color, cabin) { truck(b, color, cabin); } },
+    semi: { at: [3.2, -1.9], seat: 4.3, col: '#c62828', build(b, color, cabin, sh) {
+      truck(b, color, cabin);
+      const W = 4.2, L = 15, dx = -16.2, box = '#eceff1', stripe = color, X = x => x + dx;   // the trailer, on the cab's fifth wheel
+      b.box(X(-L), X(L), 2.9, 11, -W, W, box).box(X(-L), X(L - 2), 2.2, 2.9, -2.4, 2.4, '#3b3f44');
+      for (let x = -L + 2; x < L; x += 2) b.pair(X(x - 0.08), X(x + 0.08), 3.2, 10.7, W, W + 0.07, sh(box, -0.12));
+      b.pair(X(-L + 3), X(L - 3), 6.1, 7.7, W + 0.02, W + 0.12, stripe).box(X(-L + 4), X(L - 4), 11, 11.06, -1, 1, stripe);
+      b.box(X(-L - 0.08), X(-L), 3.1, 10.8, -0.1, 0.1, sh(box, -0.3)).pair(X(-L - 0.2), X(-L), 3.3, 10.6, 1.3, 1.5, HUB);
+      b.pair(X(6.5), X(7), 0.6, 2.9, 2, 2.5, STEEL).box(X(-L - 0.1), X(-L + 0.4), 1.3, 1.8, -W, W, '#c62828');
+      b.tails(X(-L - 0.12), W, 2.5, 1.1);
+      b.wheels([X(-11.6), X(-8.0)], 1.7, W, 1.5);
+    } }
+  };
+  function truck(b, color, cabin) {   // the semi's cab (the map's "tractor"), its windows see-through
+    const W = 4.2;
+    b.box(-5.75, 5.4, 1.3, 2.3, -2.2, 2.2, '#3b3f44').cyl(1.6, 1.6, 0.5, -3.1, 2.6, 0, '#25282b');
+    b.side([[-0.6, 1.5], [-0.6, 5.1], [5.58, 5.1], [5.6, 4.6], [5.75, 1.5]], W, color, 0.5);                    // up to the windows
+    b.side([[-0.6, 5.0], [-0.6, 8.5], [1.6, 8.5], [1.6, 5.0]], W, color, 0.3);                                   // the sleeper, behind the seats
+    b.side([[-0.6, 8.35], [-0.6, 10.2], [0.4, 10.9], [3.2, 9.6], [4.9, 8.6], [4.95, 8.35]], W, color, 0.5);      // over the windows
+    b.taper([1.6, 5.56, W - 0.1], 5.05, [1.6, 4.95, W - 0.15], 8.4, VGLASS, true);
+    b.box(5.65, 5.9, 2.2, 4.3, -2.4, 2.4, VDARK); for (let i = 0; i < 4; i++) b.box(5.88, 5.96, 2.4 + i * 0.5, 2.6 + i * 0.5, -2.2, 2.2, HUB);
+    b.box(5.5, 6.0, 1.0, 1.9, -4.1, 4.1, STEEL).pair(4.4, 5.0, 5.4, 7.6, 4.3, 5.2, VDARK);
+    [-1, 1].forEach(s => b.cyl(0.42, 0.42, 9, -1.25, 6.6, s * 3.2, HUB));
+    b.pair(-0.4, 1.8, 1.4, 2.7, 3.2, 4.25, STEEL);
+    b.steer(4.5, 5.35, -1.9, 0.8, 0.95);
+    b.wheels([-3.4, 3.7], 1.75, W, 1.5).lamps(11.6, W, 2.9, 1.1, true);
+  }
+  for (const id in VEHICLES) PROPS[id] = (TH, o) => vehicle(TH, id, o);
   function prop(THREE, id, o) { const f = PROPS[id]; if (!f) return null; o = Object.assign({}, o); o.col = lit(o.col || '#888888'); return f(THREE, o); }
   /* the 2D items' settings, for when house-character.js's own aren't to hand (its ITEMS win: house-character-three.js) */
   const META = {
@@ -334,5 +1004,8 @@
     trumpet: { col: '#FFCC00' }, flute: { col: '#CCCCCC' }, tambourine: { col: '#CC6600' }, maraca: { col: '#CC0000' }, drumstick: { col: '#CC9966' },
     piano: { col: '#000000' }, drums: { col: '#CC0000' }, keyboard: { col: '#333333' }
   };
-  global.HouseItems3D = { item, prop, META, ITEMS: Object.keys(ITEMS), PROPS: Object.keys(PROPS), has: id => !!ITEMS[id], hasProp: id => !!PROPS[id] };
+  /* the vehicles: their colour, label and seat height (px over the road: the sitter is lifted to it) */
+  for (const id in VEHICLES) META[id] = Object.assign({ col: VEHICLES[id].col || '#CC0000', seat: VEHICLES[id].seat * U, vehicle: 1,
+    label: { car: 'Car', taxi: 'Taxi', pickup: 'Pickup truck', van: 'Van', bus: 'Bus', motorcycle: 'Motorcycle', truck: 'Truck (cab)', semi: 'Truck and trailer' }[id] }, META[id] || {});
+  global.HouseItems3D = { item, prop, META, VEHICLES: Object.keys(VEHICLES), ITEMS: Object.keys(ITEMS), PROPS: Object.keys(PROPS), has: id => !!ITEMS[id], hasProp: id => !!PROPS[id] };
 })(typeof window !== 'undefined' ? window : globalThis);

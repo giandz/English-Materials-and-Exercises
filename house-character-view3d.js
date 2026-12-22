@@ -15,10 +15,16 @@
                  opacity 0–1 (0.4), tint a '#rrggbb' colour the ghost is washed with (a light blue).
                  Up to 24. Each ghost is a crowd of one, with a small face texture, kept for reuse.
      v.view('front' | 'quarter' | 'side' | 'back' | 'top')   jump to a camera angle
+     v.showSetting(id | null)   ring the joint a body pose slider turns (its row id, as opts.joints.anatomy()
+                 gives it: 'shFlexL', 'kneeR', 'neckRot' …), with its gauge and value, as when hovering the
+                 part; null takes it away. The view does this by itself while a slider moves (see below).
+     v.sliderRings (get / set)   whether moving a slider rings its joint (the ◎ button in the corner)
      v.png() → data URL of what the view shows
      v.dispose()
 
    opts.joints: posing by hand: hover a part to see the joint and movement it turns, drag it to move (see below).
+   opts.sliderRing: true / false, the ◎ setting before the person has chosen one (true); their choice is kept in
+   this browser (localStorage 'house-3d-slider-ring').
 
    The camera: drag to turn round the character (away from it, when posing by hand is on), right-drag or Shift + drag to move,
    wheel or pinch to zoom, double-click to frame the character again. The buttons in the
@@ -36,6 +42,8 @@
     font:600 .7333rem/1 var(--font-sans,sans-serif); cursor:pointer; }
   .hcv3-views button:hover{ background:var(--surface-1,#f4f4f4); }
   .hcv3-views button[aria-pressed="true"]{ background:var(--color-background-info,#e6f1fb); color:var(--color-text-info,#185fa5); }
+  .hcv3-views .hcv3-sep{ width:1px; margin:3px 2px; background:var(--color-border-secondary,#ddd); }
+  .hcv3-views .hcv3-ringbtn{ font-size:.95rem; padding:0 8px; }
   .hcv3.posing{ cursor:pointer; } .hcv3.posing.grabbing{ cursor:grabbing; }
   .hcv3-tip{ position:absolute; z-index:3; pointer-events:none; padding:3px 9px; border-radius:100px; white-space:nowrap;
     font:600 .7333rem/1.3 var(--font-sans,sans-serif); color:#fff; background:rgba(24,95,165,.92); box-shadow:0 2px 8px rgba(0,0,0,.18); }
@@ -48,6 +56,7 @@
   const GHOST_MAX = 24, GHOST_OP = 0.4, GHOST_TINT = '#8fb8ff';   // onion skin: how many, how solid and what colour by default
   // what changes with the pose, not with who they are or what they wear
   const POSE_KEYS = ['joints', 'torsoOrientation', 'pelvisOrientation', 'head', 'headNod', 'back', 'flipped', 'eyebrows', 'eyes', 'mouth', 'lift', 'shift', 'x3', 'name', 'schema', 'pose3d', 'cast'];
+  const RING_KEY = 'house-3d-slider-ring';   // localStorage: whether moving a slider rings its joint ('1' / '0')
 
   function create(THREE, host, opts) {
     opts = opts || {};
@@ -186,8 +195,8 @@
     const bar = document.createElement('div'); bar.className = 'hcv3-views'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Camera');
     bar.innerHTML = LABELS.map(([id, l]) => `<button type="button" data-v="${id}" aria-pressed="${id === 'front'}" title="Look from ${id === 'quarter' ? 'three-quarters' : id === 'top' ? 'above' : 'the ' + id}">${l}</button>`).join('');
     box.appendChild(bar);
-    bar.addEventListener('click', e => { const b = e.target.closest('button'); if (b) view(b.dataset.v); });
-    function markView(id) { curView = id; for (const b of bar.children) b.setAttribute('aria-pressed', String(b.dataset.v === id)); }
+    bar.addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) view(b.dataset.v); });
+    function markView(id) { curView = id; for (const b of bar.querySelectorAll('button[data-v]')) b.setAttribute('aria-pressed', String(b.dataset.v === id)); }
     function view(id) {
       const v = VIEWS[id]; if (!v) return;
       Object.assign(cam, { yaw: v[0], pitch: v[1], dist: id === 'top' ? 5 : 4.4, tx: 0, ty: 0.85, tz: 0 });
@@ -216,7 +225,12 @@
       { fr: { f: 'head', p: 'chest' }, a: 'head', r: R => R.head, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
       { fr: { f: 'head', p: 'chest' }, a: 'neck', b: 'anchor', r: R => R.neck + 2, pivot: 'neck', end: 'crown', probe: 'crown', moves: ['neckFlex', 'neckLat'], twist: 'neckRot' },
       { fr: { f: 'chest', p: 'body' }, a: 'waist', b: 'neck', r: R => R.chest * 0.9, pivot: 'waist', end: 'neck', probe: 'shoulderL', moves: ['trunk', 'trunkLat'], twist: 'torsoTwist' },
-      { fr: { f: 'body', own: 1 }, a: 'pelvis', r: R => R.hips * 0.95, pivot: 'root', end: 'neck', probe: 'shoulderL', moves: ['bodyFlex', 'bodyLat'], twist: 'turn' }];
+      { fr: { f: 'body', own: 1 }, a: 'pelvis', r: R => R.hips * 0.95, pivot: 'root', end: 'neck', probe: 'shoulderL', moves: ['bodyFlex', 'bodyLat'], twist: 'turn' },
+      /* the pelvis on its own (pelvic tilt or obliquity, and its rotation): only for its sliders' rings, not picked by
+         hovering (hovering the hips moves the whole body). Its tilt swings the legs about the root; its rotation rings the
+         hips about the pelvis's own up */
+      { fr: { f: 'pelvis', p: 'body' }, a: 'pelvis', r: R => R.hips * 0.95, pivot: 'root', end: 'kneeL', probe: 'kneeL', moves: ['pelvis'], twist: 'pelvisTwist', noPick: 1,
+        rings: { pelvis: { c: 'root', r: R => R.hips * 1.5 }, pelvisTwist: { c: 'pelvis', ax: 'pelvis', r: R => R.hips * 1.5 } } }];
     const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
     /* the ring round the joint, with a gauge: a tick every 5°, a longer one every 45°, the longest at 0 (the setting's
        0, or for a swing the limb where all three settings are 0), and a needle where the part is now */
@@ -272,7 +286,7 @@
       const r = box.getBoundingClientRect(), ndc = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
       const O = ray.ray.origin, D = ray.ray.direction; let best = null;
-      for (const part of PARTS) for (const s of part.side ? ['L', 'R'] : ['']) {
+      for (const part of PARTS) if (!part.noPick) for (const s of part.side ? ['L', 'R'] : ['']) {
         const a = v3(W(P, part.a + s)), b = part.b ? v3(W(P, part.b + s)) : a.clone(), rad = part.r(P.g.pts.R) * K;
         // the closest points of the ray and the segment a–b
         const u = b.clone().sub(a), w0 = O.clone().sub(a), A = D.dot(D), B = D.dot(u), C = u.dot(u), Dd = D.dot(w0), E = u.dot(w0);
@@ -315,21 +329,21 @@
         centre = v3(W(P0, h.part.a + h.s)).addScaledVector(along, 0.5); rad = h.part.r(P0.g.pts.R) * K * 2.2;
       }
       // the exact axis the slider turns the part about: from the part's frame before and after a 1° step (where the page has it)
-      const fn = h.part.fr && h.part.fr.f, fk = fn && fn + (['head', 'chest', 'body'].includes(fn) ? '' : h.s);
+      const fn = h.part.fr && h.part.fr.f, fk = fn && fn + (['head', 'chest', 'body', 'pelvis'].includes(fn) ? '' : h.s);
       const Fa = fk && P0.g.frames && P0.g.frames[fk], Fb = fk && it.G.P1.g.frames && it.G.P1.g.frames[fk];
       if (Fa && Fb) {
         const w = turnOf(Fb, Fa), lw = V.len(w);
         if (lw > 1e-6) { const pl = P0.g.pts[h.part.pivot + h.s]; axis = v3(HCT.toWorld(P0, [pl[0] + w[0] / lw * 50, pl[1] + w[1] / lw * 50, pl[2] + w[2] / lw * 50])).sub(piv); }
       }
-      if (ro) {   // round the joint, about the axis of the part named (its own length)
-        const Fr = P0.g.frames && P0.g.frames[ro.ax + h.s], pl = P0.g.pts[ro.c + h.s];
+      if (ro) {   // round the joint, about the axis of the part named (its own length; without one, the setting's own axis)
+        const sx = ['pelvis'].includes(ro.ax) ? '' : h.s, Fr = ro.ax && P0.g.frames && P0.g.frames[ro.ax + sx], pl = P0.g.pts[ro.c + h.s];
         if (Fr) { const y = Fr[1]; axis = v3(HCT.toWorld(P0, [pl[0] + y[0] * 50, pl[1] + y[1] * 50, pl[2] + y[2] * 50])).sub(piv); }
         centre = piv; rad = ro.r(P0.g.pts.R) * K;
       }
       axis.normalize();
-      /* while dragging, the ring keeps the axis and the face it had when the drag began (it follows the joint, but never
-         turns), so it doesn't wobble as the part moves; only the needle turns */
-      const F0 = jd && jd.ring && jd.h === h ? jd.ring : null;
+      /* while dragging (or while a slider moves it), the ring keeps the axis and the face it had when that began (it
+         follows the joint, but never turns), so it doesn't wobble as the part moves; only the needle turns */
+      const F0 = jd && jd.ring && jd.h === h ? jd.ring : sd && sd.ring && sd.h === h ? sd.ring : null;
       if (F0) axis = F0.axis.clone();
       /* the gauge: the needle along the part now (square to the axis), 0 where the angle shown would be 0 */
       const perp = v => v.clone().addScaledVector(axis, -v.dot(axis));
@@ -354,7 +368,8 @@
       gauge.matrix.copy(M); gauge.matrixWorldNeedsUpdate = true;
       gTurn.rotation.set(0, 0, zeroAng); needle.rotation.set(0, 0, phi);
       gauge.visible = true;
-      const keys = [!it.other && !it.twist && h.part.moves.length > 1 ? 'Shift: ' + otherName(h) : '', h.part.twist && !it.twist ? 'Alt: rotation' : ''].filter(Boolean);
+      // (a slider's ring doesn't name the keys: they are for dragging the part)
+      const keys = it.fromSlider ? [] : [!it.other && !it.twist && h.part.moves.length > 1 ? 'Shift: ' + otherName(h) : '', h.part.twist && !it.twist ? 'Alt: rotation' : ''].filter(Boolean);
       tip.innerHTML = (it.label || it.row.label.replace(/\s*\(.*\)\s*/, '')) + ` <b class="hcv3-deg">${shown}°</b>` + (keys.length ? '<small>' + keys.join(' · ') + '</small>' : '');
       const sc = screen([centre.x, centre.y, centre.z]);
       tip.hidden = false;
@@ -380,10 +395,12 @@
       const h = posingOn() ? pick(e) : null;
       const it = h ? intent(h, md(e)) : null;
       hover = h && it ? Object.assign(h, { it }) : null;
+      if (hover) sd = null;   // the part under the pointer takes over from a slider's ring
+      if (!hover && sd) return;   // (a slider's ring stays while the pointer is over nothing)
       box.classList.toggle('posing', !!hover); showRing(hover, it); touch();
     }
     function hoverMove(e) { lastMove = e; if (!hoverRaf) hoverRaf = requestAnimationFrame(doHover); }
-    box.addEventListener('pointerleave', () => { if (jd) return; hover = null; lastMove = null; box.classList.remove('posing'); showRing(null); touch(); });
+    box.addEventListener('pointerleave', () => { if (jd) return; hover = null; lastMove = null; box.classList.remove('posing'); if (!sd) showRing(null); touch(); });
     for (const t of ['keydown', 'keyup']) global.addEventListener(t, e => { if ((e.key === 'Alt' || e.key === 'Shift') && lastMove && !jd) { if (e.key === 'Alt') e.preventDefault(); lastMove = { clientX: lastMove.clientX, clientY: lastMove.clientY, altKey: e.key === 'Alt' ? t === 'keydown' : !!lastMove.altKey, shiftKey: e.key === 'Shift' ? t === 'keydown' : !!lastMove.shiftKey }; doHover(); } });
     /* a drag keeps the movement it began with, whatever the pose turns into (a plain drag no longer switches between
        flexion and abduction halfway); pressing or letting go of Alt or Shift during the drag picks again */
@@ -406,6 +423,7 @@
       if (e.pointerType !== 'mouse' || !hover || !!hover.it.other !== (!!e.shiftKey && !e.altKey && hover.part.moves.length > 1)) { lastMove = e; hover = null; doHover(); }   // touch: no hover first
       if (!hover) return false;   // (Shift on the background: the camera pans)
       const it0 = hover.it;
+      sd = null;
       jd = { h: hover, id: it0.row.id, md: lockOf(it0), x: e.clientX, y: e.clientY, pid: e.pointerId, v: null };
       jd.altNow = !!e.altKey; jd.shiftNow = !!e.shiftKey;
       showRing(hover, it0); jd.ring = lastGeo;   // the ring's axis and face, kept for the whole drag
@@ -447,6 +465,69 @@
     }
     function jointUp() { if (!jd) return; jd = null; if (JD.focus) JD.focus(null); box.classList.remove('grabbing'); if (JD.end) JD.end(); if (lastMove) doHover(); }
 
+    /* ── the ring for a slider ──
+       Moving one of the page's body pose sliders rings the joint it turns, as hovering the part does: the gauge, the
+       needle and the value, kept while the slider is held and for a moment after. The view finds the sliders itself: a
+       range or number input whose id ends in _<row id> (cpA_shFlexL, r_A_kneeR, n_A_kneeR …), for the rows
+       opts.joints.anatomy() lists. ◎ in the corner switches it on or off; the choice is kept in this browser. */
+    let sliderRings = opts.sliderRing !== false;
+    try { const v = global.localStorage.getItem(RING_KEY); if (v === '1' || v === '0') sliderRings = v === '1'; } catch (_) {}
+    let sd = null, sdT = 0, sdHeld = false;   // sd: the slider's ring now { id, h, ring }; held: the pointer is on the slider
+    // the part and the movement a slider's row turns: one of the part's movements, or its rotation
+    function partFor(id) {
+      const base = id.replace(/[LR]$/, ''), side = base !== id ? id.slice(-1) : '';
+      for (const part of PARTS) if (!!part.side === !!side && part.moves.includes(base)) return { h: { part, s: side }, alt: false, base };
+      for (const part of PARTS) if (!!part.side === !!side && part.twist === base) return { h: { part, s: side }, alt: true, base };
+      return null;
+    }
+    function hideSlider() {
+      clearTimeout(sdT); if (!sd) return;
+      sd = null; if (!hover && !jd) { showRing(null); touch(); }
+    }
+    function showSetting(id) {
+      if (!id) { hideSlider(); return; }
+      if (!JD || jd || !main.p || !main.p.placed) return;
+      const f = partFor(id); if (!f) { hideSlider(); return; }
+      if (!sd || sd.id !== id) sd = { id, h: f.h, ring: null };
+      place(); camera.updateMatrixWorld();
+      const it = intent(sd.h, f.alt ? { alt: true } : { lock: f.base }); if (!it) { hideSlider(); return; }
+      it.fromSlider = true;
+      hover = null; box.classList.remove('posing');
+      showRing(sd.h, it); if (!sd.ring) sd.ring = lastGeo;   // the ring's axis and face, kept while this slider moves
+      touch();
+    }
+    const rowIdOf = el => {
+      if (!JD || !el || !el.id || el.tagName !== 'INPUT' || (el.type !== 'range' && el.type !== 'number')) return null;
+      const r = JD.anatomy().find(x => x.id && el.id.endsWith('_' + x.id));
+      return r ? r.id : null;
+    };
+    const hideSoon = ms => { clearTimeout(sdT); sdT = setTimeout(() => { if (!sdHeld) hideSlider(); }, ms); };
+    const onInput = e => { if (!sliderRings) return; const id = rowIdOf(e.target); if (!id) return; showSetting(id); if (!sdHeld) hideSoon(1500); };
+    const onDown = e => { if (!sliderRings) return; const id = rowIdOf(e.target); if (!id || e.target.type !== 'range') return; sdHeld = true; clearTimeout(sdT); showSetting(id); };
+    const onUp = () => { if (!sdHeld) return; sdHeld = false; hideSoon(900); };
+    document.addEventListener('input', onInput);
+    document.addEventListener('pointerdown', onDown);
+    global.addEventListener('pointerup', onUp); global.addEventListener('pointercancel', onUp);
+    // ◎: the switch, after the camera buttons (only where the character can be posed)
+    const ringBtn = document.createElement('button');
+    if (JD) {
+      const sep = document.createElement('span'); sep.className = 'hcv3-sep'; sep.setAttribute('aria-hidden', 'true');
+      ringBtn.type = 'button'; ringBtn.className = 'hcv3-ringbtn'; ringBtn.textContent = '◎';
+      ringBtn.setAttribute('aria-label', 'Show the ring at the joint while a slider moves');
+      bar.append(sep, ringBtn);
+      ringBtn.addEventListener('click', e => { e.stopPropagation(); setSliderRings(!sliderRings); });
+    }
+    function syncRingBtn() {
+      ringBtn.setAttribute('aria-pressed', String(sliderRings));
+      ringBtn.title = sliderRings ? 'Moving a slider shows the ring at its joint (on). Click to turn it off.' : 'Moving a slider shows the ring at its joint (off). Click to turn it on.';
+    }
+    function setSliderRings(on) {
+      sliderRings = !!on; syncRingBtn();
+      try { global.localStorage.setItem(RING_KEY, sliderRings ? '1' : '0'); } catch (_) {}
+      if (!sliderRings) hideSlider();
+    }
+    syncRingBtn();
+
     /* ── orbit, pan, zoom ── */
     const pts = new Map(); let drag = null;
     box.addEventListener('contextmenu', e => e.preventDefault());
@@ -485,12 +566,18 @@
     resize();
 
     return {
-      set, ghosts, view, touch,
+      set, ghosts, view, touch, showSetting,
+      get sliderRings() { return sliderRings; }, set sliderRings(on) { setSliderRings(on); },
       get camera() { return cam; },
       screenOf(name) { const P = main.p && main.p.placed; if (!P || !P.g.pts[name]) return null; place(); camera.updateMatrixWorld(); return screen(W(P, name)); },   // where a joint is on screen, px (for tests and tours)
       png() { renderNow(); return renderer.domElement.toDataURL('image/png'); },
       crowd, renderer, scene,
-      dispose() { global.removeEventListener('house-items-ready', touch); if (ro) ro.disconnect(); cancelAnimationFrame(raf); crowd.dispose(); ghostCrowds.forEach(c => c && c.dispose()); renderer.dispose(); box.remove(); }
+      dispose() {
+        global.removeEventListener('house-items-ready', touch); clearTimeout(sdT);
+        document.removeEventListener('input', onInput); document.removeEventListener('pointerdown', onDown);
+        global.removeEventListener('pointerup', onUp); global.removeEventListener('pointercancel', onUp);
+        if (ro) ro.disconnect(); cancelAnimationFrame(raf); crowd.dispose(); ghostCrowds.forEach(c => c && c.dispose()); renderer.dispose(); box.remove();
+      }
     };
   }
 
