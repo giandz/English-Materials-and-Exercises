@@ -33,8 +33,13 @@
 <body>
 <div class="vn-page">
   <h1>Visual Novel 3D</h1>
-  <p class="subtitle">At the café, in 3D: Sam and Ana meet for the first time, their friends arrive, Ken remembers a math lesson, and then it's your turn to order from Rosa. Click the picture, press Space or 🔽 to go on; drag it to turn the scene a little.</p>
+  <p class="subtitle">At the café, in 3D: Sam and Ana meet for the first time, their friends arrive, Ken remembers a math lesson, and then it's your turn to order from Rosa. Or, with the scene buttons, a family breakfast in the kitchen, and then a phone call between Toronto and Sydney. Click the picture, press Space or 🔽 to go on; drag it to turn the scene a little.</p>
 
+  <div class="vn3-view" id="vnScene" role="group" aria-label="Scene">
+    <span class="lb">Scene:</span>
+    <button type="button" data-scene="vnScript" aria-pressed="true">☕ At the café</button>
+    <button type="button" data-scene="vnScriptBreakfast">🍳 Family breakfast</button>
+  </div>
   <div id="vn"><div class="vn3-wait">🎬 Loading the scene…</div></div>
   <div class="vn3-view" id="vnView" role="group" aria-label="Camera">
     <span class="lb">Camera:</span>
@@ -963,6 +968,286 @@
 }
 </script>
 
+<!-- the second scene: breakfast in the kitchen, then a phone call between Toronto and Sydney (the people on the call
+     hold their phone: "phone": "call", or "video" for a video call; the other hand still gestures) -->
+<script type="application/json" id="vnScriptBreakfast">
+{
+ "background": "kitchen",
+ "backgrounds": {
+  "kitchen": "<svg viewBox=\"0 0 1600 900\" preserveAspectRatio=\"xMidYMid slice\"><rect width=\"1600\" height=\"900\" fill=\"#e6efe9\"/><g stroke=\"#cfdcd4\" stroke-width=\"3\"><path d=\"M0,300H1600\"/><path d=\"M0,325H1600\"/><path d=\"M0,350H1600\"/><path d=\"M0,375H1600\"/><path d=\"M0,400H1600\"/><path d=\"M0,425H1600\"/><path d=\"M0,450H1600\"/><path d=\"M0,475H1600\"/><path d=\"M0,500H1600\"/></g>\n      <rect y=\"520\" width=\"1600\" height=\"380\" fill=\"#c9a77c\"/><g stroke=\"#a8865c\" stroke-width=\"3\"><path d=\"M0,560H1600\"/><path d=\"M0,620H1600\"/><path d=\"M0,700H1600\"/><path d=\"M0,810H1600\"/><path d=\"M800,520L800,900\"/><path d=\"M560,520L380,900\"/><path d=\"M1040,520L1220,900\"/><path d=\"M320,520L-40,900\"/><path d=\"M1280,520L1640,900\"/></g><rect y=\"500\" width=\"1600\" height=\"22\" fill=\"#6e4426\"/>\n      <rect x=\"0\" y=\"380\" width=\"1180\" height=\"22\" fill=\"#8a5a36\"/><rect x=\"0\" y=\"400\" width=\"1180\" height=\"105\" fill=\"#f3efe6\"/><g stroke=\"#c9c2b2\" stroke-width=\"4\"><path d=\"M200,402V505\"/><path d=\"M400,402V505\"/><path d=\"M600,402V505\"/><path d=\"M800,402V505\"/><path d=\"M1000,402V505\"/></g>\n      <g fill=\"#b6aa94\"><rect x=\"75\" y=\"440\" width=\"50\" height=\"8\" rx=\"4\"/><rect x=\"275\" y=\"440\" width=\"50\" height=\"8\" rx=\"4\"/><rect x=\"475\" y=\"440\" width=\"50\" height=\"8\" rx=\"4\"/><rect x=\"675\" y=\"440\" width=\"50\" height=\"8\" rx=\"4\"/><rect x=\"875\" y=\"440\" width=\"50\" height=\"8\" rx=\"4\"/><rect x=\"1075\" y=\"440\" width=\"50\" height=\"8\" rx=\"4\"/></g>\n      <rect x=\"40\" y=\"110\" width=\"520\" height=\"150\" fill=\"#f3efe6\" stroke=\"#c9c2b2\" stroke-width=\"4\"/><path d=\"M300,110V260\" stroke=\"#c9c2b2\" stroke-width=\"4\"/>\n      <rect x=\"640\" y=\"110\" width=\"300\" height=\"200\" rx=\"8\" fill=\"#bfe2f2\" stroke=\"#fff\" stroke-width=\"12\"/><path d=\"M790,110V310M640,210H940\" stroke=\"#fff\" stroke-width=\"8\"/><rect x=\"1000\" y=\"140\" width=\"160\" height=\"120\" fill=\"#f3efe6\" stroke=\"#c9c2b2\" stroke-width=\"4\"/>\n      <g><rect x=\"380\" y=\"352\" width=\"120\" height=\"30\" rx=\"6\" fill=\"#555\"/><circle cx=\"410\" cy=\"352\" r=\"14\" fill=\"#777\"/><circle cx=\"470\" cy=\"352\" r=\"14\" fill=\"#777\"/>\n        <path d=\"M230,380V320Q230,300 250,300H290\" fill=\"none\" stroke=\"#999\" stroke-width=\"10\"/><rect x=\"190\" y=\"372\" width=\"120\" height=\"12\" rx=\"6\" fill=\"#bbb\"/></g>\n      <g><rect x=\"1260\" y=\"150\" width=\"220\" height=\"370\" rx=\"18\" fill=\"#eef2f4\" stroke=\"#b9c3c9\" stroke-width=\"5\"/><path d=\"M1260,290H1480\" stroke=\"#b9c3c9\" stroke-width=\"5\"/><rect x=\"1450\" y=\"190\" width=\"10\" height=\"70\" rx=\"5\" fill=\"#9aa5ab\"/><rect x=\"1450\" y=\"320\" width=\"10\" height=\"90\" rx=\"5\" fill=\"#9aa5ab\"/>\n        <circle cx=\"1300\" cy=\"200\" r=\"12\" fill=\"#e5484d\"/><rect x=\"1330\" y=\"210\" width=\"40\" height=\"30\" fill=\"#f2c94c\" transform=\"rotate(-8 1350 225)\"/></g>\n      <g fill=\"#fff\" stroke=\"#8a5a36\" stroke-width=\"3\"><rect x=\"720\" y=\"350\" width=\"34\" height=\"32\" rx=\"5\"/><rect x=\"780\" y=\"356\" width=\"28\" height=\"26\" rx=\"5\"/></g><circle cx=\"900\" cy=\"362\" r=\"22\" fill=\"#e58a3a\"/><circle cx=\"930\" cy=\"368\" r=\"18\" fill=\"#e5484d\"/></svg>",
+  "call": "<svg viewBox=\"0 0 1600 900\" preserveAspectRatio=\"xMidYMid slice\"><svg width=\"796\" height=\"900\" viewBox=\"400 0 800 900\" preserveAspectRatio=\"xMidYMid slice\"><rect width=\"1600\" height=\"900\" fill=\"#d9cdb8\"/><rect y=\"520\" width=\"1600\" height=\"380\" fill=\"#9c6f48\"/><g stroke=\"#7d5634\" stroke-width=\"3\"><path d=\"M0,560H1600\"/><path d=\"M0,620H1600\"/><path d=\"M0,700H1600\"/><path d=\"M0,810H1600\"/><path d=\"M800,520L800,900\"/><path d=\"M560,520L380,900\"/><path d=\"M1040,520L1220,900\"/><path d=\"M320,520L-40,900\"/><path d=\"M1280,520L1640,900\"/></g><rect y=\"506\" width=\"1600\" height=\"16\" fill=\"#6e4426\"/>\n      <g><rect x=\"460\" y=\"110\" width=\"680\" height=\"330\" rx=\"10\" fill=\"#1f2d4a\" stroke=\"#fff\" stroke-width=\"14\"/><path d=\"M800,110V440\" stroke=\"#fff\" stroke-width=\"10\"/>\n        <g fill=\"#2e4470\"><rect x=\"480\" y=\"300\" width=\"70\" height=\"140\"/><rect x=\"560\" y=\"250\" width=\"60\" height=\"190\"/><rect x=\"630\" y=\"320\" width=\"80\" height=\"120\"/><rect x=\"830\" y=\"270\" width=\"70\" height=\"170\"/><rect x=\"910\" y=\"230\" width=\"60\" height=\"210\"/><rect x=\"980\" y=\"310\" width=\"90\" height=\"130\"/></g>\n        <g fill=\"#ffd166\" opacity=\".8\"><rect x=\"495\" y=\"320\" width=\"10\" height=\"12\"/><rect x=\"515\" y=\"360\" width=\"10\" height=\"12\"/><rect x=\"575\" y=\"270\" width=\"10\" height=\"12\"/><rect x=\"590\" y=\"320\" width=\"10\" height=\"12\"/><rect x=\"650\" y=\"340\" width=\"10\" height=\"12\"/><rect x=\"845\" y=\"290\" width=\"10\" height=\"12\"/><rect x=\"860\" y=\"340\" width=\"10\" height=\"12\"/><rect x=\"925\" y=\"250\" width=\"10\" height=\"12\"/><rect x=\"940\" y=\"300\" width=\"10\" height=\"12\"/><rect x=\"1000\" y=\"330\" width=\"10\" height=\"12\"/><rect x=\"1030\" y=\"370\" width=\"10\" height=\"12\"/></g>\n        <g stroke=\"#a8c4e8\" stroke-width=\"3\" opacity=\".7\"><path d=\"M475,125l-8,26\"/><path d=\"M528,222l-8,26\"/><path d=\"M581,319l-8,26\"/><path d=\"M634,136l-8,26\"/><path d=\"M687,233l-8,26\"/><path d=\"M740,330l-8,26\"/><path d=\"M793,147l-8,26\"/><path d=\"M846,244l-8,26\"/><path d=\"M899,341l-8,26\"/><path d=\"M952,158l-8,26\"/><path d=\"M1005,255l-8,26\"/><path d=\"M1058,352l-8,26\"/><path d=\"M1111,169l-8,26\"/><path d=\"M514,266l-8,26\"/><path d=\"M567,363l-8,26\"/><path d=\"M620,180l-8,26\"/><path d=\"M673,277l-8,26\"/><path d=\"M726,374l-8,26\"/><path d=\"M779,191l-8,26\"/><path d=\"M832,288l-8,26\"/><path d=\"M885,385l-8,26\"/><path d=\"M938,202l-8,26\"/><path d=\"M991,299l-8,26\"/><path d=\"M1044,396l-8,26\"/><path d=\"M1097,213l-8,26\"/><path d=\"M500,310l-8,26\"/><path d=\"M553,127l-8,26\"/><path d=\"M606,224l-8,26\"/><path d=\"M659,321l-8,26\"/><path d=\"M712,138l-8,26\"/><path d=\"M765,235l-8,26\"/><path d=\"M818,332l-8,26\"/><path d=\"M871,149l-8,26\"/><path d=\"M924,246l-8,26\"/></g></g>\n      <g><path d=\"M1300,520V310\" stroke=\"#444\" stroke-width=\"6\"/><path d=\"M1260,310H1340L1320,250H1280Z\" fill=\"#f6e7b0\"/><ellipse cx=\"1300\" cy=\"340\" rx=\"150\" ry=\"110\" fill=\"#fff3b0\" opacity=\".22\"/></g>\n      <g><rect x=\"300\" y=\"420\" width=\"200\" height=\"100\" rx=\"24\" fill=\"#8064a2\"/><rect x=\"280\" y=\"440\" width=\"50\" height=\"80\" rx=\"16\" fill=\"#8064a2\"/></g>\n      <rect width=\"1600\" height=\"900\" fill=\"#0b1630\" opacity=\".18\"/></svg><g transform=\"translate(804 0)\"><svg width=\"796\" height=\"900\" viewBox=\"400 0 800 900\" preserveAspectRatio=\"xMidYMid slice\"><defs><linearGradient id=\"vnadSky3\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#5fb8f0\"/><stop offset=\"1\" stop-color=\"#c9ecfb\"/></linearGradient></defs>\n      <rect width=\"1600\" height=\"900\" fill=\"url(#vnadSky3)\"/><circle cx=\"1280\" cy=\"140\" r=\"80\" fill=\"#fff3b0\"/><g fill=\"#fff\"><ellipse cx=\"400\" cy=\"120\" rx=\"120\" ry=\"32\"/><ellipse cx=\"480\" cy=\"100\" rx=\"80\" ry=\"30\"/></g>\n      <rect y=\"360\" width=\"1600\" height=\"170\" fill=\"#2a9bd8\"/><g stroke=\"#8fd3f4\" stroke-width=\"5\" opacity=\".8\"><path d=\"M20,400q30,-12 60,0\"/><path d=\"M160,440q30,-12 60,0\"/><path d=\"M300,480q30,-12 60,0\"/><path d=\"M440,400q30,-12 60,0\"/><path d=\"M580,440q30,-12 60,0\"/><path d=\"M720,480q30,-12 60,0\"/><path d=\"M860,400q30,-12 60,0\"/><path d=\"M1000,440q30,-12 60,0\"/><path d=\"M1140,480q30,-12 60,0\"/><path d=\"M1280,400q30,-12 60,0\"/><path d=\"M1420,440q30,-12 60,0\"/><path d=\"M1560,480q30,-12 60,0\"/></g>\n      <path d=\"M0,500Q400,470 800,500T1600,500V900H0Z\" fill=\"#f2d79b\"/><path d=\"M0,505Q400,480 800,505T1600,505\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10\" opacity=\".8\"/>\n      <g><path d=\"M560,560L620,330\" stroke=\"#8a5a36\" stroke-width=\"10\"/><path d=\"M450,370Q620,250 790,330Z\" fill=\"#ef476f\"/><path d=\"M520,350Q620,270 700,320\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10\"/></g>\n      <g><rect x=\"1080\" y=\"540\" width=\"220\" height=\"40\" rx=\"10\" fill=\"#118ab2\" transform=\"rotate(-6 1190 560)\"/><circle cx=\"1360\" cy=\"600\" r=\"34\" fill=\"#ffd166\" stroke=\"#e5484d\" stroke-width=\"8\"/></g>\n      <g transform=\"translate(220 360)\"><path d=\"M0,180Q20,90 0,0\" stroke=\"#8a5a36\" stroke-width=\"16\" fill=\"none\"/><g fill=\"#3d8b4a\"><path d=\"M0,0Q-90,-30 -130,20Q-60,-10 0,0Z\"/><path d=\"M0,0Q90,-40 140,10Q60,-10 0,0Z\"/><path d=\"M0,0Q-40,-80 -20,-120Q0,-60 0,0Z\"/><path d=\"M0,0Q50,-70 100,-80Q40,-40 0,0Z\"/></g></g></svg></g><rect x=\"796\" width=\"8\" height=\"900\" fill=\"#fff\"/><circle cx=\"800\" cy=\"70\" r=\"34\" fill=\"#fff\"/><text x=\"800\" y=\"84\" text-anchor=\"middle\" font-size=\"38\">📞</text></svg>"
+ },
+ "stages3d": {
+  "kitchen": "kitchen",
+  "call": {
+   "split": [
+    "rainynight",
+    "beach"
+   ]
+  }
+ },
+ "narration": {
+  "wpm": 160,
+  "lang": "en"
+ },
+ "easing": "quad",
+ "moveTime": 0.45,
+ "prosody": true,
+ "cast": {
+  "mom": {
+   "name": "Mom",
+   "color": "#cc0000",
+   "lang": "en",
+   "wpm": 140,
+   "character": {
+    "eyeColor": 12,
+    "height": 3,
+    "weight": 3,
+    "mouth": "smile",
+    "faceShape": "oval",
+    "eyeType": "almond",
+    "noseType": "greek",
+    "earType": "oval",
+    "bodyType": "female",
+    "skin": 3,
+    "hairStyle": "bob",
+    "hairColor": "3-0",
+    "upperGarment": "blouse",
+    "upperColor": "#CC0000",
+    "lowerGarment": "trousers",
+    "lowerColor": "#333333",
+    "footwear": "shoes",
+    "accessories": [
+     "drops"
+    ],
+    "name": "Mom"
+   }
+  },
+  "ben": {
+   "name": "Ben",
+   "color": "#ff6600",
+   "lang": "en",
+   "wpm": 140,
+   "character": {
+    "eyeColor": 12,
+    "height": 0,
+    "weight": 3,
+    "mouth": "smile",
+    "faceShape": "round",
+    "eyeType": "round",
+    "noseType": "button",
+    "earType": "round",
+    "bodyType": "male",
+    "skin": 3,
+    "hairStyle": "short",
+    "hairColor": "4-0",
+    "upperGarment": "tshirt",
+    "upperColor": "#FF6600",
+    "lowerGarment": "jeans",
+    "footwear": "sneakers",
+    "name": "Ben"
+   }
+  },
+  "dad": {
+   "name": "Dad",
+   "color": "#663300",
+   "lang": "en",
+   "wpm": 140,
+   "character": {
+    "eyeColor": 12,
+    "height": 4,
+    "weight": 3,
+    "mouth": "smile",
+    "faceShape": "rectangle",
+    "eyeType": "deepset",
+    "noseType": "greek",
+    "earType": "rectangular",
+    "bodyType": "male",
+    "skin": 3,
+    "hairStyle": "sidepart",
+    "hairColor": "3-0",
+    "facialHair": "stubble",
+    "upperGarment": "polo",
+    "upperColor": "#663300",
+    "lowerGarment": "chinos",
+    "footwear": "shoes",
+    "name": "Dad"
+   }
+  },
+  "grandma": {
+   "name": "Grandma",
+   "color": "#6666cc",
+   "lang": "en",
+   "wpm": 140,
+   "character": {
+    "eyeColor": 12,
+    "height": 2,
+    "weight": 3,
+    "mouth": "smile",
+    "faceShape": "round",
+    "eyeType": "hooded",
+    "noseType": "bulbous",
+    "earType": "oval",
+    "bodyType": "female",
+    "skin": 2,
+    "hairStyle": "bun",
+    "hairColor": "white",
+    "eyewear": "glasses",
+    "upperGarment": "blouse",
+    "upperColor": "#6666CC",
+    "lowerGarment": "skirt",
+    "lowerColor": "#333333",
+    "footwear": "shoes",
+    "name": "Grandma"
+   }
+  },
+  "emma": {
+   "name": "Emma",
+   "color": "#ff6b6b",
+   "lang": "en",
+   "wpm": 140,
+   "character": {
+    "eyeColor": 3,
+    "height": 3,
+    "weight": 3,
+    "mouth": "smile",
+    "faceShape": "heart",
+    "eyeType": "round",
+    "noseType": "turnedup",
+    "earType": "triangular",
+    "bodyType": "female",
+    "skin": 1,
+    "hairStyle": "bob",
+    "hairColor": "8-0",
+    "upperGarment": "hoodie",
+    "upperColor": "#ff6b6b",
+    "lowerGarment": "jeans",
+    "footwear": "sneakers",
+    "name": "Emma"
+   },
+   "phone": "call"
+  },
+  "tom": {
+   "name": "Tom",
+   "color": "#cc0000",
+   "lang": "en",
+   "wpm": 140,
+   "character": {
+    "eyeColor": 2,
+    "height": 3,
+    "weight": 3,
+    "mouth": "smile",
+    "faceShape": "round",
+    "eyeType": "round",
+    "noseType": "button",
+    "earType": "round",
+    "bodyType": "male",
+    "skin": 1,
+    "hairStyle": "buzz",
+    "hairColor": "8-0",
+    "upperGarment": "tshirt",
+    "upperColor": "#CC0000",
+    "lowerGarment": "shorts",
+    "footwear": "sandals",
+    "name": "Tom",
+    "eyewear": "sunglasses"
+   },
+   "phone": "call"
+  }
+ },
+ "lines": [
+  {
+   "who": "mom",
+   "say": "Good morning, Ben! Are you hungry? I am making some eggs and toast for everybody this morning.",
+   "at": "left",
+   "shot": "medium",
+   "emotion": "serenity",
+   "stage": {
+    "ben": {
+     "at": "right",
+     "shot": "medium"
+    }
+   },
+   "pose": "em_serenity"
+  },
+  {
+   "who": "ben",
+   "say": "Yes, I am very hungry. Can I have orange juice too, please? And where is Dad today?",
+   "at": "right",
+   "shot": "medium"
+  },
+  {
+   "who": "dad",
+   "say": "I'm here! Good morning, everyone. That smells great.",
+   "at": "left",
+   "shot": "medium",
+   "stage": {
+    "mom": null
+   },
+   "pose": "em_joy"
+  },
+  {
+   "who": "ben",
+   "say": "Morning, Dad! Look, eggs!",
+   "at": "right",
+   "shot": "medium",
+   "pose": "em_ecstasy"
+  },
+  {
+   "who": "grandma",
+   "say": "And I brought some cake.",
+   "at": "left",
+   "shot": "medium",
+   "stage": {
+    "dad": null
+   },
+   "pose": "em_acceptance"
+  },
+  {
+   "insert": "black",
+   "say": "Meanwhile, in Toronto, Emma calls her brother Tom in Sydney.",
+   "background": "call",
+   "stage": {
+    "ben": null,
+    "grandma": null,
+    "mom": null,
+    "dad": null
+   }
+  },
+  {
+   "who": "emma",
+   "say": "Hi Tom! It is raining here.",
+   "at": "left",
+   "shot": "medium",
+   "pose": "em_pensiveness",
+   "stage": {
+    "tom": {
+     "at": "right",
+     "shot": "medium"
+    }
+   }
+  },
+  {
+   "who": "tom",
+   "say": "It is sunny in Sydney! {pose:em_joy} I'm going to the beach.",
+   "at": "right",
+   "shot": "medium"
+  },
+  {
+   "who": "emma",
+   "say": "Lucky you! Say hi to everybody for me.",
+   "pose": "em_acceptance"
+  },
+  {
+   "who": "tom",
+   "say": "I will. Bye, Emma!",
+   "pose": "em_joy",
+   "end": true
+  }
+ ]
+}
+</script>
+
 <script src="house.js"></script>
 <script src="house-character.js"></script>
 <script src="house-vn.js"></script>
@@ -970,12 +1255,15 @@
 <script src="house-items-three.js"></script>
 <script src="house-character-three.js"></script>
 <script src="house-vn-3d.js"></script>
+<script src="house-vn-stages-3d.js"></script>
 <script type="module">
 const URL3 = document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
 const host = document.getElementById('vn'), fail = msg => { host.innerHTML = `<div class="vn3-wait">${msg}</div>`; };
 /* the scene: this page's own (#vnScript), or ?scene=… (a page with a #vnScript, or a JSON file) */
+let sceneId = 'vnScript';
+try { const v = localStorage.getItem('house-vn3d-scene'); if (v && document.getElementById(v)) sceneId = v; } catch (e) {}
 async function sceneScript() {
-  const own = () => JSON.parse(document.getElementById('vnScript').textContent);
+  const own = () => JSON.parse(document.getElementById(sceneId).textContent);
   const src = new URLSearchParams(location.search).get('scene'); if (!src) return own();
   try {
     const r = await fetch(src); if (!r.ok) throw new Error(r.status);
@@ -989,15 +1277,29 @@ async function sceneScript() {
 let THREE;
 try { THREE = await import(URL3); } catch (e) { console.error(e); fail('three.js could not load (are you offline?), so the 3D scene can’t be shown.'); }
 if (THREE) {
-  const script = await sceneScript();
+  let script, vn = null;
   let view = { yaw: 0, pitch: 0 };
   try { const v = JSON.parse(localStorage.getItem('house-vn3d-view') || 'null'); if (v && isFinite(v.yaw)) view = v; } catch (e) {}
-  script.view3d = Object.assign({}, script.view3d || {}, view);
-  const vn = window.visualNovel3D = HouseVN3D.create(THREE, host, script);
+  /* the scene buttons: the café, or the family breakfast (with its phone call); the choice is kept for next time */
+  const scBtns = [...document.querySelectorAll('#vnScene [data-scene]')];
+  const markScene = () => scBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scene === sceneId)));
+  async function play() {
+    if (vn) { vn.destroy(); host.innerHTML = ''; }
+    script = await sceneScript();
+    script.view3d = Object.assign({}, script.view3d || {}, view);
+    vn = window.visualNovel3D = HouseVN3D.create(THREE, host, script);
+    markScene();
+  }
+  scBtns.forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.scene === sceneId) return;
+    sceneId = b.dataset.scene; try { localStorage.setItem('house-vn3d-scene', sceneId); } catch (e) {}
+    play();
+  }));
+  await play();
   const btns = [...document.querySelectorAll('#vnView [data-yaw]')];
   const mark = () => btns.forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.yaw === +script.view3d.yaw && +b.dataset.pitch === +script.view3d.pitch)));
   btns.forEach(b => b.addEventListener('click', () => {
-    const v = { yaw: +b.dataset.yaw, pitch: +b.dataset.pitch }; vn.setView(v); mark();
+    const v = { yaw: +b.dataset.yaw, pitch: +b.dataset.pitch }; view = v; vn.setView(v); mark();
     try { localStorage.setItem('house-vn3d-view', JSON.stringify(v)); } catch (e) {}
   }));
   mark();

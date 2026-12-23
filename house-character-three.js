@@ -150,9 +150,23 @@
 #endif
 if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosition));
             float sp = smoothstep(SPEC_LO, SPEC_HI, dot(normalize(normal), Hh)); gl_FragColor.rgb += vec3(0.85) * sp * SPEC_W; }`;
+  /* a low-spec device (little memory, few cores, data saver on, or WebGL drawn by the CPU): no glints, to spare it */
+  let lowSpecV = null;
+  function lowSpec(renderer) {
+    if (lowSpecV !== null) return lowSpecV;
+    const n = global.navigator || {};
+    let soft = false;
+    try { const gl = renderer && renderer.getContext(), ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      soft = !!(ext && /swiftshader|llvmpipe|software|softpipe/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))); } catch (e) {}
+    return (lowSpecV = soft || (n.deviceMemory && n.deviceMemory < 4) || (n.hardwareConcurrency && n.hardwareConcurrency < 4) || !!(n.connection && n.connection.saveData));
+  }
   function crowd(THREE, o) {
     loadItems();
     o = o || {};
+    /* glints on metal, glass, polished leather and the eyes (SPEC_GLSL): o.shine true / false, or left out for: on, unless the
+       device is a low-spec one (lowSpec) */
+    const SHINE = o.shine != null ? !!o.shine : !lowSpec(o.renderer);
+    const spec = k => SHINE ? SPEC_GLSL(k) : '';
     const HC = global.HouseCharacter;
     if (!HC) throw new Error('HouseCharacterThree needs house-character.js loaded first.');
     const scene = o.scene, renderer = o.renderer, MAX = o.max || 600;
@@ -204,9 +218,9 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
               if (id > 5.5) { float ph0 = fract(vPat.w) * 6.28319 - 3.14159, a = atan(vLp.z, vLp.x), dd = abs(mod(a - ph0 + 3.14159, 6.28319) - 3.14159) * vRr; m = 1.0 - smoothstep(0.9, 2.1, dd); }
               else m = hcPat(id, vFab, fw, ctr);
               diffuseColor.rgb = mix(diffuseColor.rgb, vPat.rgb, m); diffuseColor.rgb = mix(diffuseColor.rgb, vPat.rgb * 0.33, ctr); } }`)
-          .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + SPEC_GLSL('vShine > 0.5'));
+          .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + spec('vShine > 0.5'));
       };
-      m.customProgramCacheKey = () => taper ? 'hc3-taper' : 'hc3-plain';
+      m.customProgramCacheKey = () => (taper ? 'hc3-taper' : 'hc3-plain') + (SHINE ? '' : '-matte');
       return m;
     }
     /* the outline: the back faces, pushed out along the normal by LINE screen pixels */
@@ -375,9 +389,9 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
           #define SPEC_LO (dcl > 0.5 ? 0.9958 : shn2 > 0.5 ? 0.978 : 0.95)
           #define SPEC_L (shn2 > 0.5 ? vec3(0.55, 0.8, 0.35) : vec3(0.2, 0.35, 0.9))   // (a helmet's glint: up on its crown, clear of the visor)
           #define SPEC_HI (dcl > 0.5 ? 0.9972 : shn2 > 0.5 ? 0.994 : 0.968)
-          ${SPEC_GLSL('vHull < 0.5 && shn > 0.5')}`);   // (on an eye, only where the eye is drawn: not on the lid)
+          ${spec('vHull < 0.5 && shn > 0.5')}`);   // (on an eye, only where the eye is drawn: not on the lid)
     };
-    headMat.customProgramCacheKey = () => 'hc3-head-geo';
+    headMat.customProgramCacheKey = () => 'hc3-head-geo' + (SHINE ? '' : '-matte');
     const NI = o.items != null ? o.items : Math.min(NH, 12);   // people who may hold instruments or have a prop at once (house-items-three.js)
     const heads = new THREE.BatchedMesh(NH * 18 + NI * 3, NH * 13600 + NI * 9000, NH * 62000 + NI * 32000, headMat);   // heads (and their hanging hair: up to 13 pieces), each person's trunk (two smooth meshes), and what they hold
     heads.perObjectFrustumCulled = false; heads.frustumCulled = false; heads.sortObjects = false;
@@ -624,7 +638,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     const group = new THREE.Group(); group.name = 'house-characters';
     /* glass (eyewear lenses, house-head-3d.js P.glass): see-through, tinted, with the light's highlight and a sheen that
        grows toward the edges (a reflection of the sky), one instance per head, placed with it */
-    const glassMat = new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, shininess: 120, specular: 0xffffff });
+    const glassMat = new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, shininess: 120, specular: SHINE ? 0xffffff : 0x000000 });
     glassMat.onBeforeCompile = sh => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
         { vec3 vd = normalize(vViewPosition); float fr = pow(1.0 - abs(dot(normalize(normal), vd)), 3.0);
@@ -1808,7 +1822,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
   }
   /* a placed point (local stage px) in the world, metres */
   const toWorld = (P, v) => [(v[0] * P.cy + v[2] * P.sy) * K + P.ox, v[1] * K + P.oy, (-v[0] * P.sy + v[2] * P.cy) * K + P.oz];
-  global.HouseCharacterThree = { crowd, toWorld, METRES_PER_PX: K };
+  global.HouseCharacterThree = { lowSpec, crowd, toWorld, METRES_PER_PX: K };
   /* in 3D a hand is seen from every side, so "pointing (back of hand)" is just pointing: the 3D pages don't offer it
      (house-character.js's own list, as the poser and keyframe pages read it; a saved one is drawn as pointing) */
   /* the vehicles from the City Playground (house-items-three.js), offered as props on the 3D pages too (house-character.js

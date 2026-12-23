@@ -614,13 +614,14 @@
         let id = key.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'p'; while (cast[id]) id += '_';
         ids[l.name] = id; sideOf[id] = l.side;
         const c = personFor(l.name, l.avatar);
-        if (st.halves) {   /* a call: dressed for where they are, the phone at the ear (or held out for a video call) */
+        if (st.halves) {   /* a call: dressed for where they are */
           const where = st.halves[l.side === 'left' ? 0 : 1];
           Object.assign(c, OUTFIT[where] || {});
-          c.held = Object.assign({}, c.held, { right: 'phone' });
-          c.joints = Object.assign({}, c.joints, st.video ? { shoulderR: 35, elbowR: 105 } : { shoulderR: 20, elbowR: 140 });
         }
         cast[id] = { name: l.name, color: tabColour(l.colour || c.upperColor), lang: 'en', wpm: wpm(), character: c };
+        /* on a call: the phone at the ear (held out in front for a video call), kept in the right hand whatever the line's
+           pose; the left hand still gestures (house-vn.js, house-character.js holdPhone) */
+        if (st.halves) cast[id].phone = st.video ? 'video' : 'call';
       }
     }
     /* people the lines bring on stage ({spot:id} …) who never speak: from the page's window.VNPeople */

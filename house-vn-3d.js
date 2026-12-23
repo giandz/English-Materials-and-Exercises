@@ -46,8 +46,7 @@
    3D options (script level; view3d can also be a cast member's own):
      view3d: { yaw: 0, pitch: 0 }   the camera turned round what it looks at (degrees); also the 🎥 panel's settings:
                                     height (m, ±1), zoom (×, 0.5–2), inertia (s, 0–2), fov (°, 20–75), radius (the
-                                    semicircle's, m, 1.2–5), aimY (the aim point raised, m, ±1), corner (m, 0.1–6: someone
-                                    walking in or out counts fully within this of the semicircle, less by distance² beyond)
+                                    semicircle's, m, 1.2–5), aimY (the aim point raised, m, ±1)
      cast member's patience: 0.5    how quickly they turn (0 quick … 1 slow and calm): the head first, the torso after it,
                                     and for more than 45° the whole body, shuffling the feet round
      turn3d: 0.6                    how far people turn toward the one they look at (1: all the way; 0: everyone faces
@@ -89,6 +88,7 @@
 .vn3-campanel input[type=number]{ width:4.4em; font:inherit; padding:1px 3px; }
 .vn3-campanel output{ font-variant-numeric:tabular-nums; color:#555; }
 .vn3-camrow{ display:flex; justify-content:flex-end; align-items:center; gap:8px; } .vn3-camrow [data-said]{ color:#2f8f4a; margin-right:auto; } .vn3-camrow button{ font:inherit; padding:2px 10px; border-radius:6px; cursor:pointer; }
+.vn3-campanel .vn3-dbg{ justify-content:flex-start; gap:14px; } .vn3-campanel .vn3-dbg > span{ width:9.5em; } .vn3-campanel .vn3-dbg label{ display:inline-flex; gap:5px; cursor:pointer; }
 .vn3-seam{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:5; overflow:visible; }
 .vn-stage.past .vn3-layer{ filter:sepia(.85) contrast(.95) brightness(1.03); }
 .vn-stage.think .vn3-layer{ filter:saturate(.45) brightness(.96); }
@@ -133,8 +133,8 @@
     const sideFacing = d => { const t = d.torsoOrientation || 0; return Math.abs(t) >= 45 ? (t < 0 ? -90 : 90) : 0; };
     const lookKey = d => JSON.stringify(Object.keys(d).filter(k => !POSE_KEYS.includes(k)).sort().map(k => [k, d[k]]));
     const drag = { yaw: 0, pitch: 0 };
-    /* the camera's settings (the 🎥 panel, or view3d: { height, zoom, inertia, fov, corner }); the reader's own are kept */
-    const CAMDEF = { height: 0.2, zoom: 1.05, inertia: 0.5, fov: 35, corner: 1, radius: 3, aimY: -0.3 }, CAMKEY = 'house-vn3d-camera';
+    /* the camera's settings (the 🎥 panel, or view3d: { height, zoom, inertia, fov, radius, aimY }); the reader's own are kept */
+    const CAMDEF = { height: 0.2, zoom: 1.05, inertia: 0.5, fov: 35, radius: 3, aimY: -0.3 }, CAMKEY = 'house-vn3d-camera';
     const camSet = Object.assign({}, CAMDEF);
     for (const k of Object.keys(CAMDEF)) if (script.view3d && isFinite(+script.view3d[k])) camSet[k] = +script.view3d[k];
     try { const st = JSON.parse(localStorage.getItem(CAMKEY) || 'null'); if (st) for (const k of Object.keys(CAMDEF)) if (isFinite(+st[k])) camSet[k] = +st[k]; } catch (e) {}
@@ -403,19 +403,41 @@
       const x0 = sp.p.x, z0 = sp.p.z, fOut = Math.atan2(s.uz, s.ux), A = { x: x0 + s.ux * 0.7, z: z0 + s.uz * 0.7 };
       const side = x0 < -0.05 ? -1 : x0 > 0.05 ? 1 : sp.want < 50 ? -1 : 1;
       const zE = Math.min(A.z, ARC.cz - ARC.r) - 0.6, tanW = Math.tan(camera.fov * Math.PI / 360) * camera.aspect, dist = Math.max(1, camera.position.z - zE);
-      const xE = Math.max(-EDGE - 0.3, Math.min(EDGE + 0.3, camera.position.x + side * (dist * tanW + 1.0)));
+      const xE = Math.max(-EDGE - 0.3, Math.min(EDGE + 0.3, camera.position.x + side * (dist * tanW + 1.6)));
       const D = dubins(A.x, A.z, fOut, xE, zE, side < 0 ? Math.PI : 0, RHO);
       const path = D.straight ? { x0, z0, f0: fOut, rho: RHO, segs: [{ k: 0, len: 5 }], len: 5 } : { x0, z0, f0: fOut, rho: RHO, segs: [{ k: 0, len: 0.7 }, ...D.segs], len: 0.7 + D.len };
       sp.entering = null; sp.push = null; sp.side = null;
-      sp.leaving = { path, s: 0, face: Math.atan2(s.ux, s.uz) * 180 / Math.PI, walking: false };
+      sp.leaving = { path, s: 0, f: side < 0 ? Math.PI : 0, face: Math.atan2(s.ux, s.uz) * 180 / Math.PI, walking: false };
     }
     let orderN = 0;
+    /* someone still on their way out (or fading out) when they are wanted again — the lines were skipped through
+       forward or back — is not drawn twice: the same figure turns round and walks back to their place (straight in, from
+       where they are), or, if they are already well on their way, it is taken away and they come in afresh */
+    const goingOut = id => [...sprites.values()].find(q => q.id === id && q.p && q.leaving && !q.leaving.done);
+    function revive(sp, el, pre) {
+      const s = spotAt(angleOf(sp)), far = Math.hypot(s.x - sp.p.x, s.z - sp.p.z);
+      if (sp.el !== el) { sprites.delete(sp.el); Element.prototype.remove.call(sp.el); sp.el = el; }
+      sp.pre = !!pre; sp.leaving = null; sp.removeWanted = false; sp.push = null; sp.side = null; sp.shown = !!pre; sp.early = true;
+      sp.p.speed = 1; sp.p.visible = true;
+      if (far > 0.25) { sp.entering = {}; sp.p.set({ action: 'walk' }); }   // (walking in as from behind their place, without the jump back there)
+      else { sp.entering = null; sp.p.set({ action: standAction(sp) }); }
+      sprites.set(el, sp);
+      return sp;
+    }
     function adopt(el) {   /* a new sprite: its drawings and its removal come here */
       if (sprites.has(el)) return;
       /* someone who came on early (see preEnter): the figure already walking in is theirs */
       const pre = [...sprites.values()].find(q => q.pre && q.id === el.dataset.id && !q.leaving);
       let sp = pre;
-      if (pre) {
+      const back = goingOut(el.dataset.id);
+      if (back && pre) drop(back.el);   // (two of them: the one walking in stays)
+      else if (back) {
+        const s = spotAt(angleOf(back));
+        if (Math.hypot(s.x - back.p.x, s.z - back.p.z) < 3 && back.fade > 0.05) sp = revive(back, el, false);
+        else drop(back.el);
+      }
+      if (sp && sp === back) { /* (the figure going out is theirs again) */ }
+      else if (pre) {
         sprites.delete(pre.el); pre.el.remove(); pre.el = el; pre.pre = false; pre.shown = false; pre.early = true;
         const E = pre.entering;
         /* their line has come before they got there (the last one was skipped through): the old way, fading in along their line */
@@ -426,7 +448,7 @@
       try { Object.defineProperty(el.style, 'left', { configurable: true, get() { return el.style.getPropertyValue('left'); }, set(v) { sp.want = parseFloat(v); el.style.setProperty('left', String(v)); kick(); } }); } catch (e) {}
       el.remove = function () { sp.removeWanted = true; if (!sp.leaving || sp.leaving.done) Element.prototype.remove.call(el); };
     }
-    function drop(el) { const sp = sprites.get(el); if (!sp) return; sprites.delete(el); if (sp.p) crowd.remove(sp.p); if (sp.pre) el.remove(); kick(); }
+    function drop(el) { const sp = sprites.get(el); if (!sp) return; sprites.delete(el); if (sp.p) crowd.remove(sp.p); if (sp.pre) el.remove(); else if (sp.leaving && el.isConnected) Element.prototype.remove.call(el); kick(); }
 
     /* ── coming on early: whoever the next line brings on walks in during this one, from off the picture, along a
        Dubins path (arcs of a walking turn and straight lines, the shortest such way) that ends on the line from the
@@ -471,6 +493,9 @@
     }
     function preEnter(id, c, want, seconds) {
       const el = document.createElement('div'); el.className = 'vn-ch ' + (c.shot || 'medium'); el.dataset.id = id; preBox.appendChild(el);
+      const back = goingOut(id);
+      if (back && back.fade > 0.05) { const sp = revive(back, el, true); sp.want = want; kick(); return; }   // (still in sight on the way out: they come back)
+      if (back) drop(back.el);
       const sp = { order: ++orderN, el, id, p: null, d: null, look: '', want, a: 0, shown: true, entering: { plan: true, seconds }, leaving: null, arrived: 0, fade: 1, quake: 0, pre: true };
       sprites.set(el, sp);
       const d = JSON.parse(JSON.stringify(c.data)); sp.d = d; sp.look = lookKey(d);
@@ -509,6 +534,9 @@
       const AT = { left: 22, center: 50, right: 78 };
       for (const [at, ids] of Object.entries(groups)) ids.forEach((id, k) => {
         if (here.has(id) && ![...sprites.values()].some(q => q.pre && q.id === id && !q.leaving)) return;
+        /* put out on this line but back on the next (the lines skipped through, or back): not a second figure walking in;
+           the one going out turns round when their line comes (revive) */
+        if ([...sprites.values()].some(q => q.id === id && q.p && !q.pre && q.shown && !q.leaving && q.el.classList.contains('out'))) return;
         if (cues.has(id) || !cast[id]) return;
         out.set(id, { c: (nx.scene.rest && nx.scene.rest.get(id)) || nx.scene.get(id), want: AT[at] + (k - (ids.length - 1) / 2) * 13 });
       });
@@ -535,22 +563,48 @@
        speaker, so the speaker's place shows its depth past the seam. */
     const polyGeo = new THREE.BufferGeometry(), poly = new THREE.Mesh(polyGeo, new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.28, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
     poly.visible = !!((script.view3d && script.view3d.polygon) || (global.location && /[?&]vn3d-polygon\b/.test(global.location.search))); poly.renderOrder = 20; poly.frustumCulled = false; scene.add(poly);
+    /* debugging, like the polygon: the semicircle on the floor (the whole circle faint, its front half solid, the stretch
+       people use bright, its centre and the camera marked), and where each person is meant to stand on it (a ring, in
+       their colour, with a line from where they are now). view3d.arc: true, ?vn3d-arc in the address, or the 🎥 panel. */
+    const arcDbg = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    arcDbg.visible = !!((script.view3d && script.view3d.arc) || (global.location && /[?&]vn3d-arc\b/.test(global.location.search))); arcDbg.renderOrder = 21; arcDbg.frustumCulled = false; scene.add(arcDbg);
+    const DBG_COLS = [0xe11d48, 0x10b981, 0xf59e0b, 0x8b5cf6, 0x0ea5e9, 0xec4899, 0x84cc16];
+    function drawArc() {
+      if (!arcDbg.visible) return;
+      const P = [], C = [], Y = 0.015, col = c => { const r = (c >> 16 & 255) / 255, g = (c >> 8 & 255) / 255, b = (c & 255) / 255; return [r, g, b]; };
+      const seg = (a, b, c) => { P.push(a[0], Y, a[1], b[0], Y, b[1]); const k = col(c); C.push(...k, ...k); };
+      const ring = (x, z, r, c, n) => { n = n || 24; for (let i = 0; i < n; i++) { const t0 = i / n * 2 * Math.PI, t1 = (i + 1) / n * 2 * Math.PI; seg([x + r * Math.cos(t0), z + r * Math.sin(t0)], [x + r * Math.cos(t1), z + r * Math.sin(t1)], c); } };
+      const at = a => [ARC.r * Math.sin(a), ARC.cz - ARC.r * Math.cos(a)];
+      let lo = 0, hi = 0; for (const sp of sprites.values()) if (onArc(sp) && isFinite(sp.ang)) { lo = Math.min(lo, sp.ang); hi = Math.max(hi, sp.ang); }
+      for (let i = 0; i < 96; i++) {   // the circle: faint behind the centre, solid in front, bright where people stand
+        const a0 = (i / 96 - 0.5) * 2 * Math.PI, a1 = ((i + 1) / 96 - 0.5) * 2 * Math.PI, m = (a0 + a1) / 2;
+        if (Math.abs(m) > Math.PI / 2 && i % 2) continue;
+        seg(at(a0), at(a1), Math.abs(m) > Math.PI / 2 ? 0x94a3b8 : m >= lo - 0.02 && m <= hi + 0.02 ? 0x2563eb : 0x60a5fa);
+      }
+      for (const a of [-MAXA, MAXA]) seg(at(a), [ARC.r * 0.9 * Math.sin(a), ARC.cz - ARC.r * 0.9 * Math.cos(a)], 0x2563eb);   // (the ±70° limit)
+      seg([-0.15, ARC.cz], [0.15, ARC.cz], 0x334155); seg([0, ARC.cz - 0.15], [0, ARC.cz + 0.15], 0x334155);   // the centre
+      ring(camera.position.x, camera.position.z, 0.12, 0x334155, 12);   // the camera, on the floor under it
+      let i = 0;
+      for (const sp of sprites.values()) {
+        if (!sp.p || (sp.leaving && sp.leaving.done)) continue;
+        const c = DBG_COLS[i++ % DBG_COLS.length];
+        if (onArc(sp) || isFinite(sp.want)) { const s = spotAt(angleOf(sp)); ring(s.x, s.z, 0.2, c); ring(s.x, s.z, 0.04, c, 8); seg([s.x, s.z], [sp.p.x, sp.p.z], c); }
+        ring(sp.p.x, sp.p.z, 0.08, c, 10);   // where they are now
+      }
+      const g = arcDbg.geometry; g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    }
     const chestOf = sp => { const P = sp.p && sp.p.placed, g = P && P.g && P.g.pts; return g && g.sternum ? HCT.toWorld(P, g.sternum) : null; };
     /* everyone in the scene has a corner, walking in and out too; but it is drawn toward the camera (its x and z, at
-       the chest's height) the further they are from the semicircle: at their chest within `corner` metres of it, and
-       beyond that with a weight of (corner / distance)², so someone still on their way barely moves the aim */
-    function arcDist(sp, span) {
-      const a = Math.atan2(sp.p.x, ARC.cz - sp.p.z), rad = Math.hypot(sp.p.x, sp.p.z - ARC.cz) - ARC.r;
-      return Math.hypot(rad, Math.max(0, Math.abs(a) - span) * ARC.r);
-    }
-    function cornerWeight(sp, span) { const d = arcDist(sp, span), d0 = Math.max(0.1, camSet.corner); return d <= d0 ? 1 : (d0 / d) * (d0 / d); }
+       the chest's height) by how far they are from the semicircle's centre: its weight is the radius over that distance,
+       so full on the semicircle and less the further out they are (radius / distance); nearer the centre than the
+       semicircle it stays full, never more */
+    function cornerWeight(sp) { const d = Math.hypot(sp.p.x, sp.p.z - ARC.cz); return d <= ARC.r ? 1 : ARC.r / d; }
     function centroid() {
       const V = [];
-      let span = 0.15; for (const sp of sprites.values()) if (sp.p && !sp.entering && !sp.leaving && isFinite(sp.ang)) span = Math.max(span, Math.abs(sp.ang) + 0.15);   // the semicircle's ends
       for (const sp of sprites.values()) {
         if (!sp.p || (sp.leaving && sp.leaving.done)) continue;
         const c = chestOf(sp); if (!c) continue;
-        const w = sp.entering || sp.leaving ? cornerWeight(sp, span) : 1, A = [camera.position.x, c[1], camera.position.z];
+        const w = sp.entering || sp.leaving ? cornerWeight(sp) : 1, A = [camera.position.x, c[1], camera.position.z];
         V.push([A[0] + (c[0] - A[0]) * w, c[1], A[2] + (c[2] - A[2]) * w]);
       }
       if (!V.length) { poly.geometry.setDrawRange(0, 0); return null; }
@@ -633,6 +687,13 @@
     function kick() { if (!raf && !dead) raf = requestAnimationFrame(frame); }
     let lastT = 0;
     const v3 = new THREE.Vector3();
+    /* wholly outside what the camera sees: a ball round the figure (1.1 m across the middle, from the feet to over the head) */
+    const frustum = new THREE.Frustum(), projM = new THREE.Matrix4(), ball = new THREE.Sphere();
+    function offCamera(sp) {
+      camera.updateMatrixWorld(); projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(projM);
+      ball.center.set(sp.p.x, 0.9 + (sp.p.y || 0), sp.p.z); ball.radius = 1.1;
+      return !frustum.intersectsSphere(ball);
+    }
     function frame(now) {
       raf = 0; if (dead || !stageEl) return;
       const dt = Math.min(0.1, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
@@ -645,6 +706,7 @@
       for (const sp of [...sprites.values()]) {
         if (!sp.p) continue;
         const out = !sp.pre && sp.el.classList.contains('out');
+        if (!out && sp.leaving && !sp.leaving.done && !sp.removeWanted && !sp.pre) revive(sp, sp.el, false);   // (put back on while still going out)
         if (!out) sp.shown = true; else if (sp.shown && !sp.leaving) leave(sp);
         let base = null;
         if (sp.entering && sp.entering.plan) planPath(sp);
@@ -689,10 +751,14 @@
             if (!L.walking && Math.abs(df) > 3) sp.p.facing += df * Math.min(1, dt * 7);
             else {
               if (!L.walking) { L.walking = true; sp.p.facing = L.face; sp.hd = sp.tw = 0; sp.feet = sp.shuffle = null; sp.p.set({ action: 'walk' }); }
-              const step = strideSpeed(sp) * dt, nx = along(L.path, Math.min(L.path.len, L.s + step));
-              L.s += step; sp.p.x = nx.x; sp.p.z = nx.z; sp.p.facing = Math.atan2(Math.cos(nx.f), Math.sin(nx.f)) * 180 / Math.PI;
+              const step = strideSpeed(sp) * dt;
+              if (L.s < L.path.len) { const nx = along(L.path, Math.min(L.path.len, L.s + step)); sp.p.x = nx.x; sp.p.z = nx.z; sp.p.facing = Math.atan2(Math.cos(nx.f), Math.sin(nx.f)) * 180 / Math.PI; L.f = nx.f; }
+              else { sp.p.x += Math.cos(L.f) * step; sp.p.z += Math.sin(L.f) * step; }   // past the path's end: on the same way, until out of the picture
+              L.s += step;
               if (L.fast) sp.fade = Math.max(0, sp.fade - dt / 0.5);   // skipped through: fading out as they go
-              if (L.s >= L.path.len || sp.fade <= 0 || hide) L.done = true;
+              /* gone once they are wholly out of the picture (a ball round the whole figure outside the camera's view), and
+                 only after the path, so they never vanish in sight; a long way past it, gone anyway */
+              if ((L.s >= L.path.len && offCamera(sp)) || L.s > L.path.len + 14 || sp.fade <= 0 || hide) L.done = true;
             }
             busy = true;
           }
@@ -721,7 +787,7 @@
       const g = camGoal(now), k = cam.ok && !snapCam ? lag(dt) : 1;
       for (const key of ['pan', 'fov']) { const d0 = g[key] - cam[key]; if (Math.abs(d0) > 1e-4) { cam[key] += d0 * k; busy = true; } else cam[key] = g[key]; }
       /* where it aims: the centroid (on a call, a third of the way to the speaker), followed smoothly */
-      let goalAim = centroid();
+      let goalAim = centroid(); drawArc();
       const spkNow = speakerOf();
       if (goalAim && splitInfo && spkNow) { const c = chestOf(spkNow); if (c) goalAim = goalAim.map((v, i) => v + (c[i] - v) * 0.35); }
       if (goalAim) {
@@ -734,11 +800,11 @@
       /* the people fading in or out, each on their own over the picture; then everyone else with the room */
       const fading = hide ? [] : [...sprites.values()].filter(sp => sp.p && sp.fade < 0.999 && !(sp.leaving && sp.leaving.done));
       const all = [...sprites.values()].filter(sp => sp.p);
-      const bg = scene.background, polyShown = poly.visible;
+      const bg = scene.background, polyShown = poly.visible, arcShown = arcDbg.visible;
       fading.forEach((sp, i) => {
         const G = ghostCanvas(i);
         for (const q of all) q.p.visible = q === sp;
-        if (stageGroup) stageGroup.visible = false; scene.background = null; poly.visible = false;
+        if (stageGroup) stageGroup.visible = false; scene.background = null; poly.visible = false; arcDbg.visible = false;
         if (splitInfo) renderer.clippingPlanes = [splitInfo.planeA.distanceToPoint(new THREE.Vector3(sp.p.x, 1, sp.p.z)) >= 0 ? splitInfo.planeA : splitInfo.planeB];   // (on a call: on their own side of the seam)
         crowd.update(camera, now / 1000); renderer.render(scene, camera); renderer.clippingPlanes = [];
         if (G.c.width !== canvas.width || G.c.height !== canvas.height) { G.c.width = canvas.width; G.c.height = canvas.height; }
@@ -747,7 +813,7 @@
       });
       for (let i = fading.length; i < ghosts.length; i++) ghosts[i].c.style.display = 'none';
       for (const q of all) q.p.visible = !hide && !fading.includes(q) && !(q.leaving && q.leaving.done);
-      if (stageGroup) stageGroup.visible = true; scene.background = bg; poly.visible = polyShown;
+      if (stageGroup) stageGroup.visible = true; scene.background = bg; poly.visible = polyShown; arcDbg.visible = arcShown;
       crowd.update(camera, now / 1000);
       if (splitInfo) {   /* a call: each place drawn on its own side of the seam (a plane through x = 0), with its own light */
         const S = splitInfo; renderer.autoClear = false; renderer.clear();
@@ -967,11 +1033,12 @@
         ['inertia', 'Inertia', 0, 2, 0.05, v => v.toFixed(2) + ' s'],
         ['fov', 'Field of view', 20, 75, 1, v => Math.round(v) + '°'],
         ['radius', 'Semicircle radius', 1.2, 5, 0.05, v => v.toFixed(2) + ' m'],
-        ['aimY', 'Aim point height', -1, 1, 0.05, v => (v > 0 ? '+' : '') + v.toFixed(2) + ' m'],
-        ['corner', 'Arrivals: full weight within', 0.1, 6, 0.1, v => v.toFixed(1) + ' m']];
+        ['aimY', 'Aim point height', -1, 1, 0.05, v => (v > 0 ? '+' : '') + v.toFixed(2) + ' m']];
+
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vn3-cambtn'; btn.textContent = '🎥'; btn.title = 'Camera settings'; btn.setAttribute('aria-expanded', 'false');
       const panel = document.createElement('div'); panel.className = 'vn3-campanel'; panel.hidden = true; panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', 'Camera settings');
       panel.innerHTML = ROWS.map(([k, l, a, b, st]) => `<label><span>${l}</span><input type="range" min="${a}" max="${b}" step="${st}" data-k="${k}"><input type="number" min="${a}" max="${b}" step="${st}" data-n="${k}" aria-label="${l}"><output data-o="${k}"></output></label>`).join('')
+        + '<div class="vn3-camrow vn3-dbg"><span>Show</span><label><input type="checkbox" data-dbg="poly"> Polygon</label><label><input type="checkbox" data-dbg="arc"> Semicircle &amp; spots</label></div>'
         + '<div class="vn3-camrow"><span data-said aria-live="polite"></span><button type="button" data-copy>📋 Copy</button><button type="button" data-reset>Reset</button></div>';
       const show = () => ROWS.forEach(([k, , , , , f]) => { panel.querySelector(`[data-k="${k}"]`).value = camSet[k]; panel.querySelector(`[data-n="${k}"]`).value = +camSet[k].toFixed(2); panel.querySelector(`[data-o="${k}"]`).textContent = f(camSet[k]); });
       const save = () => { try { localStorage.setItem(CAMKEY, JSON.stringify(camSet)); } catch (e) {} global.dispatchEvent(new CustomEvent('house-vn3d-camera', { detail: { from: panel, set: Object.assign({}, camSet) } })); };
@@ -985,10 +1052,13 @@
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => done(true), old); else old();
       };
       panel.addEventListener('input', e => { const k = e.target.dataset.k || e.target.dataset.n; if (k) set(k, parseFloat(e.target.value)); });
+      /* the debugging drawings (see poly and arcDbg): switched on and off here, for this novel only */
+      panel.addEventListener('change', e => { const w = e.target.dataset.dbg; if (!w) return; (w === 'poly' ? poly : arcDbg).visible = e.target.checked; if (w === 'poly' && !e.target.checked) polyGeo.setDrawRange(0, 0); kick(); });
+      const showDbg = () => { panel.querySelector('[data-dbg=poly]').checked = poly.visible; panel.querySelector('[data-dbg=arc]').checked = arcDbg.visible; };
       panel.addEventListener('click', e => { if (e.target.closest('[data-reset]')) { Object.assign(camSet, CAMDEF); show(); save(); kick(); } if (e.target.closest('[data-copy]')) copy(); });
       /* nothing in the panel reaches the stage (a click there is not "next line", a drag is not a camera turn) */
       for (const ev of ['pointerdown', 'pointerup', 'click', 'keydown', 'wheel']) { panel.addEventListener(ev, e => e.stopPropagation()); btn.addEventListener(ev, e => e.stopPropagation()); }
-      btn.addEventListener('click', () => { panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) show(); });
+      btn.addEventListener('click', () => { panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) { show(); showDbg(); } });
       show(); layer.append(btn, panel);
       vn.camera3d = { get: () => Object.assign({}, camSet), set: o => { for (const k of Object.keys(o || {})) set(k, +o[k]); }, text };
     }
@@ -1064,7 +1134,7 @@ gl_FragColor = vec4(col, 1.0); }` }));
       const z = R.zb + 0.01;
       K.box(G, 0, 3.75, R.zb + 0.2, 12, 0.45, 0.4, '#7a4a2a', { line: false });   // the beam along the top
       K.picture(G, win(10, 10, 280, 180), 2.6, 1.7, [-3.6, 2.2, z]);
-      K.picture(G, `<rect width="260" height="170" rx="10" fill="#3a3a3a" stroke="#6e4426" stroke-width="10"/><g stroke="#f3e7c8" stroke-width="7" stroke-linecap="round"><path d="M35,40h140M35,75h180M35,110h120M35,145h160"/></g><text x="200" y="40" font-family="Georgia, serif" font-size="26" fill="#f3e7c8">MENU</text>`, 1.9, 1.24, [0, 2.45, z], { vb: '0 0 260 170' });
+      K.picture(G, `<rect width="260" height="170" rx="10" fill="#3a3a3a" stroke="#6e4426" stroke-width="10"/><text x="130" y="46" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="30" letter-spacing="3" fill="#f3e7c8">MENU</text><g stroke="#f3e7c8" stroke-width="7" stroke-linecap="round"><path d="M40,78h130M40,104h160M40,130h110M40,150h140"/><path d="M205,78h15M210,104h10M200,130h20M205,150h15" stroke-width="6"/></g>`, 1.9, 1.24, [0, 2.45, z], { vb: '0 0 260 170' });
       for (const x of [-1.4, 1.6]) { K.tube(G, [x, 4.2, R.zb + 1.2], [x, 3.1, R.zb + 1.2], 0.01, '#333333', { line: false }); K.ball(G, x, 3.05, R.zb + 1.2, 0.18, '#c96a3a', [1, 0.7, 1]); K.ball(G, x, 2.94, R.zb + 1.2, 0.07, '#fff3a8', null, { line: false }); }
       // the counter on the right, with cups and a coffee machine
       const cx = 3.9, cz = R.zb + 0.75;

@@ -387,6 +387,9 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 .sp-row input[type=number]{ width:100%; font-family:var(--font-mono); font-size:.7667rem; padding:2px 4px; text-align:right;
   border:1px solid var(--color-border-secondary); border-radius:6px; background:var(--color-background-primary); color:var(--text-primary); }
 .sp-est{ font-family:var(--font-mono); font-size:.7333rem; color:var(--text-muted); margin-left:auto; align-self:center; }
+.kpart{ display:grid; grid-template-columns:8.6em minmax(0,1fr); align-items:center; gap:4px 6px; margin-top:8px; }
+.kpart .btnrow{ margin-top:0; } .kpart button{ padding:3px 8px; font-size:.7667rem; }
+.kpart-l{ font-size:.7667rem; color:var(--text-secondary); }
 .ke-msg{ font-size:.7667rem; color:var(--good); min-height:1.2em; margin-top:4px; }
 </style>
 </head>
@@ -538,6 +541,15 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
             <button id="bRedo" title="Redo (Ctrl + Shift + Z)">↷ Redo</button>
             <button id="bNew" title="Remove every keyframe">🗑️ New</button>
           </div>
+          <div class="kpart"><span class="kpart-l">👕 Appearance only</span><div class="btnrow">
+            <button type="button" data-part="look" data-do="save" title="Save how the character looks at this frame (body, hair, clothes, accessories, what the hands hold), without the animation">💾 Save</button>
+            <button type="button" data-part="look" data-do="load" title="Take the appearance from a character, appearance or animation file and keep the animation">📂 Load</button>
+            <button type="button" data-part="look" data-do="reset" title="Back to the default appearance on every keyframe, keeping the animation and the name">↺ Reset</button></div></div>
+          <div class="kpart"><span class="kpart-l">🧍 Animation only</span><div class="btnrow">
+            <button type="button" data-part="anim" data-do="save" title="Save the movement (joints, turns, 3D turns, the face, timing) without the appearance">💾 Save</button>
+            <button type="button" data-part="anim" data-do="load" title="Take the movement from an animation, posture or character file and keep this appearance">📂 Load</button>
+            <button type="button" data-part="anim" data-do="reset" title="Back to standing still with a neutral face, keeping the appearance">↺ Reset</button></div></div>
+          <input type="file" id="filePart" accept=".json,application/json" hidden>
           <div class="btnrow"><select id="exSel" aria-label="Open an example animation" title="Ready-made animations: open one, then change it as you like"></select></div>
           <input type="file" id="fileAnim" accept=".json,application/json" hidden>
           <input type="file" id="fileChar" accept=".json,application/json" hidden>
@@ -2346,6 +2358,68 @@ $('fileChar').addEventListener('change', e => readJSON(e.target, j => {
   for(const t of S.tracks) if(!POSE_FIELDS.includes(t.param) && !isJoint(t.param)) for(const k of t.keys) k.value = cloneV(getP(poseOf(c), t.param));
   refreshAll(); flash(`Loaded ${S.character.name || 'the character'}.`);
 }));
+/* ── appearance only, animation only: save, load and reset one half, keeping the other ──
+   the appearance: everything in LOOK_FIELDS (body, hair, clothes and colours, accessories, what the hands hold and how,
+   the prop) with the name; the animation: the timing and everything that moves (joints, turns, lift, 3D turns, the
+   face). An appearance file is { schema:'house-look/1', … } (the look at the playhead); an animation-only file is a
+   house-animation/1 with no character and no appearance timelines (so it plays on whoever opens it). */
+const isLookParam = k => typeof k === 'string' && (k.startsWith('held.') || LOOK_FIELDS.includes(k));
+/* the appearance in c (a character or appearance file) on every keyframe, its timelines dropped: the same look throughout */
+function putLook(c){
+  const n = HC.normalize(c), name = S.character.name;
+  S.character = Object.assign(HC.normalize(S.character), Object.fromEntries(LOOK_FIELDS.map(k => [k, cloneV(n[k])])));
+  if(c.name) S.character.name = n.name; else S.character.name = name;
+  for(const mk of S.keys) for(const f of LOOK_FIELDS) mk.pose[f] = cloneV(n[f]);
+  S.tracks = S.tracks.filter(t => !isLookParam(t.param)); S.off = (S.off || []).filter(k => !isLookParam(k));
+  baseCache = null;
+}
+function partFile(j, part){
+  pause();
+  if(part === 'look'){
+    pushUndo();
+    putLook(j.schema === SCHEMA ? (j.character || {}) : j);
+    lane = null; refreshAll(); flash('Appearance loaded on every keyframe; the animation stays.'); return;
+  }
+  /* the movement: an animation, or one still pose from a posture or character file; the look stays as it is */
+  const keepC = JSON.parse(JSON.stringify(S.character)), keepPose = poseAt(frame);
+  const a = sanitize(j);
+  if(!a){ flash('Nothing to open in that file.'); return; }
+  if(!j.keys && (j.pose3d || j.x3)) a.keys[0].pose.x3 = V3.cleanX3(j.pose3d || j.x3);   /* (a posture or character file's 3D turns) */
+  pushUndo(); S = a;
+  putLook(Object.assign({}, keepPose, {name:keepC.name}));
+  lane = null; frame = 0; tz = null; refreshAll();
+  flash(`Animation loaded: ${S.tracks.length} timeline${S.tracks.length === 1 ? '' : 's'}; the appearance stays.`);
+}
+let partWant = null;
+document.querySelectorAll('[data-part]').forEach(b => b.addEventListener('click', () => {
+  const part = b.dataset.part, d = b.dataset.do;
+  if(d === 'load'){ partWant = part; $('filePart').click(); return; }
+  const nm = String(S.character.name || 'character').replace(/[^\w-]+/g, '_') || 'character';
+  if(d === 'save'){
+    if(part === 'look'){
+      const p = dataAt(frame);
+      download(nm + '-appearance.json', JSON.stringify(Object.assign({schema:'house-look/1', name:S.character.name}, Object.fromEntries(LOOK_FIELDS.map(k => [k, p[k]]))), null, 1));
+    } else {
+      const strip = pose => { const q = clonePose(pose); for(const k of LOOK_FIELDS) delete q[k]; for(const k of S.off || []){ if(isJoint(k)) delete q.joints[k]; else if(isX3(k)) delete q.x3[k.slice(3)]; else delete q[k]; } return q; };
+      download(nm + '-motion.json', JSON.stringify({schema:SCHEMA, fps:S.fps, length:S.length, loop:S.loop, pingpong:S.pingpong,
+        ...(S.loopIn !== null ? {loopIn:S.loopIn} : {}), ...(S.loopOut !== null ? {loopOut:S.loopOut} : {}),
+        keys:S.keys.map(k => ({...k, pose:strip(k.pose)})), tracks:liveTracks().filter(t => !isLookParam(t.param))}, null, 1));
+    }
+    flash('Saved.'); return;
+  }
+  pause(); pushUndo();
+  if(part === 'look'){ const d0 = HC.defaults(); delete d0.name; putLook(d0); flash('Appearance reset on every keyframe; the animation and the name stay.'); }
+  else {
+    const p = poseOf(HC.applyPose(HC.normalize(dataAt(0)), 'standing')), f = HC.NEUTRAL_FACE;
+    p.x3 = {}; p.lift = 0; p.shift = 0; p.eyebrows = f[2]; p.eyes = f[3]; p.mouth = f[4];
+    S.keys = [{frame:0, easeIn:'linear', easeOut:'linear', pose:p}];
+    S.tracks = S.tracks.filter(t => isLookParam(t.param)); S.off = (S.off || []).filter(isLookParam);
+    lane = null; frame = 0;
+    flash('Animation reset to standing still; the appearance stays. Undo brings the movement back.');
+  }
+  refreshAll();
+}));
+$('filePart').addEventListener('change', e => { const part = partWant; readJSON(e.target, j => partFile(j, part)); });
 $('bUndo').onclick = doUndo;
 $('bRedo').onclick = doRedo;
 $('bNew').onclick = () => {

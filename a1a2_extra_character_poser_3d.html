@@ -91,6 +91,10 @@
   details.cp-det > summary{ cursor:pointer; font-size:0.8571rem; color:var(--text-secondary); margin-top:8px; }
   details.cp-det[hidden]{ display:none; }
   .cp-json{ width:100%; min-height:11rem; font-family:var(--font-mono); font-size:0.75rem; line-height:1.45; padding:8px; border:1px solid var(--color-border-primary); border-radius:8px; background:var(--surface-1); color:var(--text-primary); resize:vertical; box-sizing:border-box; -webkit-user-select:text; user-select:text; }
+  .cp-part{ display:grid; grid-template-columns:9.5rem minmax(0,1fr); gap:8px; align-items:center; margin:8px 0 0; }
+  .cp-part .cp-lab{ font-size:0.8571rem; color:var(--text-secondary); }
+  .cp-undo{ margin-top:8px; }
+  button:disabled{ opacity:.45; cursor:default; }
   .cp-msg{ font-size:0.8rem; min-height:1.3em; margin:6px 0 0; color:var(--text-muted); }
   .cp-msg.err{ color:var(--bad); } .cp-msg.ok{ color:var(--good); }
 </style>
@@ -105,6 +109,7 @@
     <div class="cp-stage-col">
       <div class="cp-3d" id="cp3d">
         <div class="cp-3dbar" id="cpMode" role="group" aria-label="What to show">
+          <button type="button" id="cpUndo2" title="Undo (Ctrl + Z)" aria-label="Undo">↶</button><button type="button" id="cpRedo2" title="Redo (Ctrl + Shift + Z)" aria-label="Redo">↷</button><span class="cp-sep" aria-hidden="true"></span>
           <button type="button" id="cpFull" aria-pressed="false" title="Fullscreen (F; Esc to leave)" aria-label="Fullscreen">⛶</button>
         </div>
       </div>
@@ -114,7 +119,7 @@
 
     <div>
       <div class="cp-panel">
-        <h2>Identity &amp; body</h2>
+        <h2>🧑 Identity &amp; body</h2>
         <div class="cp-row"><label for="cpName">Name</label><input class="cp-in" id="cpName" type="text" maxlength="40" autocomplete="off"></div>
         <div class="cp-row"><span class="cp-lab">Skin<small id="cpSkinLab"></small></span><div class="cp-swatches" id="cpSkin"></div></div>
         <div class="cp-row"><label for="cpBody">Body type</label><select class="cp-sel" id="cpBody"><option value="male">Male</option><option value="female">Female</option></select></div>
@@ -123,7 +128,7 @@
       </div>
 
       <div class="cp-panel">
-        <h2>Head</h2>
+        <h2>🙂 Head</h2>
         <div class="cp-row"><span class="cp-lab">Eyes<small id="cpEyeLab"></small></span><div class="cp-swatches" id="cpEye"></div></div>
         <div class="cp-row"><span class="cp-lab">Hair colour<small id="cpHairLab"></small></span><div class="cp-swatches" id="cpHairCol"></div></div>
         <div class="cp-row"><label for="cpHairStyle">Hair style</label><select class="cp-sel" id="cpHairStyle"></select></div>
@@ -139,7 +144,7 @@
       </div>
 
       <div class="cp-panel">
-        <h2>Hands &amp; clothing</h2>
+        <h2>👕 Hands &amp; clothing</h2>
         <div class="cp-row"><label for="cpHeldL">Left hand</label><div class="cp-pick"><select class="cp-sel" id="cpHeldL"></select><button type="button" class="cp-sw cp-col" data-key="heldLeftColor" aria-label="Choose item colour"></button></div></div>
         <div class="cp-pal" data-key="heldLeftColor" hidden></div>
         <div class="cp-row"><label for="cpGripL">Left grip</label><select class="cp-sel" id="cpGripL"></select></div>
@@ -185,7 +190,7 @@
       </div>
 
       <div class="cp-panel">
-        <h2>Pose</h2>
+        <h2>🧍 Pose</h2>
         <div class="cp-row"><label for="cpProp">Prop</label><div class="cp-pick"><select class="cp-sel" id="cpProp"></select><button type="button" class="cp-sw cp-col" data-key="propColor" aria-label="Choose prop colour"></button></div></div>
         <div class="cp-pal" data-key="propColor" hidden></div>
         <div class="cp-row"><label for="cpPreset">Preset</label><select class="cp-sel" id="cpPreset"></select></div>
@@ -195,14 +200,14 @@
       </div>
 
       <div class="cp-panel cp-x3" id="cpX3Panel">
-        <h2>Body pose</h2>
+        <h2>🦴 Body pose</h2>
         <p class="cp-note">Every joint, named as in anatomy. Flexion moves a limb forward (a knee or an elbow bends), abduction takes it out to the side, rotation turns it about its own length. The turns are saved in the JSON with the character, partly as its joint angles and partly as the <code>pose3d</code> block. Left and right are the character’s own.</p>
         <div id="cpAnat"></div>
         <div class="cp-btns"><button id="cpPng" type="button">🖼️ Export picture</button></div>
       </div>
 
       <div class="cp-panel">
-        <h2>Scene casting</h2>
+        <h2>🎬 Scene casting</h2>
         <p class="cp-note">Used by the people-scene pages that load characters from a folder. Saved in the JSON as the <code>cast</code> block.</p>
         <div class="cp-row"><label for="cpCastPose">Scene pose<small id="cpCastAuto"></small></label><select class="cp-sel" id="cpCastPose"></select></div>
         <div class="cp-row"><span class="cp-lab">Scenes<small>None ticked: any scene</small></span><div class="cp-checks" id="cpCastScenes"></div></div>
@@ -212,14 +217,25 @@
       </div>
 
       <div class="cp-panel">
-        <h2>Character data</h2>
+        <h2>💾 Character data</h2>
         <div class="cp-btns">
           <button id="cpSave" type="button">💾 Save JSON</button>
           <button id="cpLoad" type="button">📂 Load JSON</button>
           <button id="cpCopy" type="button">Copy</button>
           <button id="cpNew" type="button">New character</button>
         </div>
+        <div class="cp-btns cp-undo"><button id="cpUndo" type="button" title="Undo (Ctrl + Z)">↶ Undo</button><button id="cpRedo" type="button" title="Redo (Ctrl + Shift + Z or Ctrl + Y)">↷ Redo</button></div>
+        <div class="cp-part"><span class="cp-lab">👕 Appearance only</span><div class="cp-btns">
+          <button type="button" data-part="look" data-do="save" title="Save the body, hair, face shape, clothes, accessories and what the hands hold, without the pose">💾 Save</button>
+          <button type="button" data-part="look" data-do="load" title="Take the appearance from a character, appearance or animation file and keep this pose">📂 Load</button>
+          <button type="button" data-part="look" data-do="reset" title="Back to the default appearance, keeping the pose and the name">↺ Reset</button></div></div>
+        <div class="cp-part"><span class="cp-lab">🧍 Posture only</span><div class="cp-btns">
+          <button type="button" data-part="pose" data-do="save" title="Save the joint angles, turns, 3D turns and the expression, without the appearance">💾 Save</button>
+          <button type="button" data-part="pose" data-do="load" title="Take the posture from a character, posture or animation file (an animation: its first frame) and keep this appearance">📂 Load</button>
+          <button type="button" data-part="pose" data-do="reset" title="Back to standing with a neutral face, keeping the appearance">↺ Reset</button></div></div>
+        <p class="cp-note">The appearance is everything a person looks like and holds; the posture is how they stand and the face they make (as on the keyframe editor, where the first are keyframed “looks” and the second the pose).</p>
         <input id="cpFile" type="file" accept=".json,application/json" hidden>
+        <input id="cpPartFile" type="file" accept=".json,application/json" hidden>
         <details class="cp-det"><summary>View / paste JSON</summary>
           <textarea class="cp-json" id="cpJson" spellcheck="false"></textarea>
           <div class="cp-btns"><button id="cpApply" type="button">Apply pasted JSON</button></div>
@@ -591,7 +607,7 @@
     if(view3d) view3d.set(ch,{x3});
     const json=castJSON();
     if(document.activeElement!==$('cpJson')) $('cpJson').value=json;
-    remember(json);
+    remember(json); history(json);
   }
   /* the poser's state is kept in this browser, so a refresh (or closing the tab) loses nothing */
   const STORE='character-poser-3d-state';
@@ -609,6 +625,8 @@
   function load(text){
     let o; try{o=JSON.parse(text);}catch(e){msg('That isn’t valid JSON — nothing was changed.','err');return;}
     if(!o||typeof o!=='object'||Array.isArray(o)){msg('That JSON isn’t a character object — nothing was changed.','err');return;}
+    if(o.schema==='house-pose/1'||o.schema==='house-look/1'){ $('cpJson').blur(); partLoad(JSON.stringify(o),o.schema==='house-pose/1'?'pose':'look'); return; }   // (half a character: only that half)
+    o=partSrc(o);   // (an animation: its first frame)
     ch=HC.normalize(o); readCast(o); folded(); $('cpPreset').value=''; $('cpJson').blur(); update();
     msg(`Loaded ${ch.name||'character'}.`+(o.schema&&o.schema!==HC.SCHEMA?' (Different schema version — unknown fields were reset.)':''),'ok');
   }
@@ -622,6 +640,75 @@
     (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>msg('JSON copied.','ok'),
       ()=>msg('Copy isn’t available here — open “View / paste JSON” and copy from there.','err'));
   });
+  /* ── undo / redo: the whole character (appearance, pose, 3D turns, casting) after each change; quick changes in a row
+        (a slider being dragged) make one step ── */
+  let undoS=[], redoS=[], curState=null, lastPush=0, restoring=false;
+  function history(json){
+    if(restoring||json===curState){ curState=json; syncUndo(); return; }
+    const now=performance.now();
+    if(curState!==null&&now-lastPush>500){ undoS.push(curState); if(undoS.length>200) undoS.shift(); redoS=[]; }
+    if(curState!==null) lastPush=now;
+    curState=json; syncUndo();
+  }
+  function syncUndo(){ for(const id of ['cpUndo','cpUndo2']) $(id).disabled=!undoS.length; for(const id of ['cpRedo','cpRedo2']) $(id).disabled=!redoS.length; }
+  function restore(json){ const o=JSON.parse(json); restoring=true; ch=HC.normalize(o); readCast(o); $('cpPreset').value=''; update(); restoring=false; curState=json; lastPush=0; syncUndo(); }
+  const doUndo=()=>{ if(!undoS.length) return; redoS.push(curState); restore(undoS.pop()); msg('Undone.'); };
+  const doRedo=()=>{ if(!redoS.length) return; undoS.push(curState); restore(redoS.pop()); msg('Redone.'); };
+  for(const id of ['cpUndo','cpUndo2']) $(id).addEventListener('click',doUndo);
+  for(const id of ['cpRedo','cpRedo2']) $(id).addEventListener('click',doRedo);
+  document.addEventListener('keydown',e=>{
+    if(!(e.ctrlKey||e.metaKey)||e.altKey) return;
+    const t=e.target, typing=t&&(t.tagName==='TEXTAREA'||(t.tagName==='INPUT'&&/^(text|number|search)$/.test(t.type)));
+    const k=e.key.toLowerCase(); if(typing||(k!=='z'&&k!=='y')) return;
+    e.preventDefault(); if(k==='y'||e.shiftKey) doRedo(); else doUndo();
+  });
+
+  /* ── appearance only, posture only: save, load and reset one half and keep the other ──
+     posture: the joint angles, the torso and pelvis turns, the expression and the 3D turns (pose3d); appearance:
+     everything else (body, hair, face shape, clothes and colours, accessories, what the hands hold and how, the prop),
+     with the name and the scene casting. A posture file is { schema:'house-pose/1', …, pose3d }, an appearance file
+     { schema:'house-look/1', … }. Loading takes that half from any of them, from a whole character file, or from a
+     keyframe editor animation (its character with the values at its first frame). */
+  const POSE_KEYS=['joints','torsoOrientation','pelvisOrientation','head','headNod','back','flipped','eyebrows','eyes','mouth'];
+  const LOOK_KEYS=()=>Object.keys(HC.defaults()).filter(k=>k!=='schema'&&!POSE_KEYS.includes(k));
+  /* a keyframe editor animation (house-animation/1) as one character at its first frame, with its 3D turns as pose3d */
+  function firstFrame(a){
+    const o=JSON.parse(JSON.stringify(Object.assign({},a.character||{},(a.keys&&a.keys[0]&&a.keys[0].pose)||{})));
+    o.joints=Object.assign({},(a.character||{}).joints,o.joints); o.held=Object.assign({},o.held); const x={...(o.x3||{})};
+    const J=HC.JOINTS.map(j=>j[0]);
+    for(const t of a.tracks||[]){ if(!t||!t.keys||!t.keys.length||typeof t.param!=='string') continue;
+      const K=[...t.keys].sort((p,q)=>p.frame-q.frame), v=K[0].value, k=t.param;   // (before or at the first keyframe: its value)
+      if(J.includes(k)) o.joints[k]=v; else if(k.startsWith('x3.')) x[k.slice(3)]=v; else if(k.startsWith('held.')) o.held[k.slice(5)]=v; else o[k]=v; }
+    o.pose3d=x; delete o.x3; return o;
+  }
+  const partSrc=o=>o&&o.schema==='house-animation/1'?firstFrame(o):o;
+  function takeLook(o){ const n=HC.normalize(o); for(const k of LOOK_KEYS()) ch[k]=JSON.parse(JSON.stringify(n[k])); const keep=x3; readCast(o); x3=keep; }
+  function takePose(o){ const n=HC.normalize(o); for(const k of POSE_KEYS) ch[k]=JSON.parse(JSON.stringify(n[k])); x3=V3.cleanX3(o.pose3d||o.x3); folded(); }
+  let partWant=null;
+  function partLoad(text,part){
+    let o; try{ o=JSON.parse(text); }catch(e){ msg('That isn’t valid JSON — nothing was changed.','err'); return; }
+    if(!o||typeof o!=='object'||Array.isArray(o)){ msg('That JSON isn’t a character, posture or appearance — nothing was changed.','err'); return; }
+    o=partSrc(o);
+    if(part==='look'){ takeLook(o); msg('Appearance loaded; the posture stays.','ok'); } else { takePose(o); msg('Posture loaded; the appearance stays.','ok'); }
+    $('cpPreset').value=''; update();
+  }
+  document.querySelectorAll('[data-part]').forEach(b=>b.addEventListener('click',()=>{
+    const part=b.dataset.part, d=b.dataset.do;
+    if(d==='load'){ partWant=part; $('cpPartFile').click(); return; }
+    if(d==='save'){
+      const out=part==='look'
+        ? Object.assign({schema:'house-look/1'},Object.fromEntries(LOOK_KEYS().map(k=>[k,ch[k]])),Object.keys(cast).length?{cast}:{})
+        : Object.assign({schema:'house-pose/1',name:ch.name},Object.fromEntries(POSE_KEYS.map(k=>[k,ch[k]])),Object.keys(x3).length?{pose3d:x3}:{});
+      const name=slug()+(part==='look'?'-appearance':'-posture')+'.json';
+      download(name,JSON.stringify(out,null,2),'application/json'); msg('Saved '+name,'ok'); return;
+    }
+    if(part==='look'){ const d0=HC.defaults(), nm=ch.name; for(const k of LOOK_KEYS()) ch[k]=JSON.parse(JSON.stringify(d0[k])); ch.name=nm; msg('Appearance reset; the posture and the name stay.','ok'); }
+    else { usePreset('standing'); x3={}; const f=HC.NEUTRAL_FACE; ch.eyebrows=f[2]; ch.eyes=f[3]; ch.mouth=f[4]; $('cpPreset').value='standing'; msg('Posture reset; the appearance stays.','ok'); }
+    update();
+  }));
+  $('cpPartFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f) return; const part=partWant;
+    const r=new FileReader(); r.onload=()=>partLoad(r.result,part); r.onerror=()=>msg('Couldn’t read that file.','err'); r.readAsText(f); e.target.value=''; });
+
   $('cpNew').addEventListener('click',()=>{ch=HC.defaults(); cast={}; x3={};$('cpPreset').value='standing';update();msg('Started a new character.');});
 
   $('cpPreset').value='standing';

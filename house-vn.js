@@ -409,10 +409,15 @@ function create(host, script){
   /* the scene at the line that ends path (the lines shown so far, in order): every character in their resting
      state, then the speaker acting this line. The map holds what is shown; .rest holds the resting states. */
   const cloneC = c => ({at:c.at, shot:c.shot, spot:c.spot, data:JSON.parse(JSON.stringify(c.data))});
-  function act(c, d){   /* a line's or a stage direction's settings, on a copy of c */
+  /* someone on the phone (cast member's "phone": "call" or "video"): they start holding it (the phone_call / phone_video
+     pose), and every pose after keeps the phone hand where it is; the other hand still gestures (HC.holdPhone) */
+  const phoneOf = id => cast[id] && (cast[id].phone === 'call' || cast[id].phone === 'video') ? cast[id].phone : null;
+  const phoned = (id, data) => phoneOf(id) && HC.holdPhone ? HC.holdPhone(data, phoneOf(id)) : data;
+  const startData = id => { const d = HC.normalize(cast[id].character || {}); return phoneOf(id) && HC.holdPhone ? HC.holdPhone(HC.applyPose(d, 'phone_' + phoneOf(id)), phoneOf(id)) : d; };
+  function act(c, d, id){   /* a line's or a stage direction's settings, on a copy of c (id: whose) */
     if(d.at && AT[d.at] !== undefined) c.at = d.at;
     if(d.shot) c.shot = d.shot === 'mcu' ? 'closeup' : d.shot;
-    if(d.pose) c.data = HC.applyPose(c.data, d.pose);
+    if(d.pose) c.data = phoned(id, HC.applyPose(c.data, d.pose));
     face(c.data, d.emotion);
     if(d.look) c.data = keep3d(c.data, HC.normalize({...c.data, ...d.look, joints:{...c.data.joints, ...(d.look.joints || {})}}));
     return c;
@@ -426,7 +431,7 @@ function create(host, script){
     if(q.leave){ if(id !== speaker && rest.has(id)){ off.set(id, rest.get(id)); rest.delete(id); } return; }
     if(q.spot) for(const [o, c] of [...rest]) if(c.spot && o !== id && o !== speaker){ off.set(o, c); rest.delete(o); }
     let c = rest.get(id) || off.get(id);
-    if(!c) c = {at:'center', shot:q.spot ? 'full' : 'medium', data:HC.normalize(cast[id].character || {})};
+    if(!c) c = {at:'center', shot:q.spot ? 'full' : 'medium', data:startData(id)};
     if(q.spot){ c.at = 'center'; c.shot = 'full'; c.spot = true; }
     if(q.place && AT[q.place] !== undefined) c.at = q.place;
     if(q.shot) c.shot = q.shot === 'mcu' ? 'closeup' : q.shot;
@@ -438,7 +443,7 @@ function create(host, script){
     let bg = script.background || 'classroom';
     const enter = (id, d) => {   /* on stage, or back: where they were, or where this line puts them */
       let c = rest.get(id) || off.get(id);
-      if(!c) c = {at:'center', shot:'medium', data:HC.normalize(cast[id].character || {})};
+      if(!c) c = {at:'center', shot:'medium', data:startData(id)};
       if(!rest.has(id)){ if(d.at && AT[d.at] !== undefined) c.at = d.at; if(d.shot) c.shot = d.shot === 'mcu' ? 'closeup' : d.shot; }
       off.delete(id); rest.delete(id); rest.set(id, c);   /* the last one to come on or move is drawn in front */
       return c;
@@ -449,7 +454,7 @@ function create(host, script){
       for(const [id, d] of Object.entries(L.stage || {})){
         if(!cast[id]) continue;
         if(d === null){ if(rest.has(id)) off.set(id, rest.get(id)); rest.delete(id); continue; }
-        const was = rest.has(id); act(enter(id, d || {}), was ? (d || {}) : {...(d || {}), at:null, shot:null});   /* stage directions change the resting state */
+        const was = rest.has(id); act(enter(id, d || {}), was ? (d || {}) : {...(d || {}), at:null, shot:null}, id);   /* stage directions change the resting state */
       }
       if(L.who != null && cast[L.who]) looked(enter(L.who, L), L.look);
       if(j !== path[path.length - 1]) for(const q of parsed[j].cues) if(isStageCue(q)) stageCue(rest, off, q, L.who);   /* the line being shown plays its own as it is said */
@@ -457,7 +462,7 @@ function create(host, script){
     const on = new Map();
     for(const [id, c] of rest) on.set(id, cloneC(c));
     const last = lines[path[path.length - 1]];
-    if(last && last.who != null && on.has(last.who)){ const c = on.get(last.who); act(c, {...last, look:null}); on.delete(last.who); on.set(last.who, c); }
+    if(last && last.who != null && on.has(last.who)){ const c = on.get(last.who); act(c, {...last, look:null}, last.who); on.delete(last.who); on.set(last.who, c); }
     on.bg = bg; on.rest = rest; on.off = off;
     return on;
   }
@@ -474,7 +479,7 @@ function create(host, script){
       if(!cue.pose && !cue.emotion) return;
     }
     const c = talk.who != null && scene.get(talk.who); if(!c) return;
-    if(cue.pose) c.data = HC.applyPose(c.data, cue.pose);
+    if(cue.pose) c.data = phoned(talk.who, HC.applyPose(c.data, cue.pose));
     face(c.data, cue.emotion);
     talk.rest = LIP.includes(c.data.mouth) ? 'rest' : c.data.mouth;   /* pauses now fall back to the new face */
     drawSprite(talk.who, c);

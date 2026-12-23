@@ -88,6 +88,12 @@ const POSES = [
   {id:'waving',label:'Waving',head:'front',joints:{...STAND,shoulderR:125,elbowR:60,wristR:10}},
   {id:'pointing',label:'Pointing',head:'left',joints:{...STAND,shoulderR:88,elbowR:0}},
   {id:'hips',label:'Hands on hips',head:'front',joints:{...STAND,shoulderL:-50,elbowL:95,shoulderR:50,elbowR:-95}},
+  /* on the phone (a call: at the ear; a video call: held out in front, looking at it): the phone in the right hand, the
+     left hand free (house-vn.js keeps the phone hand while a line's pose moves the other one: holdPhone) */
+  {id:'phone_call',label:'On a phone call',head:'front',held:{left:'hand_closed',right:'phone'},extra:{heldLeftGrip:45,heldRightGrip:90},
+    joints:{...STAND,shoulderR:20,elbowR:140}},
+  {id:'phone_video',label:'On a video call',head:'front',held:{left:'hand_closed',right:'phone'},extra:{heldLeftGrip:45,heldRightGrip:45},
+    joints:{...STAND,shoulderR:35,elbowR:105}},
   {id:'carrying',label:'Carrying a box',head:'front',held:{left:'box',right:null},
     joints:{...STAND,shoulderL:-30,elbowL:65,shoulderR:30,elbowR:-65}},
   {id:'reaching',label:'Reaching up',head:'front',joints:{...STAND,shoulderL:-172,elbowL:-4}},
@@ -970,6 +976,10 @@ const POSE_3D={
   em_surprise:{x3:{armLRoll:-77,armRRoll:83,wristLRoll:180,wristRRoll:180}},
   em_distraction:{x3:{headYaw:-26}},
   em_fear:{x3:{shoulderLSwing:50,armLRoll:90,shoulderRSwing:50,armRRoll:-90}},   /* hands up in front of the chest (in 2D they fold back into the shoulders) */
+  phone_call:{joints:{neck:1,shoulderL:-15,elbowL:0,wristL:12,shoulderR:8,elbowR:-127,wristR:-71},
+    x3:{neckFlex:0,shoulderLSwing:-8,armLRoll:57,wristLRoll:-62,shoulderRSwing:113,armRRoll:-96,wristRSwing:5,wristRRoll:-171}},
+  phone_video:{joints:{neck:1,shoulderL:-8,elbowL:104,wristL:12,shoulderR:8,elbowR:-103,wristR:-16},
+    x3:{neckFlex:25,shoulderLSwing:45,armLRoll:57,wristLRoll:-62,shoulderRSwing:45,armRRoll:-60,wristRSwing:27,wristRRoll:70,itemRRot:-45}},
   /* hands on hips, as in Annoyance (the 2D angles alone put the forearms through the waist in 3D) */
   hips:{joints:{shoulderL:-47,elbowL:105,wristL:0,shoulderR:46,elbowR:-106,wristR:-180},
     x3:{shoulderLSwing:-20,armLRoll:12,wristLSwing:90,wristLRoll:80,shoulderRSwing:-12,armRRoll:-16,wristRSwing:-80,wristRRoll:92}},
@@ -990,7 +1000,7 @@ const POSE_3D={
    extras, and 0 for the other arm, wrist and head turns any 3D preset uses (so one preset doesn't keep the last one's
    arm rolls); joints, for a preset with 3D joint changes, every joint. house-character-view3d.js puts this in each
    preset's extra, which the 3D keyframe editor applies with the preset (applyPose itself leaves both out). */
-const X3_RESET=[...new Set(['headYaw','neckFlex',...Object.values(POSE_3D).flatMap(o=>Object.keys(o.x3||{}))])];
+const X3_RESET=[...new Set(['headYaw','neckFlex',...Object.values(POSE_3D).flatMap(o=>Object.keys(o.x3||{}))])].filter(k=>!/^item/.test(k));   /* (an item's rotation stays: it belongs to what is held) */
 function pose3dFull(p){
   const o=POSE_3D[p.id]||{}, t=p.turn||0, prof=Math.abs(t)>=45, wrapD=v=>((v+180)%360+360)%360-180, x3={};
   for(const k of X3_RESET) x3[k]=0;
@@ -1000,6 +1010,22 @@ function pose3dFull(p){
   const r={x3};
   if(o.joints){ r.joints={}; JOINTS.forEach(([k])=>r.joints[k]=wrapD(k in o.joints?o.joints[k]:(p.joints[k]||0))); }
   return r;
+}
+/* someone on the phone (kind 'call' or 'video', the phone_call / phone_video presets): whatever pose data is in, the
+   right arm goes back to holding the phone (its 2D angles, the phone and its grip, and its 3D joints and turns), and on a
+   video call the head bends to look at the screen; the left arm keeps the pose's gesture. Returns data. */
+const PHONE_ARM=['shoulderR','elbowR','wristR'], PHONE_X3=['shoulderRSwing','armRRoll','wristRSwing','wristRRoll','itemRRot'];
+function holdPhone(data,kind){
+  const p=POSES.find(x=>x.id===(kind==='video'?'phone_video':'phone_call')); if(!p||!data) return data;
+  data.joints=data.joints||{}; for(const k of PHONE_ARM) data.joints[k]=p.joints[k]||0;
+  data.held=Object.assign({},data.held,{right:'phone'}); data.heldRightGrip=p.extra.heldRightGrip;
+  const t=pose3dOf(p), j3=Object.assign({},data.joints3d||{}), x3=Object.assign({},data.pose3d||{});
+  for(const k of PHONE_ARM){ delete j3[k]; if(t.joints3d[k]) j3[k]=t.joints3d[k]; }
+  for(const k of PHONE_X3){ delete x3[k]; if(t.pose3d[k]) x3[k]=t.pose3d[k]; }
+  if(kind==='video'){ const prof=Math.abs(data.torsoOrientation||0)>=45; if(!prof){ const v=POSE_3D.phone_video.x3.neckFlex-(data.headNod||0); if(v) x3.neckFlex=v; else delete x3.neckFlex; } }
+  if(Object.keys(j3).length) data.joints3d=j3; else delete data.joints3d;
+  if(Object.keys(x3).length) data.pose3d=x3; else delete data.pose3d;
+  return data;
 }
 /* the 3D settings of preset p (a POSES or EMOTION_POSES entry): { joints3d, pose3d } as applyPose stores them, or null */
 function pose3dOf(p){
@@ -2465,6 +2491,6 @@ const prosody=(()=>{
 })();
 
 return {scarfColours,SCHEMA,SKIN,EYES,HAIR,HAIR_STYLES,FACIAL,HEIGHTS,HEIGHT_OPTIONS,WEIGHTS,HEADS,JOINTS,POSES,ITEMS,UPPER,LOWER,FOOT,OUTFITS,HEADWEAR,EYEWEAR,ACCESSORIES,BROWS,EYE_SHAPES,MOUTHS,EMOTIONS,NEUTRAL_FACE,EMOTION_POSES,FACE_SHAPES,EYE_TYPES,NOSE_TYPES,EAR_TYPES,GLOVE_COL,PACK_COL,SCARF_COL,MASCARA_COL,BLUSH_COL,LIPSTICK_COL,PROPS,GRIPS,ITEM_CATS,PALETTE,PATTERNS,colour2Default,SOCK_COL,TIE_COL,colourName,STAGE,
-        defaults,normalize,render,pivots,applyPose,mirror,POSE_3D,pose3dOf,pose3dFull,describe,speech,prosody,prosodyAt:prosody.at,EASES,ease,easeId,jointDelta};
+        defaults,normalize,render,pivots,applyPose,mirror,POSE_3D,pose3dOf,pose3dFull,holdPhone,describe,speech,prosody,prosodyAt:prosody.at,EASES,ease,easeId,jointDelta};
 })();
 window.HouseCharacter = HouseCharacter;
