@@ -321,7 +321,7 @@
   // (how fast each vehicle speeds up, brakes, turns and grips: VEHICLES[…].p, with ⚙️ Options)
   const COAST = 14, AUTO = 70, CURVE_V = 28, UTURN_V = 11, VREV = 16, ACCEL_REV = 18;
   const GRIP_A = 40;            // sideways pull a tyre with grip 1 holds before the car runs wide (map units / s²)
-  const input = { gas: false, brake: false, left: false, right: false, up: false, down: false, yawL: false, yawR: false };      // (up, down: 🚁 the collective)
+  const input = { gas: false, brake: false, left: false, right: false, up: false, down: false, yawL: false, yawR: false };      // (brake: the train's too)      // (up, down: 🚁 the collective)
   const car = { verts: [], sm: null, s: 0, v: 0, signal: null, waiting: false, el: null, layer: null, still: 0, blink: 0, arrivedLeg: -1, L: CAR_LEN, W: CAR_WID };
   let driveRaf = 0, lastT = 0;
 
@@ -680,6 +680,7 @@
   function drawWay() {
     if (!car.wayEl) return;
     if (!showWay || tripDone() || align || parkMode || walking()) { hideWay(); return; }
+    if (isTrain()) { car.wayEl.innerHTML = ''; car.wayAsk.setAttribute('opacity', 0); HouseCity.heliWay = null; return; }      // (🚆 its way: trainWay, as a route)
     if (flying() && free.on) { if (isPlane()) drawPlaneWay(); else drawHeliWay(); return; }
     HouseCity.heliWay = null;
     if (free.on) { drawFreeWay(); return; }
@@ -933,10 +934,13 @@
   // ✈️ the airliner (makePlaneEl 'big'): flown as the small plane, but bigger, faster and slower to turn (PLJ)
   if (VEHICLES.airplane) VEHICLES.jet = { label: '✈️ Airliner', L: 50, W: 46, make: c => makePlaneEl('big', [c, '#1565c0'], false), plane: true, jet: true, playgroundOnly: true,
     p: { accel: 8, vmax: 112, brake: 18, turnR: 12, handling: 1, grip: 1 } };
+  // 🚆 the train: a locomotive and its wagons (opts.wagons), on the railroad (see THE TRAIN)
+  if (MODE === 'playground' && typeof makeTrainUnitEl === 'function') VEHICLES.train = { label: '🚆 Train', L: LOCO_LEN, W: TRAIN_WID, make: c => makeTrainUnitEl(trainLivery(), true), train: true, playgroundOnly: true,
+    p: { accel: 9, vmax: 60, brake: 26, turnR: 30, handling: 1, grip: 1 } };
   const isHeli = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].heli);
   const isPlane = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].plane);
   const flying = () => isHeli() || isPlane();                                   // (an aircraft: 🚁 or ✈️)
-  const aircraft = () => (isHeli() ? 'heli' : isPlane() ? 'plane' : null);
+  const aircraft = () => (isHeli() ? 'heli' : isPlane() ? 'plane' : VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].train ? 'train' : null);
   const HELI_MAX = 320, HELI_VH = 16;
   const walking = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].walker);
   const sailing = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].ship);
@@ -1088,6 +1092,7 @@
     car.el = nb;
     if (car.passengerOff) nb.querySelectorAll('[data-passenger]').forEach(e => { e.style.display = 'none'; });
     setTrailer();
+    if (isTrain() && T) setWagons(); else { (car.wagons || []).forEach(w => w.remove()); car.wagons = []; }
     wayKey = '';
     if (car.sm) { drawCar(); drawWay(); }
   }
@@ -1601,9 +1606,15 @@
   }
   // which way up the screen is on the map: how far the view is turned (radians; 0: north is up)
   function viewYaw() { const a = HouseCity.view3d ? HouseCity.viewYaw : viewTurns() && camState.ang != null ? camState.ang * Math.PI / 180 : 0; return isFinite(a) ? a : 0; }
+  /* 🏊 the water a walker can swim in: a river (under a bridge too), or water ground */
+  function swimmable(x, y) {
+    if (x < 0 || y < 0 || x >= COLS * CELL || y >= ROWS * CELL) return false;
+    const c = Math.floor(x / CELL), r = Math.floor(y / CELL), cell = grid[r][c];
+    return (waterish(cell) && inWater(r, c, x, y)) || cell.terrain === 'water';
+  }
   function walkerBlocked(x, y) {
     const r = 1.5;
-    return [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => groundAt(x + a, y + b) === 'wall');
+    return [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => groundAt(x + a, y + b) === 'wall' && !swimmable(x + a, y + b));
   }
   function walkStep(dt) {
     let v = walkVector(), go = 0; const p = P();
@@ -1619,7 +1630,10 @@
       walk.head = wrapA(walk.head + v.x * v.m * dt * 1.5);
       v = { x: v.x * c + v.y * s, y: v.y * c - v.x * s, m: v.m };
     }
-    const target = (v ? v.m : go) * p.vmax * (walk.run ? RUN : 1);
+    const wet = swimmable(free.x, free.y);                      // 🏊 swimming: slower (the front crawl, running, a little less so)
+    if (wet && !walk.wasWet && performance.now() - (walk.swimHint || 0) > 20000) { walk.swimHint = performance.now(); toast('🏊 Swimming! Stop to tread water · hold Shift for the front crawl'); }
+    walk.wasWet = wet;
+    const target = (v ? v.m : go) * p.vmax * (walk.run ? RUN : 1) * (wet ? (walk.run ? 0.32 : 0.42) : 1);
     walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
     if (v) {                                                    // turn to face the way (quickly), but walk that way at once
       const want = Math.atan2(v.y, v.x), d = wrapA(want - free.th);
@@ -1634,7 +1648,8 @@
     else walk.v = 0;
     car.v = walk.v;
     const g = groundAt(free.x, free.y);
-    if (g === 'danger' && walk.v > 1 && performance.now() - dangerAt > 3500) { dangerAt = performance.now(); toast('⚠️ Careful! Don’t walk here.'); }
+    const byWater = wet || waterish(grid[Math.floor(free.y / CELL)][Math.floor(free.x / CELL)]) || [[10, 0], [-10, 0], [0, 10], [0, -10]].some(([a, b]) => swimmable(free.x + a, free.y + b));      // (by the water: on foot, one may swim)
+    if (g === 'danger' && !byWater && walk.v > 1 && performance.now() - dangerAt > 3500) { dangerAt = performance.now(); toast('⚠️ Careful! Don’t walk here.'); }
     // the feet (and hands) swing while walking
     walk.phase += ds * (walk.run ? 0.75 : 0.9);
     const sw = walk.v > 0.5 ? Math.sin(walk.phase) * (walk.run ? 1.15 : 0.9) : 0;
@@ -1759,6 +1774,7 @@
   const waterish = cell => cell && (cell.kind === 'river' || (cell.kind === 'special' && /^(rail)?bridge-/.test(cell.special)));
   // the water of a river square: a band RIVER_ARM_W wide from the middle to each side the river goes on
   function inWater(r, c, x, y) {
+    if (window.HouseCity && HouseCity.waterDrawnAt && HouseCity.waterDrawnAt(x, y)) return true;      // (the bends and wide water's corners, as drawn: no bumping on them)
     const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2, h = RIVER_ARM_W / 2;
     if (Math.hypot(x - cx, y - cy) < h) return true;
     return DIRS4.some(d => {
@@ -1836,7 +1852,26 @@
     const hx = Math.cos(th), hy = Math.sin(th), l = car.L / 2, w = car.W / 2;
     return [[l, w], [l, -w], [-l, w], [-l, -w], [l, 0], [-l, 0]].map(([a, b]) => [x + hx * a - hy * b, y + hy * a + hx * b]);
   }
-  function freeBlocked(x, y, th) { return carCorners(x, y, th).some(([px, py]) => groundAt(px, py) === 'wall'); }
+  // ⛴️ a hull is no box: a pointed bow, the beam amidships, a rounded stern (so it goes round the bends and the corners of
+  // the water as drawn, without its box's corners catching on the bank)
+  function hullPoints(x, y, th) {
+    const hx = Math.cos(th), hy = Math.sin(th), l = car.L / 2, w = car.W / 2 * 0.92;
+    return [[l, 0], [l * 0.55, w * 0.75], [l * 0.55, -w * 0.75], [0, w], [0, -w], [-l * 0.75, w * 0.85], [-l * 0.75, -w * 0.85], [-l, 0]].map(([a, b]) => [x + hx * a - hy * b, y + hy * a + hx * b]);
+  }
+  /* ⛴️ a hull touching the bank slides along it (pushed off a little, away from where it touches), slowing, rather than
+     sticking there: the water's corners and bends never hold a boat fast. A boat head-on into the bank still stops. */
+  function shipGlance(n) {
+    const hits = hullPoints(n.x, n.y, n.th).filter(([px, py]) => groundAt(px, py) === 'wall');
+    if (!hits.length) return false;
+    let ax = 0, ay = 0; hits.forEach(([px, py]) => { ax += n.x - px; ay += n.y - py; });
+    const d = Math.hypot(ax, ay); if (d < 1e-6) return false;
+    const ux = ax / d, uy = ay / d, hx = Math.cos(n.th), hy = Math.sin(n.th);
+    if (Math.abs(ux * hx + uy * hy) > 0.85 && Math.abs(car.v) > 4) return false;          // (head-on: a bump)
+    for (const k of [1, 2.2, 3.5]) for (const q of [{ x: n.x + ux * k, y: n.y + uy * k, th: n.th }, { x: free.x + ux * k, y: free.y + uy * k, th: n.th }, { x: free.x + ux * k, y: free.y + uy * k, th: free.th }])
+      if (!freeBlocked(q.x, q.y, q.th)) { Object.assign(free, q); car.v *= 0.96; return true; }
+    return false;
+  }
+  function freeBlocked(x, y, th) { return (sailing() ? hullPoints(x, y, th) : carCorners(x, y, th)).some(([px, py]) => groundAt(px, py) === 'wall'); }
   function steerInput() { return (input.right ? 1 : 0) - (input.left ? 1 : 0); }     // the keys / buttons held: -1, 0, 1
   // The wheel turns further the longer ⬅️ / ➡️ is held — full lock after
   // STEER_FULL seconds — and goes back to straight by itself when let go.
@@ -2066,6 +2101,235 @@
     return out;
   }
   const expert = () => opts.flight === 'expert';
+  /* ══════════════ 🚆 THE TRAIN (the playground): driven on the railroad ══════════════
+     Put down on a track square, a locomotive and `opts.wagons` wagons behind it (default 3). Its controls (#dash.train):
+     the forward/reverse lever (W / S, ↑ ↓: a little more each moment held, and it stays where it is left: the train keeps
+     that speed), the steering stick (A / D, ← →: left · neutral · right — which way it goes at the next set of points) and
+     the brakes (Space or X, held). It runs into a 🚉 station and disappears into it; there the stick picks the way out
+     (shown as its way, drawn as the 🧭 Path tool draws a route), and the lever forward sets it off.
+     Its route: `T.cells`, the squares it is on and has been on (and the next one ahead, chosen as it comes up); T.sm the
+     samples along them (the engine's, as its own trains: curves on the rails' arcs); T.s the locomotive's place on them. */
+  const TRAIN_VMAX = 60, TRAIN_ACC = 9, TRAIN_BRAKE = 26, TRAIN_ROLL = 1.2;
+  const LEFT_OF = { N: 'W', W: 'S', S: 'E', E: 'N' }, RIGHT_OF = { N: 'E', E: 'S', S: 'W', W: 'N' };
+  const isTrain = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].train);
+  let T = null;
+  const trainCell = (r, c) => inGrid(r, c) && (isTrainStation(grid[r][c]) || isRailCarrier(grid[r][c]));
+  // the ways out of a square along the track (a 🚉 station: every track that runs into it)
+  function railOuts(r, c) {
+    const cell = grid[r][c], st = isTrainStation(cell);
+    return ['N', 'S', 'E', 'W'].filter(d => {
+      const a = r + DIRVEC[d][0], b = c + DIRVEC[d][1];
+      if (!inGrid(a, b) || !railConnectsToward(cell, d)) return false;
+      const n = grid[a][b];
+      if (st) return isRailCarrier(n) && !isTrainStation(n) && railConnectsToward(n, OPPOSITE[d]);
+      return (isRailCarrier(n) || isTrainStation(n)) && railConnectsToward(n, OPPOSITE[d]);
+    });
+  }
+  // which way on from (r, c), come in heading `d`, with the stick at `stick` (-1 left, 0 straight on, 1 right)
+  function railNext(r, c, d, stick) {
+    const outs = railOuts(r, c).filter(o => o !== OPPOSITE[d]);
+    if (!outs.length) return null;
+    const pref = stick < 0 ? [LEFT_OF[d], d, RIGHT_OF[d]] : stick > 0 ? [RIGHT_OF[d], d, LEFT_OF[d]] : [d, LEFT_OF[d], RIGHT_OF[d]];
+    return pref.find(o => outs.includes(o)) || outs[0];
+  }
+  const dirOf = (a, b) => (b[0] < a[0] ? 'N' : b[0] > a[0] ? 'S' : b[1] > a[1] ? 'E' : 'W');
+  const trainLen = () => LOCO_LEN / 2 + (T ? T.wagons : 0) * (WAGON_LEN + TRAIN_GAP) + 4;
+  // the samples along the route (and the virtual run into, or out of, a station)
+  function trainSamples() {
+    const pts = T.cells.map(([r, c]) => cellCenter(r, c));
+    if (T.tailOut) pts.unshift(T.tailOut);
+    if (T.headIn) pts.push(T.headIn);
+    if (pts.length < 2) { const p = pts[0], d = DIRVEC[T.dir]; pts.push({ x: p.x + d[1] * 0.5, y: p.y + d[0] * 0.5 }); }
+    T.sm = tripSamples(pts, pts.map(() => false), 0);
+    T.total = T.sm[T.sm.length - 1].s;
+  }
+  // where the arc length of a point now is (after the route was rebuilt): the nearest sample, near the old place
+  function reS(p, guess) {
+    let best = guess, bd = 1e9;
+    for (let i = 0; i < T.sm.length; i++) { const q = T.sm[i], d = Math.hypot(q.x - p.x, q.y - p.y) + Math.abs(q.s - guess) * 0.001; if (d < bd) { bd = d; best = q.s; } }
+    return best;
+  }
+  function trainRebuild(keepHead) {
+    const was = keepHead ? sampleAt(T.sm, T.s) : null, olds = T.s;
+    trainSamples();
+    if (was) { const ns = reS(was, olds), dlt = ns - olds; T.s = ns; T.hide = T.hide.map(h => [h[0] + dlt, h[1] + dlt]); }
+    T.hide = T.hide.map(h => [Math.max(0, h[0]), h[1]]).filter(h => h[1] > 0);
+  }
+  // keep enough track ahead (the next square chosen by the stick) and behind (for the wagons); and not too much behind
+  function trainExtend() {
+    let changed = false;
+    if (!T.headIn && T.total - T.s < CELL * 1.1) {
+      const [r, c] = T.cells[T.cells.length - 1], prev = T.cells[T.cells.length - 2], d = prev ? dirOf(prev, [r, c]) : T.dir;
+      if (isTrainStation(grid[r][c])) return;
+      const o = railNext(r, c, d, T.stick);
+      if (o) {
+        const n = [r + DIRVEC[o][0], c + DIRVEC[o][1]];
+        T.cells.push(n); changed = true;
+        if (isTrainStation(grid[n[0]][n[1]])) {                 // 🚉 into a station: on through it, out of sight, till all of it is in
+          const p = cellCenter(n[0], n[1]), u = DIRVEC[o], L = trainLen() + CELL;
+          T.headIn = { x: p.x + u[1] * L, y: p.y + u[0] * L }; T.into = { r: n[0], c: n[1], dir: o };
+        }
+      }
+    }
+    if (!T.tailOut && T.s - trainLen() < CELL * 0.9) {
+      const [r, c] = T.cells[0], nx = T.cells[1], d = nx ? dirOf(nx, [r, c]) : OPPOSITE[T.dir];
+      if (!isTrainStation(grid[r][c])) { const o = railNext(r, c, d, 0); if (o && !isTrainStation(grid[r + DIRVEC[o][0]][c + DIRVEC[o][1]])) { T.cells.unshift([r + DIRVEC[o][0], c + DIRVEC[o][1]]); changed = true; } }      // (backing: never into a station)
+    }
+    if (T.cells.length > 4 && T.s - trainLen() > CELL * 3.2 && !T.tailOut) { T.cells.shift(); changed = true; }
+    if (T.tailOut && T.s - trainLen() > CELL * 2.5 && T.cells.length > 3) { T.tailOut = null; T.cells.shift(); changed = true; }
+    if (changed) { trainRebuild(true); trainWayDirty = true; }
+    return changed;
+  }
+  let mapCityRef = null, nearRoadRef = null;
+  const roadDir = rd => (isLane(grid[rd[0]][rd[1]]) && roadExits(rd[0], rd[1])[0]) || 'E';                                  // (the playground's mapCity, from where it lives)
+  function startTrainAt(r, c) {
+    const no = t => { window.BackseatDrive.whyNot = t; return false; };
+    if (!inGrid(r, c) || isTrainStation(grid[r][c]) || !isRailCarrier(grid[r][c])) return no('🚆 Trains go on the railroad: drop it on a track square.');
+    const road = nearRoadRef(r, c);
+    const outs = railOuts(r, c); if (!outs.length) return no('🚆 That track goes nowhere: drop the train on a longer line.');
+    // facing the way with the most track ahead
+    const run = d0 => { let n = 0, rr = r, cc = c, d = d0; for (let i = 0; i < 12; i++) { const a = rr + DIRVEC[d][0], b = cc + DIRVEC[d][1]; if (!trainCell(a, b) || isTrainStation(grid[a][b])) break; n++; rr = a; cc = b; const o = railNext(rr, cc, d, 0); if (!o) break; d = o; } return n; };
+    const dir = outs.slice().sort((a, b) => run(b) - run(a))[0];
+    S.city = mapCityRef(road[0], road[1], roadDir(road)); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+    tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
+    startDriving();
+    T = { cells: [[r, c]], dir, s: 0, vel: 0, lever: 0, stick: 0, wagons: Math.max(0, Math.min(12, opts.wagons == null ? 3 : opts.wagons | 0)), hide: [], tailOut: null, headIn: null, into: null, station: null, units: [] };
+    // track behind for the wagons (as far as there is), one square ahead; the locomotive at its square's middle (or on,
+    // if the line ends behind it)
+    { let cur = [r, c], hd = OPPOSITE[dir];
+      for (let i = 0; i < 12 && i * CELL < trainLen() + CELL; i++) { const o = railNext(cur[0], cur[1], hd, 0); if (!o) break; const n = [cur[0] + DIRVEC[o][0], cur[1] + DIRVEC[o][1]]; if (isTrainStation(grid[n[0]][n[1]])) break; T.cells.unshift(n); cur = n; hd = o; } }
+    { const n = [r + DIRVEC[dir][0], c + DIRVEC[dir][1]]; if (trainCell(n[0], n[1])) T.cells.push(n); }
+    trainSamples();
+    T.s = Math.min(T.total - 0.5, Math.max(reS(cellCenter(r, c), 0), trainLen()));
+    setWagons();
+    free.on = true; car.v = 0; car.signal = null; car.waiting = false; wayKey = ''; hideWay();
+    trainPose(); renderMode(); renderPark(true); drawCar(); trainWayDirty = true;
+    toast('🚆 W: the lever forward (it stays), S: back · A D: the points ahead (left · straight · right) · Space or X: brakes');
+    return true;
+  }
+  // the wagons behind the locomotive: their own elements in the car's layer (the 3D map draws them as the engine's)
+  function setWagons() {
+    (car.wagons || []).forEach(w => w.remove()); car.wagons = [];
+    if (!isTrain() || !T) return;
+    const liv = trainLivery();
+    for (let i = 0; i < T.wagons; i++) { const w = makeTrainUnitEl(liv, false); car.layer.insertBefore(w, car.el); car.wagons.push(w); }
+  }
+  function trainLivery() {
+    const col = (COLORS.find(c => c[0] === opts.color) || COLORS[0])[1], dk = h => '#' + [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * 0.62).toString(16).padStart(2, '0')).join('');
+    return { body: col, roof: dk(col), stripe: opts.color === 'yellow' || opts.color === 'white' ? '#263238' : '#ffe082' };
+  }
+  const hiddenAt = su => su < 0 || su > T.total || T.hide.some(h => su > h[0] && su < h[1]) || (!!T.into && T.sIn > 0 && su > T.sIn);      // (in the station, out of sight)
+  function trainPose() {
+    const q = sampleAt(T.sm, T.s), l = Math.hypot(q.hx, q.hy) || 1;
+    Object.assign(free, { x: q.x, y: q.y, th: Math.atan2(q.hy / l, q.hx / l) });
+  }
+  // one step: the lever, the brakes, the end of the line, a station
+  function trainStep(dt) {
+    if (!T) return;
+    if (T.station) { trainInStation(); return; }
+    const up = input.up ? 1 : 0, dn = input.down ? 1 : 0;
+    if (up || dn) T.lever = Math.max(-1, Math.min(1, Math.round((T.lever + (up - dn) * 0.6 * dt) * 1000) / 1000));
+    const want = T.lever * TRAIN_VMAX, brake = input.brake;
+    if (brake) T.vel = T.vel > 0 ? Math.max(0, T.vel - TRAIN_BRAKE * dt) : Math.min(0, T.vel + TRAIN_BRAKE * dt);
+    else T.vel += Math.max(-TRAIN_ACC * dt, Math.min(TRAIN_ACC * dt, want - T.vel)) - Math.sign(T.vel) * Math.min(Math.abs(T.vel), (Math.abs(want) < 0.5 ? TRAIN_ROLL : 0) * dt);
+    if (T.into) { T.sIn = reS(cellCenter(T.into.r, T.into.c), T.s) - CELL / 2; if (T.s > T.sIn) T.vel = Math.max(T.vel, 10); }      // (its nose in: on in, all the way)
+    for (let i = 0; i < 4 && trainExtend(); i++);                     // (track enough laid out, both ways, before the ends count)
+    let ns = T.s + T.vel * dt;
+    const minS = T.tailOut ? 0 : trainLen();
+    if (ns > T.total - 0.5 && !T.headIn) { if (T.vel > 6) { bump(); toast('🛑 The end of the line!'); } ns = T.total - 0.5; T.vel = 0; T.lever = Math.min(T.lever, 0); }
+    if (ns < minS && T.vel < 0) { if (T.vel < -6) { bump(); toast('🛑 The end of the line!'); } ns = Math.max(T.s, minS); T.vel = 0; T.lever = Math.max(T.lever, 0); }
+    // another train on the line just ahead: stop short
+    const q = sampleAt(T.sm, ns), fwd = T.vel >= 0 ? 1 : -1, fx = q.x + q.hx * fwd * LOCO_LEN / 2, fy = q.y + q.hy * fwd * LOCO_LEN / 2;
+    const tail = fwd < 0 ? sampleAt(T.sm, ns - trainLen()) : null;
+    if (vehicles.some(v => v.type === 'train' && v.units.some(u => u.on && Math.hypot(u.x - (tail ? tail.x : fx), u.y - (tail ? tail.y : fy)) < u.len / 2 + 2))) { if (Math.abs(T.vel) > 6) bump(); T.vel = 0; ns = T.s; }
+    T.s = ns;
+    car.v = T.vel;
+    trainExtend();
+    if (T.into && T.s - trainLen() > T.sIn + 2) enterStation();
+    trainPose();
+  }
+  /* 🚉 in the station: out of sight. The stick picks the way out (straight on, left, right, or back the way it came), the
+     lever forward sets it off that way (it comes out of the station there) */
+  function stationOuts() {
+    const st = T.station, outs = railOuts(st.r, st.c), d = st.dir;
+    const order = T.stick < 0 ? [LEFT_OF[d], d, RIGHT_OF[d], OPPOSITE[d]] : T.stick > 0 ? [RIGHT_OF[d], d, LEFT_OF[d], OPPOSITE[d]] : [d, LEFT_OF[d], RIGHT_OF[d], OPPOSITE[d]];
+    return order.filter(o => outs.includes(o));
+  }
+  function enterStation() {
+    const st = T.into;
+    T.station = { r: st.r, c: st.c, dir: st.dir }; T.into = null; T.sIn = 0; T.vel = 0; T.lever = 0; car.v = 0;
+    trainWayDirty = true; renderTrainDash();
+    toast('🚉 In the station. The stick (A D) picks the way out · the lever forward (W) sets off');
+  }
+  function trainInStation() {
+    T.vel = 0; car.v = 0;
+    if (input.up) { const outs = stationOuts(); if (!outs.length) { if (performance.now() - (T.noOut || 0) > 4000) { T.noOut = performance.now(); toast('🚉 No track leads out of this station.'); } return; } leaveStation(outs[0]); }
+  }
+  function leaveStation(o) {
+    const st = T.station, p = cellCenter(st.r, st.c), u = DIRVEC[o], L = trainLen() + CELL;
+    T.station = null; T.headIn = null; T.dir = o;
+    T.tailOut = { x: p.x - u[1] * L, y: p.y - u[0] * L };
+    T.cells = [[st.r, st.c], [st.r + u[0], st.c + u[1]]];
+    trainSamples();
+    const sC = reS(p, L); T.s = sC; T.hide = [[-1, sC + CELL / 2]]; T.lever = Math.max(T.lever, 0.15); T.vel = 6;
+    trainExtend(); trainPose(); trainWayDirty = true;
+  }
+  // a notch of the stick: left · neutral · right
+  function trainStick(dx) { if (!T) return; T.stick = Math.max(-1, Math.min(1, T.stick + dx)); trainWayDirty = true; renderTrainDash(); }
+
+  /* 🧭 its way: the track it will take from here, with the stick as it is now at every set of points (to the next
+     station, or a dozen squares on), drawn on the map as the Path tool draws a route */
+  let trainWayDirty = true, trainWayKey = '', trainWayEl = null;
+  function trainWay() {
+    if (!T || !showWay) { if (trainWayEl) { trainWayEl.remove(); trainWayEl = null; trainWayKey = ''; } return; }
+    let cells, start = null;
+    if (T.station) { const o = stationOuts()[0]; if (!o) return clearTrainWay(); const st = T.station; start = cellCenter(st.r, st.c); cells = [[st.r, st.c], [st.r + DIRVEC[o][0], st.c + DIRVEC[o][1]]]; }
+    else {
+      const q = sampleAt(T.sm, T.s), r = Math.floor(q.y / CELL), c = Math.floor(q.x / CELL), i = T.cells.findIndex(([a, b]) => a === r && b === c);
+      if (i < 0) return;
+      start = { x: q.x, y: q.y }; cells = T.cells.slice(i, i + 2);
+      if (T.vel < -0.5) { cells = T.cells.slice(0, i + 1).reverse().slice(0, 4); }
+    }
+    const back = !T.station && T.vel < -0.5;
+    for (let k = 0; !back && k < 14 && cells.length > 1; k++) {
+      const [r, c] = cells[cells.length - 1], d = dirOf(cells[cells.length - 2], [r, c]);
+      if (isTrainStation(grid[r][c])) break;
+      const o = railNext(r, c, d, T.stick); if (!o) break;
+      cells.push([r + DIRVEC[o][0], c + DIRVEC[o][1]]);
+    }
+    const key = cells.map(q => q.join(',')).join(';') + '|' + Math.round(start.x / 6) + ',' + Math.round(start.y / 6);
+    if (key === trainWayKey && trainWayEl && trainWayEl.isConnected) return;
+    trainWayKey = key;
+    const pts = [start].concat(cells.slice(1).map(([r, c]) => cellCenter(r, c)));
+    if (pts.length < 2) return clearTrainWay();
+    const sm = tripSamples(pts, pts.map(() => false), 0), col = '#1e88e5';
+    let d = ''; sm.forEach((q, i) => { d += (i ? 'L' : 'M') + q.x.toFixed(1) + ' ' + q.y.toFixed(1); });
+    if (trainWayEl) trainWayEl.remove();
+    const layer = getPathLayer(), g = svgEl('g', { class: 'train-way', 'pointer-events': 'none' });
+    g.appendChild(svgEl('path', { d, fill: 'none', stroke: col, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    const tot = sm[sm.length - 1].s;
+    for (let s = Math.min(CELL * 0.8, tot * 0.5); s < tot - 4; s += CELL * 1.5) { const a = sampleAt(sm, s), b = sampleAt(sm, s + 3); appendArrow(g, a, b, 0.5, col); }
+    layer.appendChild(g); trainWayEl = g;
+  }
+  function clearTrainWay() { if (trainWayEl) { trainWayEl.remove(); trainWayEl = null; } trainWayKey = ''; }
+  function drawTrain() {
+    if (!T) return;
+    const put = (el, su) => {
+      const hid = hiddenAt(su), op = hid ? '0' : '1';
+      if (el.getAttribute('opacity') !== op) el.setAttribute('opacity', op);
+      if (hid) return;
+      const q = sampleAt(T.sm, su);
+      el.setAttribute('transform', `translate(${q.x.toFixed(2)} ${q.y.toFixed(2)}) rotate(${(Math.atan2(q.hy, q.hx) * 180 / Math.PI).toFixed(1)})`);
+    };
+    if (T.station) { put(car.el, -1); (car.wagons || []).forEach(w => put(w, -1)); }
+    else {
+      put(car.el, T.s);
+      (car.wagons || []).forEach((w, i) => put(w, T.s - (LOCO_LEN / 2 + WAGON_LEN / 2 + TRAIN_GAP) - i * (WAGON_LEN + TRAIN_GAP)));
+    }
+    car.el.trainStation = !!T.station;
+    trainWay(); renderTrainDash();
+    camera(carPose());
+  }
   /* 🔰 Assisted ⇄ ⭐ Expert, for the aircraft (the dashboard's pill, F): Assisted holds it steady (let go, it hovers or flies
      level, and the helicopter's height stays put); Expert is the full model (planeAdvance, heliExpertAdvance) */
   function setExpert(on) {
@@ -2245,6 +2509,7 @@
   }
   function renderAutoLand() { const b = document.getElementById('heliAutoBtn'); if (b) { b.setAttribute('aria-pressed', String(!!car.auto)); b.classList.toggle('on', !!car.auto); } }
   function freeStep(dt, done) {
+    if (isTrain()) return trainStep(dt);
     if (isPlane()) return planeStep(dt, done);
     if (flying()) return heliStep(dt, done);
     const ground = groundAt(free.x, free.y), onGrass = ground !== 'road';
@@ -2259,6 +2524,7 @@
     if (t) { H1 = hitchAt(n.x, n.y, n.th); phi = trailerAfter(t.phi, hitchAt(free.x, free.y, free.th), H1); }
     if (t && Math.abs(wrapA(n.th - phi)) > SEMI.JACK && Math.abs(wrapA(n.th - phi)) > Math.abs(wrapA(free.th - t.phi))) {
       car.v = 0; jackknife();                                         // folding up any further: stop
+    } else if (sailing() && freeBlocked(n.x, n.y, n.th) && shipGlance(n)) {                                 // ⛴️ glancing off the bank
     } else if (freeBlocked(n.x, n.y, n.th) || (t && trailerBlocked(H1, phi))) { if (Math.abs(car.v) > 12) bump();   /* (a gentle touch while parking is no bump) */ car.v = 0; }
     else { Object.assign(free, n); if (t) { t.phi = phi; t.pose = trailerPose(H1, phi); } }
     updateUnder();
@@ -2295,6 +2561,7 @@
   function setFreeMode(on) {
     if (walking() && free.on) { renderMode(); return; }        // on foot: no driving modes
     if (sailing() && free.on) { if (!on) toast('⛴️ A ship has no lanes: steer it yourself.'); renderMode(); return; }
+    if (isTrain() && free.on) { renderMode(); return; }                 // (🚆 on the rails: nothing to switch)
     if (flying() && free.on) { setExpert(!expert()); return; }
     if (align) return;                                         // already on its way back to the lane (or into a space)
     if (!on && free.on && free.under) { if (!alignInTunnel()) toast('🚇 Drive out of the tunnel first.'); return; }
@@ -2540,6 +2807,12 @@
     $('modeNote').textContent = parkMode === 'in' ? '🅿️ Parking…' : parkMode === 'parked' ? '🅿️ Parked. Press ↩️ Back out or ⏪ Reverse to drive on.' : align ? '🛟 Back to the lane…' : free.on
       ? 'You steer. ⬅️ ➡️: hold longer to turn more.'
       : 'The car keeps to its lane. ⬅️ ➡️ turn at the next corner.';
+    $('dash').classList.toggle('train', isTrain() && free.on);
+    if (isTrain() && free.on) {
+      $('modePill').innerHTML = '🚆<span class="pill-word"> On the rails</span>'; $('modePill').title = 'The train: the lever (W S), the points (A D), the brakes (Space)'; $('modeNote').textContent = '';
+      if (hint) hint.textContent = '🚆 W the lever forward, S back (it stays where it is put) · A D the points ahead: left · straight on · right · Space or X brakes · M its way · V north up / train up · O options';
+      renderTrainDash(); return;
+    }
     if (flying() && free.on) {                                  // 🔰 ⇄ ⭐ for the aircraft
       $('modePill').innerHTML = expert() ? '⭐<span class="pill-word"> Expert</span>' : '🔰<span class="pill-word"> Assisted</span>';
       $('modePill').title = (expert() ? 'Expert: the full flight model' : 'Assisted: it holds itself steady') + ' · press to switch (F)';
@@ -3118,6 +3391,7 @@
       camera(Object.assign({}, p, { hx: Math.cos(a), hy: Math.sin(a) }));
       return;
     }
+    if (isTrain()) { drawTrain(); return; }
     const ang = Math.atan2(p.hy, p.hx) * 180 / Math.PI;
     if (isPlane()) {                                           // ✈️ bigger the higher it flies, its propeller turning with the throttle
       const alt = Math.max(0, free.alt || 0), sc = 1 + 0.45 * alt / 78, k = car.ctl || {};
@@ -3253,7 +3527,7 @@
     const dash = document.getElementById('dash'); if (!dash) return;
     const box = document.createElement('div'); box.className = 'heli-col'; box.id = 'heliCol';
     box.innerHTML = '<button type="button" class="pedal" id="heliUpBtn" aria-label="Collective up (Z)" title="Collective: up (Z)"><span class="pe">⬆️</span><span>Up · Z</span></button>'
-      + '<span class="heli-alt" id="heliAlt">0 m</span>'
+      + '<span class="heli-alt" id="heliAlt">0 m</span><div class="emoji-bar" id="heliBar" role="img" title="Throttle" style="display:flex;flex-direction:column;align-items:center;font-size:11px;line-height:1.08;padding:2px 3px;border-radius:7px;background:#6c7380;user-select:none;"></div>'
       + '<button type="button" class="pedal" id="heliDownBtn" aria-label="Collective down (X)" title="Collective: down (X)"><span class="pe">⬇️</span><span>Down · X</span></button>'
       + '<button type="button" class="pedal heli-auto" id="heliAutoBtn" aria-pressed="false" aria-label="Auto-land at the nearest helipad (C)" title="Auto-land at the nearest helipad (C)"><span class="pe">🛬</span><span>Land · C</span></button>';
     const yaw = (id, area, pe, word, key) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pedal heli-yaw'; b.id = id; b.style.gridArea = area;
@@ -3297,9 +3571,64 @@
     }
     heliAltShown = '';
   }
+  /* the throttle as a column of emoji, top to bottom: the train's lever both ways (🟩 forward over the ⬜ middle, 🟥 back
+     under it), an aircraft's from nothing up (🟩) */
+  function emojiBar(v, signed) {
+    const out = [];
+    if (signed) { for (let k = 4; k >= 1; k--) out.push(v >= (k - 0.5) / 4 ? '🟩' : '⬛'); out.push('⬜'); for (let k = 1; k <= 4; k++) out.push(v <= -(k - 0.5) / 4 ? '🟥' : '⬛'); }
+    else for (let k = 8; k >= 1; k--) out.push(v >= (k - 0.5) / 8 ? '🟩' : '⬛');
+    return out.map(e => '<span>' + e + '</span>').join('');
+  }
+  let barShown = '', trainShown = '';
+  function setBar(id, v, signed) { const e = document.getElementById(id); if (!e) return; const h = emojiBar(v, signed); if (e._h !== h) { e._h = h; e.innerHTML = h; e.setAttribute('aria-label', 'Throttle ' + Math.round(v * 100) + '%'); } }
+  /* 🚆 the train's own controls (#dash.train): the lever (⏫ W, ⏬ S, with its emoji bar), the stick (⬅️ ⬆️ ➡️: the points
+     ahead, or the way out of a station) and the brakes */
+  (function trainControls() {
+    const dash = document.getElementById('dash'); if (!dash || !VEHICLES.train) return;
+    const lev = document.createElement('div'); lev.className = 'train-lever'; lev.id = 'trainLever';
+    lev.innerHTML = '<button type="button" class="pedal" id="trainUpBtn" title="The lever: forward (W)" aria-label="Lever forward (W)"><span class="pe">⏫</span><span>W</span></button>'
+      + '<div class="emoji-bar" id="trainBar" role="img"></div>'
+      + '<button type="button" class="pedal" id="trainDownBtn" title="The lever: back (S)" aria-label="Lever back (S)"><span class="pe">⏬</span><span>S</span></button>';
+    const stk = document.createElement('div'); stk.className = 'train-stick'; stk.id = 'trainStick'; stk.setAttribute('role', 'radiogroup'); stk.setAttribute('aria-label', 'The points ahead');
+    stk.innerHTML = [[-1, '⬅️', 'Left (A)'], [0, '⬆️', 'Straight on'], [1, '➡️', 'Right (D)']].map(([v, e, t]) => '<button type="button" role="radio" data-stick="' + v + '" title="' + t + '" aria-label="' + t + '">' + e + '</button>').join('')
+      + '<span class="train-speed" id="trainSpeed">0 km/h</span>';
+    const brk = document.createElement('button'); brk.type = 'button'; brk.className = 'pedal train-brake'; brk.id = 'trainBrakeBtn'; brk.title = 'Brakes (Space or X)'; brk.setAttribute('aria-label', 'Brakes (Space or X)');
+    brk.innerHTML = '<span class="pe">🛑</span><span>Brake</span>';
+    dash.insertBefore(brk, dash.firstChild); dash.insertBefore(stk, dash.firstChild); dash.insertBefore(lev, dash.firstChild);
+    holdPedal(document.getElementById('trainUpBtn'), 'up'); holdPedal(document.getElementById('trainDownBtn'), 'down'); holdPedal(brk, 'brake');
+    stk.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { if (T) { T.stick = +b.dataset.stick; trainWayDirty = true; renderTrainDash(); } }));
+    if (!document.getElementById('trainCtlStyle')) {
+      const st = document.createElement('style'); st.id = 'trainCtlStyle';
+      st.textContent = '.train-lever, .train-stick, #dash .train-brake{ display:none; }'
+        + '#dash.train{ grid-template-columns:auto auto auto !important; grid-template-areas:"lever stick brake" "extra extra extra" !important; }'
+        + '#dash.train .steer, #dash.train .pedals, #dash.train .ask-note, #dash.train #sigU, #dash.train .park-row, #dash.train #parkStack, #dash.train .park-btn, #dash.train .park-next, #dash.train .dpad, #dash.train .heli-col, #dash.train .heli-yaw{ display:none !important; }'
+        + '#dash.train .train-lever{ display:flex; } #dash.train .train-stick{ display:flex; } #dash.train .train-brake{ display:flex; }'
+        + '.train-lever{ grid-area:lever; flex-direction:column; align-items:center; gap:3px; }'
+        + '.train-lever .pedal{ width:54px; height:42px; background:#5c3d1e; border:2px solid #d9a066; color:#fff; flex-direction:column; align-items:center; justify-content:center; font-size:.68rem; border-radius:12px; touch-action:none; }'
+        + '.train-lever .pedal .pe, #dash .train-brake .pe{ font-size:1.1rem; line-height:1; } .train-lever .pedal.down, #dash .train-brake.down{ filter:brightness(1.35); }'
+        + '.emoji-bar{ display:flex; flex-direction:column; align-items:center; font-size:14px; line-height:1.08; letter-spacing:0; user-select:none; padding:3px 4px; border-radius:8px; background:#6c7380; }'
+        + '.train-stick{ grid-area:stick; flex-direction:row; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px; max-width:190px; }'
+        + '.train-stick button{ width:52px; height:52px; font-size:1.3rem; border-radius:14px; background:#3a3f4a; border:2px solid #555c6a; color:#fff; cursor:pointer; }'
+        + '.train-stick button[aria-checked="true"]{ background:#2b8a3e; border-color:#8ce99a; }'
+        + '.train-speed{ flex-basis:100%; text-align:center; font-weight:700; font-size:.78rem; color:#e9ecef; white-space:nowrap; }'
+        + '#dash .train-brake{ grid-area:brake; width:70px; height:96px; flex-direction:column; align-items:center; justify-content:center; background:#c92a2a; border:2px solid #ffa8a8; color:#fff; border-radius:14px; font-size:.72rem; touch-action:none; }'
+        + '.heli-col .emoji-bar{ margin:2px 0; font-size:11px; }';
+      document.head.appendChild(st);
+    }
+  })();
+  function renderTrainDash() {
+    if (!T) return;
+    setBar('trainBar', T.lever, true);
+    const k = T.stick + '|' + (T.station ? 's' : '') + '|' + !!input.brake + '|' + Math.round(Math.abs(T.vel) / 4 * 3.6);
+    if (k === trainShown) return; trainShown = k;
+    document.querySelectorAll('#trainStick button').forEach(b => b.setAttribute('aria-checked', String(+b.dataset.stick === T.stick)));
+    const sp = document.getElementById('trainSpeed'); if (sp) sp.textContent = T.station ? '🚉 In the station' : Math.round(Math.abs(T.vel) / 4 * 3.6) + ' km/h' + (T.vel < -0.5 ? ' ◀' : '');
+    const b = document.getElementById('trainBrakeBtn'); if (b) b.classList.toggle('down', !!input.brake);
+  }
   let heliAltShown = '';
   function updateHeliDash() {
     const d = document.getElementById('dash'); if (d && !d.classList.contains('flying')) d.classList.add('flying');
+    setBar('heliBar', isPlane() ? car.thr || 0 : expert() && !car.auto ? car.col || 0 : Math.max(0, Math.min(1, 0.5 + ((car.ctl && car.ctl.vh) || 0) / HELI_VH / 2)), false);      // (the throttle; the collective)
     const t = Math.round(Math.max(0, free.alt || 0) / 4) + ' m' + (isPlane() ? ' · ' + Math.round((car.thr || 0) * 100) + '%' : expert() ? ' · ' + Math.round((car.col || 0) * 100) + '%' : ''); if (t !== heliAltShown) { heliAltShown = t; const e = document.getElementById('heliAlt'); if (e) e.textContent = t; }
   }
   function releaseAll() {
@@ -3336,6 +3665,18 @@
       if (!e.repeat && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
       return;
     }
+    if (isTrain() && free.on) {                              // 🚆 the lever, the stick, the brakes, and the options
+      const k = e.key;
+      if (k === 'w' || k === 'W' || k === 'ArrowUp') { e.preventDefault(); input.up = true; return; }
+      if (k === 's' || k === 'S' || k === 'ArrowDown') { e.preventDefault(); input.down = true; return; }
+      if (k === ' ' || k === 'x' || k === 'X') { e.preventDefault(); input.brake = true; renderTrainDash(); return; }
+      if (!e.repeat && (k === 'a' || k === 'A' || k === 'ArrowLeft')) { e.preventDefault(); trainStick(-1); return; }
+      if (!e.repeat && (k === 'd' || k === 'D' || k === 'ArrowRight')) { e.preventDefault(); trainStick(1); return; }
+      if (!e.repeat && (k === 'o' || k === 'O')) { e.preventDefault(); openDrawer(!drawerOpen()); }
+      if (!e.repeat && (k === 'v' || k === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
+      if (!e.repeat && (k === 'm' || k === 'M')) { e.preventDefault(); setShowWay(!showWay); }
+      return;
+    }
     if (flying() && free.on) {                               // 🚁 the cyclic (the walker's keys), the collective, the pedals, and the options
       const k = WALK_KEYS[e.key];
       if (k) { e.preventDefault(); walk.keys[k] = true; renderPad(); return; }
@@ -3367,6 +3708,7 @@
     if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
     if (STEER[e.key]) { input[STEER[e.key]] = false; renderSignals(); }
     if (COLLECTIVE[e.key]) { input[COLLECTIVE[e.key]] = false; const b = document.getElementById(COLLECTIVE_BTN[COLLECTIVE[e.key]]); if (b) b.classList.remove('down'); }
+    if (isTrain()) { const k = e.key; if (k === 'w' || k === 'W' || k === 'ArrowUp') input.up = false; if (k === 's' || k === 'S' || k === 'ArrowDown') input.down = false; if (k === ' ' || k === 'x' || k === 'X') { input.brake = false; renderTrainDash(); } }
   }, MODE === 'playground');
 
   /* ═══════════════ ⚙️ OPTIONS (the driver's drawer) ═══════════════
@@ -3382,7 +3724,7 @@
     square: { label: 'Squared',           f: u => u * u },
     sqrt:   { label: 'Square root',       f: u => Math.sqrt(u) }
   };
-  const OPT_DEFAULTS = { view: 'north', speedZoom: false, camInertia: false, zoomAmt: 2, panAmt: 2, rotAmt: 2, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', person: PERSON0, steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
+  const OPT_DEFAULTS = { wagons: 3, flight: 'assist', view: 'north', speedZoom: false, camInertia: false, zoomAmt: 2, panAmt: 2, rotAmt: 2, vehicle: 'car', color: 'red', hair: 'brown', clothes: 'blue', person: PERSON0, steerSens: 5, steerCurve: 'linear', gasSens: 5, gasCurve: 'linear' };
   const OPT_KEY = 'backseat-options';
   const opts = (() => {
     let o = {};
@@ -3495,9 +3837,24 @@
       document.head.appendChild(st);
     }
   }
+  /* 🚃 how many wagons behind the train's locomotive (0–12, 3 at first): beside the vehicle, while the train is chosen */
+  function ensureWagons() {
+    if (document.getElementById('optWagons') || !VEHICLES.train) return;
+    const sel = document.getElementById('optVehicle'); if (!sel || !sel.parentNode) return;
+    const row = document.createElement('label'); row.className = 'opt-label wagons-row'; row.id = 'optWagonsRow';
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:6px;';
+    row.innerHTML = '🚃 Wagons <input type="number" id="optWagons" min="0" max="12" step="1" style="width:4.2em;font:inherit;padding:3px 6px;border-radius:6px;">';
+    sel.parentNode.insertBefore(row, sel.nextSibling);
+    document.getElementById('optWagons').addEventListener('change', e => {
+      const n = Math.max(0, Math.min(12, Math.round(+e.target.value || 0))); e.target.value = n; opts.wagons = n; saveOpts();
+      if (T) { T.wagons = n; setWagons(); for (let i = 0; i < 6 && trainExtend(); i++); drawCar(); }
+    });
+  }
   function syncOptions() {
     syncView();
     ensureLookBox();
+    ensureWagons();
+    if (document.getElementById('optWagonsRow')) { document.getElementById('optWagonsRow').style.display = VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].train ? 'flex' : 'none'; document.getElementById('optWagons').value = opts.wagons == null ? 3 : opts.wagons; }
     const wk = !!VEHICLES[opts.vehicle].walker;
     if ($('optLookBox')) {
       $('optHair').value = opts.hair; $('optClothes').value = opts.clothes;
@@ -3526,7 +3883,7 @@
     try { window.dispatchEvent(new CustomEvent('backseat-options', { detail: { k, v } })); } catch (e) { /* (an old browser: the 3D view looks again soon) */ }
     if (k === 'vehicle' || k === 'color' || k === 'hair' || k === 'clothes') restyleCar();
     if (k === 'vehicle' && car.sm && S.screen === 'game') {
-      if (aircraft() !== wasFlying) { toast(isHeli() ? '🚁 Drop the helicopter again: anywhere on the map.' : isPlane() ? '✈️ Drop the plane again: on a runway is best.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
+      if (aircraft() !== wasFlying) { toast(isTrain() ? '🚆 Drop the train again: on a track square.' : isHeli() ? '🚁 Drop the helicopter again: anywhere on the map.' : isPlane() ? '✈️ Drop the plane again: on a runway is best.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
       if (sailing() !== wasSailing) { toast(sailing() ? '⛴️ Drop the ship again, on the water.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
       if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking();
     }
@@ -3634,6 +3991,14 @@
     const NAMES = {};
     LEVELS.hard.places.forEach(([s, n]) => { NAMES[s] = n; });
     Object.assign(NAMES, { '🏡': 'home', '🏠': 'house', '🏢': 'office', '🚉': 'train station', '✈️': 'airport', '⚓': 'ferry', '🚇': 'subway', '🚏': 'bus stop' });
+    mapCityRef = mapCity; nearRoadRef = nearRoad;
+    /* the trip's start, for those that need no road (on foot, the ships, the aircraft, the train): the nearest road
+       square if there is one, else just where they are */
+    function nearRoad(r, c) {
+      let road = null, best = 1e9;
+      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
+      return road || [r, c];
+    }
     function mapCity(r0, c0, dir) {
       const places = [];
       let snow = 0, cells = 0;
@@ -3649,11 +4014,8 @@
     function startShip(r, c) {
       const no = t => { window.BackseatDrive.whyNot = t; return false; };
       if (!inGrid(r, c) || !waterish(grid[r][c])) return no('⛴️ Ships go on the water: drop it on a water square.');
-      let road = null, best = 1e9;
-      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
-      if (!road) return no('⛴️ The map needs at least one road too.');
-      const ex = roadExits(road[0], road[1]);
-      S.city = mapCity(road[0], road[1], ex[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      const road = nearRoad(r, c);
+      S.city = mapCity(road[0], road[1], roadDir(road)); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
       tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
       startDriving();
       const x = c * CELL + CELL / 2, y = r * CELL + CELL / 2, ew = ['E', 'W'].some(d => { const q = [r + DV[d][0], c + DV[d][1]]; return inGrid(...q) && waterish(grid[q[0]][q[1]]); });
@@ -3666,10 +4028,8 @@
     function startHeli(r, c) {
       const no = t => { window.BackseatDrive.whyNot = t; return false; };
       if (!inGrid(r, c)) return no('🚁 Drop the helicopter on the map.');
-      let road = null, best = 1e9;
-      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
-      if (!road) return no('🚁 The map needs at least one road too.');
-      S.city = mapCity(road[0], road[1], roadExits(road[0], road[1])[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      const road = nearRoad(r, c);
+      S.city = mapCity(road[0], road[1], roadDir(road)); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
       tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
       startDriving();
       const pad = ((HouseCity.heliPads && HouseCity.heliPads()) || []).find(p => p.r === r && p.c === c);
@@ -3683,10 +4043,8 @@
     function startPlane(r, c) {
       const no = t => { window.BackseatDrive.whyNot = t; return false; };
       if (!inGrid(r, c)) return no('✈️ Drop the plane on the map.');
-      let road = null, best = 1e9;
-      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
-      if (!road) return no('✈️ The map needs at least one road too.');
-      S.city = mapCity(road[0], road[1], roadExits(road[0], road[1])[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      const road = nearRoad(r, c);
+      S.city = mapCity(road[0], road[1], roadDir(road)); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
       tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
       startDriving();
       // on a runway: lined up along it, at the end with the most of it ahead
@@ -3708,9 +4066,7 @@
        worked out from the nearest road, as a ship's is */
     function startOnFoot(r, c) {
       const no = t => { window.BackseatDrive.whyNot = t; return false; }, cell = grid[r][c];
-      let road = null, best = 1e9;
-      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
-      if (!road) return no('🚶 The map needs at least one road too.');
+      const road = nearRoad(r, c);
       const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2; let spot = null, th = 0;
       if (cell.kind === 'building') {
         const side = ['S', 'E', 'W', 'N'].find(d => { const q = [r + DV[d][0], c + DV[d][1]]; return inGrid(...q) && isLane(grid[q[0]][q[1]]); }) || 'S';
@@ -3718,7 +4074,7 @@
         if (P && P.length > 1) { spot = P[1]; th = Math.atan2(P[1].y - P[0].y, P[1].x - P[0].x); }           // (on the step, out of the door)
         else { spot = { x: cx + DV[side][1] * (CELL / 2 - 4), y: cy + DV[side][0] * (CELL / 2 - 4) }; th = Math.atan2(DV[side][0], DV[side][1]); }
       } else spot = { x: cx, y: cy };
-      S.city = mapCity(road[0], road[1], roadExits(road[0], road[1])[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      S.city = mapCity(road[0], road[1], roadDir(road)); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
       tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
       startDriving();
       // somewhere to stand: the spot, or the nearest free one round it
@@ -3734,6 +4090,7 @@
       start(r, c) {
         window.BackseatDrive.whyNot = '';
         if (sailing()) return startShip(r, c);
+        if (isTrain()) return startTrainAt(r, c);
         if (isPlane()) return startPlane(r, c);
         if (flying()) return startHeli(r, c);
         if (walking() && inGrid(r, c) && (!grid[r][c].kind || grid[r][c].kind === 'building')) return startOnFoot(r, c);        // 🚶 on foot: an empty square, or a place, will do too
@@ -3753,6 +4110,7 @@
         S.screen = 'off';
         if (window.HouseCity && HouseCity.setObstacles) HouseCity.setObstacles([]);
         if (car.layer) { car.layer.remove(); car.layer = null; }
+        car.wagons = []; T = null; clearTrainWay(); if ($('dash')) $('dash').classList.remove('train');
         if (viewEl) viewEl.remove();
         unpark(); align = null; free.on = false; free.under = free.atMouth = false;
         walk.pad = null; walk.v = 0; if ($('dash')) $('dash').classList.remove('walking', 'flying'); input.up = input.down = input.yawL = input.yawR = false;
@@ -3766,7 +4124,7 @@
       get walking() { return walking(); },                    // 🚶 on foot: roads, empty squares and places                    // ⛴️ the vehicle chosen is a ship: it starts on the water
       // for a page that drives the car itself (or watches it): see "a pilot" above
       api: {
-        pilot, input, car, free,
+        pilot, input, car, free, get train() { return T; },
         lock(on) { locked = !!on; if (locked) releaseAll(); },
         escapeStops(on) { escStops = !!on; },
         // a page's choice of vehicle (and colour) for this visit: not saved as the person's own choice

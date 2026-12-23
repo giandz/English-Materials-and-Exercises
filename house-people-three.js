@@ -19,6 +19,9 @@
    run    true: running with long strides (false: walking, whatever the stride); left out: running when the stride is over 1.2: 0 = +x, π/2 = +z
    phase  the walk cycle (radians); stride 0 (standing) … 1 (walking) … 1.8 (running)
    pose   null · 'hail' (one arm up) · 'talk' (hands moving) · 'sit' (on a seat: thighs level, hands in the lap; y the floor)
+          🏊 swimming (y: the water's surface): 'tread' (upright, treading water: the legs beating round, the hands sculling),
+          'breast' (breaststroke: lying in the water, the frog kick and the arms' sweep, by phase), 'crawl' (front crawl:
+          flat out, the flutter kick and the arms going round, by phase)
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
@@ -103,11 +106,15 @@
 
     /* where the person being drawn is: local px (x to their right, y up, z forward) → the world.
        (right, up, forward is a left-handed frame, so X goes in the other way round: the shapes are the same either way) */
-    let cy = 1, sy = 0, ox = 0, oy = 0, oz = 0, K = U, nS = 0;
+    let cy = 1, sy = 0, ox = 0, oy = 0, oz = 0, K = U, nS = 0, pc = 1, ps = 0, pv = 0;      // (pc, ps, pv: the body tipped forward about its hips, pv high: swimming)
     function put(S, X, Y, Z, at, col) {
       if (S.n >= S.max) return -1;
       const i = S.n++, A = S.A, j = i * 16, C = S.C;
-      const w = (v, k, p) => { A[j + k] = (v[2] * cy - v[0] * sy) * K; A[j + k + 1] = v[1] * K; A[j + k + 2] = (v[2] * sy + v[0] * cy) * K; A[j + k + 3] = p; };
+      const w = (v, k, p) => {
+        let x = v[0], y = v[1], z = v[2];
+        if (ps) { if (p) y -= pv; const y2 = y * pc - z * ps; z = y * ps + z * pc; y = y2 + (p ? pv : 0); }      // (tipped forward: the head ahead, the front down)
+        A[j + k] = (z * cy - x * sy) * K; A[j + k + 1] = y * K; A[j + k + 2] = (z * sy + x * cy) * K; A[j + k + 3] = p;
+      };
       w([-X[0], -X[1], -X[2]], 0, 0); w(Y, 4, 0); w(Z, 8, 0); w(at, 12, 1);
       A[j + 12] += ox; A[j + 13] += oy; A[j + 14] += oz;
       C[i * 3] = col[0]; C[i * 3 + 1] = col[1]; C[i * 3 + 2] = col[2];
@@ -132,14 +139,26 @@
       const TH = 86, SH = 82, hx = (L.fem ? 17 : 15.5) * W;
       /* the walk of house-character-three.js: thigh and shin angles, front to back */
       const sit = p.pose === 'sit';                     /* sitting (on a bench): thighs level, shins straight down, hands in the lap */
+      const sw = p.pose === 'tread' || p.pose === 'breast' || p.pose === 'crawl' ? p.pose : null, tt = p.t || 0;
+      // 🏊 the strokes: u, the stroke's cycle (0–1) — the breaststroke's glide, pull and kick go by it
+      const u = (((ph / (2 * Math.PI)) % 1) + 1) % 1, kick = u < 0.5 ? 0 : u < 0.8 ? (u - 0.5) / 0.3 : 1 - (u - 0.8) / 0.2;
+      const legAt = (sd, hip, knee, out) => { const kn = [sd * (hx + out), -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee; return [kn, [sd * (hx + out * 0.7) * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a]; };
       const A = (long ? 52 : run ? 38 : 24) * Math.min(1, st), leg = sd => {      /* long: a runner's long strides (p.run) */
         if (sit) { const kn = [sd * hx, 0, TH]; return [kn, [sd * hx * 0.95, -SH, TH + 4], 0]; }
+        if (sw === 'tread') { const q = tt * 4.2 + (sd > 0 ? 0 : Math.PI); return legAt(sd, (32 + 12 * Math.sin(q)) * D, (62 + 30 * Math.cos(q)) * D, 8); }      // the eggbeater
+        if (sw === 'breast') return legAt(sd, (4 + 34 * kick) * D, (4 + 112 * kick) * D, 26 * kick);                                        // the frog kick
+        if (sw === 'crawl') { const q = ph * 1.6 + (sd > 0 ? 0 : Math.PI); return legAt(sd, 13 * Math.sin(q) * D, (8 + 14 * Math.max(0, Math.cos(q))) * D, 0); }   // the flutter kick
         const q = ph + (sd > 0 ? 0 : Math.PI), hip = A * Math.sin(q) * D, knee = ((run ? 18 : 5) + (long ? 95 : run ? 70 : 34) * Math.max(0, Math.cos(q))) * Math.min(1, st) * D;
         const kn = [sd * hx, -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee;
         return [kn, [sd * hx * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a];
       };
-      const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = -low;      // the hips' height: the lower foot on the floor
-      oy = p.y;
+      const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = sw ? TH + SH + 19 : -low;      // the hips' height: the lower foot on the floor
+      oy = p.y; pc = 1; ps = 0;
+      if (sw) {                                          // 🏊 in the water: upright to the shoulders, or lying in it (tipped forward about the hips)
+        const tip = sw === 'tread' ? 0.12 : sw === 'breast' ? 1.12 + 0.22 * (u > 0.75 || u < 0.05 ? 1 : 0) : 1.5;
+        pc = Math.cos(tip); ps = Math.sin(tip); pv = H;
+        oy = p.y - (sw === 'tread' ? H + 100 : H + 8) * K;
+      }
       const up = v => [v[0], v[1] + H, v[2]], lean = (run ? 14 : 3 * Math.min(1, st)) * D, hemL = hemOf(L), hemC = L.bottom === 'dress' || L.hemTop ? L.shirt : L.legs, skirt = L.hem != null ? !!L.bareLegs : hemL > 0;
       [[1, R], [-1, Q]].forEach(([sd, g]) => {
         const hip = [sd * hx, H, 0], kn = up(g[0]), an = up(g[1]), bare = skirt || L.bottom === 'shorts', c = skirt ? L.skin : L.legs;
@@ -170,6 +189,19 @@
         const S = [sd * sh, SHO - 14, tz(SHO)];
         let el, ha;
         if (p.pose === 'hail' && sd > 0) { const w = Math.sin(t * 7) * 8; el = [S[0] + 22, S[1] + 50, S[2] + 12]; ha = [el[0] + 4 + w, el[1] + 52, el[2] + 6]; }
+        else if (sw) {                                   // 🏊 the arms: sculling, the breaststroke's sweep, the crawl's windmill
+          const lerp = (a2, b2, f) => a2.map((v, i) => v + (b2[i] - v) * f), sm2 = f => f * f * (3 - 2 * f);
+          if (sw === 'tread') { const w = tt * 4.2 + sd; el = [S[0] + sd * 44, S[1] - 26, S[2] + 18]; ha = [el[0] + sd * 28 * Math.cos(w), el[1] - 8, el[2] + 30 + 12 * Math.sin(w)]; }
+          else if (sw === 'breast') {
+            const ext = [sd * 12, SHO + 112, tz(SHO) + 26], side = [sd * 82, SHO + 22, tz(SHO) + 40], chest = [sd * 14, SHO - 10, tz(SHO) + 44];
+            ha = u < 0.35 ? lerp(ext, side, sm2(u / 0.35)) : u < 0.55 ? lerp(side, chest, sm2((u - 0.35) / 0.2)) : u < 0.75 ? lerp(chest, ext, sm2((u - 0.55) / 0.2)) : ext;
+            el = [(S[0] + ha[0]) / 2 + sd * 18, (S[1] + ha[1]) / 2, (S[2] + ha[2]) / 2 + 16];
+          } else {
+            const a2 = ph * 0.8 + (sd > 0 ? 0 : Math.PI), c2 = Math.cos(a2), s2 = Math.sin(a2);
+            ha = [S[0] + sd * 6, S[1] + 108 * c2, S[2] + 100 * s2];
+            el = [(S[0] + ha[0]) / 2 + sd * 22, (S[1] + ha[1]) / 2, (S[2] + ha[2]) / 2 + (s2 < 0 ? -26 : 10)];      // (over the water: the elbow high)
+          }
+        }
         else {
           if (p.pose === 'talk') { a = (10 + 8 * Math.sin(t * 2.1 + sd)) * D; e = (70 + 26 * Math.sin(t * 3.3 + sd * 1.7)) * D; }
           if (sit) { a = 22 * D; e = 58 * D; out = 4 * D; }
@@ -221,7 +253,7 @@
         else if (K2 === 'mask') { ball(0, hy + 17, hz - 1, r + 3, r - 8, r + 2, C2); ball(0, hy - 16, hz, r + 1, r - 12, r + 2.5, C2); ball(0, hy, hz - 10, r + 3, r + 3, r - 3, C2); }
       }
       if (L.cap) { ball(0, hy + 13, hz - 4, r + 5, r * 0.86 + 5, r + 4, L.cap); ball(0, hy + 14, hz + r + 4, 23, 3, 17, L.cap); }
-      const si = nS++, a2 = shade.instanceMatrix.array, j = si * 16, rr = 44 * K;
+      const si = nS++, a2 = shade.instanceMatrix.array, j = si * 16, rr = sw ? 0 : 44 * K;
       a2.fill(0, j, j + 16); a2[j] = rr; a2[j + 5] = 1; a2[j + 10] = rr; a2[j + 12] = ox; a2[j + 13] = p.y + 0.12; a2[j + 14] = oz; a2[j + 15] = 1;
     }
     const v2 = new THREE.Vector2();

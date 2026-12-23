@@ -322,6 +322,46 @@
        wide, and a whole width where it is three or more (depthAt: by how far the shore is).
        Everything here works from the water the flat map draws. */
     const waterTile = (r, c) => inGrid(r, c) && carriesWater(r, c);
+    /* 🌊 the swell from the open sea: where water runs off the map, a wave comes in every 6–10 s, 1/16 to 1/8 of a square
+       high, from that side (east before south before west before north, where there are several), and dies down a little
+       as it crosses. waveAt(x, z): how far it lifts the water there (never over the bank). What floats rides it as heavy
+       as it is: a cargo ship hardly, a swimmer all the way. */
+    const WAVE_SPEED = 42, WAVE_MAX = 8;
+    const swell = { side: null, sig: '', list: [], next: 2, ax: 0, az: 0, b: 0, span: 1 };
+    function seaSide() {
+      const sig = COLS + 'x' + ROWS + ':' + (typeof gridVer !== 'undefined' ? gridVer : 0); if (sig === swell.sig) return swell.side; swell.sig = sig;
+      const open = new Set(), edge = (r, c, d) => { if (!waterTile(r, c)) return; const g = grid[r][c]; if (g.kind === 'river' && typeof riverConnectsToward === 'function' && !riverConnectsToward(g, d)) return; open.add(d); };
+      for (let r = 0; r < ROWS; r++) { edge(r, COLS - 1, 'E'); edge(r, 0, 'W'); }
+      for (let c = 0; c < COLS; c++) { edge(ROWS - 1, c, 'S'); edge(0, c, 'N'); }
+      const side = ['E', 'S', 'W', 'N'].find(d => open.has(d)) || null;
+      if (side !== swell.side) { swell.side = side; swell.list = []; swell.next = 1.5; }
+      const W = COLS * CELL, H = ROWS * CELL;      // u: how far in from the sea's side
+      Object.assign(swell, side === 'E' ? { ax: -1, az: 0, b: W, span: W } : side === 'W' ? { ax: 1, az: 0, b: 0, span: W } : side === 'S' ? { ax: 0, az: -1, b: H, span: H } : { ax: 0, az: 1, b: 0, span: H });
+      return side;
+    }
+    function stepSwell(dt) {
+      if (!seaSide()) { swell.list.length = 0; return; }
+      if ((swell.next -= dt) <= 0) { swell.next = 6 + Math.random() * 4; if (swell.list.length < WAVE_MAX) { const half = CELL * (0.55 + Math.random() * 0.3); swell.list.push({ u: -half, half, amp0: CELL * (1 / 16 + Math.random() / 16) }); } }
+      swell.list.forEach(w => { w.u += WAVE_SPEED * dt; w.amp = w.amp0 * (1 - 0.45 * clamp(w.u / swell.span, 0, 1)); });
+      swell.list = swell.list.filter(w => w.u - w.half < swell.span + 4);
+      const U = seaWaves.value; for (let i = 0; i < WAVE_MAX; i++) { const w = swell.list[i]; U[i].set(w ? w.u : -1e5, w ? w.amp : 0, w ? w.half : 1, 0); }
+      seaDir.value.set(swell.ax, swell.az, swell.b, RIVER_DROP - 0.4);
+    }
+    function waveAt(x, z) {
+      if (!swell.side || !swell.list.length) return 0;
+      const u = swell.ax * x + swell.az * z + swell.b; let h = 0;
+      swell.list.forEach(w => { const d = u - w.u; if (Math.abs(d) < w.half) h += w.amp * 0.5 * (1 + Math.cos(Math.PI * d / w.half)); });
+      return Math.min(h, RIVER_DROP - 0.4);
+    }
+    // a hull (len long, heading hx, hz) on the swell: how far up, and its pitch (bow up +), as heavy as it is (k: 0 to 1)
+    function floatOn(x, z, hx, hz, len, k) {
+      if (!swell.list.length) return { y: 0, pitch: 0 };
+      const l = Math.hypot(hx, hz) || 1, a = len * 0.42, ux = hx / l, uz = hz / l;
+      const hb = waveAt(x + ux * a, z + uz * a), hs = waveAt(x - ux * a, z - uz * a), hm = waveAt(x, z);
+      return { y: k * (hm * 0.5 + (hb + hs) * 0.25), pitch: k * Math.atan2(hb - hs, 2 * a) };
+    }
+    const FLOAT_K = { boat: 0.85, tug: 0.6, ferry: 0.45, barge: 0.3, cargo: 0.08 };
+    HouseCity.waveAt = waveAt; HouseCity.swell = swell;
     /* the hills (house-city.js: TERRAIN HEIGHTS): everything here is worked out on flat ground, then raised by hAt.
        The ground is raised in terrain(); what stands, lies or is laid on it, in settle() (below); what moves, in surf(). */
     const hAt = (x, z) => (HouseCity.heights ? HouseCity.heightAt(x, z) : 0);
@@ -534,7 +574,8 @@
       /* the water: its surface, and its side where it runs off the map */
       [sea, seaEnd].forEach(m => { if (m) { board.remove(m); m.geometry.dispose(); } }); sea = seaEnd = null;
       const S = [], far = [], farC = [], y = -RIVER_DROP; let deep = 0;
-      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (waterTile(r, c)) { const x0 = c * CELL, z0 = r * CELL, x1 = x0 + CELL, z1 = z0 + CELL; S.push([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]]); }
+      const SUB = 6;      // (a square's water in 6 × 6, for the swell to bend it)
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (waterTile(r, c)) for (let i = 0; i < SUB; i++) for (let j = 0; j < SUB; j++) { const x0 = c * CELL + i * CELL / SUB, z0 = r * CELL + j * CELL / SUB, x1 = x0 + CELL / SUB, z1 = z0 + CELL / SUB; S.push([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]]); }
       /* the sides of the map, with the rivers cut through */
       if (skirt) { board.remove(skirt); skirt.geometry.dispose(); }
       const P = [], C = [], grass = new THREE.Color(0x74a957), sand = new THREE.Color(0xb59a6c), soil = new THREE.Color(0x9b7a55), edges = [];
@@ -549,7 +590,7 @@
       });
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
       skirt = new THREE.Mesh(g, skirtMat); board.add(skirt);
-      if (S.length) { sea = new THREE.Mesh(quadGeo(S), seaMat); sea.receiveShadow = true; board.add(sea); }
+      if (S.length) { const G = quadGeo(S), pos = G.attributes.position.array, top = new Float32Array(pos.length / 3); for (let i = 0; i < top.length; i++) top[i] = Math.abs(pos[i * 3 + 1] - y) < 0.01 ? 1 : 0; G.setAttribute('top', new THREE.Float32BufferAttribute(top, 1)); sea = new THREE.Mesh(G, seaMat); sea.receiveShadow = true; board.add(sea); }
       if (far.length) { const G = quadGeo(far); G.setAttribute('color', new THREE.Float32BufferAttribute(farC, 3)); seaEnd = new THREE.Mesh(G, seaEndMat); board.add(seaEnd); }
     }
     /* The bed under the water: sand by the shore, darker and bluer the deeper it is. (wet: 1 on a river's tiles, where
@@ -568,14 +609,19 @@
       };
       m.customProgramCacheKey = () => 'hc3-bed'; return nightly(m);
     }
-    let sea = null, seaEnd = null; const seaEndMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide }), seaT = { value: 0 };
+    let sea = null, seaEnd = null; const seaEndMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide }), seaT = { value: 0 }, seaWaves = { value: Array.from({ length: 8 }, () => new THREE.Vector4(-1e5, 0, 1, 0)) }, seaDir = { value: new THREE.Vector4(1, 0, 0, 5) };
     const seaMat = new THREE.MeshLambertMaterial({ color: 0x3f93dd, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
     seaMat.onBeforeCompile = sh => {                         // (a slow shimmer, so that the surface can be seen)
-      sh.uniforms.uT = seaT;
-      sh.vertexShader = 'varying vec3 vSea;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSea = transformed;');
-      sh.fragmentShader = 'uniform float uT; varying vec3 vSea;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      sh.uniforms.uT = seaT; sh.uniforms.uWv = seaWaves; sh.uniforms.uWd = seaDir;
+      sh.vertexShader = 'varying vec3 vSea; varying float vWh; attribute float top; uniform vec4 uWv[8]; uniform vec4 uWd;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float u = uWd.x * transformed.x + uWd.y * transformed.z + uWd.z, h = 0.0;            // 🌊 the swell (waveAt)
+          for (int i = 0; i < 8; i++) { float d = u - uWv[i].x; if (abs(d) < uWv[i].z) h += uWv[i].y * 0.5 * (1.0 + cos(3.14159265 * d / uWv[i].z)); }
+          vWh = top * min(h, uWd.w); transformed.y += vWh; }
+        vSea = transformed;`);
+      sh.fragmentShader = 'uniform float uT; varying vec3 vSea; varying float vWh;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         float w = sin(vSea.x * 0.33 + sin(vSea.z * 0.21 + uT * 0.5) * 1.6 + uT * 0.8) * sin(vSea.z * 0.41 + sin(vSea.x * 0.17 - uT * 0.4) * 1.9 - uT * 0.6);
-        float shine = smoothstep(0.84, 1.0, w) * step(-5.6, vSea.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), shine * 0.35); diffuseColor.a += shine * 0.08;`);
+        float shine = smoothstep(0.84, 1.0, w) * step(-5.6, vSea.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), shine * 0.35); diffuseColor.a += shine * 0.08;
+        float crest = smoothstep(0.4, 6.0, vWh); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.86, 0.98), crest * 0.55); diffuseColor.a += crest * 0.3;      // 🌊 the swell's crest, lighter`);
     };
     const skirtMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
@@ -757,6 +803,11 @@
       const q = inGrid(r, c) && tiles.get(r * 1000 + c); return q && q.F[(Math.round((z - r * CELL) * MPX) + 1) * TW + Math.round((x - c * CELL) * MPX) + 1] > 127 ? 1 : 0;
     }
     /* how high what stands at (x, z) stands: the way there, and the kerb (a little rounded, for the wheels) */
+    /* 🏊 swimming: where the water is deeper than a person can stand in (more than SWIM_DEEP under its surface) → { y: the
+       surface }, or null */
+    const SWIM_DEEP = 3.2;
+    function swimAt(x, z) { if (x < 0 || z < 0 || x >= COLS * CELL || z >= ROWS * CELL) return null; const g = groundAt(x, z); return g < -RIVER_DROP - SWIM_DEEP ? { y: -RIVER_DROP + hAt(x, z) - 0.2 + waveAt(x, z) } : null; }      // (a swimmer rides the swell all the way)
+    HouseCity.swimAt = (x, y) => !!(HouseCity.view3d && swimAt(x, y));
     function surf(x, z, hx, hz, who, under) { return flatSurf(x, z, hx, hz, who, under) + hAt(x, z); }
     function flatSurf(x, z, hx, hz, who, under) {
       const y = liftAt(x, z, hx, hz, who, under);
@@ -1463,7 +1514,7 @@
           if (u.x == null || !u.el) return;
           const m = modelFor(u.el, u.el.m3), op = water ? 1 : +(u._op == null ? 1 : u._op);
           m.visible = op > 0.04; if (!m.visible) return;
-          if (water) { const l = Math.hypot(u.hx, u.hy) || 1; m.position.set(u.x, Math.sin(t * 1.3 + u.x * 0.05) * 0.12 - RIVER_DROP + hAt(u.x, u.y), u.y); m.rotation.set(Math.sin(t * 0.9 + u.y * 0.04) * 0.012, -Math.atan2(u.hy / l, u.hx / l), 0); }
+          if (water) { const l = Math.hypot(u.hx, u.hy) || 1, fl = floatOn(u.x, u.y, u.hx, u.hy, u.len || 20, FLOAT_K[u.el.m3.kind] != null ? FLOAT_K[u.el.m3.kind] : 0.5); m.position.set(u.x, Math.sin(t * 1.3 + u.x * 0.05) * 0.12 - RIVER_DROP + hAt(u.x, u.y) + fl.y, u.y); m.rotation.set(Math.sin(t * 0.9 + u.y * 0.04) * 0.012, -Math.atan2(u.hy / l, u.hx / l), fl.pitch); }
           else ride(m, u.x, u.y, u.hx, u.hy, u.len, v.type === 'train' ? 'train' : 'car', tun);
           m.scale.setScalar(op < 1 ? 0.35 + 0.65 * op : 1);                // out of a place's door (or a station): it grows as it comes
           dress(m, vehMat); show(m, !!xk.bore && (tun && boreAt(u.x, u.y) || (inSink(u.x, u.y) || { k: { end: {} } }).k.end.bore) === xk.bore);
@@ -1495,6 +1546,8 @@
           let st = null; for (const k in seats) for (const o of seats[k]) if (Math.hypot(o.x - q.x, o.z - q.y) < 2.5) st = o;
           if (st) { crowd.draw(p._look, { x: st.x, y: surf(st.x, st.z, 1, 0, 'ped') + 0.06, z: st.z, yaw: st.yaw, phase: 0, stride: 0, pose: 'sit', t: t + (p.latBase || 0) }); return; }
         }
+        const sw = swimAt(q.x, q.y);                                                         // 🏊 out of their depth: swimming
+        if (sw) { p._y = null; crowd.draw(p._look, { x: q.x, y: sw.y, z: q.y, yaw: p.angle, phase: (p._sp = (p._sp || 0) + p.vel * dtNow * 0.9), stride: 0, pose: p.vel < 0.3 ? 'tread' : p.vel > 5 ? 'crawl' : 'breast', t: t + (p.latBase || 0) }); return; }
         const y = surf(q.x, q.y, q.hx, q.hy, 'ped'); p._y = p._y == null ? y : p._y + (y - p._y) * 0.4;
         crowd.draw(p._look, { x: q.x, y: p._y + 0.06, z: q.y, yaw: p.angle + (p.twist || 0), phase: p.step, stride: p.vel > 0.3 ? Math.min(1, p.vel / 4) : 0,
           pose: p.hailTaxi && !p.boarding ? 'hail' : p.chat ? 'talk' : null, t: t + (p.latBase || 0) });          // (no growing or shrinking: there, or not)
@@ -1528,7 +1581,7 @@
         const q = trails[i], e = q.el, a = clamp((t - q.born) / TRAIL_LIFE, 0, 1);
         if (!q.p3) q.p3 = ['x1', 'y1', 'x2', 'y2'].map(k => +attr(e, k));
         const [x1, y1, x2, y2] = q.p3, l = Math.hypot(x2 - x1, y2 - y1);
-        wM.compose(wP.set((x1 + x2) / 2, 0.2 - RIVER_DROP + i * 0.0002 + hAt((x1 + x2) / 2, (y1 + y2) / 2), (y1 + y2) / 2), wQ.setFromAxisAngle(UP, -Math.atan2(y2 - y1, x2 - x1)), wS.set(l + 0.3, 1, q.w * (0.45 + 0.6 * a)));
+        wM.compose(wP.set((x1 + x2) / 2, 0.2 - RIVER_DROP + i * 0.0002 + hAt((x1 + x2) / 2, (y1 + y2) / 2) + waveAt((x1 + x2) / 2, (y1 + y2) / 2), (y1 + y2) / 2), wQ.setFromAxisAngle(UP, -Math.atan2(y2 - y1, x2 - x1)), wS.set(l + 0.3, 1, q.w * (0.45 + 0.6 * a)));
         wash.setMatrixAt(n, wM); wash.setColorAt(n++, wC.copy(wB).multiplyScalar(0.3 * (1 - a) * (1 - a)));
       }
       wash.count = n; wash.instanceMatrix.needsUpdate = true; if (wash.instanceColor) wash.instanceColor.needsUpdate = true;
@@ -1560,6 +1613,11 @@
           const W = walker || (walker = { x: p.x, z: p.z, ph: 0, st: 0, el: null });
           if (W.el !== el) { W.el = el; W.look = el.person ? HousePeople3D.person(el.person) : HousePeople3D.look(7); }      // (house-drive.js says who it is)
           const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z; W.st += ((v > 0.5 ? clamp(v / 7, 0.6, 1.7) : 0) - W.st) * 0.25; W.ph += d * (HouseCity.walkerRuns ? 0.42 : 0.75);      // (running: longer strides, fewer of them)
+          const swW = swimAt(p.x, p.z);                                                  // 🏊 the walker, swimming: treading water still, breaststroke, or (running) front crawl
+          if (swW) { W.y = swW.y; p.y = swW.y;      // (the camera down at the water with them)
+            W.sp = (W.sp || 0) + v * dtNow * (HouseCity.walkerRuns ? 0.55 : 0.8); HouseCity.walkerSwims = v < 0.5 ? 'tread' : HouseCity.walkerRuns ? 'crawl' : 'breast';
+            crowd.draw(W.look, { x: p.x, y: swW.y, z: p.z, yaw: p.a, phase: W.sp, stride: 0, pose: HouseCity.walkerSwims, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return; }
+          HouseCity.walkerSwims = null;
           W.y = surf(p.x, p.z, Math.cos(p.a), Math.sin(p.a), 'ped') * 0.4 + (W.y || 0) * 0.6;
           crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, run: !!HouseCity.walkerRuns, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return;
         }
@@ -1567,6 +1625,12 @@
         /* in a tunnel? In by a mouth, and till it comes out again (not on a street that crosses over it) */
         const b = boreAt(p.x, p.z), q0 = inSink(p.x, p.z); if (!b) el._in = !!(q0 && q0.k.mouth && q0.k.mouth.two && Math.abs(q0.v) < HALF && q0.k.h(q0.t) < q0.k.end.E / 2) ; const under = !!el._in;
         if (under && b) down = b; else if (q0 && Math.abs(q0.v) < HALF && !(q0.k.mouth && q0.a < -PORTAL_OFF) && q0.k.h(q0.t) < -2.5) down = down || q0.k.end.bore;      // down on a ramp: seen past the wall beside it
+        if (el.m3.kind === 'loco' || el.m3.kind === 'coach') {                         // 🚆 the driver's train: on the rails, as the engine's own are
+          const m = modelFor(el, el.m3), op = +(el.getAttribute('opacity') || 1); if (!first && el.m3.kind === 'loco') { first = p; p.m = m; p.kind = 'loco'; }
+          m.userData.out = false; m.userData.road = false; m.visible = op > 0.05; p.under = false;
+          if (m.visible) ride(m, p.x, p.z, Math.cos(p.a), Math.sin(p.a), el.m3.kind === 'loco' ? 20 : 26, 'train', false);
+          if (p === first) p.y = m.position.y; m.userData.body.material = vehMat; return;
+        }
         if ((el.m3.kind === 'plane' || el.m3.kind === 'jet') && el.planeAlt != null) {                       // ✈️ the driver's plane: at its height, banked and pitched as it flies
           const m = modelFor(el, el.m3), ud = m.userData; if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } ud.out = false; ud.road = false; p.under = false;
           m.position.set(p.x, el.planeAlt + hAt(p.x, p.z), p.z); if (el.planeQuat) m.quaternion.set(el.planeQuat[0], el.planeQuat[1], el.planeQuat[2], el.planeQuat[3]); else m.rotation.set(el.planeBank || 0, -p.a, (el.planeGam || 0) * 1.4);      // (⭐ Expert: every way round)
@@ -1583,7 +1647,8 @@
         }
         if (/^(boat|tug|ferry|cargo|barge)$/.test(el.m3.kind)) {              // ⛴️ the driver's ship, on the water
           const m = modelFor(el, el.m3); if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } m.userData.out = false; m.userData.road = false; p.under = false;
-          m.position.set(p.x, Math.sin(clock * 1.3 + p.x * 0.05) * 0.12 - RIVER_DROP + hAt(p.x, p.z), p.z); m.rotation.set(Math.sin(clock * 0.9 + p.z * 0.04) * 0.012, -p.a, 0);
+          const fl = floatOn(p.x, p.z, Math.cos(p.a), Math.sin(p.a), { boat: 14, tug: 16, ferry: 36, barge: 30, cargo: 86 }[el.m3.kind] || 20, FLOAT_K[el.m3.kind] != null ? FLOAT_K[el.m3.kind] : 0.5);      // 🌊 on the swell, as heavy as it is
+          m.position.set(p.x, Math.sin(clock * 1.3 + p.x * 0.05) * 0.12 - RIVER_DROP + hAt(p.x, p.z) + fl.y, p.z); m.rotation.set(Math.sin(clock * 0.9 + p.z * 0.04) * 0.012, -p.a, fl.pitch);
           if (p === first) p.y = m.position.y; m.visible = true; m.userData.body.material = ghost && !fp.on ? ghostMat : vehMat; return;
         }
         const m = modelFor(el, el.m3); if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } m.userData.out = false; m.userData.road = true; p.under = under;
@@ -1695,7 +1760,7 @@
        is over). fp: { on, k (0: the view from behind … 1: the driver's), yaw, pitch (where the driver
        looks, from straight ahead: a drag, or ↺ ↻; it comes back by itself), hold (for how long yet) } */
     const fp = { on: false, k: 0, yaw: 0, pitch: 0, hold: 0, tip: 0, more: 0, at: 0 };
-    const EYES = { car: [0.5, 4.95, -1.35], taxi: [0.5, 4.95, -1.35], pickup: [2.2, 5.6, -1.5], van: [3.1, 6.3, -1.7], bus: [17.35, 6.5, -1.9], moto: [1.25, 6.45, 0], tractor: [4.3, 7.4, -1.8], boat: [-1.5, 4.6, 0], tug: [0.5, 8, 0], ferry: [10, 11, 0], cargo: [-33, 18, 0], heli: [7.9, 4.3, 0], plane: [6.6, 7.3, 0], jet: [25.8, 5.2, 0] };      // (the aircraft: just in front of the windscreen, so no glass is in the way)      // in the model: forward, up, to the right
+    const EYES = { car: [0.5, 4.95, -1.35], taxi: [0.5, 4.95, -1.35], pickup: [2.2, 5.6, -1.5], van: [3.1, 6.3, -1.7], bus: [17.35, 6.5, -1.9], moto: [1.25, 6.45, 0], tractor: [4.3, 7.4, -1.8], boat: [-1.5, 4.6, 0], tug: [0.5, 8, 0], ferry: [10, 11, 0], cargo: [-33, 18, 0], heli: [7.9, 4.3, 0], loco: [7.2, 9.6, -2.2], plane: [6.6, 7.3, 0], jet: [25.8, 5.2, 0] };      // (the aircraft: just in front of the windscreen, so no glass is in the way)      // in the model: forward, up, to the right
     const FOV = camera.fov, eyeP = new THREE.Vector3(), eyeQ = new THREE.Quaternion(), fpLook = new THREE.Quaternion(), eyeE = new THREE.Euler(0, 0, 0, 'YXZ');
     function setFp(v) {
       v = !!v && !!(cam.follow && drive); if (v === fp.on) return; fp.on = v; HouseCity.firstPerson = v; fp.more = 0; fp.at = performance.now(); fp.yaw = fp.pitch = 0;
@@ -2282,7 +2347,7 @@
     function frame(now) {
       dtNow = last ? clamp((now - last) / 1000, 0, 0.1) : 0; last = now;
       refresh(now); place(dtNow); turnNames(); turnMarks(now);
-      lightUp(); moveAll(); eyes(dtNow); seaT.value = clock;
+      stepSwell(dtNow); lightUp(); moveAll(); eyes(dtNow); seaT.value = clock;
       if (dayRun && (dayShown += dtNow) > 0.1) { view.setHour(hour + dayShown / 10); dayShown = 0; }                    // (24 hours in 240 seconds)
       scene.background.copy(sky);
       nightFrame(); settle();

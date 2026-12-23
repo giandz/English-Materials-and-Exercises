@@ -6368,6 +6368,12 @@
         else if (room) speed = Math.max(speed * 1.35, o.vel + 1.5);
       }
       if (p.waits.some(x => !x.rail && p.s > x.s && p.s < x.sEnd && pedLight(x.r, x.c, x.d) !== 'walk')) speed *= 1.6;
+      if (p.swim) {                                                                 // 🏊 slower in the water; a pause out there, treading water
+        const c = Math.floor(p.pos.x / CELL), r = Math.floor(p.pos.y / CELL);
+        if (inGrid(r, c) && isWet(grid[r][c])) speed *= 0.45;
+        const sp = p.swimPause;
+        if (sp && p.s >= sp.s - 0.3) { if (sp.until == null) sp.until = clock + sp.dur; if (clock < sp.until) limit = Math.min(limit, p.s); else p.swimPause = null; }
+      }
       const want = p.s >= limit - 0.05 ? 0 : speed;
       p.vel += Math.max(-12 * dt, Math.min(8 * dt, want - p.vel));
       const ds = Math.min(p.vel * dt, Math.max(0, limit - p.s));
@@ -6621,6 +6627,8 @@
   }
   function buildWaterGraph() {
     waterGraph = {}; deepGraph = {};
+    // 🏊 the water off a beach is for the swimmers: boats keep out of it where there is any other way
+    let bathing; try { bathing = new Set(beachSpots().map(b => waterKey(b.r + b.dr, b.c + b.dc))); } catch (e) { bathing = new Set(); }
     const dockSquares = new Set(shipDocks().map(d => d.node));
     const deepOk = (r, c) => isOpenWater(r, c) || dockSquares.has(waterKey(r, c));
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -6633,7 +6641,7 @@
         if (!carriesWater(nr, nc)) return;
         if (!(riverConnectsToward(cell, d) && riverConnectsToward(grid[nr][nc], OPPOSITE[d]))) return;
         // small craft would rather keep near a bank than the open-water channel
-        waterGraph[k].push({ to: waterKey(nr, nc), weight: isOpenWater(nr, nc) ? 1.25 : 1 });
+        waterGraph[k].push({ to: waterKey(nr, nc), weight: bathing.has(waterKey(nr, nc)) ? 9 : isOpenWater(nr, nc) ? 1.25 : 1 });
         if (deep && deepOk(nr, nc)) deepGraph[k].push({ to: waterKey(nr, nc), weight: 1 });
       });
     }
@@ -6644,7 +6652,10 @@
       if (!carriesWater(r, c) || (openOnly && !isOpenWater(r, c))) continue;
       offMapSides(r, c).forEach(d => { if (riverConnectsToward(grid[r][c], d)) out.push({ r, c, node: waterKey(r, c), dir: d }); });
     }
-    return out;
+    // 🏊 not in and out across the swimmers' water, where there is another way
+    let bathing = null; try { bathing = new Set(beachSpots().map(b => waterKey(b.r + b.dr, b.c + b.dc))); } catch (e) { }
+    const dry = bathing ? out.filter(e => !bathing.has(e.node)) : out;
+    return dry.length ? dry : out;
   }
   // Every pier: the water square beside a ferry terminal, and the berth where
   // a ship lies alongside the end of the pier (same geometry as drawFerryDocks).
@@ -6987,6 +6998,17 @@
       const w = 8;   // half the pier's width, with a little room
       pierBoxes.push({ x0: Math.min(x1, x2) - (dr ? w : 0), x1: Math.max(x1, x2) + (dr ? w : 0), y0: Math.min(y1, y2) - (dc ? w : 0), y1: Math.max(y1, y2) + (dc ? w : 0) });
     });
+  }
+  // the water as it is drawn (the bends' quarter rings, wide water's full corners): for the driver's own boat
+  function waterDrawnAt(x, y) {
+    const r = Math.floor(y / CELL), c = Math.floor(x / CELL);
+    if (!inGrid(r, c)) return false;
+    const n = grid[r][c];
+    if (n.kind === 'river') { const on = riverNeighbors(r, c); extendWaterToGridEdges(r, c, on); return riverWaterAt(r, c, on, x, y); }
+    if (!isWaterBridge(n)) return false;
+    const deckH = /-h$/.test(n.special || ''), cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2;
+    const wide = deckH ? (carriesWater(r, c - 1) && carriesWater(r, c + 1)) : (carriesWater(r - 1, c) && carriesWater(r + 1, c));
+    return wide || (deckH ? Math.abs(x - cx) : Math.abs(y - cy)) <= RIVER_ARM_W / 2;
   }
   function navigable(x, y) {
     const r = Math.floor(y / CELL), c = Math.floor(x / CELL);
@@ -7869,6 +7891,46 @@
       placeHeli(hl);
     });
   }
+
+  /* ── 🏊 Swimmers at the beach ──
+     Now and then someone on a sand square goes for a swim: only where the water beside it is more than two squares wide
+     (a beach, not a stream), out into it a little way, a pause treading water, a swim about, and back to the sand.
+     (The 3D map draws them swimming wherever the water is too deep to stand in: house-city-three.js swimAt.) */
+  const isWet = cell => !!cell && (cell.kind === 'river' || cell.terrain === 'water');
+  let beachMemo = { ver: -1, spots: [] }, swimSpawnIn = 4;
+  function beachSpots() {
+    if (beachMemo.ver === gridVer) return beachMemo.spots;
+    const spots = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const g = grid[r][c]; if (g.kind || g.terrain !== 'sand') continue;
+      ['N', 'S', 'E', 'W'].forEach(d => {
+        const [dr, dc] = DIRVEC[d]; let n = 0;
+        while (inGrid(r + dr * (n + 1), c + dc * (n + 1)) && isWet(grid[r + dr * (n + 1)][c + dc * (n + 1)])) n++;
+        if (n >= 3) spots.push({ r, c, dr, dc, n });
+      });
+    }
+    return (beachMemo = { ver: gridVer, spots }).spots;
+  }
+  function spawnSwimmer() {
+    const spots = beachSpots();
+    if (!spots.length || !pedLayer || peds.filter(q => q.swim).length >= 4) return;
+    const b = pick(spots), cx = (b.c + 0.5) * CELL, cy = (b.r + 0.5) * CELL, side = { x: -b.dc, y: b.dr };      // (across the way into the water)
+    const at = (along, across) => ({ x: cx + b.dc * along + side.x * across, y: cy + b.dr * along + side.y * across });
+    // out no further than the shore side of the first water square: the ships keep to its lane (SHIP_LANE either side of the middle)
+    // (and the boats keep out of that square where they can: buildWaterGraph)
+    const reach = CELL - SHIP_LANE - 3;
+    const j = (Math.random() - 0.5) * 30, out = CELL * 0.5 + (reach - CELL * 0.5) * (0.6 + 0.25 * Math.random()), far = Math.min(reach, out + 5 * Math.random());
+    const pts = [at(-6 + Math.random() * 10, j), at(CELL * 0.5 + 4, j * 0.8), at(out, j * 0.6), at(far, j * 0.6 + (Math.random() - 0.5) * 30), at(out * 0.8, -j * 0.4), at(CELL * 0.5 + 4, -j * 0.5), at(-4 + Math.random() * 8, -j * 0.7)];
+    const ped = walkStraight(pts, { role: 'swimmer' }); if (!ped) return;
+    ped.swim = true; ped.speed = 3.6 + Math.random();
+    let s0 = 0; for (let i = 1; i <= 2; i++) s0 += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    ped.swimPause = { s: s0, dur: 3 + Math.random() * 5, until: null };                                  // (a while treading water, out there)
+  }
+  function stepSwimmers(dt) {
+    if (!pedLayer) return;
+    swimSpawnIn -= dt;
+    if (swimSpawnIn <= 0) { swimSpawnIn = 5 + Math.random() * 8; spawnSwimmer(); }
+  }
   // the map changed: a helicopter whose pad went away takes off (or, still on its way, flies on to the next, or away)
   function checkHelis() {
     const keys = new Map(heliPads().map(p => [p.key, p]));
@@ -7917,6 +7979,7 @@
     if (shipSpawnIn <= 0) { shipSpawnIn = 4 + Math.random() * 5; spawnShip(); }
     stepPlanes(dt);
     stepHelis(dt);
+    stepSwimmers(dt);
 
     railOccupancy();
     stepPeds(dt);
@@ -8706,7 +8769,7 @@
   function heightsOut() { if (!heights) return null; heldClasses(); return Array.from(heights, v => Math.round(v * 100) / 100); }
 
   window.HouseCity = {
-    layWake, makeHills, heliPads, storeysAt, tallBuildings,
+    layWake, makeHills, heliPads, storeysAt, tallBuildings, waterDrawnAt,
     undo: undoStep, redo: redoStep,
     config: CITY_CFG, loadCity, validateCity, serializeCity: typeof serializeCity === 'function' ? serializeCity : null,
     setTraffic, applyMapView, resetMapView, clearAllPaths, drawPathVisual, setRenderStyle, getRenderStyle,
