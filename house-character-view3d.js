@@ -633,5 +633,17 @@
     d.head = neutralHead(t); d.headNod = 0; d.back = false;
     return { d, x3: cleanX3(x3) };
   }
-  global.HouseCharacterView3D = { create, X3, mirrorX3, cleanX3, fold, neutralHead };
+  /* the 3D editors' presets: each POSES / EMOTION_POSES entry gets its 3D pose (house-character.js pose3dFull: the 3D
+     extras, and for a preset with 3D joint changes every joint) in its extra, which the 3D keyframe editor applies with
+     the preset. applyPose leaves those two out, so 2D drawing is unchanged. */
+  (function () {
+    const HC = global.HouseCharacter; if (!HC || !HC.pose3dFull) return;
+    for (const p of [...HC.POSES, ...(HC.EMOTION_POSES || [])]) { const t = HC.pose3dFull(p); if (t) p.extra = Object.assign({}, p.extra, t); }
+  })();
+  /* a preset's 3D pose for the 3D editors: { joints (every joint, 3D changes included), x3 } (see above) */
+  function preset3d(id) {
+    const HC = global.HouseCharacter, p = HC && [...HC.POSES, ...(HC.EMOTION_POSES || [])].find(x => x.id === id);
+    return p && p.extra && p.extra.x3 ? { joints: p.extra.joints || null, x3: Object.assign({}, p.extra.x3) } : null;
+  }
+  global.HouseCharacterView3D = { create, X3, mirrorX3, cleanX3, fold, neutralHead, preset3d };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -39,13 +39,22 @@
                       trail of dots from the cloud to their head, made smaller if it would not fit. A page's own
                       cloud (the house .think-bubble's .think-cloud, see HouseThink in house.js) is used as it is;
                       anything else gets a cloud round it.
-   The choice (chat or visual novel) is remembered for every page.
+   In 3D (the default): the same visual novel with the 3D house characters on a 3D version of the place (all the
+   backdrops below have one: house-vn-stages-3d.js), through house-vn-3d.js. People the next line brings on walk in
+   from beside the picture during the line before, so they are in place when they speak. A switch beside the other
+   one, 🟦 2D · 🧊 3D, changes it. Without a choice, 3D is used unless the device looks too slow for it (no WebGL, or a
+   software one; under 4 GB of memory or 4 processor cores; data saver on), and 2D is used whenever the 3D parts
+   cannot be loaded. A phone or video call shows both places side by side in 3D too, split by the seam.
+   The 3D parts load the first time a 3D visual novel is shown: house-head-3d.js, house-items-three.js,
+   house-character-three.js, house-vn-3d.js and house-vn-stages-3d.js from this file's folder, and three.js from
+   the page's <html data-h3d-three="…"> (a URL of three.module.js) or else from jsDelivr.
+   The choices (chat or visual novel; 2D or 3D) are remembered for every page.
    ══════════════════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
   const SRC = (document.currentScript && document.currentScript.src) || '';
   const BASE = SRC ? SRC.replace(/[^/]*$/, '') : '';
-  const STORE = 'house-conversation-mode';
+  const STORE = 'house-conversation-mode', DIM = 'house-vn-dim';
   const W = 1600, H = 900;
 
   /* ── backdrops (1600 × 900, the floor from about y 520 so the speakers stand on it) ── */
@@ -651,6 +660,47 @@
     if (window.HouseCharacter && window.HouseVN) return Promise.resolve();
     return loading || (loading = (window.HouseCharacter ? Promise.resolve() : load('house-character.js')).then(() => window.HouseVN ? null : load('house-vn.js')));
   }
+  /* the 3D parts, after the 2D ones; three.js last (a module): resolves to THREE */
+  let loading3 = null;
+  const THREE_URL = () => document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+  function engines3d() {
+    if (loading3) return loading3;
+    const seq = [['HouseHead3D', 'house-head-3d.js'], ['HouseItemsThree', 'house-items-three.js'], ['HouseCharacterThree', 'house-character-three.js'], ['HouseVN3D', 'house-vn-3d.js']];
+    loading3 = engines().then(() => seq.reduce((p, [g, f]) => p.then(() => window[g] ? null : load(f)), Promise.resolve()))
+      .then(() => window.HouseVN3D.STAGES.kitchen ? null : load('house-vn-stages-3d.js'))
+      .then(() => import(new URL(THREE_URL(), document.baseURI).href))
+      .catch(e => { loading3 = null; throw e; });
+    return loading3;
+  }
+
+  /* ── 2D or 3D: the reader's choice, or 3D unless the device looks too slow for it ── */
+  let dimChoice = null;
+  try { const v = localStorage.getItem(DIM); if (v === '2d' || v === '3d') dimChoice = v; } catch (e) {}
+  let glInfo = null;
+  function gl() {
+    if (glInfo) return glInfo;
+    glInfo = { ok: false, soft: false };
+    try {
+      const c = document.createElement('canvas'), g = c.getContext('webgl2') || c.getContext('webgl');
+      if (g) {
+        glInfo.ok = true;
+        const ext = g.getExtension('WEBGL_debug_renderer_info'), r = String(ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER) || '');
+        glInfo.soft = /swiftshader|llvmpipe|softpipe|software|basic render|mesa offscreen/i.test(r);
+        const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      }
+    } catch (e) {}
+    return glInfo;
+  }
+  function slowDevice() {
+    const n = navigator, g = gl();
+    if (!g.ok || g.soft) return true;
+    if (n.deviceMemory && n.deviceMemory < 4) return true;
+    if (n.hardwareConcurrency && n.hardwareConcurrency < 4) return true;
+    if (n.connection && n.connection.saveData) return true;
+    return false;
+  }
+  let failed3d = false;   /* the 3D parts would not load or start: 2D for the rest of the visit */
+  const want3d = () => !failed3d && gl().ok && (dimChoice ? dimChoice === '3d' : !slowDevice());
 
   /* ── the switch ── */
   const CSS = `
@@ -658,6 +708,9 @@
 .vnad-bar button{ font:inherit; font-size:.8667rem; padding:5px 12px; border-radius:999px; cursor:pointer; border:1px solid var(--color-border-secondary, #ccc);
   background:var(--surface-2, #fff); color:var(--text-secondary, #555); }
 .vnad-bar button[aria-pressed="true"]{ background:var(--text-accent, #185fa5); border-color:var(--text-accent, #185fa5); color:#fff; font-weight:600; }
+.vnad-bar .vnad-dim{ display:flex; gap:6px; margin-left:auto; }
+.vnad-bar .vnad-dim[hidden]{ display:none; }
+.vnad-bar button:disabled{ opacity:.5; cursor:not-allowed; }
 .vnad-bar button:focus-visible{ outline:2px solid var(--text-accent, #185fa5); outline-offset:2px; }
 .vnad-host{ margin:0 0 1rem; }
 .vnad-wait{ max-width:960px; margin:0 auto; aspect-ratio:16/9; border-radius:var(--radius, 12px); background:var(--surface-1, #eee); border:1px solid var(--border, #ddd); display:flex; align-items:center; justify-content:center; }
@@ -691,18 +744,23 @@
     if (container.dataset.vnad) return; container.dataset.vnad = '1';
     const chip = chipFor(container);
     const bar = document.createElement('div'); bar.className = 'vnad-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Show the conversation as');
-    bar.innerHTML = '<button type="button" data-m="chat">💬 Chat</button><button type="button" data-m="vn">🎬 Visual novel</button>';
+    bar.innerHTML = '<button type="button" data-m="chat">💬 Chat</button><button type="button" data-m="vn">🎬 Visual novel</button>'
+      + '<span class="vnad-dim" role="group" aria-label="Visual novel in"><button type="button" data-d="2d" title="Flat pictures: quick on any device">🟦 2D</button><button type="button" data-d="3d" title="3D people and places">🧊 3D</button></span>';
     const anchor = chip && chip.nextElementSibling ? chip : null;
     (anchor ? anchor : container).insertAdjacentElement(anchor ? 'afterend' : 'beforebegin', bar);
     const host = document.createElement('div'); host.className = 'vnad-host'; host.hidden = true;
     const stageEl = document.createElement('div'); stageEl.className = 'vnad-wait';   /* a frame the size of the stage until it starts */
     host.append(stageEl);
     container.insertAdjacentElement('afterend', host);
-    const C = { container, bar, host, stageEl, vn: null, moved: [], visible: false, think: null, ro: null };
+    const C = { container, bar, host, stageEl, vn: null, moved: [], visible: false, think: null, ro: null, dim: null, call: null };
     const giveBack = () => { for (const [n, parent, next] of C.moved) parent.insertBefore(n, next); C.moved = []; };
     /* the thought bubble on the stage: made once, filled with a line's pictures, scaled to fit */
     /* the thinker's head on the stage: the parts of their picture that move with the head */
     const headOf = stage => {
+      if (C.vn && C.vn.headOf) {   /* 3D: the figure's head, as the 3D view sees it */
+        const h = C.thinker && C.vn.headOf(C.thinker), b = stage.getBoundingClientRect();
+        return h ? { left: b.left + h.left, right: b.left + h.right, top: b.top + h.top, bottom: b.top + h.bottom } : null;
+      }
       const sp = C.thinker && stage.querySelector('.vn-ch[data-id="' + C.thinker + '"]'); if (!sp || sp.classList.contains('out')) return null;
       let r = null;
       for (const g of sp.querySelectorAll('[data-joint="neck"]')) { const b = g.getBoundingClientRect(); if (!b.width) continue;
@@ -799,30 +857,62 @@
       if (after) setTimeout(fadeIn, 180); else fadeIn();
     };
     C.start = () => {
-      if (C.vn || C.starting) return; C.starting = true;
+      if (C.vn || C.starting) return; C.starting = true; const token = C.token = (C.token || 0) + 1;
       stageEl.innerHTML = '<div class="vnad-msg">🎬 Loading…</div>';
       engines().then(() => {
+        const lines = linesOf(container), st = lines.length ? setting(container, lines) : null;
+        C.call = !!(st && st.halves); C.sync();
+        /* 3D: unless it is a call, or 3D is not wanted or not working here */
+        const three = st && want3d();
+        return (three ? engines3d().catch(err => { console.warn('vn-adapter: 3D could not load, so this is shown in 2D.', err); failed3d = true; C.sync(); return null; }) : Promise.resolve(null)).then(THREE => [lines, st, THREE]);
+      }).then(([lines, st, THREE0]) => {
+        let THREE = THREE0;
+        if (token !== C.token) return;   /* stopped (or started again) while loading */
         C.starting = false; if (mode !== 'vn') { stageEl.innerHTML = ''; return; }
-        const lines = linesOf(container); if (!lines.length) { stageEl.innerHTML = ''; return; }
-        const st = setting(container, lines), sc = script(container, lines, st);
+        if (!lines.length) { stageEl.innerHTML = ''; return; }
+        const sc = script(container, lines, st);
+        /* a call: both places, side by side (if both have a 3D stage; else 2D) */
+        if (THREE && st.halves && !st.halves.every(h => window.HouseVN3D.STAGES[h])) THREE = null;
+        if (THREE) sc.stages3d = { [sc.background]: st.halves ? { split: st.halves, evening: st.evening } : st.evening ? { id: st.bg, evening: true } : st.bg };
         sc.onLine = i => {   /* the pictures that go with this line: a thought bubble on the stage */
           const was = retireThink();   /* the last bubble fades out as a copy */
           giveBack();
           const L = lines[i] || {};
           showThink(L.extras || [], (sc.lines[i] || {}).who, was);
         };
-        stageEl.className = ''; C.vn = window.HouseVN.create(stageEl, sc);
+        stageEl.className = '';
+        C.vn = null;
+        if (THREE) { try { C.vn = window.HouseVN3D.create(THREE, stageEl, sc); C.dim = '3d'; } catch (err) { console.warn('vn-adapter: 3D could not start, so this is shown in 2D.', err); failed3d = true; stageEl.innerHTML = ''; C.vn = null; } }
+        if (!C.vn) { C.vn = window.HouseVN.create(stageEl, sc); C.dim = '2d'; }
+        C.sync();
       }).catch(err => { C.starting = false; stageEl.innerHTML = '<div class="vnad-msg">The visual novel could not be loaded. ' + err.message + '</div>'; });
     };
-    C.stop = () => { if (C.ro) { C.ro.disconnect(); C.ro = null; } cancelAnimationFrame(C.follow); C.think = null; C.tail = null; if (C.vn) { C.vn.destroy(); C.vn = null; } giveBack(); stageEl.innerHTML = ''; stageEl.className = 'vnad-wait'; };
+    C.stop = () => { C.token = (C.token || 0) + 1; C.starting = false; if (C.ro) { C.ro.disconnect(); C.ro = null; } cancelAnimationFrame(C.follow); C.think = null; C.tail = null; if (C.vn) { C.vn.destroy(); C.vn = null; } C.dim = null; giveBack(); stageEl.innerHTML = ''; stageEl.className = 'vnad-wait'; };
+    /* the 2D / 3D switch: shown with the visual novel; it shows what is playing (or would play) */
+    C.sync = () => {
+      const dims = bar.querySelector('.vnad-dim'); dims.hidden = mode !== 'vn';
+      const now = C.dim || (!want3d() ? '2d' : '3d');
+      dims.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.d === now)));
+      const b3 = dims.querySelector('[data-d="3d"]');
+      b3.disabled = !gl().ok || failed3d;
+      b3.title = !gl().ok ? '3D needs WebGL, which this browser does not have' : failed3d ? 'The 3D parts could not be loaded' : '3D people and places';
+    };
     C.apply = (fromClick) => {
       const vn = mode === 'vn';
-      bar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+      bar.querySelectorAll('button[data-m]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+      C.sync();
       container.hidden = vn; host.hidden = !vn;
       if (!vn) C.stop();
       else if (fromClick === C || C.visible) C.start();
     };
     bar.addEventListener('click', e => {
+      const d = e.target.closest('button[data-d]');
+      if (d) {   /* 2D or 3D, for every visual novel on the page (and remembered): those playing start again in it */
+        if (d.disabled || d.getAttribute('aria-pressed') === 'true') return;
+        dimChoice = d.dataset.d; try { localStorage.setItem(DIM, dimChoice); } catch (err) {}
+        convs.forEach(c => { const playing = !!c.vn || c.starting; c.dim = null; if (playing) { c.stop(); c.start(); } else c.sync(); });
+        return;
+      }
       const b = e.target.closest('button[data-m]'); if (!b || b.dataset.m === mode) return;
       mode = b.dataset.m; try { localStorage.setItem(STORE, mode); } catch (err) {}
       convs.forEach(c => c.apply(C));
@@ -873,5 +963,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 0));
   else setTimeout(init, 0);
 
-  window.VNAdapter = { init, SCENES, PLACES, CAST, personFor, sceneOf, split };
+  window.VNAdapter = { init, SCENES, PLACES, CAST, personFor, sceneOf, split, get dimension(){ return want3d() ? '3d' : '2d'; } };
 })();

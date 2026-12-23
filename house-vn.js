@@ -414,10 +414,12 @@ function create(host, script){
     if(d.shot) c.shot = d.shot === 'mcu' ? 'closeup' : d.shot;
     if(d.pose) c.data = HC.applyPose(c.data, d.pose);
     face(c.data, d.emotion);
-    if(d.look) c.data = HC.normalize({...c.data, ...d.look, joints:{...c.data.joints, ...(d.look.joints || {})}});
+    if(d.look) c.data = keep3d(c.data, HC.normalize({...c.data, ...d.look, joints:{...c.data.joints, ...(d.look.joints || {})}}));
     return c;
   }
-  const looked = (c, look) => { if(look) c.data = HC.normalize({...c.data, ...look, joints:{...c.data.joints, ...(look.joints || {})}}); return c; };
+  /* a pose's 3D version (applyPose's joints3d and pose3d, for the 3D layer) outlives a change of look */
+  function keep3d(from, to){ for(const k of ['joints3d', 'pose3d']) if(from[k]) to[k] = {...from[k]}; return to; }
+  const looked = (c, look) => { if(look) c.data = keep3d(c.data, HC.normalize({...c.data, ...look, joints:{...c.data.joints, ...(look.joints || {})}})); return c; };
   /* a stage cue ({spot:id}, {enter:id}, {leave:id}) on the resting cast: rest (on stage) and off (left, remembered) */
   function stageCue(rest, off, q, speaker){
     const id = q.spot || q.enter || q.leave; if(!cast[id]) return;
@@ -1246,7 +1248,16 @@ function create(host, script){
   syncModes();
   return {destroy, setAuto, get auto(){ return auto; }, start, get started(){ return started; }, setFullscreen, get fullscreen(){ return isFull(); },
     next:() => started ? next() : start(), back:() => { if(started) back(); }, restart:() => started ? restart() : start(),
-    go:g => { if(!started) start(); go(g); }, get index(){ return index; }, get length(){ return lines.length; }, get vars(){ return {...vars}; }};
+    go:g => { if(!started) start(); go(g); }, get index(){ return index; }, get length(){ return lines.length; }, get vars(){ return {...vars}; },
+    /* a look at the line that comes next, when it is already known (not a question): its index, the line, and the scene
+       at its start (a Map: id → {at, shot, data}, with .rest and .bg), for a 3D view that brings people on early */
+    peek(){
+      const cur = history[history.length - 1]; if(!cur || ended || isQuestion(cur.i) || isEnd(cur.i)) return null;
+      const n = nextOf(cur.i); if(n < 0) return null;
+      return {i:n, line:lines[n], scene:sceneAt([...history.map(h => h.i), n])};
+    },
+    /* the line being said: when it started and how long it takes (seconds), and whether it is all shown */
+    get talking(){ return talk ? {t0:talk.t0, seconds:talk.sp ? talk.sp.seconds : 0, done:!!talk.done} : null; }};
 }
 
 global.HouseVN = {create, get BACKGROUNDS(){ return Object.keys(BG); },

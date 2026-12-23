@@ -213,8 +213,9 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     const lineUni = { uLine: { value: LINE }, uPx: { value: 0.002 }, uOrtho: { value: 0 } };
     function lineMat(taper) {
       return new THREE.ShaderMaterial({
-        uniforms: lineUni, side: THREE.BackSide,
+        uniforms: lineUni, side: THREE.BackSide, clipping: true,   // (clipping planes clip the outline too)
         vertexShader: (taper ? TAPER : '') + `
+          #include <clipping_planes_pars_vertex>
           uniform float uLine, uPx, uOrtho; varying vec3 vCol; attribute float aShape;
           ${DSHAPE(taper)}
           void main(){
@@ -226,14 +227,19 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
             vec4 wp = modelMatrix * im * vec4(p, 1.0);
             float d = uOrtho > 0.5 ? 1.0 : length(cameraPosition - wp.xyz);
             wp.xyz += n * uLine * uPx * d;
-            gl_Position = projectionMatrix * viewMatrix * wp;
+            vec4 mvPosition = viewMatrix * wp;
+            gl_Position = projectionMatrix * mvPosition;
+            #include <clipping_planes_vertex>
             #ifdef USE_INSTANCING_COLOR
               vCol = instanceColor;
             #else
               vCol = vec3(0.3);
             #endif
           }`,
-        fragmentShader: `varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol * 0.42, 1.0);
+        fragmentShader: `#include <clipping_planes_pars_fragment>
+          varying vec3 vCol; void main(){
+          #include <clipping_planes_fragment>
+          gl_FragColor = vec4(vCol * 0.42, 1.0);
           #include <colorspace_fragment>
         }`
       });
@@ -998,11 +1004,46 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     const pb = mv(Rp, [0, -4, 0]);
     mark(add(waist, mv(Rc, [0, S.CH + 2, 0])), 0);
     mark(pb, 15);
+    /* how far a forearm and hand go into the trunk (0: clear), for the arm at shoulder angle A, elbow E, swing sw and roll rl */
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    function inTrunk(Rc, waist, p, r) {
+      const q = [p[0] - waist[0], p[1] - waist[1], p[2] - waist[2]], lx = dot(q, Rc[0]), ly = dot(q, Rc[1]), lz = dot(q, Rc[2]);
+      if (ly > S.CH - 4 || ly < -64) return 0;
+      const w = (ly >= -6 ? S.ww + (Math.max(S.cw, S.shx + 2) - S.ww) * Math.max(0, Math.min(1, ly / S.CH)) + S.ao : S.hw + S.lo) - 1;
+      const dp = w * DR * (S.td || 1) + (S.fem && ly > S.CH * 0.45 ? 6 : 2);
+      const m = (lx / (w + r)) ** 2 + (lz / (dp + r)) ** 2;
+      return m < 1 ? 1 - m : 0;
+    }
+    function armClear(S, Rc, waist, sh, A, E, sw, rl, limbFrame, L) {
+      const [, r2, r3] = S.arm;
+      const pen = (dsw, drl) => {
+        const Ru = limbFrame(Rc, A, sw + dsw, rl + drl), el = add(sh, mv(Ru, [0, -S.UA, 0])), Rf = cmp(Ru, rot(E)), fd = mv(Rf, [0, -1, 0]);
+        let t = inTrunk(Rc, waist, el, r2 * 0.8);
+        for (const k of [0.4, 0.75, 1]) t += inTrunk(Rc, waist, add(el, fd.map(v => v * S.FA * k)), r2 + (r3 - r2) * k);
+        return t + inTrunk(Rc, waist, add(el, fd.map(v => v * (S.FA + 16))), r3 * 0.9);
+      };
+      const prev = (S._armFix || (S._armFix = {}))[L] || [0, 0];
+      if (pen(0, 0) < 0.06) { S._armFix[L] = [0, 0]; return [0, 0]; }
+      let best = null;
+      for (let a = 0; a <= 90; a += 10) for (const b of [0, 25, -25, 50, -50, 75, -75, 100, -100]) {
+        const p = pen(a, b), c = (p > 0.02 ? 1000 * p : 0) + a + 0.35 * Math.abs(b) + 0.4 * (Math.abs(a - prev[0]) + 0.35 * Math.abs(b - prev[1]));
+        if (!best || c < best[2]) best = [a, b, c];
+      }
+      S._armFix[L] = [best[0], best[1]];
+      return [best[0], best[1]];
+    }
     // arms
     for (const [sd, L] of [[1, 'L'], [-1, 'R']]) {
       const [r1, r2, r3] = S.arm, ao = S.ao;
       const sh = add(waist, mv(Rc, [sd * S.shx, S.CH - 12, 0]));
-      const Ru = limbFrame(Rc, j['shoulder' + L] || 0, X['shoulder' + L + 'Swing'], X['arm' + L + 'Roll']), elbow = add(sh, mv(Ru, [0, -S.UA, 0]));
+      /* a 2D arm is drawn in the picture's plane, so a hand brought across the body (arms crossed, a hand on the chest
+         or the other arm) would go through it in 3D: the arm is brought forward instead, flexed at the shoulder and
+         turned about its length so the elbow's bend carries the forearm in front of the body: the least of both that
+         clears it (and near what it was last time, so it doesn't flip about). Not in profile poses; x3.noArmFix: off. Not for an
+         arm whose pose already says how it swings or rolls in 3D (a 3D preset, or one posed in a 3D editor): it is where it was put. */
+      let sw0 = X['shoulder' + L + 'Swing'] || 0, rl0 = X['arm' + L + 'Roll'] || 0;
+      if (!prof && !X.noArmFix && !sw0 && !rl0) { const f = armClear(S, Rc, waist, sh, j['shoulder' + L] || 0, j['elbow' + L] || 0, sw0, rl0, limbFrame, L); sw0 += f[0]; rl0 += f[1]; }
+      const Ru = limbFrame(Rc, j['shoulder' + L] || 0, sw0, rl0), elbow = add(sh, mv(Ru, [0, -S.UA, 0]));
       const Rf = cmp(Ru, rot(j['elbow' + L] || 0)), wrist = add(elbow, mv(Rf, [0, -S.FA, 0]));
       /* the hand: turned about the forearm (wrist roll), then bent in the drawing's plane (the 2D wrist angle), then
          out of it (wrist swing, + toward the picture's viewer): seen from the front that is deviation and then
@@ -1015,7 +1056,11 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       /* the forearm flattens toward the wrist, as a wrist does: wider across the palm than through it (WD), its flat
          turned as the hand is (an empty hand turned palm in, see hand()) */
       const hk = hands[L] || 'rest', RhT = hk !== 'hold' ? cmp(Rh, axis(UP, -sd * 90)) : Rh, WD = 0.74;
-      let Rfo; { const Y = Rf[1], x0 = RhT[0], k = x0[0] * Y[0] + x0[1] * Y[1] + x0[2] * Y[2], Xo = norm([x0[0] - Y[0] * k, x0[1] - Y[1] * k, x0[2] - Y[2] * k]); Rfo = [Xo, Y, cross(Xo, Y)]; }
+      /* (the hand's own across-the-palm direction, square to the forearm; with the hand bent far over at the wrist that
+         direction can run along the forearm, so the hand's other side axis turned a quarter round the forearm is added in:
+         between the two the flat never collapses to a sliver) */
+      let Rfo; { const Y = Rf[1], pr = v => { const k = v[0] * Y[0] + v[1] * Y[1] + v[2] * Y[2]; return [v[0] - Y[0] * k, v[1] - Y[1] * k, v[2] - Y[2] * k]; };
+        const px = pr(RhT[0]), pz = cross(Y, pr(RhT[2])), Xo = norm([px[0] + pz[0], px[1] + pz[1], px[2] + pz[2]]); Rfo = [Xo, Y, cross(Xo, Y)]; }
       limb(Rfo, elbow, S.FA, r2, r3, S.foreCov, ao, S.sleeve, S.skin, WD);
       ball(Ru, sh, r1 + (S.armCov > 0 ? ao : 0), r1 + (S.armCov > 0 ? ao : 0), r1 + (S.armCov > 0 ? ao : 0), S.armCov > 0 ? S.sleeve : S.skin);
       const elbowCov = S.armCov >= 1 && S.foreCov > 0;
@@ -1342,6 +1387,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     const head = add(anchor, mv(Rh, [0, (50 - ANCHOR) * S.HS, 0]));
     mark(head, 40 * S.HS);
     Object.assign(PTS, { root: [0, 0, 0], pelvis: pb, waist, neck, anchor, head, crown: add(head, mv(Rh, [0, 36 * S.HS, 0])),
+      sternum: add(waist, mv(Rc, [0, S.CH * 0.6, (S.cw + S.ao) * DR * (S.td || 1) + 1])),   // the tip of the breastbone, on the chest's front
       R: { arm: S.arm, leg: S.leg, foot: S.footR, chest: S.cw, hips: S.hw, neck: S.nw, head: 31 * S.HS } });
     Object.assign(FR, { body: R0, chest: Rc, pelvis: Rp, head: Rh });
     /* a side stripe runs down the outside of a sleeve or a trouser leg: which way that is round each patterned part (its

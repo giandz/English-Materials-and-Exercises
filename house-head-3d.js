@@ -371,7 +371,11 @@
       return [p[0] + d[0] * (off + below * flare), -y, p[2] + d[2] * (off + below * flare) + (below > 0 ? (o.back || 0) * below / 40 : 0)];
     };
     const Y = v => o.y0 + (o.y1 - o.y0) * v;
-    const outer = (u, v) => at(th0 + (th1 - th0) * u, Y(v), o.off + T), inner = (u, v) => at(th0 + (th1 - th0) * u, Y(v), o.off);
+    /* blend: [from, to, cap] — between those heights the curtain grows out of the cap: at its top it lies inside the cap
+       (its outside flush with the cap's, cap thick), swelling to its own thickness by `to`, so no step or gap shows */
+    const bl = o.blend, sm = x => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+    const offs = y => { if (!bl) return [o.off, o.off + T]; const k = sm((y - bl[0]) / (bl[1] - bl[0])); return [0.6 + (o.off - 0.6) * k, bl[2] + (o.off + T - bl[2]) * k]; };
+    const outer = (u, v) => at(th0 + (th1 - th0) * u, Y(v), offs(Y(v))[1]), inner = (u, v) => at(th0 + (th1 - th0) * u, Y(v), offs(Y(v))[0]);
     const base = () => P.pos.length / 3;
     const ax = p => [p[0], 0, p[2] - S.centre[2]];
     const b0 = base(); P.grid(nu, nv, outer, false, ax); const b1 = base(); P.grid(nu, nv, inner, false, p => mul(ax(p), -1));
@@ -440,11 +444,11 @@
         break;
       case 'bob':
         out.push(A({ t: 3.4, hf: 13, hs: -6, hb: -10, lift: 0.3 }));
-        out.push(...curtains(S, col, { from: C0, to: C1, y0: -12, y1: 32, off: 2.5, thick: 4.5, jaw: 4, flare: 0.06, tuck: 0.15 }));
+        out.push(...curtains(S, col, { from: C0, to: C1, y0: hat ? -12 : -26, y1: 32, off: 2.5, thick: 4.5, jaw: 4, flare: 0.06, tuck: 0.15, blend: hat ? null : [-26, -6, 3.2] }));   // (from up under the cap: no gap; under a hat, from below it)
         break;
       case 'long':
         out.push(A({ t: 3.4, hf: 13, hs: -6, hb: -10, lift: 0.3 }));
-        out.push(...curtains(S, col, { from: C0 - 0.05, to: C1 + 0.05, y0: -14, y1: 76, off: 2.5, thick: 4.5, jaw: 2, flare: 0.05, back: -3, tuck: 0.6 }));
+        out.push(...curtains(S, col, { from: C0 - 0.05, to: C1 + 0.05, y0: hat ? -14 : -28, y1: 76, off: 2.5, thick: 4.5, jaw: 2, flare: 0.05, back: -3, tuck: 0.6, blend: hat ? null : [-28, -8, 3.2] }));
         break;
       case 'ponytail':
         out.push(A({ t: 2.4, hf: 24, hs: -2, hb: -14 }));

@@ -346,7 +346,9 @@
   { /* an empty hand is the resting hand, so that choice sits with the other hand shapes */
     const grouped=HC.ITEM_CATS.map(([g,ids])=>`<optgroup label="${g}">${g==='Hand shapes'?'<option value="">Hand: resting</option>':''}${ids.map(id=>`<option value="${id}">${HC.ITEMS[id].label}</option>`).join('')}</optgroup>`).join('');
     $('cpHeldL').innerHTML=grouped; $('cpHeldR').innerHTML=grouped; }
-  opts($('cpPreset'),HC.POSES.map(p=>[p.id,p.label]),'Choose a pose…');
+  /* body poses, then one group per Plutchik petal: each emotion's body language with its face (as in the keyframe editor) */
+  $('cpPreset').innerHTML='<option value="">Choose a pose…</option><optgroup label="Poses">'+HC.POSES.map(p=>`<option value="${p.id}">${p.label}</option>`).join('')+'</optgroup>'
+    +HC.EMOTIONS.map(([g])=>`<optgroup label="Emotion · ${g}">`+(HC.EMOTION_POSES||[]).filter(p=>p.group===g).map(p=>`<option value="${p.id}">${p.label}</option>`).join('')+'</optgroup>').join('');
 
   const bind=(id,fn)=>$(id).addEventListener('change',e=>{fn(e.target.value);update();});
   $('cpName').addEventListener('input',e=>{ch.name=e.target.value;update(true);});
@@ -369,12 +371,18 @@
   /* a preset brings its own head facing and nod (2D settings): fold() turns them into 3D turns. Item rotations stay. */
   const keepItems=()=>{ const o={}; for(const k of ['itemLRot','itemRRot']) if(x3[k]) o[k]=x3[k]; return o; };
   const folded=()=>{ const f=V3.fold(ch,x3); ch=f.d; x3=f.x3; };
-  $('cpPreset').addEventListener('change',e=>{ if(e.target.value){HC.applyPose(ch,e.target.value); x3=keepItems(); folded(); update();} });
+  /* a preset's 3D version (house-character.js POSE_3D, through V3.preset3d): its 3D joint changes and 3D extras; the
+     arm and wrist turns of the pose before are reset */
+  const preset3d=id=>{ const t=V3.preset3d&&V3.preset3d(id); if(!t) return;
+    if(t.joints) Object.assign(ch.joints,t.joints);
+    x3=V3.cleanX3(Object.assign({},x3,t.x3)); };
+  const usePreset=id=>{ HC.applyPose(ch,id); x3=keepItems(); folded(); preset3d(id); delete ch.pose3d; delete ch.joints3d; };
+  $('cpPreset').addEventListener('change',e=>{ if(e.target.value){ usePreset(e.target.value); update(); } });
   $('cpPTurn').addEventListener('input',e=>{const v=+e.target.value||0; ch.pelvisOrientation=v;
     ch.torsoOrientation=Math.max(v-90,Math.min(v+90,ch.torsoOrientation)); $('cpPreset').value=''; update();});
   $('cpTurn').addEventListener('input',e=>{ch.torsoOrientation=+e.target.value||0;$('cpPreset').value='';update();});
   $('cpMirror').addEventListener('click',()=>{HC.mirror(ch);x3=V3.mirrorX3(x3);$('cpPreset').value='';update();});
-  $('cpResetPose').addEventListener('click',()=>{HC.applyPose(ch,'standing');x3=keepItems();folded();$('cpPreset').value='standing';update();});
+  $('cpResetPose').addEventListener('click',()=>{usePreset('standing');$('cpPreset').value='standing';update();});
 
 
   /* ── 3D pose: the extras on top of the 2D angles (house-character-three.js), kept beside the character

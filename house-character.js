@@ -933,9 +933,9 @@ const EMO_BODY={
   serenity:{joints:{...STAND,neck:5}},
   joy:{joints:{...STAND,shoulderL:-32,elbowL:-18,shoulderR:32,elbowR:18}},
   ecstasy:{joints:{...STAND,shoulderL:-150,elbowL:-12,shoulderR:150,elbowR:12},held:{left:'hand_open',right:'hand_open'}},
-  acceptance:{joints:{...STAND,neck:5,shoulderR:38,elbowR:-139}},
+  acceptance:{joints:{...STAND,neck:5,shoulderR:38,elbowR:-139},held:{left:'hand_open',right:'hand_open'}},
   trust:{joints:{...STAND,shoulderL:-55,elbowL:-15,shoulderR:55,elbowR:15},held:{left:'hand_open',right:'hand_open'}},
-  admiration:{joints:{...STAND,neck:-4,shoulderL:-25,elbowL:131,shoulderR:25,elbowR:-131}},
+  admiration:{joints:{...STAND,neck:-4,shoulderL:-25,elbowL:131,shoulderR:25,elbowR:-131},held:{left:'hand_open',right:'hand_open'}},
   apprehension:{joints:{...STAND,torso:-3,shoulderR:-75,elbowR:-132}},
   fear:{joints:{...STAND,...CROUCH(8,14,42),shoulderL:-43,elbowL:164,shoulderR:43,elbowR:-164},held:{left:'hand_open',right:'hand_open'}},
   terror:{joints:{...STAND,...CROUCH(16,28,48),shoulderL:-135,elbowL:-127,shoulderR:135,elbowR:127},held:{left:'hand_open',right:'hand_open'},extra:{thumbFlipL:true,thumbFlipR:true}},
@@ -948,16 +948,70 @@ const EMO_BODY={
   boredom:{joints:{...STAND,neck:10,shoulderL:22,elbowL:112,shoulderR:-22,elbowR:-112}},
   disgust:{head:'left',joints:{...STAND,torso:-8,neck:-8,shoulderL:-43,elbowL:-136},held:{left:'hand_open'}},
   loathing:{head:'left',joints:{...STAND,torso:-12,neck:-10,shoulderL:-82,elbowL:20},held:{left:'hand_open'}},
-  annoyance:{joints:{...STAND,shoulderL:-50,elbowL:95,shoulderR:50,elbowR:-95}},
+  annoyance:{joints:{...STAND,shoulderL:-50,elbowL:95,shoulderR:50,elbowR:-95},held:{left:'hand_closed',right:'hand_closed'}},
   anger:{joints:{...STAND,...CROUCH(10,0,45),shoulderL:-20,elbowL:28,shoulderR:20,elbowR:-28},held:{left:'hand_closed',right:'hand_closed'}},
   rage:{joints:{...STAND,...CROUCH(12,6,48),shoulderL:-105,elbowL:-55,shoulderR:105,elbowR:55},held:{left:'hand_closed',right:'hand_closed'}},
-  interest:{head:'left',joints:{...STAND,neck:8,shoulderR:-59,elbowR:-140,shoulderL:-50,elbowL:95}},
-  anticipation:{joints:{...STAND,shoulderL:-26,elbowL:97,shoulderR:26,elbowR:-97}},
+  interest:{head:'left',joints:{...STAND,neck:8,shoulderR:-59,elbowR:-140,shoulderL:-50,elbowL:95},held:{left:'hand_open',right:'hand_point'}},
+  anticipation:{joints:{...STAND,shoulderL:-26,elbowL:97,shoulderR:26,elbowR:-97},held:{left:'hand_open',right:'hand_open'}},
   vigilance:{joints:{...STAND,...CROUCH(12,22,46),shoulderL:-32,elbowL:72,shoulderR:32,elbowR:-72}}
 };
 /* how far each emotion tips the head: chin down for sad, shy or angry looks, chin up for joy, surprise or scorn */
 const EMO_NOD={serenity:4,ecstasy:-10,admiration:-5,apprehension:6,fear:5,distraction:-4,surprise:-6,amazement:-8,
   pensiveness:9,sadness:14,grief:16,boredom:7,disgust:-5,loathing:-8,annoyance:4,anger:7,rage:5,interest:3,vigilance:5};
+/* The 3D version of a preset (house-character-three.js and the 3D editors), where it differs from the 2D drawing:
+     joints   joint angles that are different in 3D (all the others are the 2D ones)
+     x3       the 3D extras, as the 3D editors' sliders show them: the head turn (headYaw) and neck flexion (neckFlex) are
+              the whole turn, with the 2D head facing and nod already in them (a preset without them keeps those)
+   applyPose() puts these on the character as joints3d (the 3D joints minus the 2D ones) and pose3d (the 3D extras on
+   top of what the 2D head facing and nod already turn), which the 3D renderers add to the 2D pose. The 2D drawing
+   ignores both. Wrist and arm rolls also keep the hands clear of the body. */
+const POSE_3D={
+  em_ecstasy:{x3:{wristLRoll:180,wristRRoll:180}},
+  em_surprise:{x3:{armLRoll:-77,armRRoll:83,wristLRoll:180,wristRRoll:180}},
+  em_distraction:{x3:{headYaw:-26}},
+  em_fear:{x3:{shoulderLSwing:50,armLRoll:90,shoulderRSwing:50,armRRoll:-90}},   /* hands up in front of the chest (in 2D they fold back into the shoulders) */
+  /* hands on hips, as in Annoyance (the 2D angles alone put the forearms through the waist in 3D) */
+  hips:{joints:{shoulderL:-47,elbowL:105,wristL:0,shoulderR:46,elbowR:-106,wristR:-180},
+    x3:{shoulderLSwing:-20,armLRoll:12,wristLSwing:90,wristLRoll:80,shoulderRSwing:-12,armRRoll:-16,wristRSwing:-80,wristRRoll:92}},
+  em_pensiveness:{x3:{shoulderLSwing:40,armLRoll:20}},   /* the forearm under the other elbow, in front of the body */
+  em_admiration:{joints:{neck:-8,shoulderL:-21,elbowL:139,wristL:-29,shoulderR:12,elbowR:-140,wristR:0},
+    x3:{neckFlex:-5,shoulderLSwing:30,armLRoll:40,wristLSwing:-6,wristLRoll:-136,shoulderRSwing:28,armRRoll:-38,wristRSwing:0,wristRRoll:132}},
+  em_acceptance:{joints:{neck:5,shoulderL:-8,elbowL:24,wristL:-11,shoulderR:38,elbowR:-139,wristR:0},
+    x3:{neckFlex:0,shoulderLSwing:13,armLRoll:40,wristLSwing:-6,wristLRoll:-136,shoulderRSwing:28,armRRoll:-38,wristRRoll:132}},
+  em_annoyance:{joints:{neck:0,shoulderL:-47,elbowL:105,wristL:0,shoulderR:46,elbowR:-106,wristR:-180},
+    x3:{neckFlex:4,shoulderLSwing:-20,armLRoll:12,wristLSwing:90,wristLRoll:80,shoulderRSwing:-12,armRRoll:-16,wristRSwing:-80,wristRRoll:92}},
+  em_anticipation:{joints:{shoulderL:-14,elbowL:101,wristL:-41,shoulderR:19,elbowR:-101,wristR:28},
+    x3:{shoulderLSwing:22,armLRoll:51,wristLSwing:-57,wristLRoll:135,shoulderRSwing:28,armRRoll:-42,wristRSwing:-66,wristRRoll:-141}},
+  em_interest:{joints:{neck:8,shoulderL:-4,elbowL:88,wristL:0,shoulderR:-16,elbowR:-131,wristR:-35},
+    x3:{headYaw:14,neckFlex:13,shoulderLSwing:22,armLRoll:34,wristLSwing:9,wristLRoll:-75,shoulderRSwing:58,armRRoll:-39,wristRSwing:23,wristRRoll:123}}
+};
+/* the 3D pose of preset p as the 3D editors set it (their sliders): { x3, joints? }. x3 has the head turn and neck flexion
+   the 2D head facing and nod give (profile nods stay in the neck angle, as the editors fold them), the preset's own 3D
+   extras, and 0 for the other arm, wrist and head turns any 3D preset uses (so one preset doesn't keep the last one's
+   arm rolls); joints, for a preset with 3D joint changes, every joint. house-character-view3d.js puts this in each
+   preset's extra, which the 3D keyframe editor applies with the preset (applyPose itself leaves both out). */
+const X3_RESET=[...new Set(['headYaw','neckFlex',...Object.values(POSE_3D).flatMap(o=>Object.keys(o.x3||{}))])];
+function pose3dFull(p){
+  const o=POSE_3D[p.id]||{}, t=p.turn||0, prof=Math.abs(t)>=45, wrapD=v=>((v+180)%360+360)%360-180, x3={};
+  for(const k of X3_RESET) x3[k]=0;
+  const yaw=!prof?({left:-90,right:90}[p.head]||0):t<0?({right:180,front:90}[p.head]||0):({left:180,front:-90}[p.head]||0);
+  x3.headYaw=Math.max(-90,Math.min(90,wrapD(yaw))); x3.neckFlex=prof?0:Math.max(-75,Math.min(75,Math.round(p.nod||0)));
+  Object.assign(x3,o.x3||{});
+  const r={x3};
+  if(o.joints){ r.joints={}; JOINTS.forEach(([k])=>r.joints[k]=wrapD(k in o.joints?o.joints[k]:(p.joints[k]||0))); }
+  return r;
+}
+/* the 3D settings of preset p (a POSES or EMOTION_POSES entry): { joints3d, pose3d } as applyPose stores them, or null */
+function pose3dOf(p){
+  const o=POSE_3D[p.id]; if(!o) return null;
+  const prof=Math.abs(p.turn||0)>=45, wrapD=v=>((v+180)%360+360)%360-180, j3={}, x3={};
+  for(const k in o.joints||{}){ const v=wrapD(o.joints[k]-(p.joints[k]||0)); if(v) j3[k]=v; }
+  /* what the 2D head facing and nod already turn in 3D (house-character-three.js turns them the same way) */
+  const t=p.turn||0, yaw2d=!prof?({left:-90,right:90}[p.head]||0):t<0?({right:180,front:90}[p.head]||0):({left:180,front:-90}[p.head]||0);
+  const had={headYaw:yaw2d, neckFlex:prof?0:(p.nod||0)};
+  for(const k in o.x3||{}){ const v=wrapD(o.x3[k]-(had[k]||0)); if(v) x3[k]=v; }
+  return {joints3d:j3, pose3d:x3};
+}
 const EMOTION_POSES=EMOTIONS.flatMap(([group,list])=>list.map(([id,label,brows,eyes,mouth])=>
   ({id:'em_'+id,label,group,head:EMO_BODY[id].head||'front',joints:EMO_BODY[id].joints,held:EMO_BODY[id].held,extra:EMO_BODY[id].extra,nod:EMO_NOD[id]||0,face:{eyebrows:brows,eyes,mouth}})));
 function headwearSVG(id,side,col,rear,nod){
@@ -1877,7 +1931,11 @@ function applyPose(data,id){
   JOINTS.forEach(([k])=>data.joints[k]=p.joints[k]||0);
   data.head=p.head; data.torsoOrientation=data.pelvisOrientation=p.turn||0; data.headNod=p.nod||0; if(p.held) data.held={...data.held,...p.held};
   if(p.face) Object.assign(data,p.face);
-  if(p.extra) Object.assign(data,p.extra);   /* e.g. thumbs on the other side of the hand */
+  if(p.extra) for(const k in p.extra) if(k!=='joints'&&k!=='x3') data[k]=p.extra[k];   /* e.g. thumbs on the other side of the hand (joints and x3: the 3D editors' own, see pose3dFull) */
+  /* the 3D version (POSE_3D): on top of the 2D pose, for the 3D renderers; a preset without one clears them */
+  const t=pose3dOf(p); delete data.joints3d; delete data.pose3d;
+  if(t&&Object.keys(t.joints3d).length) data.joints3d=t.joints3d;
+  if(t&&Object.keys(t.pose3d).length) data.pose3d=t.pose3d;
   return data;
 }
 function mirror(data){
@@ -1889,7 +1947,17 @@ function mirror(data){
   /* everything else with a side swaps too: watches, bracelets, rings, gloves, pads; and the pose remembers it is a mirror image */
   data.accessories=(data.accessories||[]).map(a=>/[a-z]L$/.test(a)&&ACCESSORIES[a.slice(0,-1)+'R']?a.slice(0,-1)+'R':/[a-z]R$/.test(a)&&ACCESSORIES[a.slice(0,-1)+'L']?a.slice(0,-1)+'L':a);
   data.flipped=!data.flipped;
+  if(data.joints3d){ const o={}; for(const k in data.joints3d){ const m=k.endsWith('L')?k.slice(0,-1)+'R':k.endsWith('R')?k.slice(0,-1)+'L':k; o[m]=wrapDeg(-data.joints3d[k]); } data.joints3d=o; }
+  if(data.pose3d) data.pose3d=mirror3d(data.pose3d);
   return data;
+}
+/* the 3D extras of a mirrored pose (as house-character-view3d.js's mirrorX3): left and right swap; rolls and turns
+   about an up axis change direction */
+function mirror3d(x){
+  const o={}, sw=k=>/L(Swing|Roll|Flex|Turn|Rot)$/.test(k)?k.replace(/L(Swing|Roll|Flex|Turn|Rot)$/,'R$1'):/R(Swing|Roll|Flex|Turn|Rot)$/.test(k)?k.replace(/R(Swing|Roll|Flex|Turn|Rot)$/,'L$1'):k;
+  for(const k in x||{}){ if(!x[k]) continue; const m=sw(k);
+    if(m!==k) o[m]=/Roll$/.test(k)?-x[k]:x[k]; else o[k]=['turn','torsoTwist','pelvisTwist','headYaw','headTilt'].includes(k)?-x[k]:x[k]; }
+  return o;
 }
 function describe(data){
   const d=normalize(data), n=d.name||'This person', groups=[];
@@ -2397,6 +2465,6 @@ const prosody=(()=>{
 })();
 
 return {scarfColours,SCHEMA,SKIN,EYES,HAIR,HAIR_STYLES,FACIAL,HEIGHTS,HEIGHT_OPTIONS,WEIGHTS,HEADS,JOINTS,POSES,ITEMS,UPPER,LOWER,FOOT,OUTFITS,HEADWEAR,EYEWEAR,ACCESSORIES,BROWS,EYE_SHAPES,MOUTHS,EMOTIONS,NEUTRAL_FACE,EMOTION_POSES,FACE_SHAPES,EYE_TYPES,NOSE_TYPES,EAR_TYPES,GLOVE_COL,PACK_COL,SCARF_COL,MASCARA_COL,BLUSH_COL,LIPSTICK_COL,PROPS,GRIPS,ITEM_CATS,PALETTE,PATTERNS,colour2Default,SOCK_COL,TIE_COL,colourName,STAGE,
-        defaults,normalize,render,pivots,applyPose,mirror,describe,speech,prosody,prosodyAt:prosody.at,EASES,ease,easeId,jointDelta};
+        defaults,normalize,render,pivots,applyPose,mirror,POSE_3D,pose3dOf,pose3dFull,describe,speech,prosody,prosodyAt:prosody.at,EASES,ease,easeId,jointDelta};
 })();
 window.HouseCharacter = HouseCharacter;
