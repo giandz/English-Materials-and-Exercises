@@ -322,46 +322,122 @@
        wide, and a whole width where it is three or more (depthAt: by how far the shore is).
        Everything here works from the water the flat map draws. */
     const waterTile = (r, c) => inGrid(r, c) && carriesWater(r, c);
-    /* 🌊 the swell from the open sea: where water runs off the map, a wave comes in every 6–10 s, 1/16 to 1/8 of a square
-       high, from that side (east before south before west before north, where there are several), and dies down a little
-       as it crosses. waveAt(x, z): how far it lifts the water there (never over the bank). What floats rides it as heavy
-       as it is: a cargo ship hardly, a swimmer all the way. */
-    const WAVE_SPEED = 42, WAVE_MAX = 8;
-    const swell = { side: null, sig: '', list: [], next: 2, ax: 0, az: 0, b: 0, span: 1 };
-    function seaSide() {
-      const sig = COLS + 'x' + ROWS + ':' + (typeof gridVer !== 'undefined' ? gridVer : 0); if (sig === swell.sig) return swell.side; swell.sig = sig;
-      const open = new Set(), edge = (r, c, d) => { if (!waterTile(r, c)) return; const g = grid[r][c]; if (g.kind === 'river' && typeof riverConnectsToward === 'function' && !riverConnectsToward(g, d)) return; open.add(d); };
-      for (let r = 0; r < ROWS; r++) { edge(r, COLS - 1, 'E'); edge(r, 0, 'W'); }
-      for (let c = 0; c < COLS; c++) { edge(ROWS - 1, c, 'S'); edge(0, c, 'N'); }
-      const side = ['E', 'S', 'W', 'N'].find(d => open.has(d)) || null;
-      if (side !== swell.side) { swell.side = side; swell.list = []; swell.next = 1.5; }
-      const W = COLS * CELL, H = ROWS * CELL;      // u: how far in from the sea's side
-      Object.assign(swell, side === 'E' ? { ax: -1, az: 0, b: W, span: W } : side === 'W' ? { ax: 1, az: 0, b: 0, span: W } : side === 'S' ? { ax: 0, az: -1, b: H, span: H } : { ax: 0, az: 1, b: 0, span: H });
-      return side;
+    /* 🌊 the swell from the open sea. Every body of water that runs off the map (up to 4) has its own: a wave comes in
+       every 6–10 s, 1/32 to 1/8 of a square high, and dies down a little as it crosses that water. Which way it comes:
+       · a river (long and narrow): along its longest axis, in from where it runs off the map (east before south before
+         west before north, where there are several such ends);
+       · open on two sides at right angles, or three: from the map's corner in that water, each way round the map's edge to
+         the first point where the water gives way to land; the waves come in square to the line between those two points;
+       · open on one side (or two facing ones): in from that side, square to it; all sea, or an island (water all round the
+         edge): east before south before west before north.
+       waveAt(x, z): how far it lifts the water there (never over the bank). What floats rides it as heavy as it is: a
+       cargo ship hardly, a swimmer all the way. */
+    const WAVE_SPEED = 25.2, WAVE_MAX = 8, BODY_MAX = 4;
+    const swell = { sig: '', bodies: [], of: null, get side() { return this.bodies.length ? this.bodies[0].how : null; } };
+    const SIDE_IN = { E: [-1, 0], W: [1, 0], S: [0, -1], N: [0, 1] };
+    function seaBodies() {
+      const sig = COLS + 'x' + ROWS + ':' + (typeof gridVer !== 'undefined' ? gridVer : 0); if (sig === swell.sig) return swell.bodies; swell.sig = sig;
+      const W = COLS * CELL, H = ROWS * CELL, id = Array.from({ length: ROWS }, () => new Array(COLS).fill(-1)), comps = [];
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (waterTile(r, c) && id[r][c] < 0) {
+        const cells = [], q = [[r, c]]; id[r][c] = comps.length;
+        while (q.length) { const [a, b] = q.pop(); cells.push([a, b]); [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => { const na = a + dr, nb = b + dc; if (inGrid(na, nb) && id[na][nb] < 0 && waterTile(na, nb)) { id[na][nb] = comps.length; q.push([na, nb]); } }); }
+        comps.push(cells);
+      }
+      // the map's edge, clockwise from the north-west corner: each square's stretch of it, and whether the water runs out there
+      const per = [];
+      for (let c = 0; c < COLS; c++) per.push({ r: 0, c, d: 'N', x: c * CELL, z: 0 });
+      for (let r = 0; r < ROWS; r++) per.push({ r, c: COLS - 1, d: 'E', x: W, z: r * CELL });
+      for (let c = COLS - 1; c >= 0; c--) per.push({ r: ROWS - 1, c, d: 'S', x: (c + 1) * CELL, z: H });
+      for (let r = ROWS - 1; r >= 0; r--) per.push({ r, c: 0, d: 'W', x: 0, z: (r + 1) * CELL });
+      const P = per.length, corners = { SE: COLS + ROWS, NE: COLS, SW: 2 * COLS + ROWS, NW: 0 };
+      const out = (g, d) => g.kind !== 'river' || typeof riverConnectsToward !== 'function' || riverConnectsToward(g, d);
+      const old = swell.bodies, bodies = [];
+      comps.map((cells, k) => ({ cells, k })).sort((a, b) => b.cells.length - a.cells.length).forEach(({ cells, k }) => {
+        if (bodies.length >= BODY_MAX) return;
+        const wet = per.map(s => id[s.r][s.c] === k && out(grid[s.r][s.c], s.d)); if (!wet.some(Boolean)) return;
+        const sides = new Set(per.filter((s, i) => wet[i]).map(s => s.d));
+        const at = i => per[((i % P) + P) % P], W_ = i => wet[((i % P) + P) % P];
+        let ax = 0, az = 0, how = '';
+        // the shape: its middle, its longest axis, how long and how wide (in squares)
+        let mx = 0, mz = 0; cells.forEach(([r, c]) => { mx += (c + 0.5) * CELL; mz += (r + 0.5) * CELL; }); mx /= cells.length; mz /= cells.length;
+        let sxx = 0, szz = 0, sxz = 0; cells.forEach(([r, c]) => { const dx = (c + 0.5) * CELL - mx, dz = (r + 0.5) * CELL - mz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; });
+        const th = 0.5 * Math.atan2(2 * sxz, sxx - szz), ex = Math.cos(th), ez = Math.sin(th);
+        let lo = 1e9, hi = -1e9; cells.forEach(([r, c]) => { const t = (c + 0.5) * CELL * ex + (r + 0.5) * CELL * ez; lo = Math.min(lo, t); hi = Math.max(hi, t); });
+        const len = (hi - lo) / CELL + 1, wide = cells.length / len;
+        const pick = () => ['E', 'S', 'W', 'N'].find(d => sides.has(d));
+        if (wet.every(Boolean)) { [ax, az] = SIDE_IN.E; how = 'E'; }                       // all sea, or an island
+        else if (wide <= 2.2 && len >= 3 && len >= 2.5 * wide) {                             // a river: along it, in from its end
+          const d = pick(), segs = per.filter((s, i) => wet[i] && s.d === d);
+          const ox = segs.reduce((a, s) => a + s.x, 0) / segs.length, oz = segs.reduce((a, s) => a + s.z, 0) / segs.length, sg = (mx - ox) * ex + (mz - oz) * ez >= 0 ? 1 : -1;
+          ax = ex * sg; az = ez * sg; how = 'river ' + d;
+        } else {
+          const cn = ['SE', 'NE', 'SW', 'NW'].find(n => W_(corners[n] - 1) && W_(corners[n]));
+          const opp = (sides.has('E') && sides.has('W') || sides.has('N') && sides.has('S')) && sides.size === 2;
+          if (cn && sides.size >= 2 && !opp) {                                                // in from the corner
+            const v = corners[cn]; let f = v, b = v;
+            for (let i = 0; i < P && !(W_(f - 1) && !W_(f)); i++) f++;                   // (round the edge one way, to the first water → land)
+            for (let i = 0; i < P && !(W_(b) && !W_(b - 1)); i++) b--;                   // (and the other)
+            const A = at(f), B = at(b), dx = B.x - A.x, dz = B.z - A.z, l = Math.hypot(dx, dz) || 1, C = at(v);
+            let nx = -dz / l, nz = dx / l; if (nx * ((A.x + B.x) / 2 - C.x) + nz * ((A.z + B.z) / 2 - C.z) < 0) { nx = -nx; nz = -nz; }
+            ax = nx; az = nz; how = cn;
+          } else { const d = pick(); [ax, az] = SIDE_IN[d]; how = d; }
+        }
+        // u: how far into this water, from where the waves come in
+        let ulo = 1e9, uhi = -1e9; cells.forEach(([r, c]) => [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([i, j]) => { const u = ax * (c + i) * CELL + az * (r + j) * CELL; ulo = Math.min(ulo, u); uhi = Math.max(uhi, u); }));
+        const key = how + ':' + ax.toFixed(3) + ',' + az.toFixed(3), was = old.find(o => o.key === key);
+        bodies.push({ k, key, how, ax, az, b: -ulo, span: uhi - ulo, list: was ? was.list : [], next: was ? was.next : 1.5 + Math.random() * 3 });
+      });
+      swell.of = id.map(row => row.map(k => bodies.findIndex(o => o.k === k)));
+      swell.bodies = bodies; return bodies;
     }
+    const bodyAt = (x, z) => { const r = Math.floor(z / CELL), c = Math.floor(x / CELL); return swell.of && inGrid(r, c) ? swell.of[r][c] : -1; };
     function stepSwell(dt) {
-      if (!seaSide()) { swell.list.length = 0; return; }
-      if ((swell.next -= dt) <= 0) { swell.next = 6 + Math.random() * 4; if (swell.list.length < WAVE_MAX) { const half = CELL * (0.55 + Math.random() * 0.3); swell.list.push({ u: -half, half, amp0: CELL * (1 / 16 + Math.random() / 16) }); } }
-      swell.list.forEach(w => { w.u += WAVE_SPEED * dt; w.amp = w.amp0 * (1 - 0.45 * clamp(w.u / swell.span, 0, 1)); });
-      swell.list = swell.list.filter(w => w.u - w.half < swell.span + 4);
-      const U = seaWaves.value; for (let i = 0; i < WAVE_MAX; i++) { const w = swell.list[i]; U[i].set(w ? w.u : -1e5, w ? w.amp : 0, w ? w.half : 1, 0); }
-      seaDir.value.set(swell.ax, swell.az, swell.b, RIVER_DROP - 0.4);
+      const bodies = seaBodies(), U = seaWaves.value, D = seaDir.value;
+      bodies.forEach(o => {
+        if ((o.next -= dt) <= 0) { o.next = 6 + Math.random() * 4; if (o.list.length < WAVE_MAX) { const half = CELL * (0.55 + Math.random() * 0.3) * 0.7; o.list.push({ u: -half, half, amp0: CELL * (1 / 32 + Math.random() * (1 / 8 - 1 / 32)) }); } }
+        o.list.forEach(w => { w.u += WAVE_SPEED * dt; w.amp = w.amp0 * (1 - 0.45 * clamp(w.u / o.span, 0, 1)); });
+        o.list = o.list.filter(w => w.u - w.half < o.span + 4);
+      });
+      for (let k = 0; k < BODY_MAX; k++) {
+        const o = bodies[k]; D[k].set(o ? o.ax : 1, o ? o.az : 0, o ? o.b : 0, RIVER_DROP - 0.4);
+        for (let i = 0; i < WAVE_MAX; i++) { const w = o && o.list[i]; U[k * WAVE_MAX + i].set(w ? w.u : -1e5, w ? w.amp : 0, w ? w.half : 1, 0); }
+      }
     }
     function waveAt(x, z) {
-      if (!swell.side || !swell.list.length) return 0;
-      const u = swell.ax * x + swell.az * z + swell.b; let h = 0;
-      swell.list.forEach(w => { const d = u - w.u; if (Math.abs(d) < w.half) h += w.amp * 0.5 * (1 + Math.cos(Math.PI * d / w.half)); });
+      const k = bodyAt(x, z), o = k >= 0 && swell.bodies[k]; if (!o || !o.list.length) return 0;
+      const u = o.ax * x + o.az * z + o.b; let h = 0;
+      o.list.forEach(w => { const d = u - w.u; if (Math.abs(d) < w.half) h += w.amp * 0.5 * (1 + Math.cos(Math.PI * d / w.half)); });
       return Math.min(h, RIVER_DROP - 0.4);
     }
     // a hull (len long, heading hx, hz) on the swell: how far up, and its pitch (bow up +), as heavy as it is (k: 0 to 1)
     function floatOn(x, z, hx, hz, len, k) {
-      if (!swell.list.length) return { y: 0, pitch: 0 };
+      if (!swell.bodies.some(o => o.list.length)) return { y: 0, pitch: 0 };
       const l = Math.hypot(hx, hz) || 1, a = len * 0.42, ux = hx / l, uz = hz / l;
       const hb = waveAt(x + ux * a, z + uz * a), hs = waveAt(x - ux * a, z - uz * a), hm = waveAt(x, z);
       return { y: k * (hm * 0.5 + (hb + hs) * 0.25), pitch: k * Math.atan2(hb - hs, 2 * a) };
     }
     const FLOAT_K = { boat: 0.85, tug: 0.6, ferry: 0.45, barge: 0.3, cargo: 0.08 };
-    HouseCity.waveAt = waveAt; HouseCity.swell = swell;
+    /* ⛴️ a ship's shadow on the bed: not the sun's shadow map (sharp at any depth) but a soft patch the hull's shape, as far
+       off along the sun as the water is deep, and the deeper the water the more blurred and the fainter it is */
+    const HULL_W = { boat: 6.5, tug: 7.5, ferry: 13, barge: 11, cargo: 17 }, SHADE_MAX = 12, shades = [];
+    const shadeU = { value: Array.from({ length: SHADE_MAX * 2 }, () => new THREE.Vector4()) }, shadeN = { value: 0 };
+    let shadeFrame = 0;
+    // (drawn by the bed itself, bedded(): so it lies on the bed's slopes as they are)
+    function shipShade(m, x, z, hx, hz, len, wid) {
+      if (!m.userData.noCast) { m.traverse(q => { if (q.isMesh) q.castShadow = false; }); m.userData.noCast = true; }
+      m.userData.body.castShadow = false;
+      if (!m.visible || shades.length >= SHADE_MAX) return;
+      const L = new THREE.Vector3().subVectors(sun.position, sun.target.position).normalize(), surf = -RIVER_DROP + hAt(x, z);
+      const deep = Math.max(0.5, surf - (groundAt(x, z) + hAt(x, z))), up = Math.max(0.25, L.y), sx = x - L.x / up * deep, sz = z - L.z / up * deep;
+      const d2 = Math.max(0.5, surf - (groundAt(sx, sz) + hAt(sx, sz))), l = Math.hypot(hx, hz) || 1;
+      shades.push([sx, sz, hx / l, hz / l, len / 2, wid / 2, 0.6 + d2 * 0.22, 0.8 * (1 - 0.5 * clamp(d2 / 40, 0, 1)) * (1 - 0.8 * dark)]);
+    }
+    function shadesDone() {
+      const U = shadeU.value; shadeN.value = shades.length;
+      shades.forEach((q, i) => { U[i * 2].set(q[0], q[1], q[2], q[3]); U[i * 2 + 1].set(q[4], q[5], q[6], q[7]); });
+      HouseCity._shades = shades.map(q => ({ blur: q[6], a: q[7] })); shades.length = 0;
+    }
+    HouseCity.waveAt = waveAt; HouseCity.shipShades = () => HouseCity._shades || []; HouseCity.swell = swell;
     /* the hills (house-city.js: TERRAIN HEIGHTS): everything here is worked out on flat ground, then raised by hAt.
        The ground is raised in terrain(); what stands, lies or is laid on it, in settle() (below); what moves, in surf(). */
     const hAt = (x, z) => (HouseCity.heights ? HouseCity.heightAt(x, z) : 0);
@@ -590,37 +666,49 @@
       });
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
       skirt = new THREE.Mesh(g, skirtMat); board.add(skirt);
-      if (S.length) { const G = quadGeo(S), pos = G.attributes.position.array, top = new Float32Array(pos.length / 3); for (let i = 0; i < top.length; i++) top[i] = Math.abs(pos[i * 3 + 1] - y) < 0.01 ? 1 : 0; G.setAttribute('top', new THREE.Float32BufferAttribute(top, 1)); sea = new THREE.Mesh(G, seaMat); sea.receiveShadow = true; board.add(sea); }
+      if (S.length) { const G = quadGeo(S), pos = G.attributes.position.array, top = new Float32Array(pos.length / 3); seaBodies(); for (let i = 0; i < top.length; i++) { if (Math.abs(pos[i * 3 + 1] - y) >= 0.01) continue; const px = pos[i * 3], pz = pos[i * 3 + 2], r = clamp(Math.floor(pz / CELL - 0.0001 * Math.sign(pz - ROWS * CELL / 2)), 0, ROWS - 1), c = clamp(Math.floor(px / CELL - 0.0001 * Math.sign(px - COLS * CELL / 2)), 0, COLS - 1); let k = swell.of ? swell.of[r][c] : -1; if (k < 0) { const r2 = clamp(Math.round(pz / CELL - 0.5), 0, ROWS - 1), c2 = clamp(Math.round(px / CELL - 0.5), 0, COLS - 1); k = swell.of ? swell.of[r2][c2] : -1; } top[i] = k + 1; }      /* (which water it is: its swell) */ G.setAttribute('top', new THREE.Float32BufferAttribute(top, 1)); sea = new THREE.Mesh(G, seaMat); sea.receiveShadow = true; board.add(sea); }
       if (far.length) { const G = quadGeo(far); G.setAttribute('color', new THREE.Float32BufferAttribute(farC, 3)); seaEnd = new THREE.Mesh(G, seaEndMat); board.add(seaEnd); }
     }
     /* The bed under the water: sand by the shore, darker and bluer the deeper it is. (wet: 1 on a river's tiles, where
        the flat map's painted water and bridges give way to it.) */
     function bedded(m) {
       m.onBeforeCompile = sh => {
+        sh.uniforms.uSh = shadeU; sh.uniforms.uShN = shadeN;
         sh.vertexShader = 'attribute float wet; varying float vWet; varying float vDeep; varying vec2 vPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n vWet = wet; vPos = transformed.xz; vDeep = ${(-RIVER_DROP).toFixed(1)} - transformed.y;`);
-        sh.fragmentShader = 'varying float vWet; varying float vDeep; varying vec2 vPos;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        sh.fragmentShader = 'varying float vWet; varying float vDeep; varying vec2 vPos; uniform vec4 uSh[24]; uniform int uShN;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           if (vWet > 0.5) {
             vec3 sand = vec3(0.58, 0.45, 0.26), mud = vec3(0.20, 0.25, 0.20), dark = vec3(0.015, 0.075, 0.19);
             float painted = 1.0 - smoothstep(0.12, 0.3, distance(diffuseColor.rgb, vec3(0.105, 0.328, 0.665)));          // the blue of the flat map
             diffuseColor.rgb = mix(diffuseColor.rgb, sand, max(painted, smoothstep(-0.9, -0.25, vDeep)));
             diffuseColor.rgb *= 1.0 + 0.16 * sin(vPos.x * 0.9 + 2.2 * sin(vPos.y * 0.23) + 1.3 * sin(vPos.x * 0.31)) * sin(vPos.y * 1.1 + 1.9 * sin(vPos.x * 0.27)) * smoothstep(0.0, 1.5, vDeep);          // ripples in the sand
             diffuseColor.rgb = mix(diffuseColor.rgb, mud, smoothstep(3.0, 16.0, vDeep) * 0.8); diffuseColor.rgb = mix(diffuseColor.rgb, dark, smoothstep(8.0, 38.0, vDeep));
+            for (int i = 0; i < 12; i++) { if (i >= uShN) break;            // ⛴️ the ships' shadows, softer the deeper the water (shipShade)
+              vec4 A = uSh[i * 2], B = uSh[i * 2 + 1]; vec2 d = vPos - A.xy, q = vec2(dot(d, A.zw), dot(d, vec2(-A.w, A.z)));
+              vec2 k = abs(q) - B.xy + vec2(B.y); float sd = length(max(k, 0.0)) + min(max(k.x, k.y), 0.0) - B.y;
+              diffuseColor.rgb *= 1.0 - B.w * (1.0 - smoothstep(-B.z, B.z, sd)); }
           }`);
       };
       m.customProgramCacheKey = () => 'hc3-bed'; return nightly(m);
     }
-    let sea = null, seaEnd = null; const seaEndMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide }), seaT = { value: 0 }, seaWaves = { value: Array.from({ length: 8 }, () => new THREE.Vector4(-1e5, 0, 1, 0)) }, seaDir = { value: new THREE.Vector4(1, 0, 0, 5) };
+    let sea = null, seaEnd = null; const seaEndMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide }), seaT = { value: 0 }, seaWaves = { value: Array.from({ length: 32 }, () => new THREE.Vector4(-1e5, 0, 1, 0)) }, seaDir = { value: Array.from({ length: 4 }, () => new THREE.Vector4(1, 0, 0, 5)) };
     const seaMat = new THREE.MeshLambertMaterial({ color: 0x3f93dd, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
     seaMat.onBeforeCompile = sh => {                         // (a slow shimmer, so that the surface can be seen)
-      sh.uniforms.uT = seaT; sh.uniforms.uWv = seaWaves; sh.uniforms.uWd = seaDir;
-      sh.vertexShader = 'varying vec3 vSea; varying float vWh; attribute float top; uniform vec4 uWv[8]; uniform vec4 uWd;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        { float u = uWd.x * transformed.x + uWd.y * transformed.z + uWd.z, h = 0.0;            // 🌊 the swell (waveAt)
-          for (int i = 0; i < 8; i++) { float d = u - uWv[i].x; if (abs(d) < uWv[i].z) h += uWv[i].y * 0.5 * (1.0 + cos(3.14159265 * d / uWv[i].z)); }
-          vWh = top * min(h, uWd.w); transformed.y += vWh; }
+      sh.uniforms.uT = seaT; sh.uniforms.uWv = seaWaves; sh.uniforms.uWd = seaDir; sh.uniforms.uSh = shadeU; sh.uniforms.uShN = shadeN;
+      sh.vertexShader = 'varying vec3 vSea; varying float vWh; attribute float top; uniform vec4 uWv[32]; uniform vec4 uWd[4];\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vWh = 0.0;
+        if (top > 0.5) { int k = int(top + 0.5) - 1; vec4 D = uWd[k]; float u = D.x * transformed.x + D.y * transformed.z + D.z, h = 0.0;            // 🌊 the swell of this water (waveAt)
+          for (int i = 0; i < 8; i++) { vec4 w = uWv[k * 8 + i]; float d = u - w.x; if (abs(d) < w.z) h += w.y * 0.5 * (1.0 + cos(3.14159265 * d / w.z)); }
+          vWh = min(h, D.w); transformed.y += vWh; }
         vSea = transformed;`);
-      sh.fragmentShader = 'uniform float uT; varying vec3 vSea; varying float vWh;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      sh.fragmentShader = 'uniform float uT; varying vec3 vSea; varying float vWh; uniform vec4 uSh[24]; uniform int uShN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         float w = sin(vSea.x * 0.33 + sin(vSea.z * 0.21 + uT * 0.5) * 1.6 + uT * 0.8) * sin(vSea.z * 0.41 + sin(vSea.x * 0.17 - uT * 0.4) * 1.9 - uT * 0.6);
         float shine = smoothstep(0.84, 1.0, w) * step(-5.6, vSea.y); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), shine * 0.35); diffuseColor.a += shine * 0.08;
+        float shade = 0.0;
+        for (int i = 0; i < 12; i++) { if (i >= uShN) break;            // ⛴️ the ships' shadows down on the bed, seen through the water: softer the deeper (shipShade)
+          vec4 A = uSh[i * 2], B = uSh[i * 2 + 1]; vec2 d = vSea.xz - A.xy, q = vec2(dot(d, A.zw), dot(d, vec2(-A.w, A.z)));
+          vec2 k = abs(q) - B.xy + vec2(B.y); float sd = length(max(k, 0.0)) + min(max(k.x, k.y), 0.0) - B.y;
+          shade = max(shade, B.w * (1.0 - smoothstep(-B.z, B.z, sd))); }
+        diffuseColor.rgb *= 1.0 - shade * 0.85; diffuseColor.a += shade * 0.5;
         float crest = smoothstep(0.4, 6.0, vWh); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.86, 0.98), crest * 0.55); diffuseColor.a += crest * 0.3;      // 🌊 the swell's crest, lighter`);
     };
     const skirtMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -1517,7 +1605,7 @@
           if (water) { const l = Math.hypot(u.hx, u.hy) || 1, fl = floatOn(u.x, u.y, u.hx, u.hy, u.len || 20, FLOAT_K[u.el.m3.kind] != null ? FLOAT_K[u.el.m3.kind] : 0.5); m.position.set(u.x, Math.sin(t * 1.3 + u.x * 0.05) * 0.12 - RIVER_DROP + hAt(u.x, u.y) + fl.y, u.y); m.rotation.set(Math.sin(t * 0.9 + u.y * 0.04) * 0.012, -Math.atan2(u.hy / l, u.hx / l), fl.pitch); }
           else ride(m, u.x, u.y, u.hx, u.hy, u.len, v.type === 'train' ? 'train' : 'car', tun);
           m.scale.setScalar(op < 1 ? 0.35 + 0.65 * op : 1);                // out of a place's door (or a station): it grows as it comes
-          dress(m, vehMat); show(m, !!xk.bore && (tun && boreAt(u.x, u.y) || (inSink(u.x, u.y) || { k: { end: {} } }).k.end.bore) === xk.bore);
+          dress(m, vehMat, !water); if (water && m.visible) shipShade(m, u.x, u.y, u.hx, u.hy, u.len || 20, HULL_W[u.el.m3.kind] || 9); show(m, !!xk.bore && (tun && boreAt(u.x, u.y) || (inSink(u.x, u.y) || { k: { end: {} } }).k.end.bore) === xk.bore);
           if (v.type === 'road') { kit.setTail(m, v.tailShown || 'off'); kit.roll(m, dtNow); if (u === v.units[0]) vehDoors(v, m); } m.userData.out = !!v.parked; m.userData.road = v.type === 'road';      // (a parked car has its lamps out)
         });
       });
@@ -1649,7 +1737,8 @@
           const m = modelFor(el, el.m3); if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } m.userData.out = false; m.userData.road = false; p.under = false;
           const fl = floatOn(p.x, p.z, Math.cos(p.a), Math.sin(p.a), { boat: 14, tug: 16, ferry: 36, barge: 30, cargo: 86 }[el.m3.kind] || 20, FLOAT_K[el.m3.kind] != null ? FLOAT_K[el.m3.kind] : 0.5);      // 🌊 on the swell, as heavy as it is
           m.position.set(p.x, Math.sin(clock * 1.3 + p.x * 0.05) * 0.12 - RIVER_DROP + hAt(p.x, p.z) + fl.y, p.z); m.rotation.set(Math.sin(clock * 0.9 + p.z * 0.04) * 0.012, -p.a, fl.pitch);
-          if (p === first) p.y = m.position.y; m.visible = true; m.userData.body.material = ghost && !fp.on ? ghostMat : vehMat; return;
+          if (p === first) p.y = m.position.y; m.visible = true; m.userData.body.material = ghost && !fp.on ? ghostMat : vehMat;
+          shipShade(m, p.x, p.z, Math.cos(p.a), Math.sin(p.a), { boat: 14, tug: 16, ferry: 36, barge: 30, cargo: 86 }[el.m3.kind] || 20, HULL_W[el.m3.kind] || 9); return;
         }
         const m = modelFor(el, el.m3); if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } m.userData.out = false; m.userData.road = true; p.under = under;
         ride(m, p.x, p.z, Math.cos(p.a), Math.sin(p.a), { car: 13, taxi: 13, pickup: 15.5, van: 15.5, bus: 34, moto: 6.6, tractor: 11.5, trailer: 30 }[el.m3.kind] || 13, 'car', under); if (p === first) p.y = m.position.y; m.visible = true; show(m, (under || !!q0) && !!xk.bore);
@@ -2346,8 +2435,8 @@
     }
     function frame(now) {
       dtNow = last ? clamp((now - last) / 1000, 0, 0.1) : 0; last = now;
-      refresh(now); place(dtNow); turnNames(); turnMarks(now);
-      stepSwell(dtNow); lightUp(); moveAll(); eyes(dtNow); seaT.value = clock;
+      shadeFrame++; refresh(now); place(dtNow); turnNames(); turnMarks(now);
+      stepSwell(dtNow); lightUp(); moveAll(); shadesDone(); eyes(dtNow); seaT.value = clock;
       if (dayRun && (dayShown += dtNow) > 0.1) { view.setHour(hour + dayShown / 10); dayShown = 0; }                    // (24 hours in 240 seconds)
       scene.background.copy(sky);
       nightFrame(); settle();
