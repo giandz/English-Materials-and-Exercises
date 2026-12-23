@@ -2280,35 +2280,44 @@
   /* 🧭 its way: the track it will take from here, with the stick as it is now at every set of points (to the next
      station, or a dozen squares on), drawn on the map as the Path tool draws a route */
   let trainWayDirty = true, trainWayKey = '', trainWayEl = null;
+  /* 🚆 its way (M): a dotted line along the track ahead, red · yellow · green as the other ways, from under the train (where
+     it begins, the train hides it) on as far as the points set now take it, 10 squares at most. Drawn again only when the
+     train comes into another square or the stick moves, not as it rolls: light on the 3D map, which lays the line again
+     each time it changes. */
   function trainWay() {
     if (!T || !showWay) { if (trainWayEl) { trainWayEl.remove(); trainWayEl = null; trainWayKey = ''; } return; }
     let cells, start = null;
+    const back = !T.station && T.vel < -0.5;
     if (T.station) { const o = stationOuts()[0]; if (!o) return clearTrainWay(); const st = T.station; start = cellCenter(st.r, st.c); cells = [[st.r, st.c], [st.r + DIRVEC[o][0], st.c + DIRVEC[o][1]]]; }
     else {
-      const q = sampleAt(T.sm, T.s), r = Math.floor(q.y / CELL), c = Math.floor(q.x / CELL), i = T.cells.findIndex(([a, b]) => a === r && b === c);
+      // forwards from the locomotive's square, backwards from the last wagon's
+      const q = sampleAt(T.sm, back ? Math.max(0, T.s - trainLen()) : T.s), r = Math.floor(q.y / CELL), c = Math.floor(q.x / CELL), i = T.cells.findIndex(([a, b]) => a === r && b === c);
       if (i < 0) return;
-      start = { x: q.x, y: q.y }; cells = T.cells.slice(i, i + 2);
-      if (T.vel < -0.5) { cells = T.cells.slice(0, i + 1).reverse().slice(0, 4); }
+      const prev = back ? T.cells[i + 1] : T.cells[i - 1], here = cellCenter(r, c);
+      start = prev ? (p => ({ x: (p.x + here.x) / 2, y: (p.y + here.y) / 2 }))(cellCenter(prev[0], prev[1])) : here;      // (the square's edge it came in by: under the train)
+      cells = back ? T.cells.slice(0, i + 1).reverse() : T.cells.slice(i, i + 2);
+      if (back) { const behind = []; let cur = T.cells[0], nx = T.cells[1]; for (let k = 0; k < 6 && cur && nx; k++) { const o = railNext(cur[0], cur[1], dirOf(nx, cur), 0); if (!o) break; const n = [cur[0] + DIRVEC[o][0], cur[1] + DIRVEC[o][1]]; if (isTrainStation(grid[n[0]][n[1]])) break; behind.push(n); nx = cur; cur = n; } cells = cells.concat(behind); }
     }
-    const back = !T.station && T.vel < -0.5;
-    for (let k = 0; !back && k < 14 && cells.length > 1; k++) {
+    for (let k = 0; !back && k < 10 && cells.length > 1; k++) {
       const [r, c] = cells[cells.length - 1], d = dirOf(cells[cells.length - 2], [r, c]);
       if (isTrainStation(grid[r][c])) break;
       const o = railNext(r, c, d, T.stick); if (!o) break;
       cells.push([r + DIRVEC[o][0], c + DIRVEC[o][1]]);
     }
-    const key = cells.map(q => q.join(',')).join(';') + '|' + Math.round(start.x / 6) + ',' + Math.round(start.y / 6);
+    cells = cells.slice(0, 11);
+    const key = cells.map(q => q.join(',')).join(';') + '|' + Math.round(start.x) + ',' + Math.round(start.y) + (back ? 'b' : '');
     if (key === trainWayKey && trainWayEl && trainWayEl.isConnected) return;
     trainWayKey = key;
     const pts = [start].concat(cells.slice(1).map(([r, c]) => cellCenter(r, c)));
     if (pts.length < 2) return clearTrainWay();
-    const sm = tripSamples(pts, pts.map(() => false), 0), col = '#1e88e5';
-    let d = ''; sm.forEach((q, i) => { d += (i ? 'L' : 'M') + q.x.toFixed(1) + ' ' + q.y.toFixed(1); });
+    const sm = tripSamples(pts, pts.map(() => false), 0), tot = sm[sm.length - 1].s;
     if (trainWayEl) trainWayEl.remove();
     const layer = getPathLayer(), g = svgEl('g', { class: 'train-way', 'pointer-events': 'none' });
-    g.appendChild(svgEl('path', { d, fill: 'none', stroke: col, 'stroke-width': 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-    const tot = sm[sm.length - 1].s;
-    for (let s = Math.min(CELL * 0.8, tot * 0.5); s < tot - 4; s += CELL * 1.5) { const a = sampleAt(sm, s), b = sampleAt(sm, s + 3); appendArrow(g, a, b, 0.5, col); }
+    for (let k = 0; k < 3; k++) {                                    // near: red · then yellow · far: green
+      const a = tot * k / 3, b = tot * (k + 1) / 3; let d = '';
+      for (let q = a; q < b + 0.01; q += Math.min(4, b - a)) { const p = sampleAt(sm, Math.min(q, b)); d += (d ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1); }
+      g.appendChild(svgEl('path', { d, fill: 'none', stroke: GUIDE_COLORS[k], 'stroke-width': 3.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': '2.2 7' }));
+    }
     layer.appendChild(g); trainWayEl = g;
   }
   function clearTrainWay() { if (trainWayEl) { trainWayEl.remove(); trainWayEl = null; } trainWayKey = ''; }
@@ -3176,9 +3185,109 @@
   // full screen: the controls over the map push the car up by half their height (--drive-lift, set by the page),
   // so it sits in the middle of the map you can see
   function driveLift() {
+    if (hud.panel) return hud.lift;                          // (the playgrounds' floating dashboard: hudFrame)
     if (!document.body.classList.contains('map-full')) return 0;
     const v = parseFloat(document.documentElement.style.getPropertyValue('--drive-lift'));
     return isFinite(v) ? v : 0;
+  }
+  /* 🎮 the floating dashboard (#drivePanel.drive-panel, the playgrounds) out of the way of the map.
+     · It is a HUD (.hud), on a phone, a tablet or a computer: the controls in the screen's bottom
+       corners (left: the wheel, the collective and pedals, the train's lever; right: the pedals, the cyclic or the walker's
+       pad, the train's points and brakes), a slim bar at the top, and nothing across the middle.
+     · Either way the map's camera looks a little off centre (--drive-lift, driveLift), so that what you drive is in the
+       middle of the part of the map you can see: not under the controls, nor off the bottom of the screen.
+     · The map's own buttons (zoom, turn, 2D …) stay: the controls on the left move over beside them where they would meet.
+     · A control the car goes under turns see-through. */
+  const hud = { panel: null, lift: 0, t: 0, mq: null, scrolled: false };
+  function hudOn() { return !!(hud.mq && hud.mq.matches); }
+  function hudSetup() {
+    const panel = document.querySelector('.drive-panel#drivePanel');
+    if (!panel || !document.getElementById('dash')) return;
+    hud.panel = panel;
+    hud.mq = window.matchMedia('all');      // (everywhere now: a phone, a tablet or a computer)
+    const apply = () => { panel.classList.toggle('hud', hudOn()); document.body.classList.toggle('drive-hud', hudOn()); };
+    if (hud.mq.addEventListener) hud.mq.addEventListener('change', apply); else hud.mq.addListener(apply);
+    apply();
+    if (document.getElementById('hudStyle')) return;
+    const st = document.createElement('style'); st.id = 'hudStyle';
+    const H = '.drive-panel.hud', E = 'calc(8px + env(safe-area-inset-bottom, 0px))', L = 'var(--hud-lb, calc(8px + env(safe-area-inset-left, 0px)))', LT = 'var(--hud-lt, calc(8px + env(safe-area-inset-left, 0px)))', R = 'calc(8px + env(safe-area-inset-right, 0px))';
+    st.textContent = [
+      H + '{ left:0 !important; right:0; top:0; bottom:0 !important; width:auto !important; max-height:none !important; overflow:visible !important; transform:none !important; pointer-events:none; background:none; opacity:1 !important; z-index:1100 !important; }',
+      H + ' > *, ' + H + ' #dash > *{ pointer-events:auto; }',
+      H + ' .drive-top{ position:fixed; top:calc(6px + env(safe-area-inset-top, 0px)); left:' + LT + '; width:max-content; max-width:calc(100vw - 150px); border-radius:14px; padding:3px 6px 3px 12px; gap:8px; flex-wrap:nowrap; background:rgba(35,38,45,.86); }',
+      H + ' .drive-top .drive-hint{ max-width:min(560px, calc(100vw - 340px)); font-size:.72rem; line-height:1.25; }',
+      '@media (pointer: coarse), (max-width: 760px){ ' + H + ' .drive-top .drive-hint{ display:none; } }', H + ' .drive-top .action-btn{ padding:3px 10px; font-size:.8rem; }',
+      H + ' #dash{ display:block !important; position:static; background:none !important; padding:0 !important; margin:0 !important; pointer-events:none; }',
+      H + ' #dash > *{ position:fixed; margin:0 !important; }',
+      H + ' #dash .steer-extra{ top:calc(42px + env(safe-area-inset-top, 0px)); left:' + LT + '; width:max-content; max-width:calc(100vw - 150px); justify-content:flex-start; flex-wrap:wrap; background:rgba(35,38,45,.7); border-radius:999px; padding:3px 6px; }',
+      H + ' #dash .ask-note{ bottom:calc(' + E + ' + 4px); left:50%; transform:translateX(-50%); width:max-content; max-width:40vw; text-shadow:0 1px 3px #000; pointer-events:none; }',
+      // the left hand
+      H + ' #dash .steer, ' + H + ' #dash .heli-col, ' + H + ' #dash .train-lever{ left:' + L + '; bottom:' + E + '; }',
+      H + ' #dash .steer{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px 8px; }',
+      H + ' #dash #heliYawLBtn{ left:calc(' + L + ' + 62px); bottom:' + E + '; } ' + H + ' #dash #heliYawRBtn{ left:calc(' + L + ' + 124px); bottom:' + E + '; }',
+      H + ' #dash.plane #heliYawLBtn{ left:calc(' + L + ' + 101px); } ' + H + ' #dash.plane #heliYawRBtn{ left:calc(' + L + ' + 163px); }',
+      // the right hand
+      H + ' #dash .pedals, ' + H + ' #dash .dpad, ' + H + ' #dash .train-brake{ right:' + R + '; bottom:' + E + '; }',
+      H + ' #dash .pedals{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px 8px; }',
+      H + ' #dash .train-stick{ right:calc(' + R + ' + 80px); bottom:' + E + '; background:rgba(43,47,55,.82); border-radius:18px; padding:6px; }',
+      H + ' #dash .train-lever{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px; }',
+      H + ' #dash .heli-col{ background:rgba(43,47,55,.6); border-radius:16px; padding:4px; }',
+      H + ' .car-drawer{ position:fixed; left:50%; top:50%; transform:translate(-50%, -50%); width:min(420px, calc(100vw - 24px)); max-height:calc(100vh - 110px); overflow-y:auto; margin:0 !important; z-index:5; }',
+      // see-through, one control at a time (the whole panel never fades)
+      '.drive-panel .hud-see{ opacity:.3 !important; transition:opacity .25s ease; } .drive-panel .hud-see:hover, .drive-panel .hud-see:focus-within{ opacity:.85 !important; }',
+      H + '.drive-see-through{ opacity:1 !important; }'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+  function hudMap() {
+    const c3 = document.getElementById('city3d');
+    if (HouseCity.view3d && c3 && c3.offsetParent !== null) return c3;
+    const sv = document.getElementById('mapSvg'); return sv && (sv.closest('.map-wrap') || sv);
+  }
+  function hudCarRect() {
+    const v3 = window.HouseCityThree && HouseCityThree.view;
+    if (HouseCity.view3d && v3 && v3.carRect) return v3.carRect();
+    const layer = car.layer; if (!layer) return null; let r = null;
+    [...layer.children].forEach(c => { if (c.classList.contains('way-guides') || c.classList.contains('way-ask')) return; const b = c.getBoundingClientRect(); if (!b.width && !b.height) return;
+      r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) } : { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; });
+    return r;
+  }
+  // the left-hand controls (at the top, at the bottom) beside the map's buttons, where they would meet them
+  function hudBeside() {
+    const root = document.documentElement.style, tools = [...document.querySelectorAll('.map-tools')].find(e => e.offsetParent !== null);
+    const t = tools && tools.getBoundingClientRect(), dash = document.getElementById('dash');
+    const groups = { '--hud-lt': [hud.panel.querySelector('.drive-top'), dash.querySelector('.steer-extra')], '--hud-lb': ['.steer', '.heli-col', '.train-lever', '#heliYawLBtn', '#heliYawRBtn'].map(q => dash.querySelector(q)) };
+    for (const v in groups) {
+      let top = 1e9, bottom = -1e9;
+      groups[v].forEach(e => { if (!e) return; const b = e.getBoundingClientRect(); if (!b.width || !b.height) return; top = Math.min(top, b.top); bottom = Math.max(bottom, b.bottom); });
+      const meet = t && t.width && top < bottom && t.top < bottom + 4 && t.bottom > top - 4 && t.left < 120;
+      const want = meet ? Math.round(t.right + 6) + 'px' : '';
+      if (root.getPropertyValue(v) !== want) { if (want) root.setProperty(v, want); else root.removeProperty(v); }
+    }
+  }
+  function hudFrame() {
+    if (!hud.panel) return;
+    if (hud.panel.hidden || S.screen !== 'game') { hud.lift = 0; hud.scrolled = false; document.documentElement.style.removeProperty('--hud-lt'); document.documentElement.style.removeProperty('--hud-lb'); hud.panel.querySelectorAll('.hud-see').forEach(e => e.classList.remove('hud-see')); return; }
+    const now = performance.now(); if (now - hud.t < 150) return; hud.t = now;
+    const map = hudMap(); if (!map) { hud.lift = 0; return; }
+    const isHud = hud.panel.classList.contains('hud'), m = map.getBoundingClientRect();
+    if (isHud) hudBeside();
+    // a phone: once, bring the map's top to the top of the screen, for the most map above the controls
+    if (isHud && !hud.scrolled) { hud.scrolled = true; setTimeout(() => { const b = map.getBoundingClientRect(); if (Math.abs(b.top) > 4) window.scrollBy({ top: b.top - 4, behavior: 'smooth' }); }, 450); }
+    const ctl = isHud ? [hud.panel.querySelector('.drive-top'), ...document.getElementById('dash').children] : [hud.panel];
+    let top = Math.max(m.top, 0), bottom = Math.min(m.bottom, innerHeight);
+    const mid = (m.left + m.right) / 2, band = (m.right - m.left) * 0.17, c = hudCarRect(), pad = 8;
+    ctl.forEach(e => {
+      if (!e || e.hidden) return; const b = e.getBoundingClientRect(); if (!b.width || !b.height || getComputedStyle(e).display === 'none') return;
+      if (b.right < mid - band || b.left > mid + band || b.bottom < top || b.top > bottom) return;      // (not across the middle of the map)
+      if (b.top + b.height / 2 > (top + bottom) / 2) bottom = Math.min(bottom, b.top); else top = Math.max(top, b.bottom);
+    });
+    if (bottom - top < 80) { const k = (top + bottom) / 2; top = k - 40; bottom = k + 40; }
+    hud.lift = Math.round(2 * ((m.top + m.bottom) / 2 - (top + bottom) / 2));
+    (isHud ? ctl : [...document.getElementById('dash').children]).forEach(e => {
+      if (!e || !e.classList) return; const b = e.getBoundingClientRect();
+      e.classList.toggle('hud-see', !!c && isHud && b.width > 0 && c.right > b.left - pad && c.left < b.right + pad && c.bottom > b.top - pad && c.top < b.bottom + pad);
+    });
   }
   // the map's size on the page, kept up to date by a ResizeObserver: reading it every frame
   // (clientWidth) made the browser lay the page out again in the middle of each frame
@@ -3211,6 +3320,7 @@
     return opts.view === 'car' && !lk && S.role === 'driver';
   }
   function camera(p) {
+    if (!hud.mq) hudSetup(); hudFrame();
     const now = performance.now(), dt = (camState.t ? Math.min(0.1, (now - camState.t) / 1000) : 0) * (typeof simScale !== 'undefined' ? simScale : 1);
     camState.t = now;
     if (camState.layer !== car.layer) Object.assign(camState, { layer: car.layer, base: null, set: null, K: 1, f: 1, ang: null });

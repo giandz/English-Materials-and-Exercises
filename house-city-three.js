@@ -70,7 +70,12 @@
      for the 3D map's rails (RAILS) */
   (() => {
     const f = global.drawTracks; if (typeof f !== 'function' || f.__rails) return;
-    const w = function (art, tracks) { try { (art.__tracks || (art.__tracks = [])).push(...tracks.map(t => ({ pts: t.pts.map(p => ({ x: p.x, y: p.y })), ext: t.railExtend || 0 }))); } catch (e) { /* (just the picture) */ } return f.apply(this, arguments); };
+    // (each kept with the drawing it made: when the tile is drawn again, that drawing is gone, and so are its tracks)
+    const w = function (art, tracks) {
+      const before = art && art.lastChild, out = f.apply(this, arguments);
+      try { const el = art.lastChild !== before ? art.lastChild : null; art.__tracks = (art.__tracks || []).filter(t => !t.el || t.el.isConnected); art.__tracks.push(...tracks.map(t => ({ pts: t.pts.map(p => ({ x: p.x, y: p.y })), ext: t.railExtend || 0, el }))); } catch (e) { /* (just the picture) */ }
+      return out;
+    };
     w.__rails = true; global.drawTracks = w;
   })();
   const hullFill = el => { const p = el.querySelectorAll('path'); return attr(p[1], 'fill') || '#263238'; };
@@ -2162,11 +2167,12 @@
       railsG.children.slice().forEach(m => { railsG.remove(m); m.geometry.dispose(); });
       const Q = [], G2 = RAIL_GAUGE / 2;
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (!isRailCarrier(grid[r][c]) && !isTrainStation(grid[r][c])) continue;        // (no track here now, whatever its old drawing still holds)
         const g = cellGroup(r, c), art = g && g.querySelector('.road-art'); if (!art) continue;
         const nodes = [art, ...art.querySelectorAll('g')];
-        let T = nodes.flatMap(n => n.__tracks || []);
+        let T = nodes.flatMap(n => (n.__tracks || []).filter(t => !t.el || t.el.isConnected));
         if (!T.length && !art.__railTry && art.innerHTML.includes(RAIL_COLOR)) {          // (drawn before this file came: once more)
-          art.__railTry = true; drawRoadTile(r, c); const a2 = g.querySelector('.road-art'); if (a2) { a2.__railTry = true; T = [a2, ...a2.querySelectorAll('g')].flatMap(n => n.__tracks || []); }
+          art.__railTry = true; drawRoadTile(r, c); const a2 = g.querySelector('.road-art'); if (a2) { a2.__railTry = true; T = [a2, ...a2.querySelectorAll('g')].flatMap(n => (n.__tracks || []).filter(t => !t.el || t.el.isConnected)); }
         }
         const flush = grid[r][c].kind !== 'rail' && !(grid[r][c].special || '').includes('bridge');      // (across a road)
         T.forEach(t => {
