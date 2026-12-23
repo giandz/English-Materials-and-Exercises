@@ -78,7 +78,9 @@ const HALVES = [
   [mini('phone-crack'), 'The screen needs replacing.'],
   [mini('microwave-knob', 'knob'), 'It’s missing a knob.'],
   [mini('toaster-dirty'), 'It needs to be cleaned.'],
-  [mini('fan-cord', 'cord'), 'The power cord needs to be replaced.']
+  [mini('fan-cord', 'cord'), 'The power cord needs to be replaced.'],
+  [mini('dishwasher-wont'), 'It won’t start.'],
+  [mini('espresso-pf', 'portafilter'), 'It’s missing its portafilter.']
 ];
 const WO_ITEMS = [
   { context: '💻 Again and again…', text: 'My laptop / keeps / turning off.', pos: ['subject', 'verb', 'verb'] },
@@ -99,7 +101,9 @@ const GF_ITEMS = [
   { category: 'wont', direct: 'The door is stuck.', template: 'The bathroom door {0} open.', hints: [{ accepted: ['won’t', "won't", 'will not'] }] },
   { category: 'needs', direct: 'There’s a hole in my jacket. (repair — two answers)', template: 'My jacket needs {0}.', hints: [{ accepted: ['repairing', 'to be repaired'] }] },
   { category: 'keeps', direct: 'turn off — again and again', template: 'My laptop keeps {0}.', hints: [{ accepted: ['turning off'] }] },
-  { category: 'missing', direct: 'The letter A isn’t on my keyboard!', template: 'My keyboard {0} the letter A.', hints: [{ accepted: ['is missing', '’s missing', "'s missing"] }] }
+  { category: 'missing', direct: 'The letter A isn’t on my keyboard!', template: 'My keyboard {0} the letter A.', hints: [{ accepted: ['is missing', '’s missing', "'s missing"] }] },
+  { category: 'keeps', direct: mini('espresso-drip') + 'Drip, drip, drip…', template: 'The espresso machine keeps {0}.', hints: [{ accepted: ['dripping', 'leaking'] }] },
+  { category: 'missing', direct: mini('dishwasher-rack') + 'Where are the cups?', template: 'The dishwasher {0} its top rack.', hints: [{ accepted: ['is missing', '’s missing', "'s missing"] }] }
 ];
 
 HouseMatching.build({

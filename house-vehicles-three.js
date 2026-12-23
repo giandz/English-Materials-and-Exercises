@@ -29,6 +29,7 @@
      barge                                  { color, front, len, wid, boxes: [[x, z, length, width, colour], …] }
      cargo                                  { color, len, wid, boxes }
      plane · jet                            { color, fin }
+     heli                                   { color, trim }      (its rotors: kit.spin(g, t, rate))
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
@@ -366,6 +367,20 @@
         b.pair(-8, 7.5, 3.5, 4.0, 1.2, 1.3, color).box(-1, 6, 3.5, 4.0, -1.93, 1.93, color).ball(0.7, 0.6, 0.6, 10.2, 3.2, 0, color);
         return b;
       },
+      heli({ color, trim }) {   // a light helicopter, 22 long with its tail, its rotor 22 across (make adds the rotors)
+        const b = new Build(), T = trim || '#fafafa';
+        b.tubeX([[-5.6, 4.6, 0.05, 0.05], [-5.2, 4.5, 1.7, 1.6], [-3, 4.3, 2.7, 2.5], [0, 4.2, 3.0, 2.8], [3.5, 4.0, 2.8, 2.65], [5.8, 3.7, 2.0, 2.0], [7.0, 3.4, 0.9, 1.0], [7.3, 3.3, 0.05, 0.05]], color);
+        b.taper([2.6, 6.7, 2.62], 3.0, [3.2, 5.0, 2.0], 6.6, GLASS);                                  // the bubble of the windscreen
+        b.pair(-2.6, 1.8, 3.4, 5.8, 2.62, 2.72, GLASS).pair(-3.4, 2.4, 2.3, 2.9, 2.68, 2.82, T);      // side windows, a stripe
+        b.tubeX([[-13.6, 5.7, 0.05, 0.05], [-13.4, 5.7, 0.45, 0.4], [-8, 5.4, 0.8, 0.75], [-4.4, 5.0, 1.3, 1.2], [-4.2, 5.0, 0.05, 0.05]], color);   // the tail boom
+        b.side([[-11.6, 5.5], [-13.2, 9.0], [-14.3, 9.0], [-13.7, 5.0]], 0.22, color, 0).box(-11.2, -9.8, 5.3, 5.55, -2.3, 2.3, color).box(-11.2, -10.6, 5.25, 5.6, -2.4, -2.1, T).box(-11.2, -10.6, 5.25, 5.6, 2.1, 2.4, T);
+        b.box(-3.2, 1.8, 6.6, 7.7, -1.3, 1.3, shade(color, -0.12)).cyl(0.45, 0.45, 1.2, 0.5, 8.2, 0, '#37474f');   // the engine, the mast
+        [-1, 1].forEach(s => {
+          b.rod([-4.6, 0.3, s * 3.4], [5.4, 0.3, s * 3.4], 0.22, STEEL).rod([5.4, 0.3, s * 3.4], [6.4, 1.0, s * 3.4], 0.22, STEEL);      // the skids
+          b.rod([-2.4, 0.3, s * 3.4], [-2.2, 2.0, s * 2.1], 0.2, STEEL).rod([2.8, 0.3, s * 3.4], [2.6, 2.0, s * 2.1], 0.2, STEEL);
+        });
+        return b;
+      },
       jet({ color, fin }) {   // a four-engine airliner, 50 long, 46 across
         const b = new Build(), W = '#fafafa', cy = 5.6;
         b.tubeX([[-25, cy + 1.4, 0.2, 0.2], [-23, cy + 1.2, 0.9, 0.8], [-15, cy + 0.5, 2.2, 2.2], [-8, cy, 2.9, 2.9], [17, cy, 2.9, 2.9], [21, cy - 0.2, 2.4, 2.4], [23.8, cy - 0.6, 1.4, 1.4], [25, cy - 0.8, 0.1, 0.1]], W, 18);
@@ -378,9 +393,7 @@
           b.quads([[-17, 7, s * 0.8], [-21.5, 7, s * 0.8], [-25, 7.6, s * 10], [-22.6, 7.6, s * 10], [-17, 7.35, s * 0.8], [-21.5, 7.35, s * 0.8], [-25, 7.8, s * 10], [-22.6, 7.8, s * 10]],
             s > 0 ? [[4, 7, 6, 5], [0, 1, 2, 3], [0, 3, 7, 4], [1, 5, 6, 2], [3, 2, 6, 7]] : [[4, 5, 6, 7], [0, 3, 2, 1], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2]], '#eceff1');
           [[-0.6, 8.5, 3.1], [-5, 16, 3.9]].forEach(([x, z, y]) => { b.cyl(0.9, 1.3, 5.6, x, y, s * z, '#9aa3ab', 'x'); b.cyl(1.02, 1.02, 0.12, x + 2.85, y, s * z, '#1d2226', 'x'); b.box(x - 2.2, x + 1.4, y + 1, y + 1.9, s * z - 0.2, s * z + 0.2, '#cfd8dc'); });
-          b.rod([-3, 3.4, s * 2.2], [-3, 1.2, s * 2.6], 0.3, STEEL).cyl(1.1, 1.1, 1.2, -4.1, 1.1, s * 2.8, TYRE, 'z', 12).cyl(1.1, 1.1, 1.2, -1.7, 1.1, s * 2.8, TYRE, 'z', 12);
-        });
-        b.rod([18, 3.4, 0], [18, 1, 0], 0.26, STEEL).cyl(0.9, 0.9, 1.1, 18, 0.9, 0, TYRE, 'z', 12);
+        });                                                                    // (its landing gear: make() adds it, to fold away)
         b.side([[-14.5, 7.4], [-21, 14.5], [-24.5, 14.5], [-23.8, 7]], 0.35, fin || color, 0);
         return b;
       }
@@ -434,9 +447,47 @@
         piv.add(mesh); g.add(piv); PT[p.name] = { piv, mesh, ang: p.ang, mode: p.mode, open: false, mid: p.mid ? new THREE.Vector3(...p.mid) : null };          // (mid: where someone stands to get in)
       });
       g.userData.fork = fork; g.userData.base = Math.max(1, ...(G.wheels || []).map(w => w.x)) - Math.min(-1, ...(G.wheels || []).map(w => w.x));
+      if (k === 'heli') {                                                                    // 🚁 the rotors (kit.spin turns them)
+        const rm = propMat || (propMat = new THREE.MeshLambertMaterial({ color: 0x4a4f55 })), R = new THREE.Group(); R.position.set(0.5, 8.85, 0);
+        [0, Math.PI / 2].forEach(a => { const bl = new THREE.Mesh(new THREE.BoxGeometry(22, 0.12, 0.85), rm); bl.rotation.y = a; bl.castShadow = true; R.add(bl); });
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.4, 10), rm); R.add(hub); g.add(R); g.userData.rotor = R;
+        const TR = new THREE.Group(); TR.position.set(-13.9, 7.2, 0.45);
+        [0, Math.PI / 2].forEach(a => { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.2, 0.08), rm); bl.rotation.z = a; TR.add(bl); });
+        g.add(TR); g.userData.trotor = TR;
+      }
       if (k === 'plane') {
         const p = new THREE.Mesh(propGeo || (propGeo = new THREE.BoxGeometry(0.2, 7.4, 0.6)), propMat || (propMat = new THREE.MeshLambertMaterial({ color: 0x4a4f55 })));
         p.position.set(10.5, 3.2, 0); g.add(p); g.userData.prop = p;
+        /* ✈️ the control surfaces, each on its hinge (kit.surfaces turns them): the ailerons on the wings' trailing edge,
+           the elevator behind the tailplane, the rudder behind the fin */
+        const sm = surfMat || (surfMat = new THREE.MeshLambertMaterial({ color: 0xd5d9dd })), hinge = (x, y, z, w, h, d, ox, oy, oz) => {
+          const H = new THREE.Group(); H.position.set(x, y, z); const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), sm); m.position.set(ox, oy, oz); m.castShadow = true; H.add(m); g.add(H); return H; };
+        g.userData.surf = {
+          ailL: hinge(0.5, 6.15, -9.5, 1.2, 0.22, 5.6, -0.6, 0, 0), ailR: hinge(0.5, 6.15, 9.5, 1.2, 0.22, 5.6, -0.6, 0, 0),
+          elev: hinge(-10.1, 4.62, 0, 1.4, 0.18, 9.4, -0.7, 0, 0),
+          rud: hinge(-10.75, 6.3, 0, 1.2, 3.4, 0.18, -0.6, 0, 0)
+        };
+      }
+      if (k === 'jet') {                                                                     // ✈️ the airliner's landing gear, on hinges (kit.gear folds it)
+        const st = gearMat.steel || (gearMat.steel = new THREE.MeshLambertMaterial({ color: STEEL })), ty = gearMat.tyre || (gearMat.tyre = new THREE.MeshLambertMaterial({ color: TYRE }));
+        const leg = (x, z, len, r, wx) => {
+          const H = new THREE.Group(); H.position.set(x, 3.4, z);
+          const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, len, 8), st); sm.position.y = -len / 2; H.add(sm);
+          wx.forEach(dx => { const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r > 1 ? 1.2 : 1.1, 12), ty); w.rotation.x = Math.PI / 2; w.position.set(dx, -len + 0.1, z > 0 ? 0.6 : z < 0 ? -0.6 : 0); w.castShadow = true; H.add(w); });
+          g.add(H); return H;
+        };
+        g.userData.gear = { L: leg(-3, -2.2, 2.4, 1.1, [-1.1, 1.3]), R: leg(-3, 2.2, 2.4, 1.1, [-1.1, 1.3]), N: leg(18, 0, 2.6, 0.9, [0]), k: 0 };
+      }
+      if (k === 'jet') {                                                                     // ✈️ the airliner's: on swept hinges
+        const sm = surfMat || (surfMat = new THREE.MeshLambertMaterial({ color: 0xd5d9dd }));
+        const hinge = (x, y, z, sweep, w, h, d, axis) => {
+          const O = new THREE.Group(); O.position.set(x, y, z); O.rotation.y = sweep; const H = new THREE.Group(); O.add(H);
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), sm); m.position.set(-w / 2, axis === 'y' ? h / 2 : 0, 0); m.castShadow = true; H.add(m); g.add(O); return H; };
+        g.userData.surf = {
+          ailL: hinge(-12.3, 5.7, -17.5, 0.211, 1.6, 0.22, 7, 'z'), ailR: hinge(-12.3, 5.7, 17.5, -0.211, 1.6, 0.22, 7, 'z'),
+          elev: (() => { const L = hinge(-23.3, 7.5, -5.5, 0.363, 1.2, 0.18, 6.6, 'z'), R = hinge(-23.3, 7.5, 5.5, -0.363, 1.2, 0.18, 6.6, 'z'); return { rotation: { set z(v) { L.rotation.z = v; R.rotation.z = v; } } }; })(),
+          rud: hinge(-24.05, 7.3, 0, 0, 1.5, 7, 0.32, 'y')
+        };
       }
       // 🔴🟢⚪ the navigation lights (red to port, -z; green to starboard, +z; white astern and on the mast), and a plane's
       // anti-collision strobes (a red beacon, white flashes at the wingtips); kit.lights() flashes them
@@ -455,13 +506,14 @@
       const sides = (x, y, z, r) => { add('r', x, y, -z, r); add('g', x, y, z, r); };
       if (k === 'plane') { sides(2.8, 6.15, 14.15, 0.32); add('w', -10.4, 4.6, 0, 0.3); add('r', -10.6, 8.2, 0, 0.32, 'beacon'); add('w', 2.2, 6.15, -14.15, 0.3, 'strobe'); add('w', 2.2, 6.15, 14.15, 0.3, 'strobe'); }
       else if (k === 'jet') { sides(-11.4, 6.25, 23.15, 0.45); add('w', -25.2, 6.95, 0, 0.42); add('r', 0, 8.65, 0, 0.5, 'beacon'); add('r', 0, 2.55, 0, 0.5, 'beacon'); add('w', -12.4, 6.25, -23.15, 0.42, 'strobe'); add('w', -12.4, 6.25, 23.15, 0.42, 'strobe'); add('w', -25.35, 7.1, 0, 0.42, 'strobe'); }
+      else if (k === 'heli') { sides(-10.5, 5.43, 2.45, 0.3); add('w', -14.4, 6.2, 0, 0.3); add('r', -1.2, 7.8, 0, 0.36, 'beacon'); add('r', 0, 1.15, 0, 0.36, 'beacon'); }
       else if (k === 'boat') { sides(-0.6, 3.0, 3.25, 0.3); add('w', -3.5, 8.25, 0, 0.32); add('w', -10.25, 3.0, 0, 0.3); }
       else if (k === 'tug') { const w = (W || 12) / 2 - 1.6, l = (L || 16) / 2; sides(2.2, 5.2, w, 0.34); add('w', 2.3, 7.95, 0, 0.36); add('w', 3.6, 7.95, 0, 0.36); add('w', -l - 0.1, 3.0, 0, 0.34); }
       else if (k === 'ferry') { const l = (L || 36) / 2, w = (W || 13) / 2 - 3.3; sides(l - 12, 7.0, w, 0.42); add('w', l - 12, 8.55, 0, 0.42); add('w', -l - 0.1, 3.4, 0, 0.42); }
       else if (k === 'cargo') { const x = -L / 2 + 3, h = W / 2 - 2.5; sides(x + 7, 7.3, h + 0.95, 0.55); add('w', x + 7, 9.95, 0, 0.55); add('w', L / 2 - 9, 4.3, 0, 0.55); add('w', -L / 2 - 0.1, 3.5, 0, 0.55); }
       return o;
     }
-    let propGeo = null, propMat = null;
+    let propGeo = null, propMat = null, surfMat = null; const gearMat = {};
     return {
       THREE, make, kinds: Object.keys(kinds), material: mat, tailMats,
       setTail(g, st) { const t = g.userData.tail; if (t && g.userData.tailSt !== st) { g.userData.tailSt = st; t.material = tailMats[st] || tailMats.off; } },
@@ -480,7 +532,23 @@
           if (on !== n.on) { n.on = on; n.bead.visible = on; n.bead.scale.setScalar(n.r * (on ? 1.6 : 1)); }
         }
       },
-      spin(g, t) { const p = g.userData.prop; if (p) p.rotation.x = t * 38; },
+      // the propeller / the rotors turning: rate 1 as usual (0: stopped); tail: the tail rotor's own rate (as `rate` if not given)
+      spin(g, t, rate, tail) {
+        const u = g.userData, p = u.prop, r = rate == null ? 1 : rate, dt = Math.min(0.1, Math.max(0, t - (u.rt == null ? t : u.rt))); u.rt = t;
+        if (p) { u.pph = (u.pph || 0) + dt * 38 * r; p.rotation.x = u.pph; }
+        if (u.rotor) { u.rph = (u.rph || 0) + dt * 30 * r; u.tph = (u.tph || 0) + dt * 78 * (tail == null ? r : tail); u.rotor.rotation.y = -u.rph; u.trotor.rotation.z = u.tph; }
+      },
+      /* ✈️ the landing gear: k 0 down, 1 folded away (the main legs sideways into the belly, the nose leg forward) */
+      gear(g, k) {
+        const G = g.userData.gear; if (!G || G.k === k) return; G.k = k;
+        const a = Math.PI / 2 * k; G.L.rotation.x = -a; G.R.rotation.x = a; G.N.rotation.z = a;
+        [G.L, G.R, G.N].forEach(H => { H.visible = k < 0.98; });
+      },
+      /* ✈️ the control surfaces: ail (stick right: +1, the right aileron up), elev (stick back, nose up: +1), rud (right: +1) */
+      surfaces(g, ail, elev, rud) {
+        const S = g.userData.surf; if (!S) return;
+        S.ailL.rotation.z = 0.4 * ail; S.ailR.rotation.z = -0.4 * ail; S.elev.rotation.z = -0.4 * elev; S.rud.rotation.y = 0.5 * rud;
+      },
       /* the wheels, from how the model moved: rolled by the way it went, steered by how sharply it turned (the bicycle
          model: the angle whose tangent is the wheelbase over the radius of the turn) */
       roll(g, dt) {

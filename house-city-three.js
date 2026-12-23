@@ -91,6 +91,7 @@
   wrapFn('drawBarge', (el, a) => ({ kind: 'barge', color: a[1], front: !!a[0], len: SHIP_KINDS.tow.len, wid: SHIP_KINDS.tow.wid, boxes: boxesOf(el) }));
   wrapFn('drawCargoShip', el => ({ kind: 'cargo', color: hullFill(el), len: SHIP_KINDS.cargo.len, wid: SHIP_KINDS.cargo.wid, boxes: boxesOf(el) }));
   wrapFn('makePlaneEl', (el, a) => ({ kind: a[0] === 'big' ? 'jet' : 'plane', color: a[1][0], fin: a[1][1] }));
+  wrapFn('makeHeliEl', (el, a) => ({ kind: 'heli', color: a[0][0], trim: a[0][1] }));
   /* The decks of overpasses and footbridges are drawn in a group of their own, so the
      ground under them and the decks over it can be painted apart. */
   ['drawOverpassDeck', 'drawFootDeck'].forEach(name => {
@@ -242,6 +243,7 @@
       if (hit && hit.dataset.hasBuilding) { const h2 = hit.cloneNode(false); if (/^#/.test(attr(h2, 'stroke'))) { h2.setAttribute('stroke', 'var(--color-border-secondary)'); h2.removeAttribute('stroke-width'); } if (global.HousePlaces3D && global.HouseEngine && grid[r][c].symbol === '🌳') { h2.setAttribute('fill', 'none'); h2.setAttribute('stroke', 'none'); }      /* (a park, with buildings: on the grass) */ q.ground = css(ser.serializeToString(h2)); }   // (a route's colour round it: layRoutes)
       if (!art || !art.firstChild) return q;
       const a = art.cloneNode(true), decks = a.querySelectorAll('.deck3d');
+      if (global.HousePlaces3D && global.HouseEngine && grid[r][c].kind === 'building') a.querySelectorAll('.helipad').forEach(n => n.remove());     // (🚁 with buildings: the airport's pad is on its roof)
       if (decks.length) {
         const d = art.cloneNode(true), prune = n => { if (n.classList && n.classList.contains('deck3d')) return true; let any = false; [...n.children].forEach(x => { if (prune(x)) any = true; else x.remove(); }); return any; };
         if (prune(d)) q.deck = css(ser.serializeToString(d)); decks.forEach(n => n.remove());
@@ -1199,7 +1201,21 @@
       obj.userData.house = { size: 'S', face: sw.d, lot: 9 };
       return { obj, top: 14 };
     }
-    const walls = {}, doors = {}, statues = {}, seats = {};
+    const walls = {}, doors = {}, statues = {}, seats = {}, pads = {}, tops = {}, PAD_ON = /^(🏢|🏥|🏨|✈️)$/;
+    let padM = null;
+    function padMat() {                                    // 🚁 the pad drawn on a roof: the 2D map's own helipad
+      if (padM) return padM;
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d'), C = 64;
+      x.fillStyle = '#4a4d52'; x.beginPath(); x.arc(C, C, 63, 0, 7); x.fill();
+      x.strokeStyle = '#f2c94c'; x.lineWidth = 5; x.beginPath(); x.arc(C, C, 57, 0, 7); x.stroke();
+      x.strokeStyle = '#f5f5f5'; x.lineWidth = 4; x.beginPath(); x.arc(C, C, 45, 0, 7); x.stroke();
+      x.fillStyle = '#f5f5f5'; x.font = '700 64px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('H', C, C + 3);
+      return (padM = new THREE.MeshLambertMaterial({ map: texture(cv), transparent: true, alphaTest: 0.5 }));
+    }
+    /* where a helicopter lands on a building's roof (house-city.js: heliPads): { x, y, h }, null (no pad there: its roof isn't
+       flat), or undefined (no buildings: the engine's own guess) */
+    HouseCity.roofTop = (r, c) => (HouseCity.view3d && houses && grid[r] && grid[r][c] && grid[r][c].kind === 'building' ? tops[r + ',' + c] : undefined);
+    HouseCity.padAt = (r, c) => { if (!(HouseCity.view3d && houses)) return undefined; const k = r + ',' + c; return k in pads ? pads[k] : undefined; };
     /* 🪑 BENCHES: the seats on a place's park benches (two to a bench): { x, z, yaw (the way the sitter faces), f: [fx, fz],
        held (until when, ms: someone is on their way) }. People going to a bus stop or a park make for a free one
        (HouseCity.doorWalk, 'in'), and sit there (the engine: arriveAt; drawn sitting: moveAll); people coming out of a
@@ -1247,13 +1263,13 @@
       m.customProgramCacheKey = () => 'houseglow';
       nightly(m); m.needsUpdate = true;
     }
-    function houseSig(r, c) { const p = parkOf(r, c); return hillsSig(r, c, r, c) + '|' + (grid[r][c].terrain || '') + '|' + ['N', 'E', 'S', 'W'].map(d => (p[d] ? 'P' : '') + (roadSide(r, c, d) ? 'R' : '-')).join(''); }
+    function houseSig(r, c) { const p = parkOf(r, c); return (HouseCity.storeysAt ? (HouseCity.storeysAt(r, c) || '') + '|' : '') + hillsSig(r, c, r, c) + '|' + (grid[r][c].terrain || '') + '|' + ['N', 'E', 'S', 'W'].map(d => (p[d] ? 'P' : '') + (roadSide(r, c, d) ? 'R' : '-')).join(''); }
     function building(r, c, ch) {
       if (grid[r][c].kind !== 'building') return null;
       { const sw = subwayAt(r, c); if (sw) return subwayStation(sw); }                     // 🚇 a stairway, not a building
       const p = parkOf(r, c), x0 = c * CELL + (p.W || 0), x1 = (c + 1) * CELL - (p.E || 0), z0 = r * CELL + (p.N || 0), z1 = (r + 1) * CELL - (p.S || 0);
       const fit = houses.sizeFor(ch, (x1 - x0) / PER_M, (z1 - z0) / PER_M), seed = ((r * 73856093) ^ (c * 19349663)) >>> 0;
-      const house = houses.design(ch, fit.size, seed, { terrain: grid[r][c].terrain || 'grass' }); if (!house) return null;
+      const house = houses.design(ch, fit.size, seed, { terrain: grid[r][c].terrain || 'grass', storeys: HouseCity.storeysAt ? HouseCity.storeysAt(r, c) : null }); if (!house) return null;
       const b = houses.build(THREE, house), d = faceOf(r, c), turn = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 }[d];
       const obj = new THREE.Group(), mid = new THREE.Group(); obj.add(mid); mid.add(b.group); mid.rotation.y = turn;
       // in the middle of what the parking leaves, squeezed (across only, never in height) where the lot is wider than that
@@ -1302,6 +1318,19 @@
         const q = doors[r + ',' + c] = { at: [e.c + 0.5, e.r], box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], cs, sn,
           toW: (x, y) => { const lx = x - house.cols / 2, lz = y - house.rows / 2; return { x: obj.position.x + (lx * cs + lz * sn) * kx, y: obj.position.z + (-lx * sn + lz * cs) * kz }; } };
         q.leaves = (b.doors || []).map(dd => ({ dd, w: q.toW(dd.at[0], dd.at[1]) }));       // 🚪 they open for whoever is at them (moveAll)
+      }
+      tops[r + ',' + c] = b.height * PER_M + obj.position.y;                              // (🚁 what a helicopter flies into: HouseCity.roofTop)
+      // 🚁 a helipad on a tall place's flat roof (and the airport's): where helicopters land (HouseCity.padAt)
+      delete pads[r + ',' + c];
+      if (PAD_ON.test(ch) && (ch === '✈️' || (HouseCity.storeysAt && HouseCity.storeysAt(r, c) >= 6)) && house.solid && house.solid.length && b.lot) {
+        const flat = !(house.floors || []).some(f => (f.roofs || []).some(q => q.type && q.type !== 'flat'));
+        const xs = house.solid.flatMap(q => [q[0], q[2]]), ys = house.solid.flatMap(q => [q[1], q[3]]), lx = (Math.min(...xs) + Math.max(...xs)) / 2 - house.cols / 2, lz = (Math.min(...ys) + Math.max(...ys)) / 2 - house.rows / 2;
+        const w = { x: obj.position.x + (lx * cs + lz * sn) * kx, z: obj.position.z + (-lx * sn + lz * cs) * kz }, room = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * Math.min(kx, kz);
+        if (flat && room >= 22) {
+          const top = b.height * PER_M + obj.position.y, R = Math.min(10, room * 0.4);
+          pads[r + ',' + c] = { x: w.x, y: w.z, h: top + 0.15 };
+          const d = new THREE.Mesh(new THREE.CircleGeometry(R, 32).rotateX(-Math.PI / 2), padMat()); d.position.set((w.x - obj.position.x) / kx, b.height + 0.04, (w.z - obj.position.z) / kz); d.scale.set(1 / kx, 1, 1 / kz); d.receiveShadow = true; obj.add(d);
+        } else pads[r + ',' + c] = null;
       }
       // the windows light up at night: about three in five of them, the same ones every night
       b.group.traverse(m => { if (m.isMesh && m.material.userData.glass && !m.material.userData.glow) glow(m.material); });
@@ -1447,7 +1476,16 @@
         const want = dx > 0.02 ? clamp(Math.atan2(dy, dx), -0.3, 0.35) : 0, yaw = -q[3] * Math.PI / 180, ud = m.userData;
         let dw = ud.yaw == null ? 0 : yaw - ud.yaw; dw = Math.atan2(Math.sin(dw), Math.cos(dw)); ud.yaw = yaw; ud.pitch = (ud.pitch || 0) + (want - (ud.pitch || 0)) * 0.08; ud.bank = (ud.bank || 0) + ((alt > 0.15 ? clamp(-dw * 14, -0.5, 0.5) : 0) - (ud.bank || 0)) * 0.08;
         m.position.set(+q[1], y + 0.1 + hAt(+q[1], +q[2]), +q[2]); m.rotation.set(-ud.bank, yaw, ud.pitch);
-        m.visible = op > 0.04; m.scale.setScalar(op < 1 ? 0.3 + 0.7 * op : 1); dress(m, airMat); kit.spin(m, t);
+        m.visible = op > 0.04; m.scale.setScalar(op < 1 ? 0.3 + 0.7 * op : 1); dress(m, airMat); kit.spin(m, t); gearFor(m, (pl.alt || 0) * 78, dtNow);
+      });
+      helis.forEach(hl => {                                                                    // 🚁
+        const m = modelFor(hl.body, hl.body.m3), ud = m.userData, yaw = -hl.hdg;
+        let dw = ud.yaw == null ? 0 : yaw - ud.yaw; dw = Math.atan2(Math.sin(dw), Math.cos(dw)); ud.yaw = yaw;
+        const air = hl.h - (hl.at ? hl.at.h : -99) > 0.3;
+        ud.pitch = (ud.pitch || 0) + ((air ? -clamp(hl.v / 32, -1, 1) * 0.16 : 0) - (ud.pitch || 0)) * 0.06;
+        ud.bank = (ud.bank || 0) + ((air ? clamp(-dw * 22, -0.35, 0.35) : 0) - (ud.bank || 0)) * 0.08;
+        m.position.set(hl.x, hl.h + hAt(hl.x, hl.y) + (hl.at && !hl.at.ground ? 0 : 0.05), hl.y); m.rotation.set(-ud.bank, yaw, ud.pitch);
+        m.visible = hl.op > 0.04; dress(m, airMat); kit.spin(m, t, hl.rpm);
       });
       crowd.begin();
       peds.forEach(p => {
@@ -1529,6 +1567,20 @@
         /* in a tunnel? In by a mouth, and till it comes out again (not on a street that crosses over it) */
         const b = boreAt(p.x, p.z), q0 = inSink(p.x, p.z); if (!b) el._in = !!(q0 && q0.k.mouth && q0.k.mouth.two && Math.abs(q0.v) < HALF && q0.k.h(q0.t) < q0.k.end.E / 2) ; const under = !!el._in;
         if (under && b) down = b; else if (q0 && Math.abs(q0.v) < HALF && !(q0.k.mouth && q0.a < -PORTAL_OFF) && q0.k.h(q0.t) < -2.5) down = down || q0.k.end.bore;      // down on a ramp: seen past the wall beside it
+        if ((el.m3.kind === 'plane' || el.m3.kind === 'jet') && el.planeAlt != null) {                       // ✈️ the driver's plane: at its height, banked and pitched as it flies
+          const m = modelFor(el, el.m3), ud = m.userData; if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } ud.out = false; ud.road = false; p.under = false;
+          m.position.set(p.x, el.planeAlt + hAt(p.x, p.z), p.z); if (el.planeQuat) m.quaternion.set(el.planeQuat[0], el.planeQuat[1], el.planeQuat[2], el.planeQuat[3]); else m.rotation.set(el.planeBank || 0, -p.a, (el.planeGam || 0) * 1.4);      // (⭐ Expert: every way round)
+          if (p === first) p.y = m.position.y; m.visible = true; m.userData.body.material = ghost && !fp.on ? ghostMat : vehMat;
+          kit.spin(m, clock, el.planeRpm || 0); kit.surfaces(m, el.planeAil || 0, el.planeElev || 0, el.planeRud || 0); gearFor(m, el.planeAlt, dtNow); return;
+        }
+        if (el.m3.kind === 'heli') {                                                  // 🚁 the driver's helicopter, at its height
+          const m = modelFor(el, el.m3), ud = m.userData; if (!first) { first = p; p.m = m; p.kind = 'heli'; } ud.out = false; ud.road = false; p.under = false;
+          const yaw = -p.a; let dw = ud.yaw == null ? 0 : yaw - ud.yaw; dw = Math.atan2(Math.sin(dw), Math.cos(dw)); ud.yaw = yaw; const air = !el.heliLanded;
+          ud.pitch = (ud.pitch || 0) + ((air ? (el.heliPitch != null ? el.heliPitch : -clamp((el.heliV || 0) / 57.5, -1, 1) * 0.225) : 0) - (ud.pitch || 0)) * 0.08;
+          ud.bank = (ud.bank || 0) + ((air ? (el.heliBank != null ? -el.heliBank : -clamp((el.heliS || 0) / 57.5, -1, 1) * 0.2) : 0) - (ud.bank || 0)) * 0.08;     // (the rotor tilts the way the cyclic pushes it)
+          m.position.set(p.x, (el.heliAlt || 0) + hAt(p.x, p.z) + 0.05, p.z); if (el.heliQuat) m.quaternion.set(el.heliQuat[0], el.heliQuat[1], el.heliQuat[2], el.heliQuat[3]); else m.rotation.set(-ud.bank, yaw, ud.pitch);
+          if (p === first) p.y = m.position.y; m.visible = true; m.userData.body.material = ghost && !fp.on ? ghostMat : vehMat; kit.spin(m, clock, el.heliRpm || 0, el.heliTail); return;
+        }
         if (/^(boat|tug|ferry|cargo|barge)$/.test(el.m3.kind)) {              // ⛴️ the driver's ship, on the water
           const m = modelFor(el, el.m3); if (!first) { first = p; p.m = m; p.kind = el.m3.kind; } m.userData.out = false; m.userData.road = false; p.under = false;
           m.position.set(p.x, Math.sin(clock * 1.3 + p.x * 0.05) * 0.12 - RIVER_DROP + hAt(p.x, p.z), p.z); m.rotation.set(Math.sin(clock * 0.9 + p.z * 0.04) * 0.012, -p.a, 0);
@@ -1543,8 +1595,9 @@
       });
       seeBore(fp.on ? null : down);                          // (from the driver's seat: the tunnel itself)
       if (guide.layers.mask !== (xk.bore ? 3 : 1)) guide.layers.mask = xk.bore ? 3 : 1;
-      const un = !!(first && first.under); let n = 0; const way = layer.querySelector('.way-guides');
-      if (way) way.querySelectorAll('path').forEach(e => { wC.set(attr(e, 'stroke') || '#fff'); pathSegs(attr(e, 'd'), (x0, y0, x1, y1) => {
+      const un = !!(first && first.under); let n = 0; const way = layer.querySelector('.way-guides'), hw = first && /^(heli|plane|jet)$/.test(first.kind) ? HouseCity.heliWay : null;
+      heliTunnel(hw);                                        // 🚁 its way: squares in the air, not lines on the ground
+      if (way && !hw) way.querySelectorAll('path').forEach(e => { wC.set(attr(e, 'stroke') || '#fff'); pathSegs(attr(e, 'd'), (x0, y0, x1, y1) => {
         if (n >= 400) return; const l = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / l, uy = (y1 - y0) / l, nx = -uy * 0.7, nz = ux * 0.7, a = surf(x0, y0, ux, uy, 'car', un) + 0.4, b = surf(x1, y1, ux, uy, 'car', un) + 0.4;
         gP.array.set([x0 - nx, a, y0 - nz, x1 - nx, b, y1 - nz, x1 + nx, b, y1 + nz, x0 - nx, a, y0 - nz, x1 + nx, b, y1 + nz, x0 + nx, a, y0 + nz], n * 18); for (let i = 0; i < 6; i++) gC.array.set([wC.r, wC.g, wC.b], n * 18 + i * 3); n++; }); });
       guide.geometry.setDrawRange(0, n * 6); gP.needsUpdate = gC.needsUpdate = true;
@@ -1553,6 +1606,49 @@
         if (fresh || tick % 30 === 0) cam.carUp = driverOpts().view === 'car';
         if (fresh) { cam.follow = { dist: first.foot ? 95 : 150, t: 0 }; cam.pitch = Math.min(cam.pitch, 0.75); }
       }
+    }
+    /* ✈️ the airliner's landing gear, by its height: down below one plane length (50), up above that and an eighth more
+       (so it doesn't flap up and down at the line); it takes a few seconds to fold either way */
+    const GEAR_DOWN = 50, GEAR_UP = 50 * 1.125;
+    function gearFor(m, alt, dt) {
+      const ud = m.userData; if (!ud.gear) return;
+      if (ud.gearUp && alt < GEAR_DOWN) ud.gearUp = false; else if (!ud.gearUp && alt > GEAR_UP) ud.gearUp = true;
+      if (ud.gk == null) ud.gk = ud.gearUp ? 1 : 0;
+      ud.gk += Math.max(-dt / 3, Math.min(dt / 3, (ud.gearUp ? 1 : 0) - ud.gk)); kit.gear(m, ud.gk);
+    }
+    /* 🚁 the helicopter's way (house-drive.js: HouseCity.heliWay), as a tunnel: a square frame every TUN_STEP along it,
+       square to the way it goes (level ones when it only climbs or comes down), red · yellow · green as the lines are */
+    const TUN_MAX = 30, TUN_STEP = 9, TUN_A = 8, TUN_W = 0.7, TUN_Y = 4.5;
+    const tunnel = new THREE.Mesh(new THREE.BufferGeometry(), shines(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })));
+    tunnel.frustumCulled = false; tunnel.renderOrder = 4; scene.add(tunnel);
+    const tP = new THREE.BufferAttribute(new Float32Array(TUN_MAX * 24 * 3), 3), tC = new THREE.BufferAttribute(new Float32Array(TUN_MAX * 24 * 3), 3);
+    tunnel.geometry.setAttribute('position', tP); tunnel.geometry.setAttribute('color', tC);
+    const tF = new THREE.Vector3(), tR = new THREE.Vector3(), tU = new THREE.Vector3(), tO = new THREE.Vector3(), tK = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], tI = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    function heliTunnel(pts) {
+      let n = 0;
+      if (pts && pts.length > 1) {
+        const P = pts.map(q => ({ x: q.x, y: q.h + hAt(q.x, q.y) + TUN_Y, z: q.y, col: q.col, hx: q.hx, hy: q.hy }));
+        let along = 0, next = 14;                              // (the first square a little way off: not round the helicopter itself)
+        for (let i = 1; i < P.length && n < TUN_MAX; i++) {
+          const a = P[i - 1], b = P[i], l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z); if (l < 1e-4) continue;
+          while (along + l >= next && n < TUN_MAX) {
+            const f = (next - along) / l; tO.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+            tF.set(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
+            tR.crossVectors(tF, UP); if (tR.lengthSq() < 0.02) tR.set(-b.hy, 0, b.hx); tR.normalize();
+            tU.crossVectors(tR, tF).normalize();
+            [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([s, t], k) => { tK[k].copy(tO).addScaledVector(tR, s * TUN_A).addScaledVector(tU, t * TUN_A); tI[k].copy(tO).addScaledVector(tR, s * (TUN_A - TUN_W)).addScaledVector(tU, t * (TUN_A - TUN_W)); });
+            wC.set(b.col || '#fff');
+            for (let k = 0; k < 4; k++) {
+              const A = tK[k], B = tK[(k + 1) % 4], Bi = tI[(k + 1) % 4], Ai = tI[k], o = (n * 4 + k) * 18;
+              tP.array.set([A.x, A.y, A.z, B.x, B.y, B.z, Bi.x, Bi.y, Bi.z, A.x, A.y, A.z, Bi.x, Bi.y, Bi.z, Ai.x, Ai.y, Ai.z], o);
+              for (let v = 0; v < 6; v++) tC.array.set([wC.r, wC.g, wC.b], o + v * 3);
+            }
+            n++; next += TUN_STEP;
+          }
+          along += l;
+        }
+      }
+      tunnel.visible = n > 0; tunnel.geometry.setDrawRange(0, n * 24); tP.needsUpdate = tC.needsUpdate = true;
     }
     const blinkMat = shines(new THREE.MeshBasicMaterial({ color: 0xffb300 })), blinkGeo = new THREE.BoxGeometry(0.9, 0.9, 1);
     function blinkers(m, spec) {
@@ -1599,8 +1695,8 @@
        is over). fp: { on, k (0: the view from behind … 1: the driver's), yaw, pitch (where the driver
        looks, from straight ahead: a drag, or ↺ ↻; it comes back by itself), hold (for how long yet) } */
     const fp = { on: false, k: 0, yaw: 0, pitch: 0, hold: 0, tip: 0, more: 0, at: 0 };
-    const EYES = { car: [0.5, 4.95, -1.35], taxi: [0.5, 4.95, -1.35], pickup: [2.2, 5.6, -1.5], van: [3.1, 6.3, -1.7], bus: [17.35, 6.5, -1.9], moto: [1.25, 6.45, 0], tractor: [4.3, 7.4, -1.8], boat: [-1.5, 4.6, 0], tug: [0.5, 8, 0], ferry: [10, 11, 0], cargo: [-33, 18, 0] };      // in the model: forward, up, to the right
-    const FOV = camera.fov, eyeP = new THREE.Vector3(), eyeQ = new THREE.Quaternion(), eyeE = new THREE.Euler(0, 0, 0, 'YXZ');
+    const EYES = { car: [0.5, 4.95, -1.35], taxi: [0.5, 4.95, -1.35], pickup: [2.2, 5.6, -1.5], van: [3.1, 6.3, -1.7], bus: [17.35, 6.5, -1.9], moto: [1.25, 6.45, 0], tractor: [4.3, 7.4, -1.8], boat: [-1.5, 4.6, 0], tug: [0.5, 8, 0], ferry: [10, 11, 0], cargo: [-33, 18, 0], heli: [7.9, 4.3, 0], plane: [6.6, 7.3, 0], jet: [25.8, 5.2, 0] };      // (the aircraft: just in front of the windscreen, so no glass is in the way)      // in the model: forward, up, to the right
+    const FOV = camera.fov, eyeP = new THREE.Vector3(), eyeQ = new THREE.Quaternion(), fpLook = new THREE.Quaternion(), eyeE = new THREE.Euler(0, 0, 0, 'YXZ');
     function setFp(v) {
       v = !!v && !!(cam.follow && drive); if (v === fp.on) return; fp.on = v; HouseCity.firstPerson = v; fp.more = 0; fp.at = performance.now(); fp.yaw = fp.pitch = 0;
       if (cam.follow) { cam.follow.px = cam.follow.pz = 0; cam.follow.t = 0; } document.body.classList.toggle('first-person', v); pct();
@@ -1642,10 +1738,13 @@
       }
       if (act || two) fp.hold = 0.5; else if ((fp.hold -= dt) < 0) { const e = Math.exp(-dt * 5); fp.yaw *= e; fp.pitch *= e; }
       const m = drive.m, e = smooth(fp.k); let up = 0;
-      if (m) { const v = EYES[drive.kind] || EYES.car; m.updateMatrixWorld(); eyeP.set(v[0], v[1], v[2]).applyMatrix4(m.matrixWorld); up = m.rotation.z; }
+      let roll = 0;
+      if (m) { const v = EYES[drive.kind] || EYES.car; m.updateMatrixWorld(); eyeP.set(v[0], v[1], v[2]).applyMatrix4(m.matrixWorld); up = m.rotation.z; if (/^(heli|plane|jet)$/.test(drive.kind)) roll = -m.rotation.x; }      // (✈️ 🚁 banking: the view banks with it)
       else eyeP.set(drive.x + Math.cos(drive.a) * 0.5, (walker ? walker.y + 6.4 * walker.look.size : 6.4), drive.z + Math.sin(drive.a) * 0.5);
-      fp.tip += (up - fp.tip) * (1 - Math.exp(-dt * 12));
-      eyeQ.setFromEuler(eyeE.set(clamp(fp.tip - 0.06 + fp.pitch, -1.4, 1.4), -drive.a - Math.PI / 2 + fp.yaw, 0));
+      fp.tip += (up - fp.tip) * (1 - Math.exp(-dt * 12)); fp.roll = (fp.roll || 0) + (roll - (fp.roll || 0)) * (1 - Math.exp(-dt * 12));
+      if (m && /^(heli|plane|jet)$/.test(drive.kind)) {             // ✈️ 🚁 the aircraft: its own way round, whatever that is (looped, rolled, upside down), and a look about
+        eyeQ.copy(m.quaternion).multiply(fpLook.setFromEuler(eyeE.set(-0.06 + fp.pitch, -Math.PI / 2 + fp.yaw, 0)));
+      } else eyeQ.setFromEuler(eyeE.set(clamp(fp.tip - 0.06 + fp.pitch, -1.4, 1.4), -drive.a - Math.PI / 2 + fp.yaw, fp.roll));
       camera.position.lerp(eyeP, e); camera.quaternion.slerp(eyeQ, e);
       const wide = clamp(2 * Math.atan(Math.tan(0.68) / camera.aspect) * 180 / Math.PI, 48, 74);       // (about 78° from side to side, where the map's shape allows it)
       camera.fov = FOV + (wide - FOV) * e; camera.near = Math.max(0.35, camera.near * (1 - e)); camera.far = 5000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
@@ -1660,7 +1759,7 @@
         else { const k = ahead * dist / 150, x = D ? D.x : drive.x, z = D ? D.y : drive.z; T = { tx: x - Math.sin(yaw) * k, tz: z - Math.cos(yaw) * k, yaw, pitch: cam.pitch, dist }; cam.tx = drive.x; cam.tz = drive.z; }
         /* ✋ moved away from the car: till it has driven on a little */
         if (F.px || F.pz) { if (!panTool && !act && !two && Math.hypot(drive.x - F.ax, drive.z - F.az) > 12) { const e = Math.exp(-dt * 3); F.px *= e; F.pz *= e; if (Math.hypot(F.px, F.pz) < 0.05) F.px = F.pz = 0; } T.tx += F.px; T.tz += F.pz; if (T === cam) T = cam; }
-        sink = whole ? 0 : clamp(Math.min(0, (drive.y || 0) - hAt(drive.x, drive.z)), -90, 0) * (F.px || F.pz ? 0 : 1);
+        sink = whole ? 0 : /^(heli|plane|jet)$/.test(drive.kind) ? Math.max(0, (drive.y || 0) - hAt(drive.x, drive.z)) : clamp(Math.min(0, (drive.y || 0) - hAt(drive.x, drive.z)), -90, 0) * (F.px || F.pz ? 0 : 1);      // (🚁 up in the air with it)
         /* house-drive.js has smoothed it all already (and 🎢 inertia lives in that): so glide only into a new view, then follow it exactly */
         const key = (whole ? 'w' : 'f') + (ch ? 'c' : 'n') + (D ? '' : '-'); if (F.key !== key) { F.key = key; F.t = 0; } F.t = (F.t || 0) + (dt || 0);
         rate = D && !whole ? 5 + 400 * Math.pow(clamp((F.t - 0.3) / 1.2, 0, 1), 3) : 5;

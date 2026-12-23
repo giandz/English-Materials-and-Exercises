@@ -15,7 +15,7 @@
    scene, with the city's light, shadows and night (MeshLambertMaterial).
    No interiors yet.
 
-     HousePlaces3D.design(symbol, size, seed, { terrain })  → a saved house (JSON) or null (no building:
+     HousePlaces3D.design(symbol, size, seed, { terrain, storeys })   (storeys: 🏢 🏥 🏨, how tall — house-city.js storeysAt)  → a saved house (JSON) or null (no building:
                                                  a bus stop). size: 'L' | 'M' | 'S' (homes: any)
      HousePlaces3D.sizeFor(symbol, freeW, freeD) → { size, lot } the size that suits the space
                                                  left by the parking (metres)
@@ -67,7 +67,10 @@
     '✈️': ['AIRPORT', '✈️', 'blue', 'cladding', 'flat', 'concrete', { glass: true, big: true }],
     '🏬': ['MALL', '🏬', 'red', 'concrete', 'flat', 'concrete', { big: true }],
     '🏨': ['HOTEL', '🏨', 'blue', 'masonry', 'flat', 'concrete', { tall: true }],
-    '🏣': ['POST OFFICE', '🏣', 'red', 'masonry', 'flat', 'concrete', {}]
+    '🏣': ['POST OFFICE', '🏣', 'red', 'masonry', 'flat', 'concrete', {}],
+    '🍺': ['BAR', '🍺', 'black', 'masonry', 'flat', 'concrete', { aframe: '🍺', benches: true }],
+    '💍': ['JEWELRY', '💍', 'white', 'cladding', 'flat', 'concrete', {}],
+    '🍽️': ['RESTAURANT', '🍽️', 'red', 'lap', 'gable', 'clay', { aframe: '🍽️', benches: true }]
   };
   const HOMES = new Set(['🏠', '🏡', '🏘️']);
   const NONE = new Set(['🅿️']);                           // no building: the emoji stays
@@ -116,13 +119,13 @@
   const every = (i, n, k) => (n <= 2 ? i === Math.floor(n / 2) : (i - (n % 2 ? 0 : 0.5) - (n - 1) / 2) % (k || 2) === 0 && i > 0 && i < n - 1);
 
   /* ── a shop, at a size: the building in the middle of the lot, its front toward the street ── */
-  function shop(sym, size, seed) {
+  function shop(sym, size, seed, o) {
     const [text, emoji, color, fin, roofType, roofMat, ex] = SHOPS[sym], S = SIZES[size], R = rnd(seed);
     const L = Lot(S, S), sign = { text, emoji, color };
     // the building: a metre from the sides, two in front (the pavement), one at the back
     let x0 = 1, x1 = S - 1, y0 = 1, y1 = S - 2;
     if (ex.kiosk) { x0 = Math.floor(S / 2) - 2; x1 = x0 + 4; y0 = Math.max(1, S - 7); }
-    const storeys = ex.tall ? 3 : size === 'L' ? (ex.big || ex.kiosk ? 1 : 2) : 1;
+    const storeys = ex.tall ? (o && o.storeys) || 3 : size === 'L' ? (ex.big || ex.kiosk ? 1 : 2) : 1;
     const W = x1 - x0, mid = Math.floor(W / 2) - (W % 2 ? 0 : 1);
     const doors = ex.big && W >= 8 ? [mid - 1, mid + 2] : [mid + (W % 2 ? 0 : 1) - (W % 2 ? 0 : 0)];
     // the fascia over the windows in the sign's colour, the words and emoji over the windows each side of the door(s)
@@ -167,23 +170,23 @@
     L.thing(0, { type: 'parkbench', x: 3, y: 13.4, dir: 2 }); L.thing(0, { type: 'parkbench', x: 12, y: 13.4, dir: 2 });
     return L.done();
   }
-  function hospital() {
-    const L = Lot(15, 15), sign = { text: 'HOSPITAL', emoji: '🏥', color: 'red' };
-    for (let lv = 0; lv < 3; lv++) L.box(lv, 1, 1, 14, 12, 'concrete', (side, i, n) => {
+  function hospital(seed, o) {
+    const L = Lot(15, 15), sign = { text: 'HOSPITAL', emoji: '🏥', color: 'red' }, n = (o && o.storeys) || 3;
+    for (let lv = 0; lv < n; lv++) L.box(lv, 1, 1, 14, 12, 'concrete', (side, i, n) => {
       if (lv === 0 && side === 'front') return i === 6 ? door('revolving') : Object.assign(win('storefront'), { sign: i === 5 || i === 7 ? sign : { text: '', emoji: '', color: 'red' } });
       return side === 'front' || every(i, n) ? win('fullheight') : null;
     });
-    L.roof(2, 1, 1, 14, 12, 'flat', 'concrete', 0);
+    L.roof(n - 1, 1, 1, 14, 12, 'flat', 'concrete', 0);
     L.appl(0, { type: 'oaktree', x: 1, y: 14, dir: 0 }); L.appl(0, { type: 'oaktree', x: 14, y: 14, dir: 0 });
     return L.done();
   }
-  function office(seed) {
-    const L = Lot(15, 15), R = rnd(seed), fin = R() < 0.5 ? 'cladding' : 'concrete';
-    for (let lv = 0; lv < 3; lv++) L.box(lv, 2, 2, 13, 12, fin, (side, i, n) => {
+  function office(seed, o) {
+    const L = Lot(15, 15), R = rnd(seed), fin = R() < 0.5 ? 'cladding' : 'concrete', n = (o && o.storeys) || 3;
+    for (let lv = 0; lv < n; lv++) L.box(lv, 2, 2, 13, 12, fin, (side, i, n) => {
       if (lv === 0 && side === 'front') return i === 5 ? door('revolving') : win('fullheight');
       return win('fullheight');
     });
-    L.roof(2, 2, 2, 13, 12, 'flat', 'concrete', 0);
+    L.roof(n - 1, 2, 2, 13, 12, 'flat', 'concrete', 0);
     L.appl(0, { type: 'pinetree', x: 1, y: 14, dir: 0 }); L.appl(0, { type: 'pinetree', x: 14, y: 14, dir: 0 });
     L.appl(0, { type: 'lamppost', x: 7.5, y: 13.5, dir: 0, on: true });
     return L.done();
@@ -204,6 +207,22 @@
     if (two) for (let x = x0; x <= x1; x += Math.max(2, Math.floor((x1 - x0) / 3))) L.column(0, x, y1 + 2, 'round');
     if (two) L.column(0, x1, y1 + 2, 'round');
     L.thing(0, { type: 'standsign', x: S - 0.6, y: S - 0.5, dir: 2, sign });
+    return L.done();
+  }
+  /* 🏛️ a museum: stone, a row of tall round columns across the front under a pediment (a gable roof brought forward) */
+  function museum(size) {
+    const S = SIZES[size], L = Lot(S, S), sign = { text: 'MUSEUM', emoji: '🏛️', color: 'white' };
+    const x0 = 1, x1 = S - 1, y0 = 1, y1 = S - 4, mid = Math.floor((x1 - x0) / 2), two = size !== 'S';
+    for (let lv = 0; lv < (two ? 2 : 1); lv++) L.box(lv, x0, y0, x1, y1, 'masonry', (side, i, n) => {
+      if (lv === 0 && side === 'front') return i === mid ? door('louvered') : i === mid - 1 || i === mid + 1 ? Object.assign(win('fullheight'), { sign: i === mid - 1 ? sign : { text: '', emoji: '', color: 'white' } }) : null;
+      if (side === 'front') return every(i, n) ? win(lv ? 'round' : 'clerestory') : null;
+      return lv === 0 ? null : every(i, n, 3) ? win('clerestory') : null;
+    });
+    const top = two ? 1 : 0, step = 2;
+    L.roof(top, x0, y0, x1, y1 + 3, 'gable', 'concrete', 1);
+    for (let lv = 0; lv <= top; lv++) { for (let x = x0; x <= x1; x += step) L.column(lv, x, y1 + 3, 'round'); if ((x1 - x0) % step) L.column(lv, x1, y1 + 3, 'round'); }
+    L.thing(0, { type: 'standsign', x: S - 0.6, y: S - 0.5, dir: 2, sign });
+    if (S >= 12) { L.appl(0, { type: 'pinetree', x: 0.5, y: S - 0.5, dir: 0 }); L.appl(0, { type: 'lamppost', x: x0 + 0.5, y: S - 0.5, dir: 0, on: true }); }
     return L.done();
   }
   function church(size) {
@@ -281,12 +300,13 @@
     if (HOMES.has(sym)) return home(seed);
     if (sym === '🚏') return busStop();
     if (sym === '🏫') return school(seed);
-    if (sym === '🏥') return hospital(seed);
-    if (sym === '🏢') return office(seed);
+    if (sym === '🏥') return hospital(seed, o);
+    if (sym === '🏢') return office(seed, o);
     if (sym === '🌳') return park(seed, o && o.terrain);
     if (sym === '🏦') return bank(size || 'L');
     if (sym === '⛪') return church(size || 'L');
-    if (SHOPS[sym]) return shop(sym, size || 'L', seed);
+    if (sym === '🏛️') return museum(size || 'L');
+    if (SHOPS[sym]) return shop(sym, size || 'L', seed, o);
     // anything else: a little shop with its emoji on the sign
     SHOPS[sym] = ['SHOP', sym, 'red', 'masonry', 'flat', 'concrete', {}];
     return shop(sym, size || 'L', seed);

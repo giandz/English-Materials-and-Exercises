@@ -752,7 +752,7 @@
         var an = q.seed * 6.28 + j * 2.09;
         cs.push([sp[0] + Math.cos(an) * r * 0.45, sp[1] + Math.sin(an) * r * 0.3, r * (0.65 + 0.12 * j)]);
       }
-      list.push({ z: c[2] + (s.bias == null ? 2 : s.bias), puff: { op: op, cs: cs, drop: s.kind === 'drop' } });
+      list.push({ z: c[2] + (s.bias == null ? 2 : s.bias), puff: { op: op, cs: cs, drop: s.kind === 'drop' ? (s.tint || 'drop') : null } });
     });
     /* the glow of a light, sorted in with the faces: walls in front of it hide it */
     (scene.m.lights || []).forEach(function (l, i) {
@@ -774,7 +774,7 @@
         });
         return '<g pointer-events="none" opacity="' + f1(S.lv) + '">' + out + '</g>';
       }
-      if (x.puff) return '<g pointer-events="none" opacity="' + f1(x.puff.op * 100) / 100 + '">' + x.puff.cs.map(function (c) { return '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(c[2]) + '" fill="url(#' + (x.puff.drop ? 'h3dDrop' : 'h3dSteam') + ')"/>'; }).join('') + '</g>';
+      if (x.puff) return '<g pointer-events="none" opacity="' + f1(x.puff.op * 100) / 100 + '">' + x.puff.cs.map(function (c) { return '<circle cx="' + f1(c[0]) + '" cy="' + f1(c[1]) + '" r="' + f1(c[2]) + '" fill="url(#' + (x.puff.drop === 'coffee' ? 'h3dCoffee' : x.puff.drop ? 'h3dDrop' : 'h3dSteam') + ')"/>'; }).join('') + '</g>';
       if (x.seg) return '<path d="M' + f1(x.seg[0][0]) + ',' + f1(x.seg[0][1]) + 'L' + f1(x.seg[1][0]) + ',' + f1(x.seg[1][1]) + '" fill="none" stroke="' + GHOST + '" stroke-width="' + (x.mark ? 2.2 : 1.5) + '" stroke-dasharray="2.5 2.5" stroke-linecap="round" pointer-events="none"' + (x.mark ? ' class="h3d-mark"' : '') + '/>';
       if (x.glow) return '<circle cx="' + f1(x.glow.x) + '" cy="' + f1(x.glow.y) + '" r="' + f1(x.glow.r) + '" fill="url(#h3dGlow' + (x.glow.white ? 'W' : '') + ')" opacity="' + f1(x.glow.lv) + '" pointer-events="none"/>';
       x.d = pathD(x.sp);
@@ -798,6 +798,7 @@
   var GRAD = {
     steam: [[0, 'rgba(201,208,215,.95)'], [0.6, 'rgba(188,196,204,.6)'], [1, 'rgba(180,188,197,0)']],
     drop: [[0, 'rgba(120,190,245,1)'], [0.55, 'rgba(70,150,225,.85)'], [1, 'rgba(70,150,225,0)']],
+    coffee: [[0, 'rgba(150,92,48,1)'], [0.55, 'rgba(96,56,26,.9)'], [1, 'rgba(96,56,26,0)']],
     glow: [[0, 'rgba(255,226,122,.85)'], [0.45, 'rgba(255,210,74,.35)'], [1, 'rgba(255,210,74,0)']],
     white: [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(244,248,255,.75)'], [1, 'rgba(232,240,255,0)']]
   };
@@ -822,7 +823,7 @@
       }
       if (x.puff) {
         ctx.globalAlpha = Math.max(0, Math.min(1, x.puff.op));
-        x.puff.cs.forEach(function (c) { ctx.fillStyle = radial(ctx, c[0], c[1], c[2], x.puff.drop ? GRAD.drop : GRAD.steam); ctx.beginPath(); ctx.arc(c[0], c[1], c[2], 0, 2 * Math.PI); ctx.fill(); });
+        x.puff.cs.forEach(function (c) { ctx.fillStyle = radial(ctx, c[0], c[1], c[2], x.puff.drop ? GRAD[x.puff.drop] : GRAD.steam); ctx.beginPath(); ctx.arc(c[0], c[1], c[2], 0, 2 * Math.PI); ctx.fill(); });
         ctx.globalAlpha = 1;
         return;
       }
@@ -914,7 +915,7 @@
       var x = c.getContext('2d'); x.fillStyle = radial(x, 32, 32, 32, stops); x.fillRect(0, 0, 64, 64);
       var t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace; return t;
     }
-    var TEX = { steam: gradTex(GRAD.steam), drop: gradTex(GRAD.drop), glow: gradTex(GRAD.glow), white: gradTex(GRAD.white) };
+    var TEX = { steam: gradTex(GRAD.steam), drop: gradTex(GRAD.drop), coffee: gradTex(GRAD.coffee), glow: gradTex(GRAD.glow), white: gradTex(GRAD.white) };
 
     /* polygons → triangles (a fan) and edges, into arrays */
     function addPoly(B, pts, col, seamless) {
@@ -1171,7 +1172,7 @@
           p = toEye(p, st.bias == null ? 2 : st.bias);
           for (var j = 0; j < 3; j++) {
             var an = q.seed * 6.28 + j * 2.09, rr = r * (0.65 + 0.12 * j), c = add(p, add(mul(right, Math.cos(an) * r * 0.45), mul(upv, -Math.sin(an) * r * 0.3)));
-            var s = sprite(R, n++, st.kind === 'drop' ? TEX.drop : TEX.steam); s.position.set(c[0], c[1], c[2]); s.scale.set(2 * rr, 2 * rr, 1); s.material.opacity = Math.max(0, Math.min(1, op));
+            var s = sprite(R, n++, st.kind === 'drop' ? TEX[st.tint || 'drop'] : TEX.steam); s.position.set(c[0], c[1], c[2]); s.scale.set(2 * rr, 2 * rr, 1); s.material.opacity = Math.max(0, Math.min(1, op));
           }
         });
       }
@@ -1242,7 +1243,7 @@
     });
     return out;
   }
-  var DEFS = '<defs><radialGradient id="h3dSteam"><stop offset="0" stop-color="#c9d0d7" stop-opacity=".95"/><stop offset=".6" stop-color="#bcc4cc" stop-opacity=".6"/><stop offset="1" stop-color="#b4bcc5" stop-opacity="0"/></radialGradient><radialGradient id="h3dDrop"><stop offset="0" stop-color="#78bef5"/><stop offset=".55" stop-color="#4696e1" stop-opacity=".85"/><stop offset="1" stop-color="#4696e1" stop-opacity="0"/></radialGradient><radialGradient id="h3dGlow"><stop offset="0" stop-color="#ffe27a" stop-opacity=".85"/><stop offset=".45" stop-color="#ffd24a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd24a" stop-opacity="0"/></radialGradient>'
+  var DEFS = '<defs><radialGradient id="h3dSteam"><stop offset="0" stop-color="#c9d0d7" stop-opacity=".95"/><stop offset=".6" stop-color="#bcc4cc" stop-opacity=".6"/><stop offset="1" stop-color="#b4bcc5" stop-opacity="0"/></radialGradient><radialGradient id="h3dCoffee"><stop offset="0" stop-color="#965c30"/><stop offset=".55" stop-color="#60381a" stop-opacity=".9"/><stop offset="1" stop-color="#60381a" stop-opacity="0"/></radialGradient><radialGradient id="h3dDrop"><stop offset="0" stop-color="#78bef5"/><stop offset=".55" stop-color="#4696e1" stop-opacity=".85"/><stop offset="1" stop-color="#4696e1" stop-opacity="0"/></radialGradient><radialGradient id="h3dGlow"><stop offset="0" stop-color="#ffe27a" stop-opacity=".85"/><stop offset=".45" stop-color="#ffd24a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd24a" stop-opacity="0"/></radialGradient>'
     + '<radialGradient id="h3dGlowW"><stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset=".3" stop-color="#f4f8ff" stop-opacity=".75"/><stop offset="1" stop-color="#e8f0ff" stop-opacity="0"/></radialGradient></defs>';
 
   /* what a motion's value will be once it stops moving */
@@ -2000,6 +2001,7 @@
     if (p.pose) { Object.keys(p.pose).forEach(function (k) { sc.val[k] = p.pose[k]; }); sc.settle(); }   /* e.g. the door open to show a shelf */
     if (act && act.m && (act.to === 0 || act.to === 1)) { sc.val[act.m] = 1 - act.to; sc.settle(); }   /* start from the other state */
     if (act && act.seq && act.undo && act.undo.m) { sc.val[act.undo.m] = act.undo.to; sc.settle(); }      /* "close": start open; "pull out": start in */
+    if (p.pose && model.parts[part]) mini.focusAt = sc.partPoint(part);
     el._h3d = mini;
     minis.push(mini);
     if (ro) ro.observe(el);
@@ -2017,7 +2019,7 @@
     }
     if (mini.view.pitch != null) cam.pitch = mini.view.pitch;
     if (mini.part && sc.m.parts[mini.part] && !mini.whole) {
-      var p = sc.m._partAt[mini.part];
+      var p = mini.focusAt || sc.m._partAt[mini.part];   /* a posed part (inside a door that is open): where it is then */
       cam.target = mix(sc.m._center, p, mini.view.focus != null ? mini.view.focus : 0.65);
       cam.zoom = mini.view.zoom || sc.m.parts[mini.part].zoom || 1.7;
     }
@@ -3367,6 +3369,238 @@
     withPower(m, powered([[10, 3, -14], [10, 1.2, -19], [2, 1.5, -23]], -4, -23));
   })();
 
+  /* ── dishwasher: a door that opens down, two racks that slide out onto it (plates below, cups above), spray arms
+        that turn while it runs, a detergent dispenser inside the door, and a screen with the minutes left.
+        It runs with the door closed (a minute a second); open it soon after it finishes and steam comes out ── */
+  (function () {
+    var running = function (sc) { return sc.on('dwrun') && sc.plugged() && sc.val.dwdoor < 0.03 && (sc.state.dwt || 0) > 0; };
+    var DW = drawers('dwdoor', ['rk1', 'rk2']);
+    var STEEL = '#d3d8dd', WIRE = '#e3e7eb', TUB = '#b9c2ca';
+    /* a wire rack at height y: rails round the bottom and the top, posts, and wires across */
+    var rack = function (y, h, part, g) {
+      var o = [], W = function (e) { o.push(B(e, WIRE, part, g)); };
+      [[12.6, 13], [-13, -12.6]].forEach(function (z) { W([-13, 13, y, y + 0.4, z[0], z[1]]); W([-13, 13, y + h, y + h + 0.4, z[0], z[1]]); });
+      [[-13, -12.6], [12.6, 13]].forEach(function (x) { W([x[0], x[1], y, y + 0.4, -13, 13]); W([x[0], x[1], y + h, y + h + 0.4, -13, 13]); });
+      [-13, -6.6, 0, 6.6, 12.7].forEach(function (x) { W([x, x + 0.3, y, y + h, 12.65, 12.95]); W([x, x + 0.3, y, y + h, -12.95, -12.65]); });
+      [-6.6, 0, 6.6].forEach(function (z) { W([-12.95, -12.65, y, y + h, z, z + 0.3]); W([12.65, 12.95, y, y + h, z, z + 0.3]); });
+      for (var z = -10.4; z < 12; z += 2.6) W([-12.6, 12.6, y + 0.05, y + 0.3, z - 0.13, z + 0.13]);
+      return o;
+    };
+    var shapes = [
+      B([-15, 15, 2, 42, -15, 15], STEEL, null, null, { skip: ['front'], bias: 4 }),
+      B([-15, -13.5, 2, 42, 14.6, 15], STEEL), B([13.5, 15, 2, 42, 14.6, 15], STEEL), B([-13.5, 13.5, 40, 42, 14.6, 15], STEEL), B([-13.5, 13.5, 2, 4, 14.6, 15], STEEL),
+      B([-13.5, 13.5, 4, 40, -14, 15], TUB, null, null, { inside: true, skip: ['front'] }),
+      B([-15, 15, 0, 3.5, 12.5, 15.4], '#3a3f46'),   /* the kick plate */
+      /* the spray arms: one under each rack */
+      C([0, 4.6, 0], 'y', 1.1, 1.2, '#9aa3ad', 'spray arm', 'arm1', { seg: 12 }),
+      rotBox([-11, 11, 5.1, 5.7, -0.8, 0.8], 'y', 20, [0, 0, 0], '#8d97a3', 'spray arm', 'arm1'),
+      C([0, 21.9, 0], 'y', 0.9, 1.4, '#9aa3ad', 'spray arm', 'arm2', { seg: 12 }),
+      rotBox([-9, 9, 21.3, 21.8, -0.7, 0.7], 'y', -35, [0, 0, 0], '#8d97a3', 'spray arm', 'arm2')
+    ].concat(rack(7, 5.6, 'rack', 'rk1')).concat(rack(23.4, 4.4, 'rack2', 'rk2'));
+    /* plates standing in the bottom rack, cups upside down in the top one */
+    for (var k = 0; k < 5; k++) shapes.push(C([-6, 11.4, -8 + k * 3.6], 'z', 4.2, 0.35, '#f6f5f0', null, 'rk1', { seg: 22, bias: -3 }));
+    for (k = 0; k < 4; k++) shapes.push(C([7, 10.4, -7 + k * 4.4], 'z', 3.2, 0.35, ['#5fa8d3', '#f2c94c', '#5fa8d3', '#f2c94c'][k], null, 'rk1', { seg: 18, bias: -3 }));
+    [[-8, -6], [-2.5, -6], [3, -6], [8.5, -6], [-8, 3], [-2.5, 3], [3, 3], [8.5, 3]].forEach(function (c, i) {
+      shapes.push(C([c[0], 26, c[1]], 'y', 1.7, 4.4, ['#d9483b', '#f4f4f0', '#4caf50', '#f4f4f0'][i % 4], null, 'rk2', { seg: 14, bias: -3, tag: 'cups' }));
+    });
+    shapes = shapes.concat([
+      /* the door, its liner and the detergent dispenser on the inside, the handle and the controls along the top */
+      B([-15, 15, 3.5, 42, 15, 16.5], STEEL, 'door', 'dwdoor', { id: 'dwd', bias: 5 }),
+      B([-13.5, 13.5, 5, 40, 14.8, 15], TUB, 'door', 'dwdoor', { id: 'dwin', bias: 5 }),
+      B([-3, 3, 26, 30, 14.35, 14.8], '#dfe3e8', 'dispenser', 'dwdoor', { on: 'dwin', layer: 2 }),
+      B([-3, 3, 26, 30, 14.22, 14.35], '#f2f4f6', 'dispenser', 'dlid', { on: 'dwin', layer: 3 }),
+      B([-7, 7, 34.6, 35.6, 16.5, 17.9], '#9aa3ad', 'handle', 'dwdoor', { on: 'dwd', layer: 2 }),
+      B([-15, 15, 38, 42, 16.5, 16.62], '#30353c', null, 'dwdoor', { id: 'dwpanel', on: 'dwd', layer: 2 }),
+      B([-4.5, 1.5, 38.8, 41.3, 16.62, 16.7], '#102830', 'screen', 'dwscr', { id: 'dwscr', on: 'dwpanel', layer: 3 }),
+      B([3.2, 4, 39.7, 40.5, 16.62, 16.68], '#1f3527', null, 'dwled', { on: 'dwpanel', layer: 3 })
+    ]);
+    var startSeq = function (sc, to) { return [{ m: 'dwrun', to: to }].concat((sc.state.dwt || 0) > 0 ? [] : [{ fx: 'timer', key: 'dwt', set: 60 }]); };
+    var m = define('dishwasher', {
+      name: 'dishwasher', view: { yaw: -30, pitch: 20, zoom: 0.82 },
+      groups: { dlid: { parent: 'dwdoor' }, dwscr: { parent: 'dwdoor' }, dwled: { parent: 'dwdoor' }, arm2: { parent: 'rk2' } },
+      update: function (sc, ms) {
+        var st = sc.state;
+        if (!running(sc)) return st.dwend != null && st.dwend > sc.now - 9000;
+        st.dwt = Math.max(0, st.dwt - ms / 1000);
+        if (!st.dwt) { sc.play({ m: 'dwrun', to: 0 }); st.dwend = sc.now; }
+        return true;
+      },
+      /* the door opened just after it finished: steam comes out */
+      steam: [{ at: [0, 41, 16], g: 'dwdoor', every: 200, life: 1800, rise: [0, 7, 3], r0: 1, r1: 5, op: 0.7, when: function (sc) { return sc.state.dwend != null && sc.state.dwend > sc.now - 9000 && sc.val.dwdoor > 0.25; } }],
+      shapes: shapes,
+      motions: {
+        dwdoor: { do: [{ g: 'dwdoor', rot: { ax: 'x', pivot: [0, 3.5, 16.5], deg: 88 } }], dur: 950 },
+        rk1: { do: [{ g: 'rk1', move: [0, 0, 18] }], dur: 800 },
+        rk2: { do: [{ g: 'rk2', move: [0, 0, 16] }], dur: 800 },
+        dlid: { do: [{ g: 'dlid', rot: { ax: 'x', pivot: [0, 30, 14.3], deg: 100 } }], dur: 400 },
+        dwrun: { do: [], dur: 200 }
+      },
+      lights: [
+        { g: 'dwscr', col: [22, 70, 84], when: plugged, fadeIn: 300, fadeOut: 500 },
+        { g: 'dwled', col: [70, 235, 110], when: running, fadeIn: 150, fadeOut: 300 }
+      ],
+      displays: [{ id: 'dwdisp', g: 'dwscr', on: 'dwscr', part: 'screen', at: [-1.5, 40.05, 16.7], h: 1.7, text: '00', col: '#7fe0ff', bg: '#102830', when: plugged,
+        textFn: function (sc) { return two(Math.ceil(sc.state.dwt || 0)); } }],
+      spins: [
+        { g: 'arm1', ax: 'y', pivot: [0, 0, 0], ease: 800, rate: function (sc) { return running(sc) ? 260 : 0; } },
+        { g: 'arm2', ax: 'y', pivot: [0, 0, 0], ease: 800, rate: function (sc) { return running(sc) ? -300 : 0; } }
+      ],
+      parts: {
+        door: { name: 'door', can: [DW.open, DW.close], zoom: 1.1 },
+        handle: { name: 'handle', can: [DW.pull()], zoom: 2, view: { yaw: -15, pitch: 12 } },
+        rack: { name: 'bottom rack', can: [DW.out('rk1'), DW.back('rk1', 'push in'), { v: 'put the plates in' }], zoom: 1.4, view: { yaw: -25, pitch: 35 }, pose: { dwdoor: 1 } },
+        rack2: { name: 'top rack', can: [DW.out('rk2'), DW.back('rk2', 'push in'), { v: 'put the cups in' }], zoom: 1.4, view: { yaw: -25, pitch: 35 }, pose: { dwdoor: 1 } },
+        'spray arm': { name: 'spray arm', can: [{ v: 'spray water' }, { v: 'spin' }], zoom: 1.6, view: { yaw: -20, pitch: 40 }, pose: { dwdoor: 1, rk1: 1 } },
+        dispenser: { name: 'detergent dispenser', can: [
+          { v: 'open', seq: function (sc) { return sc.val.dwdoor > 0.9 ? [{ m: 'dlid', to: 1 }] : [{ m: 'dwdoor', to: 1 }, { m: 'dlid', to: 1, wait: 1000 }]; }, noop: function (sc) { return willBe(sc, 'dlid') > 0.98; } },
+          { v: 'close', m: 'dlid', to: 0 }, { v: 'put the detergent in' }], zoom: 2.4, view: { yaw: -15, pitch: 60 }, pose: { dwdoor: 1 } },
+        screen: { name: 'screen', can: [{ v: 'read' }], zoom: 2.8, view: { yaw: -10, pitch: 10 } }
+      }
+    });
+    merge(m, buttons([
+      { e: [6, 8.6, 39, 41.1, 16.62, 17], col: '#5fbf7f', also: { seq: function (sc) { return startSeq(sc, 'toggle'); } },
+        more: [{ v: 'start the machine', seq: function (sc) { return startSeq(sc, 1); } }, { v: 'stop the machine', m: 'dwrun', to: 0 }] },
+      { e: [9.6, 12.2, 39, 41.1, 16.62, 17], also: { fx: 'do', fn: function (sc) { var t = sc.state.dwt || 0; sc.state.dwt = t < 30 ? 30 : t < 60 ? 60 : t < 90 ? 90 : 30; } },
+        more: [{ v: 'choose a program', fx: 'do', fn: function (sc) { var t = sc.state.dwt || 0; sc.state.dwt = t < 30 ? 30 : t < 60 ? 60 : t < 90 ? 90 : 30; } }] }
+    ], { prefix: 'dwb', move: [0, 0, -0.3], on: 'dwpanel', parent: 'dwdoor', zoom: 2.8, view: { yaw: -12, pitch: 12 } }));
+    withPower(m, powered([[10, 3, -15], [10, 1.2, -21], [2, 1.5, -25]], -4, -25));
+  })();
+
+  /* ── espresso machine (like the Cuisinart EM-100): a portafilter that turns to unlock and comes off, a control
+        knob (espresso · off · steam · hot water), a power button with a power light and a ready light, a steam wand with its
+        knob on the side, a drip tray with a cup on it, a water tank at the back and a cup warmer on top.
+        Switched on, it heats up (the ready light comes on); turned to espresso with the portafilter locked in,
+        coffee runs into the cup; turned to steam with the steam knob open, steam comes out of the wand ── */
+  (function () {
+    var STEEL = '#c9ced4', BLACK = '#2b2e33', HEAT = 3200;
+    var ready = function (sc) { return sc.plugged() && sc.on('pon') && (sc.state.eh || 0) >= HEAT; };
+    var locked = function (sc) { return sc.val.pfout < 0.02 && sc.val.pfrot < 0.02 && !(sc.m.parts.portafilter && sc.m.parts.portafilter.missing); };
+    var brewing = function (sc) { return ready(sc) && sc.val.mesp > 0.9 && locked(sc) && sc.val.dtray < 0.05 && sc.val.tank < 0.05 && (sc.state.cf || 0) < 1; };
+    var steaming = function (sc) { return ready(sc) && sc.val.msteam > 0.9 && sc.val.skn > 0.5 && sc.val.tank < 0.05; };
+    /* turned to espresso with no portafilter in: hot water runs straight out of the group head */
+    var pfGone = function (sc) { return sc.val.pfout > 0.6 || !!(sc.m.parts.portafilter && sc.m.parts.portafilter.missing); };
+    var groupWater = function (sc) { return ready(sc) && sc.val.mesp > 0.9 && pfGone(sc) && sc.val.tank < 0.05; };
+    /* turned to hot water: water comes out of the steam wand */
+    var wandWater = function (sc) { return ready(sc) && sc.val.mwater > 0.9 && sc.val.tank < 0.05; };
+    var PF = [0, 0, 8.5], KN = [7.5, 25, 13], SK = [12, 25.5, 8.5];
+    /* the portafilter: turned (unlocked) about the group head, pulled down, then put on the counter beside the machine */
+    var pfOps = function (sc) {
+      var r = sc.val.pfrot, d = sc.val.pfout, out = [];
+      if (r) out.push({ rot: { ax: 'y', pivot: PF }, deg: 40 * r });
+      if (d) {
+        var down = Math.min(1, d / 0.3), u = d <= 0.3 ? 0 : ease((d - 0.3) / 0.7);
+        out.push({ move: [0, -3 * down, 0] });
+        if (u) out.push({ move: add(mul([17, -11.6, 3], u), [0, 5 * Math.sin(Math.PI * u), 0]) });
+      }
+      return out;
+    };
+    var takeOut = function (sc) {
+      if (sc.val.pfout > 0.98) return [];
+      return sc.val.pfrot > 0.9 ? [{ m: 'pfout', to: 1 }] : [{ m: 'pfrot', to: 1 }, { m: 'pfout', to: 1, wait: 650 }];
+    };
+    var putBack = function (sc) { return [{ m: 'pfout', to: 0 }, { m: 'pfrot', to: 0, wait: sc.val.pfout > 0.05 ? 1500 : 0 }]; };
+    var PUT = { v: 'put back', seq: putBack, noop: function (sc) { return willBe(sc, 'pfout') < 0.02 && willBe(sc, 'pfrot') < 0.02; } };
+    var mode = function (esp, stm, wat) { return function () { return [{ m: 'mesp', to: esp }, { m: 'msteam', to: stm }, { m: 'mwater', to: wat || 0 }]; }; };
+    var shapes = [
+      B([-12, 12, 0, 2.6, -12, 4], BLACK),
+      B([-12, 12, 2.6, 30, -12, 4], STEEL, null, null, { id: 'ebody' }),
+      B([-12, 12, 19, 30, 4, 13], STEEL, null, null, { id: 'eov' }),
+      B([-11, 11, 30, 30.25, -11, 12], '#aab2ba', 'cup warmer'),
+      C([-5, 31.55, -2], 'y', 1.7, 2.6, '#f4f1ea', 'cup warmer', null, { seg: 14 }), C([0, 31.55, -2], 'y', 1.7, 2.6, '#f4f1ea', 'cup warmer', null, { seg: 14 }),
+      /* the group head, and the portafilter locked into it: the basket, two spouts, the black handle */
+      C([0, 18.4, 8.5], 'y', 3.4, 1.2, '#8d969f', null, null, { seg: 22 }),
+      C([0, 16.6, 8.5], 'y', 3.5, 2.4, '#b9c0c8', 'portafilter', 'pf', { seg: 22 }),
+      C([-1, 14.9, 8.5], 'y', 0.45, 1, '#9aa3ad', 'portafilter', 'pf', { seg: 10 }), C([1, 14.9, 8.5], 'y', 0.45, 1, '#9aa3ad', 'portafilter', 'pf', { seg: 10 }),
+      B([-0.7, 0.7, 16.1, 17.1, 11.8, 13.2], '#9aa3ad', 'portafilter', 'pf'),
+      B([-0.95, 0.95, 15.9, 17.4, 13.2, 22.5], '#1f2226', 'portafilter', 'pf'),
+      /* the drip tray with its grate, and a cup on it */
+      B([-9, 9, 0.6, 3, 4, 15.5], BLACK, 'drip tray', 'dtray', { id: 'dtr' }),
+      B([-8.5, 8.5, 3, 3.12, 4.4, 15], STEEL, 'drip tray', 'dtray', { on: 'dtr', layer: 2 }),
+      C([0, 6.05, 8.5], 'y', 2.3, 5.8, '#f4f1ea', 'cup', 'cupg', { r2: 2.8, open: 'top', seg: 20 }),
+      C([0, 6.1, 8.5], 'y', 2.1, 5.7, '#e8e4da', 'cup', 'cupg', { r2: 2.6, open: 'top', inside: true, seg: 20 }),
+      C([0, 3.36, 8.5], 'y', 2.12, 0.02, '#e8e4da', 'cup', 'coffee', { flat: true, open: 'bottom', seg: 20, bias: 1 }),
+      { t: 'tube', pts: [[2.4, 7.8, 8.5], [3.8, 7.6, 8.5], [4.2, 6.4, 8.5], [3.8, 5.1, 8.5], [2.5, 4.9, 8.5]], r: 0.35, col: '#f4f1ea', part: 'cup', group: 'cupg' },
+      /* the controls on the front: the power button (below), its light and the ready light, the control knob */
+      B([-10.6, -9.8, 27.4, 28.2, 13, 13.06], '#3a1616', 'light', 'epl', { on: 'eov', layer: 2 }),
+      B([-8.6, -7.8, 27.4, 28.2, 13, 13.06], '#1f3527', 'light2', 'erl', { on: 'eov', layer: 2 }),
+      C(KN, 'z', 2.4, 1.4, BLACK, 'knob', 'eknob', { id: 'ek', on: 'eov', seg: 20 }),
+      B([KN[0] - 0.3, KN[0] + 0.3, 25.8, 27.1, 13.7, 13.85], '#f2f4f6', 'knob', 'eknob', { on: 'ek', layer: 2 }),
+      /* the steam knob on the right side, and the steam wand */
+      C(SK, 'x', 2, 1.4, BLACK, 'steam knob', 'eskn', { id: 'esk', on: 'eov', seg: 18 }),
+      B([12.7, 12.85, 26.3, 27.6, 8.2, 8.8], '#f2f4f6', 'steam knob', 'eskn', { on: 'esk', layer: 2 }),
+      C([9.8, 19.5, 10.5], 'y', 0.8, 1.2, '#9aa3ad', 'steam wand', null, { seg: 10 }),
+      { t: 'tube', pts: finely([[9.8, 19, 10.5], [9.8, 17.6, 11], [10.3, 11.2, 12.2], [10.4, 10.4, 12.3]], 1.5), r: 0.42, col: STEEL, part: 'steam wand', group: 'wand' },
+      C([10.4, 9.9, 12.3], 'y', 0.5, 1, BLACK, 'steam wand', 'wand', { seg: 10 }),
+      /* the water tank at the back (see-through), with its lid */
+      B([-9, 9, 3, 28, -15.5, -12], '#cfe9f7', 'water tank', 'tank', { alpha: 0.35 }),
+      B([-8.6, 8.6, 3.4, 20, -15.1, -12.4], '#4f9fe0', 'water tank', 'tank', { alpha: 0.45 }),
+      B([-9.2, 9.2, 28, 28.8, -15.8, -11.8], BLACK, 'water tank', 'tank')
+    ];
+    var m = define('espresso', {
+      name: 'espresso machine', view: { yaw: -34, pitch: 14, zoom: 1.05 },
+      groups: { pf: { ops: pfOps }, cupg: { parent: 'dtray' },
+        coffee: { ops: function (sc) { return [{ move: [0, 4.6 * Math.min(1, sc.state.cf || 0), 0] }].concat(sc.ops('cupg')); } } },
+      update: function (sc, ms) {
+        var st = sc.state, on = sc.plugged() && sc.on('pon'), e0 = st.eh || 0;
+        st.eh = on ? Math.min(HEAT, e0 + ms) : Math.max(0, e0 - ms);
+        var b = brewing(sc);
+        if (b) st.cf = Math.min(1, (st.cf || 0) + ms / 9000);
+        return st.eh !== e0 || b || groupWater(sc) || wandWater(sc) || steaming(sc);
+      },
+      steam: [
+        { kind: 'drop', tint: 'coffee', at: [-1, 14.2, 8.5], g: 'pf', every: 95, life: 420, rise: [0, -30, 0], r0: 0.3, r1: 0.32, op: 1, bias: 1.5, when: brewing },
+        { kind: 'drop', tint: 'coffee', at: [1, 14.2, 8.5], g: 'pf', every: 95, life: 420, rise: [0, -30, 0], r0: 0.3, r1: 0.32, op: 1, bias: 1.5, when: brewing },
+        /* steam: a fast jet out of the wand */
+        { at: [10.4, 9.2, 12.3], g: 'wand', every: 55, life: 850, rise: [0, 24, 6], r0: 0.45, r1: 3.2, op: 0.85, when: steaming },
+        { kind: 'drop', at: [-1.6, 17.6, 8.5], every: 85, life: 520, rise: [0, -38, 0], r0: 0.32, r1: 0.34, op: 1, bias: 1.5, when: groupWater },
+        { kind: 'drop', at: [0, 17.6, 8.5], every: 70, life: 520, rise: [0, -38, 0], r0: 0.32, r1: 0.34, op: 1, bias: 1.5, when: groupWater },
+        { kind: 'drop', at: [1.6, 17.6, 8.5], every: 80, life: 520, rise: [0, -38, 0], r0: 0.32, r1: 0.34, op: 1, bias: 1.5, when: groupWater },
+        { kind: 'drop', at: [0, 17.6, 7], every: 90, life: 520, rise: [0, -38, 0], r0: 0.32, r1: 0.34, op: 1, bias: 1.5, when: groupWater },
+        { kind: 'drop', at: [0, 17.6, 10], every: 75, life: 520, rise: [0, -38, 0], r0: 0.32, r1: 0.34, op: 1, bias: 1.5, when: groupWater },
+        { at: [0, 16.5, 8.5], every: 300, life: 1400, rise: [0, 4, 1], r0: 0.6, r1: 2.4, op: 0.4, when: groupWater },
+        { kind: 'drop', at: [10.4, 9.2, 12.3], g: 'wand', every: 60, life: 460, rise: [0, -31, 0], r0: 0.32, r1: 0.34, op: 1, bias: 1.5, when: wandWater },
+        { at: [0, 9.5, 8.5], g: 'cupg', every: 420, life: 1800, rise: [0, 4, 0], r0: 0.8, r1: 2.6, op: 0.45, when: function (sc) { return (sc.state.cf || 0) > 0.3; } }
+      ],
+      shapes: shapes,
+      motions: {
+        pon: { do: [], dur: 200, start: 1 },
+        mesp: { do: [{ g: 'eknob', rot: { ax: 'z', pivot: KN, deg: 60 } }], dur: 350 },
+        msteam: { do: [{ g: 'eknob', rot: { ax: 'z', pivot: KN, deg: -60 } }], dur: 350 },
+        mwater: { do: [{ g: 'eknob', rot: { ax: 'z', pivot: KN, deg: -120 } }], dur: 450 },
+        skn: { do: [{ g: 'eskn', rot: { ax: 'x', pivot: SK, deg: -120 } }], dur: 450 },
+        wand: { do: [{ g: 'wand', rot: { ax: 'y', pivot: [9.8, 0, 10.5], deg: 40 } }], dur: 600 },
+        pfrot: { do: [], dur: 600 },
+        pfout: { do: [], dur: 1400 },
+        dtray: { do: [{ g: 'dtray', move: [0, 0, 10] }], dur: 700 },
+        tank: { do: [{ g: 'tank', move: [0, 16, 0] }], dur: 900 }
+      },
+      lights: [
+        { g: 'epl', col: [255, 50, 40], when: function (sc) { return sc.plugged() && sc.on('pon'); }, fadeIn: 100, fadeOut: 300 },
+        { g: 'erl', col: [70, 235, 110], when: ready, fadeIn: 150, fadeOut: 300 },
+        { g: 'coffee', col: [92, 52, 26], when: function (sc) { return (sc.state.cf || 0) > 0.01; }, fadeIn: 400, fadeOut: 200 }
+      ],
+      parts: {
+        portafilter: { name: 'portafilter', can: [{ v: 'take out', seq: takeOut, undo: PUT, noop: function (sc) { return willBe(sc, 'pfout') > 0.98; } }, PUT,
+          { v: 'turn', m: 'pfrot', to: 'toggle', if: function (sc) { return sc.val.pfout < 0.05; } }, { v: 'put the coffee in' }], zoom: 1.7, view: { yaw: -40, pitch: 18 } },
+        knob: { name: 'knob', can: [{ v: 'turn to espresso', seq: mode(1, 0), noop: function (sc) { return willBe(sc, 'mesp') > 0.98; } },
+          { v: 'turn to steam', seq: mode(0, 1), noop: function (sc) { return willBe(sc, 'msteam') > 0.98; } },
+          { v: 'turn to water', seq: mode(0, 0, 1), noop: function (sc) { return willBe(sc, 'mwater') > 0.98; } },
+          { v: 'turn off', seq: mode(0, 0), noop: function (sc) { return willBe(sc, 'mesp') < 0.02 && willBe(sc, 'msteam') < 0.02 && willBe(sc, 'mwater') < 0.02; } }], zoom: 2.6, view: { yaw: -15, pitch: 10 } },
+        'steam knob': { name: 'steam knob', can: [{ v: 'turn', m: 'skn', to: 'toggle' }, { v: 'turn on the steam', m: 'skn', to: 1 }, { v: 'turn off the steam', m: 'skn', to: 0 }], zoom: 2.4, view: { yaw: -75, pitch: 12 } },
+        'steam wand': { name: 'steam wand', can: [{ v: 'swing out', m: 'wand', to: 1 }, { v: 'swing in', m: 'wand', to: 0 }, { v: 'steam the milk' }], zoom: 1.8, view: { yaw: -45, pitch: 12 } },
+        'drip tray': { name: 'drip tray', can: [{ v: 'pull out', m: 'dtray', to: 1 }, { v: 'push in', m: 'dtray', to: 0 }, { v: 'empty' }], zoom: 1.8, view: { yaw: -25, pitch: 25 } },
+        cup: { name: 'cup', can: [{ v: 'drink the coffee', fx: 'do', fn: function (sc) { sc.state.cf = 0; }, noop: function (sc) { return !(sc.state.cf > 0.02); } }, { v: 'put the cup under' }], zoom: 2, view: { yaw: -25, pitch: 20 } },
+        'cup warmer': { name: 'cup warmer', can: [{ v: 'put the cups on' }], zoom: 1.6, view: { yaw: -30, pitch: 45 } },
+        'water tank': { name: 'water tank', can: [{ v: 'lift out', m: 'tank', to: 1 }, { v: 'put back', m: 'tank', to: 0 }, { v: 'fill with water' }], zoom: 1.5, view: { yaw: -140, pitch: 20 } },
+        light: { name: 'power light', can: [{ v: 'switch on', m: 'pon', to: 1 }], zoom: 3, view: { yaw: -15, pitch: 10 } },
+        light2: { name: 'ready light', can: [{ v: 'wait' }], zoom: 3, view: { yaw: -15, pitch: 10 } }
+      }
+    });
+    merge(m, buttons([{ e: [-10.3, -8.1, 23.6, 25.8, 13, 13.6], col: BLACK, also: { m: 'pon', to: 'toggle' }, more: [{ v: 'switch on', m: 'pon', to: 1 }, { v: 'switch off', m: 'pon', to: 0 }] }],
+      { prefix: 'ebt', move: [0, 0, -0.4], on: 'eov', zoom: 2.8, view: { yaw: -15, pitch: 10 } }));
+    withPower(m, powered([[8, 3, -12], [8, 1.2, -18], [0, 1.5, -21]], -6, -21));
+  })();
+
   /* ══ problems ════════════════════════════════════════════════════════════
      An appliance with something wrong with it: a copy of a model, with a caption under the viewer.
        House3D.problem(id, base, spec) → the new model.  House3D.PROBLEMS: the ready-made ones (below).
@@ -3433,7 +3667,7 @@
     var b = MODELS[base], m = {};
     Object.keys(b).forEach(function (k) { if (k.charAt(0) !== '_' && k !== 'id') m[k] = b[k]; });
     m.problem = o; m.caption = o.text; if (o.focus) m.focusPart = o.focus; m.label = o.label || String(o.text || '').replace(/^The /, 'the ').replace(/\.$/, '');
-    m.shapes = b.shapes.map(function (s) {
+    m.shapes = b.shapes.filter(function (s) { return !(o.hide && s.tag && o.hide.indexOf(s.tag) >= 0); }).map(function (s) {
       var c = Object.assign({}, s);
       if (o.missing && o.missing.indexOf(s.part) >= 0) c.ghost = true;
       if (o.recolor && o.recolor[s.part]) c.col = o.recolor[s.part];
@@ -3457,7 +3691,7 @@
       return c;
     });
     m.spins = (b.spins || []).concat(o.shake ? [{ g: o.shake.g, wobble: o.shake.wobble || [0.35, 0, 0.25], hz: o.shake.hz || 9, ease: 300, when: function (sc) { return sc.plugged(); } }] : []);
-    m.steam = (b.steam || []).concat(o.leak ? [{ kind: 'drop', at: o.leak.at, g: o.leak.g, every: 520, life: 650, rise: [0, -o.leak.at[1] / 0.42, 0], r0: 0.38, r1: 0.42, op: 1, bias: 1.5, when: function () { return true; } }] : []);
+    m.steam = (b.steam || []).concat(o.leak ? [{ kind: 'drop', tint: o.leak.tint, at: o.leak.at, g: o.leak.g, every: 520, life: 650, rise: [0, -(o.leak.at[1] - (o.leak.floor || 0)) / 0.42, 0], r0: 0.38, r1: 0.42, op: 1, bias: 1.5, when: function () { return true; } }] : []);
     m.displays = (b.displays || []).map(function (d) {
       return o.blink && o.blink.id === d.id ? Object.assign({}, d, { textFn: function (sc) { return (sc.now % 900) < 520 ? o.blink.text : ''; } }) : d;
     }).concat((o.decals || []).map(function (d, i) {
@@ -3536,7 +3770,20 @@
     { id: 'fridge-handle', base: 'fridge', part: 'handle', form: 'missing', text: 'The fridge is missing a handle.', spec: { missing: ['handle'] } },
     { id: 'mixer-paddle', base: 'mixer', part: 'beater', form: 'missing', text: 'The mixer is missing its paddle.', spec: { missing: ['beater'] } },
     { id: 'lamp-shade', base: 'lamp', part: 'shade', form: 'missing', text: 'The lamp is missing its shade.', spec: { missing: ['shade'], pose: { lsw: 1 } } },
-    { id: 'tv-remote', base: 'tv', part: 'remote', form: 'missing', text: 'The TV is missing its remote control.', spec: { missing: ['remote'] } }
+    { id: 'tv-remote', base: 'tv', part: 'remote', form: 'missing', text: 'The TV is missing its remote control.', spec: { missing: ['remote'] } },
+    /* the dishwasher and the espresso machine */
+    { id: 'dishwasher-wont', base: 'dishwasher', part: 'button', form: 'wont', text: 'The dishwasher won’t start.', spec: { stuck: { dwrun: [0, 0] }, attempt: { part: 'button', v: 'start the machine', q: ['press', 'start the machine'] } } },
+    { id: 'dishwasher-door', base: 'dishwasher', part: 'door', form: 'wont', text: 'The dishwasher door won’t close.', spec: { stuck: { dwdoor: [0.18, 1] }, pose: { dwdoor: 1 }, attempt: { part: 'door', v: 'close' } } },
+    { id: 'espresso-wont', base: 'espresso', part: 'button', form: 'wont', text: 'The espresso machine won’t turn on.', spec: { dead: true, pose: { pon: 0 }, attempt: { part: 'button', v: 'switch on', q: ['press', 'switch on'] } } },
+    { id: 'dishwasher-leak', base: 'dishwasher', part: 'door', form: 'keeps', text: 'The dishwasher keeps leaking.', spec: {
+      leak: { at: [3, 3.3, 16.8], g: 'dwdoor' },
+      extra: [C([3, 0.04, 23], 'y', 6.5, 0.03, '#7cc0ec', null, null, { flat: true, open: 'bottom', seg: 24, alpha: 0.8 }), C([-6, 0.05, 20], 'y', 3, 0.03, '#7cc0ec', null, null, { flat: true, open: 'bottom', seg: 16, alpha: 0.8 })] } },
+    { id: 'espresso-drip', base: 'espresso', part: 'portafilter', form: 'keeps', text: 'The espresso machine keeps dripping.', spec: { leak: { at: [1, 14.2, 8.5], g: 'pf', tint: 'coffee', floor: 5 } } },
+    { id: 'espresso-dirty', base: 'espresso', part: 'drip tray', form: 'needs', text: 'The espresso machine needs cleaning.', spec: { nomark: true,
+      decals: [{ kind: 'dirt', on: 'eov', at: [0, 24.5, 13.03], w: 22, h: 9, n: 12, seed: 5 },
+        { kind: 'dirt', on: 'dtr', g: 'dtray', at: [0, 3.14, 9.7], u: [1, 0, 0], v: [0, 0, -1], w: 16, h: 9.5, n: 10, seed: 8 }] } },
+    { id: 'dishwasher-rack', base: 'dishwasher', part: 'rack2', form: 'missing', text: 'The dishwasher is missing its top rack.', spec: { missing: ['rack2'], hide: ['cups'], pose: { dwdoor: 1 } } },
+    { id: 'espresso-pf', base: 'espresso', part: 'portafilter', form: 'missing', text: 'The espresso machine is missing its portafilter.', spec: { missing: ['portafilter'] } }
   ];
   PROBLEMS.forEach(function (p) { problem(p.id, p.base, Object.assign({ text: p.text, focus: p.part }, p.spec)); });
 

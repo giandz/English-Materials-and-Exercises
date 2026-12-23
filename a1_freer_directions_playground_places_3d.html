@@ -217,7 +217,7 @@
 
   .slot{
     position:relative;
-    width:clamp(32px, 10.2vw, 60px);        /* eight slots fit a 320px phone */
+    width:clamp(30px, 9.2vw, 60px);         /* nine slots fit a 320px phone */
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
     padding:7px 2px 6px;
     font:inherit; color:var(--text-secondary);
@@ -307,6 +307,19 @@
   /* 🚘 Car drawer: the car to drop on the map, and its options */
   .car-drop-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px; background:var(--surface-1); border-radius:var(--radius); }
   .car-chip{ width:58px; height:58px; font-size:30px; }
+  /* 🚘 Vehicle: the vehicle chosen, as a badge on the button; the button drags it onto the map too */
+  .slot-badge{ position:absolute; top:1px; right:2px; font-size:13px; line-height:1; filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)); pointer-events:none; }
+  #carSlot{ touch-action:none; }
+  /* 🎲 New city */
+  .city-levels{ display:flex; gap:8px; flex-wrap:wrap; }
+  .city-level{ flex:1 1 0; min-width:90px; font:inherit; font-weight:600; padding:9px 10px; border-radius:10px; border:1px solid var(--border); background:var(--surface-1); color:var(--text-primary); cursor:pointer; }
+  .city-level[aria-checked="true"]{ background:var(--slot-accent-soft); box-shadow:inset 0 0 0 2px var(--slot-accent); border-color:transparent; }
+  .city-seed-row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .city-seed-row input{ width:9em; box-sizing:content-box; font:700 1rem/1.2 var(--font-mono); letter-spacing:.04em; padding:7px 9px; border-radius:8px; border:1px solid var(--border); background:var(--surface-1); color:var(--text-primary); }
+  .city-seed-row select{ font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--border); background:var(--surface-1); color:var(--text-primary); }
+  .city-go{ display:flex; justify-content:flex-end; margin-top:12px; }
+  .city-confirm p{ margin:0 0 14px; line-height:1.45; color:var(--text-secondary); }
+  .city-confirm .city-confirm-btns{ display:flex; justify-content:flex-end; gap:8px; }
   .car-drop-row .car-drop-text{ flex:1 1 180px; font-size:0.8929rem; line-height:1.4; color:var(--text-secondary); }
   .car-drop-row .car-drop-text b{ color:var(--text-primary); }
   #carOptsSlot:empty{ display:none; }
@@ -641,17 +654,39 @@
 
   <section class="drawer" id="drawer-car" hidden aria-labelledby="drawerTitleCar" data-dict="off">
     <div class="drawer-head">
-      <h2 class="drawer-title" id="drawerTitleCar">🚘 Car</h2>
+      <h2 class="drawer-title" id="drawerTitleCar">🚘 Vehicle</h2>
       <button type="button" class="drawer-close" id="carDrawerClose" aria-label="Hide drawer">×</button>
     </div>
     <div class="car-drop-row">
-      <div class="chip car-chip" id="carChip" role="button" tabindex="0" aria-label="Your car: drag it onto a road" title="Drag me onto a road">🚗</div>
-      <p class="car-drop-text">Drag <b>your car</b> onto a road, or tap it and then tap a road. Then drive it round the city.</p>
+      <div class="chip car-chip" id="carChip" role="button" tabindex="0" aria-label="Your vehicle: drag it onto the map" title="Drag me onto the map">🚗</div>
+      <p class="car-drop-text">Drag <b>your vehicle</b> onto the map (from here, or from the 🚘 Vehicle button), or tap it and then tap the map. Then drive it round the city.</p>
       <button type="button" class="action-btn primary" id="driveBtn">📍 Tap a road</button>
     </div>
-    <div class="drawer-label">Car and driving</div>
+    <div class="drawer-label">Vehicle and driving</div>
     <div id="carOptsSlot"></div>
     <p class="drawer-hint">You can change these while you drive too: press ⚙️ Options on the dashboard. The traffic sees your car when 🚗 Traffic is on in ⚙️ Options.</p>
+  </section>
+
+  <section class="drawer" id="drawer-city" hidden aria-labelledby="drawerTitleCity" data-dict="off">
+    <div class="drawer-head">
+      <h2 class="drawer-title" id="drawerTitleCity">🎲 New city</h2>
+      <button type="button" class="drawer-close" id="cityDrawerClose" aria-label="Hide drawer">×</button>
+    </div>
+    <div class="drawer-label">How hard</div>
+    <div class="city-levels" role="radiogroup" aria-label="How hard">
+      <button type="button" class="city-level" role="radio" data-level="easy" aria-checked="true">🟢 Easy</button>
+      <button type="button" class="city-level" role="radio" data-level="medium" aria-checked="false">🟡 Medium</button>
+      <button type="button" class="city-level" role="radio" data-level="hard" aria-checked="false">🔴 Hard</button>
+    </div>
+    <p class="drawer-hint" id="cityLevelNote"></p>
+    <div class="drawer-label">City number</div>
+    <div class="city-seed-row">
+      <input type="text" id="citySeed" inputmode="numeric" maxlength="7" placeholder="000 000" autocomplete="off" aria-label="City number">
+      <button type="button" class="action-btn" id="cityDice" title="Roll a new city number">🎲 Roll</button>
+      <label class="drawer-hint" style="margin:0;">⛰️ Hills <select id="cityHills"><option value="flat">Flat</option><option value="gentle">Gentle</option><option value="rolling">Rolling</option><option value="steep">Steep</option></select></label>
+    </div>
+    <p class="drawer-hint">The same level and number always build the same city (the same as the 🚗 Backseat Driver games).</p>
+    <div class="city-go"><button type="button" class="action-btn primary" id="cityBuildBtn">🏗️ Build this city…</button></div>
   </section>
 
   <nav class="hotbar" id="hotbar" role="toolbar" aria-label="Map tools">
@@ -662,8 +697,10 @@
     <button type="button" class="slot" data-tool="label" aria-pressed="false" aria-controls="drawer-label"><span class="slot-key" aria-hidden="true">5</span><span class="slot-emoji" aria-hidden="true">🏷️</span><span class="slot-word">Label</span></button>
     <button type="button" class="slot" data-tool="pin"   aria-pressed="false" aria-controls="drawer-pin"><span class="slot-key" aria-hidden="true">6</span><span class="slot-emoji" aria-hidden="true">📍</span><span class="slot-word">Pin</span></button>
     <span class="hotbar-divider" aria-hidden="true"></span>
-    <button type="button" class="slot" id="carSlot" aria-pressed="false" aria-expanded="false" aria-controls="drawer-car" title="Your car: drop it on the map and drive (7)"><span class="slot-key" aria-hidden="true">7</span><span class="slot-emoji" aria-hidden="true">🚘</span><span class="slot-word">Car</span></button>
+    <button type="button" class="slot" id="carSlot" aria-pressed="false" aria-expanded="false" aria-controls="drawer-car" title="Your vehicle: drag it onto the map, or press to choose one (7)"><span class="slot-key" aria-hidden="true">7</span><span class="slot-emoji" aria-hidden="true">🚘</span><span class="slot-badge" id="carBadge" aria-hidden="true">🚗</span><span class="slot-word">Vehicle</span></button>
+    <button type="button" class="slot" id="citySlot" aria-pressed="false" aria-expanded="false" aria-controls="drawer-city" title="A new city: easy, medium or hard (9)"><span class="slot-key" aria-hidden="true">9</span><span class="slot-emoji" aria-hidden="true">🎲</span><span class="slot-word">New city</span></button>
     <button type="button" class="slot" id="optionsSlot" aria-haspopup="dialog" aria-controls="optionsDialog"><span class="slot-key" aria-hidden="true">8</span><span class="slot-emoji" aria-hidden="true">⚙️</span><span class="slot-word">Options</span></button>
+    
   </nav>
 </div>
 
@@ -675,6 +712,11 @@
   </button>
 </div>
 
+<dialog class="size-dialog city-confirm" id="cityConfirm" aria-labelledby="cityConfirmTitle">
+  <h2 id="cityConfirmTitle">🏗️ Build a new city?</h2>
+  <p id="cityConfirmText"></p>
+  <div class="city-confirm-btns"><button type="button" class="action-btn" id="cityConfirmNo">Cancel</button><button type="button" class="action-btn primary" id="cityConfirmYes">🏗️ Build it</button></div>
+</dialog>
 <dialog class="size-dialog help-dialog" id="helpDialog" aria-labelledby="helpDialogTitle">
   <h2 id="helpDialogTitle">❓ How to play</h2>
   <p class="help-intro">Build a city, then use it to practise giving directions out loud. There is no score: build anything you like.</p>
@@ -682,7 +724,7 @@
   <section class="help-sec">
     <h3>🧰 The toolbar</h3>
     <ul class="help-list">
-      <li>Pick a tool in the toolbar at the bottom, or press a number key: <kbd>1</kbd> 🏗️ Build · <kbd>2</kbd> 🛣️ Road · <kbd>3</kbd> 🌊 Water · <kbd>4</kbd> 🧭 Path · <kbd>5</kbd> 🏷️ Label · <kbd>6</kbd> 📍 Pin · <kbd>7</kbd> 🚘 Car · <kbd>8</kbd> ⚙️ Options.</li>
+      <li>Pick a tool in the toolbar at the bottom, or press a number key: <kbd>1</kbd> 🏗️ Build · <kbd>2</kbd> 🛣️ Road · <kbd>3</kbd> 🌊 Water · <kbd>4</kbd> 🧭 Path · <kbd>5</kbd> 🏷️ Label · <kbd>6</kbd> 📍 Pin · <kbd>7</kbd> 🚘 Vehicle · <kbd>9</kbd> 🎲 New city · <kbd>8</kbd> ⚙️ Options.</li>
       <li>Most tools open a <strong>drawer</strong> above the toolbar. Tap the tool again to hide or show it, or press <kbd>Esc</kbd>.</li>
       <li><strong>Undo and redo</strong>: the two arrows at the top of the map, or <kbd>Ctrl</kbd> + <kbd>Z</kbd> and <kbd>Ctrl</kbd> + <kbd>Y</kbd> (on a Mac, <kbd>⌘</kbd> + <kbd>Z</kbd> and <kbd>⇧</kbd> + <kbd>⌘</kbd> + <kbd>Z</kbd>). One step takes back a whole stroke, a moved place, a cleared map or an opened city.</li>
       <li><strong>🌗 Time of day</strong> (<kbd>N</kbd>): a clock opens in the corner of the 3D map. Drag its long hand for the minutes and its short hand for the hours (am / pm switches morning and afternoon), or press ▶ to let a whole day go by in 4 minutes. In the evening the street lamps and the headlights come on. Press 🌗 again to put the clock away: the time stays as it is.</li>
@@ -752,9 +794,9 @@
   </section>
 
   <section class="help-sec">
-    <h3>🚘 Your car</h3>
+    <h3>🚘 Your vehicle</h3>
     <ul class="help-list">
-      <li>Open <strong>🚘 Car</strong> (<kbd>7</kbd>). Drag the 🚗 onto a road, or press <strong>📍 Tap a road</strong> and tap a road square. The map follows your car.</li>
+      <li>Open <strong>🚘 Vehicle</strong> (<kbd>7</kbd>) and choose one: its badge shows on the button. Drag it onto the map (from the button itself too), or press <strong>📍 Tap a road</strong> and tap a road square. The map follows your car.</li>
       <li>In the same drawer, choose <strong>🛟 Driver assist</strong> (the car keeps to its lane and turns at the next corner) or <strong>🎮 Free driving</strong> (you steer), your car and its colour, and how the steering and the gas respond.</li>
       <li><strong>⛽ Gas</strong> (<kbd>↑</kbd>) and <strong>🛑 Brake</strong> (<kbd>↓</kbd> or <kbd>S</kbd>). Keep holding the brake when you have stopped to go backwards.</li>
       <li><strong>⬅️ ➡️</strong> (<kbd>←</kbd> <kbd>→</kbd>): with driver assist, turn left or right at the next corner; in free driving, steer. <strong>↩️ U-turn</strong> (<kbd>U</kbd>).</li>
@@ -996,6 +1038,54 @@
   });
 })();
 </script>
+<script>
+(function () {
+  /* 🎲 New city: a drawer with the three levels (🟢 easy, 🟡 medium, 🔴 hard), the city number (🎲 Roll for a new one) and
+     a confirmation before it replaces the map. It builds through the ⚙️ Options random city (the same generators). */
+  const $ = id => document.getElementById(id), slot = $('citySlot'), drawer = $('drawer-city'), dlg = $('cityConfirm');
+  if (!slot || !drawer) return;
+  const NOTE = { easy: '8×8, plain roads', medium: '12×12, a river and a railroad', hard: '16×16, a highway, a tunnel and an airport' };
+  const DOT = { easy: '🟢', medium: '🟡', hard: '🔴' };
+  const fmt = n => { const s = String(n).padStart(6, '0'); return s.slice(0, 3) + ' ' + s.slice(3); };
+  const roll = () => { $('citySeed').value = fmt(Math.floor(Math.random() * 1000000)); };
+  let level = 'easy';
+  function setLevel(l) {
+    level = l; drawer.querySelectorAll('.city-level').forEach(b => b.setAttribute('aria-checked', String(b.dataset.level === l)));
+    $('cityLevelNote').textContent = NOTE[l];
+  }
+  drawer.querySelectorAll('.city-level').forEach(b => b.addEventListener('click', () => setLevel(b.dataset.level)));
+  $('citySeed').addEventListener('input', () => { const d = $('citySeed').value.replace(/\D/g, '').slice(0, 6); $('citySeed').value = d.length > 3 ? d.slice(0, 3) + ' ' + d.slice(3) : d; });
+  $('cityDice').addEventListener('click', roll);
+  function open(on) {
+    if (on) document.querySelectorAll('.dock .drawer:not(#drawer-city):not([hidden]) .drawer-close').forEach(b => b.click());
+    drawer.hidden = !on; slot.classList.toggle('is-active', on); slot.setAttribute('aria-pressed', String(on)); slot.setAttribute('aria-expanded', String(on));
+    if (on && !$('citySeed').value) roll();
+    if (on && $('cityHills') && $('genHills')) $('cityHills').value = $('genHills').value;
+  }
+  slot.addEventListener('click', () => open(drawer.hidden));
+  $('cityDrawerClose').addEventListener('click', () => open(false));
+  document.querySelectorAll('.slot[data-tool], #optionsSlot, #carSlot').forEach(b => b.addEventListener('click', () => { if (!drawer.hidden) open(false); }));
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden && !document.querySelector('dialog[open]')) open(false); });
+  // the confirmation, then the build
+  $('cityBuildBtn').addEventListener('click', () => {
+    if (!$('citySeed').value.replace(/\D/g, '')) roll();
+    $('cityConfirmText').textContent = DOT[level] + ' ' + level.charAt(0).toUpperCase() + level.slice(1) + ' city ' + $('citySeed').value + ' (' + NOTE[level] + ')' +
+      ($('cityHills') ? ', ' + $('cityHills').value + ' ground' : '') + '. It replaces everything on the map — save first if you want to keep it.';
+    if (dlg.showModal) dlg.showModal(); else if (confirm($('cityConfirmText').textContent)) build();
+    setTimeout(() => $('cityConfirmYes').focus(), 0);
+  });
+  $('cityConfirmNo').addEventListener('click', () => dlg.close());
+  $('cityConfirmYes').addEventListener('click', () => { dlg.close(); build(); });
+  function build() {
+    if (!$('genBtn')) return;
+    $('genLevel').value = level; $('genSeed').value = $('citySeed').value;
+    if ($('cityHills') && $('genHills')) $('genHills').value = $('cityHills').value;
+    $('genBtn').click();
+    open(false);
+  }
+  setLevel('easy');
+})();
+</script>
 <script src="house-drive.js"></script>
 <script>
 (function () {
@@ -1038,10 +1128,20 @@
     slot.setAttribute('aria-pressed', String(on));
     slot.setAttribute('aria-expanded', String(on));
   }
-  slot.addEventListener('click', () => openCar(drawer.hidden));
+  slot.addEventListener('click', () => { if (slot._dragged) { slot._dragged = false; return; } openCar(drawer.hidden); });
   $('carDrawerClose').addEventListener('click', () => openCar(false));
   // another tool, or ⚙️ Options: the car drawer gives way
-  document.querySelectorAll('.slot[data-tool], #optionsSlot').forEach(b => b.addEventListener('click', () => { if (!drawer.hidden) openCar(false); }));
+  document.querySelectorAll('.slot[data-tool], #optionsSlot, #citySlot').forEach(b => b.addEventListener('click', () => { if (!drawer.hidden) openCar(false); }));
+  // the vehicle chosen: its emoji on the button (a badge) and on the chip
+  function badge() {
+    const sel = $('optVehicle'), o = sel && sel.options[sel.selectedIndex], em = o ? (o.textContent.trim().split(/\s+/)[0] || '🚗') : '🚗', name = o ? o.textContent.trim().replace(/^\S+\s*/, '') : 'Car';
+    const b = $('carBadge'); if (b) b.textContent = em;
+    chip.textContent = em; chip.setAttribute('aria-label', 'Your ' + name.toLowerCase() + ': drag it onto the map');
+    slot.setAttribute('aria-label', 'Vehicle: ' + name + ' (7)');
+  }
+  if ($('optVehicle')) $('optVehicle').addEventListener('change', () => setTimeout(badge, 0));
+  window.addEventListener('backseat-options', e => { if (e.detail && e.detail.k === 'vehicle') setTimeout(badge, 0); });
+  setTimeout(badge, 0);
 
   // ── dropping the car ──
   function cellAt(x, y) {
@@ -1063,7 +1163,7 @@
     dropping = true;
     document.body.classList.add('is-dropping');
     drawer.style.visibility = 'hidden';            // out of the way of the map, back if you cancel
-    say(D && D.sailing ? '⛴️ Tap the water to put your ship there (Esc: cancel)' : D && D.walking ? '🚶 Tap a road, an empty square or a place to start walking there (Esc: cancel)' : '🚗 Tap a road to drop your car there (Esc: cancel)');
+    say(D && D.flying ? '🚁 Tap anywhere on the map to put your helicopter there — on a helipad, it starts on its roof or pad (Esc: cancel)' : D && D.sailing ? '⛴️ Tap the water to put your ship there (Esc: cancel)' : D && D.walking ? '🚶 Tap a road, an empty square or a place to start walking there (Esc: cancel)' : '🚗 Tap a road to drop your car there (Esc: cancel)');
   }
   function stopDropping() {
     if (!dropping) return;
@@ -1080,13 +1180,11 @@
     if (at) dropAt(at.r, at.c);
   }, true);
 
-  // the 🚗 chip: drag it onto a road, or tap it (then tap a road)
-  chip.addEventListener('pointerdown', e => {
-    if (e.button > 0) return;
-    e.preventDefault();
+  // the vehicle chip: drag it onto the map, or tap it (then tap the map); the 🚘 Vehicle button drags it the same way
+  function dragFrom(src, e, tapped) {
     const x0 = e.clientX, y0 = e.clientY;
     let ghost = null;
-    try { chip.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    try { src.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     const move = ev => {
       if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
       if (!ghost) {
@@ -1095,27 +1193,30 @@
         ghost.classList.add('dragging');
         document.body.appendChild(ghost);
         drawer.style.visibility = 'hidden';
+        if (src !== chip) src._dragged = true;
       }
       ghost.style.left = (ev.clientX - 29) + 'px';
       ghost.style.top = (ev.clientY - 29) + 'px';
     };
     const end = ev => {
-      chip.removeEventListener('pointermove', move);
-      chip.removeEventListener('pointerup', end);
-      chip.removeEventListener('pointercancel', end);
-      if (!ghost) { if (ev.type === 'pointerup') startDropping(); return; }
+      src.removeEventListener('pointermove', move);
+      src.removeEventListener('pointerup', end);
+      src.removeEventListener('pointercancel', end);
+      if (!ghost) { if (ev.type === 'pointerup' && tapped) tapped(); return; }
       ghost.remove();
       // what is under the finger, while the drawer is still out of the way
       const over = ev.type === 'pointerup' ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
       drawer.style.visibility = '';
-      if (!over || !over.closest('#mapSvg')) return;
+      if (!over || !over.closest('#mapSvg, #city3d')) return;
       const at = cellAt(ev.clientX, ev.clientY);
       if (at) dropAt(at.r, at.c);
     };
-    chip.addEventListener('pointermove', move);
-    chip.addEventListener('pointerup', end);
-    chip.addEventListener('pointercancel', end);
-  });
+    src.addEventListener('pointermove', move);
+    src.addEventListener('pointerup', end);
+    src.addEventListener('pointercancel', end);
+  }
+  chip.addEventListener('pointerdown', e => { if (e.button > 0) return; e.preventDefault(); dragFrom(chip, e, startDropping); });
+  slot.addEventListener('pointerdown', e => { if (e.button > 0 || driving()) return; slot._dragged = false; dragFrom(slot, e, null); });
   chip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startDropping(); } });
 
   // keys: 7 the car, 8 ⚙️ Options (the engine's own 1–6 stay as they are); Esc cancels a drop
@@ -1131,6 +1232,7 @@
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === '7') { e.preventDefault(); e.stopImmediatePropagation(); openCar(drawer.hidden); }
     else if (e.key === '8') { e.preventDefault(); e.stopImmediatePropagation(); if (!drawer.hidden) openCar(false); $('optionsSlot').click(); }
+    else if (e.key === '9') { e.preventDefault(); e.stopImmediatePropagation(); $('citySlot').click(); }
   }, true);
 
   if (D) {

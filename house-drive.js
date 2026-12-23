@@ -321,7 +321,7 @@
   // (how fast each vehicle speeds up, brakes, turns and grips: VEHICLES[…].p, with ⚙️ Options)
   const COAST = 14, AUTO = 70, CURVE_V = 28, UTURN_V = 11, VREV = 16, ACCEL_REV = 18;
   const GRIP_A = 40;            // sideways pull a tyre with grip 1 holds before the car runs wide (map units / s²)
-  const input = { gas: false, brake: false, left: false, right: false };
+  const input = { gas: false, brake: false, left: false, right: false, up: false, down: false, yawL: false, yawR: false };      // (up, down: 🚁 the collective)
   const car = { verts: [], sm: null, s: 0, v: 0, signal: null, waiting: false, el: null, layer: null, still: 0, blink: 0, arrivedLeg: -1, L: CAR_LEN, W: CAR_WID };
   let driveRaf = 0, lastT = 0;
 
@@ -632,7 +632,7 @@
   const GUIDE_TIMES = [0.5, 1, 1.5];               // seconds: where red, yellow and green end
   const GUIDE_MIN_V = 8;                           // the speed the lines show when the car is (nearly) stopped
   function guideLength() { return Math.max(Math.abs(car.v), GUIDE_MIN_V) * GUIDE_TIMES[2]; }
-  function hideWay() { car.wayEl.innerHTML = ''; car.wayAsk.setAttribute('opacity', 0); }
+  function hideWay() { car.wayEl.innerHTML = ''; car.wayAsk.setAttribute('opacity', 0); HouseCity.heliWay = null; }
   // pts: [{x, y, hx, hy}] from the car outwards, the way it moves
   // whole: the line runs its full length (nothing cut it short). Then the bands
   // are shares of the line as drawn, so the last one always ends exactly at its
@@ -680,6 +680,8 @@
   function drawWay() {
     if (!car.wayEl) return;
     if (!showWay || tripDone() || align || parkMode || walking()) { hideWay(); return; }
+    if (flying() && free.on) { if (isPlane()) drawPlaneWay(); else drawHeliWay(); return; }
+    HouseCity.heliWay = null;
     if (free.on) { drawFreeWay(); return; }
     const len = guideLength();
     if (car.v < -0.5 || (pedal.reversing && car.v <= 0.5)) {              // backing up: the way back, along the road it came
@@ -704,6 +706,47 @@
     const ask = wayWaits && s1 >= wayEnd - 0.5;
     car.wayAsk.setAttribute('opacity', ask ? 1 : 0);
     car.wayAsk.setAttribute('transform', `translate(${(pe.x + pe.hx * 9).toFixed(1)} ${(pe.y + pe.hy * 9).toFixed(1)})`);
+  }
+  /* 🚁 the helicopter's way: where it goes in the next HELI_WAY_T seconds if the cyclic, the pedals and the collective
+     stay as they are now (the same sums as heliStep). On the flat map: its track on the ground, red · yellow · green;
+     in 3D (HouseCity.heliWay: [{ x, y, h, col }]): a tunnel of squares through the air, that house-city-three.js draws. */
+  const HELI_WAY_T = 3;
+  function drawHeliWay() {
+    if (expert() && !car.auto) {
+      const S = heliState(), k = car.ctl && car.ctl.expert ? car.ctl : heliExpertCtl(), dt = 0.05, col = t => GUIDE_COLORS[t <= HELI_WAY_T / 3 ? 0 : t <= HELI_WAY_T * 2 / 3 ? 1 : 2];
+      const pts = [{ x: S.x, y: S.y, h: S.alt, col: col(0), hx: Math.cos(S.th), hy: Math.sin(S.th) }];
+      for (let t = dt; t <= HELI_WAY_T + 1e-6; t += dt) { const e = heliExpertAdvance(S, k, dt); if (e.hit || e.wrapped) break; const sp = Math.hypot(S.vx, S.vy); pts.push({ x: S.x, y: S.y, h: S.alt, col: col(t), hx: sp > 0.5 ? S.vx / sp : Math.cos(S.th), hy: sp > 0.5 ? S.vy / sp : Math.sin(S.th) }); }
+      HouseCity.heliWay = pts;
+      const flat = pts.filter((q, i) => !i || Math.hypot(q.x - pts[0].x, q.y - pts[0].y) > car.L / 2 + 1);
+      if (flat.length > 1) drawGuides(flat, true); else car.wayEl.innerHTML = '';
+      car.wayAsk.setAttribute('opacity', 0); return;
+    }
+    const p = P(), dt = 0.05, c = car.cyc || { x: 0, y: 0 }, gx = c.x * p.vmax, gy = c.y * p.vmax;
+    const ctl = car.ctl || { vh: 0, yaw: 0 }, wantVh = ctl.vh, wantYaw = ctl.yaw;
+    let x = free.x, y = free.y, h = free.alt || 0, th = free.th, vx = car.vx || 0, vy = car.vy || 0, vh = car.vh || 0, yaw = car.yaw || 0;
+    const col = t => GUIDE_COLORS[t <= HELI_WAY_T / 3 ? 0 : t <= HELI_WAY_T * 2 / 3 ? 1 : 2];
+    const pts = [{ x, y, h, col: col(0), hx: Math.cos(th), hy: Math.sin(th) }];
+    const air0 = h > heliFloor(x, y) + 0.4;
+    for (let t = dt; t <= HELI_WAY_T + 1e-6; t += dt) {
+      vh += Math.max(-30 * dt, Math.min(30 * dt, wantVh - vh));
+      const fl = heliFloor(x, y); h = Math.max(fl, Math.min(HELI_MAX, h + vh * dt)); if (h <= fl && vh < 0) vh = 0;
+      const air = air0 || h > fl + 0.4;
+      if (air) {
+        yaw += Math.max(-3 * dt, Math.min(3 * dt, wantYaw - yaw)); th += yaw * dt;
+        const dx = gx - vx, dy = gy - vy, d = Math.hypot(dx, dy), a = (c.x || c.y ? p.accel : p.accel * 0.8) * dt;
+        if (d > a) { vx += dx / d * a; vy += dy / d * a; } else { vx = gx; vy = gy; }
+        const nx = x + vx * dt, ny = y + vy * dt;
+        if (nx < 0 || ny < 0 || nx >= COLS * CELL || ny >= ROWS * CELL || heliHits(nx, ny, h)) break;
+        x = nx; y = ny;
+      }
+      const sp = Math.hypot(vx, vy);
+      pts.push({ x, y, h, col: col(t), hx: sp > 0.5 ? vx / sp : Math.cos(th), hy: sp > 0.5 ? vy / sp : Math.sin(th) });
+    }
+    HouseCity.heliWay = pts;
+    // the flat map: its track on the ground (from just ahead of it)
+    const flat = pts.filter((q, i) => !i || Math.hypot(q.x - pts[0].x, q.y - pts[0].y) > car.L / 2 + 1);
+    if (flat.length > 1) drawGuides(flat, true); else car.wayEl.innerHTML = '';
+    car.wayAsk.setAttribute('opacity', 0);
   }
   // free driving: where the car goes if the wheel stays as it is now
   // (backwards while backing up), up to anything in the way
@@ -874,6 +917,27 @@
   });
   if (MODE !== 'playground' || !document.documentElement.hasAttribute('data-ships') || typeof drawBoat !== 'function') ['boat', 'tug', 'ferry', 'cargo'].forEach(k => delete VEHICLES[k]);
   if (MODE !== 'playground') delete VEHICLES.walker;
+  /* 🚁 the helicopter (the playground, where the city draws them: house-city.js makeHeliEl): flown by hand anywhere over
+     the map — the cyclic (the walker's pad, arrows / WASD: it flies the way it is pushed), the anti-torque pedals (Q, E:
+     its nose turns), the collective (Z up, X down; C: 🛬 auto-land: free.alt, in map units above the ground; on a helipad on a roof,
+     above that). It lands where it comes down: on the ground, or a roof. */
+  if (MODE === 'playground' && typeof makeHeliEl === 'function') VEHICLES.heli = { label: '🚁 Helicopter', L: 20, W: 8, make: c => makeHeliEl([c, '#fafafa'], false), heli: true, playgroundOnly: true,
+    p: { accel: 15, vmax: 57.5, brake: 18, turnR: 8, handling: 1.2, grip: 1 } };      // (the cyclic: 25% more than at first, 12 and 46)
+  /* ✈️ the plane (the small one the city flies: makePlaneEl 'small'): the same controls as the helicopter, but a throttle
+     (Z more, X less: it stays where it is put) for the collective, rudder pedals (Q, E) for the anti-torque ones, and the
+     yoke (the pad, arrows / WASD) for the cyclic: push for the nose down, pull for up, to the sides to roll (and so turn).
+     It rolls on the ground (the rudder steers it there), lifts off once it is fast enough and pulled up, and stalls if
+     it gets too slow up there. */
+  if (MODE === 'playground' && typeof makePlaneEl === 'function') VEHICLES.airplane = { label: '🛩️ Airplane', L: 20, W: 28, make: c => makePlaneEl('small', [c, '#fafafa'], false), plane: true, playgroundOnly: true,
+    p: { accel: 9, vmax: 76, brake: 18, turnR: 8, handling: 1.2, grip: 1 } };
+  // ✈️ the airliner (makePlaneEl 'big'): flown as the small plane, but bigger, faster and slower to turn (PLJ)
+  if (VEHICLES.airplane) VEHICLES.jet = { label: '✈️ Airliner', L: 50, W: 46, make: c => makePlaneEl('big', [c, '#1565c0'], false), plane: true, jet: true, playgroundOnly: true,
+    p: { accel: 8, vmax: 112, brake: 18, turnR: 12, handling: 1, grip: 1 } };
+  const isHeli = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].heli);
+  const isPlane = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].plane);
+  const flying = () => isHeli() || isPlane();                                   // (an aircraft: 🚁 or ✈️)
+  const aircraft = () => (isHeli() ? 'heli' : isPlane() ? 'plane' : null);
+  const HELI_MAX = 320, HELI_VH = 16;
   const walking = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].walker);
   const sailing = () => !!(VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].ship);
   const P = () => (VEHICLES[opts.vehicle] || VEHICLES.car).p;
@@ -1174,6 +1238,7 @@
   function trafficHit() {
     const mine = playerBodies(), res = { n: 0, kind: null };
     if (!mine.length) return res;
+    if (flying() && free.alt > 3) return res;                         // 🚁 up in the air: over the traffic
     const lv = myLevel();
     const onFoot = walking() && free.on;
     HouseCity.trafficBodies().forEach(o => {
@@ -1199,7 +1264,7 @@
     if (!LEVEL.traffic || !car.sm) return;
     playerLevel = myLevel();
     const p = carPose();
-    PLAYER_OBS.pos = { x: p.x, y: p.y, hx: p.hx, hy: p.hy };
+    PLAYER_OBS.pos = flying() && free.alt > 3 ? { x: -1e5, y: -1e5, hx: 1, hy: 0 } : { x: p.x, y: p.y, hx: p.hx, hy: p.hy };      // (🚁 in the air: nothing in the traffic's way)
     PLAYER_OBS.vel = Math.max(0, car.v);
   }
 
@@ -1588,7 +1653,7 @@
     const sx = p.x - p.hy * 10, sy = p.y + p.hx * 10;
     if (!walkerBlocked(sx, sy)) { free.x = sx; free.y = sy; }
     free.on = true; car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; car.signal = null; car.waiting = false;
-    input.gas = input.brake = input.left = input.right = false;
+    input.gas = input.brake = input.left = input.right = input.up = input.down = input.yawL = input.yawR = false;
     if (mapView.z < 3.4) { mapView.z = 3.4; }
     wayKey = ''; hideWay();
     renderMode(); renderSignals(); renderPark(true);
@@ -1638,7 +1703,7 @@
     }
     function setVec(x, y, m) { walk.pad = m > 0 ? { x, y, m } : null; renderPad(); }
     padEl.addEventListener('pointerdown', e => {
-      if (!walking()) return;
+      if (!walking() && !flying()) return;
       e.preventDefault();
       try { padEl.setPointerCapture(e.pointerId); } catch (_) { }
       const b = e.target.closest('button');
@@ -1704,8 +1769,10 @@
       return dc ? (Math.abs(y - cy) < h && (x - cx) * dc >= 0) : (Math.abs(x - cx) < h && (y - cy) * dr >= 0);
     });
   }
+  let groundRules = false;                                // ✈️ a plane on the ground: what a car may drive on
   function groundAt(x, y) {
     if (x < 0 || y < 0 || x >= COLS * CELL || y >= ROWS * CELL) return 'wall';
+    if (flying() && !groundRules) return 'road';                                       // 🚁 ✈️ (heliStep, planeStep look after the roofs)
     if (sailing()) { const c = Math.floor(x / CELL), r = Math.floor(y / CELL); return waterish(grid[r][c]) && inWater(r, c, x, y) ? 'road' : 'wall'; }      // ⛴️ the water, and nothing else
     // in (or going into) a tunnel: the bore is road, and underground nothing else counts
     if (free.under || free.atMouth) {
@@ -1799,7 +1866,387 @@
     const nth = th + ds / P().turnR * st;
     return { x: x + Math.cos(nth) * ds, y: y + Math.sin(nth) * ds, th: nth };
   }
+  /* 🚁 where a helicopter at (x, y) would come down on: a pad on a roof (its height), or the ground (0); and what it would
+     fly into below `alt`: a building of the 3D map's that stands higher (HouseCity.roofTop) */
+  function heliFloor(x, y) {
+    const pads = (HouseCity.heliPads && HouseCity.heliPads()) || [];
+    let f = 0; pads.forEach(p => { if (p.h > f && Math.hypot(p.x - x, p.y - y) < 11) f = p.h; });
+    return f;
+  }
+  function heliHits(x, y, alt) {
+    const c = Math.floor(x / CELL), r = Math.floor(y / CELL);
+    if (!inGrid(r, c) || grid[r][c].kind !== 'building' || !HouseCity.roofTop) return false;
+    const top = HouseCity.roofTop(r, c); if (!(top > alt + 0.5)) return false;
+    const hw = HouseCity.houseWalls && HouseCity.houseWalls(r, c), m = 5;
+    return !!hw && hw.some(q => x > q[0] - m && x < q[2] + m && y > q[1] - m && y < q[3] + m);
+  }
+  /* 🚁 flying: the cyclic (the pad / arrows / WASD) tilts the rotor, and the helicopter speeds up that way — as one sees
+     it, up the screen is ahead (as for the walker; through its eyes, in 3D: ahead of its nose, and to the sides it slides);
+     with the cyclic let go it slows to a hover. The pedals turn its nose (car.yaw), the collective lifts it. */
+  /* ⭐ Expert, the helicopter as it really flies: the collective (Z more, X less: it stays where it is put) is the rotor's
+     pull — about half holds it in the air, more climbs, less sinks; the cyclic tilts the rotor, and the pull, tilted, speeds
+     it up that way (let go, the rotor levels, but it drifts on); more pull turns the nose too (the rotor's torque), which
+     the pedals hold. A step of `dt` for S = { x, y, th, alt, vx, vy, vh, yaw, col, tf, ts } with k = { fw, sd, col, rud }. */
+  /* ⭐ the aircraft's attitude, for Expert: a quaternion [x, y, z, w] in the 3D map's frame (x east, y up, z south — the
+     model's forward is +x, its up +y, its right +z), so it can turn every way there is: loops, rolls, upside down */
+  const Q = {
+    mul: (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]],
+    axis: (v, a) => { const l = Math.hypot(v[0], v[1], v[2]) || 1, s = Math.sin(a / 2) / l; return [v[0] * s, v[1] * s, v[2] * s, Math.cos(a / 2)]; },
+    rot: (q, v) => { const [x, y, z, w] = q, ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2];
+      return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; },
+    norm: q => { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return q.map(c => c / l); },
+    // from a heading (the map's angle), a climb and a bank
+    of: (th, gam, bank) => Q.mul(Q.mul(Q.axis([0, 1, 0], -th), Q.axis([0, 0, 1], gam || 0)), Q.axis([1, 0, 0], bank || 0)),
+    // body-frame turns (rates in rad/s about its own forward x, up y, right z)
+    body: (q, rx, ry, rz, dt) => { let r = q; if (rx) r = Q.mul(r, Q.axis([1, 0, 0], rx * dt)); if (ry) r = Q.mul(r, Q.axis([0, 1, 0], ry * dt)); if (rz) r = Q.mul(r, Q.axis([0, 0, 1], rz * dt)); return Q.norm(r); }
+  };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // heading, climb and bank of an attitude (for the flat map, the readouts, the camera)
+  function qAngles(q, th0) {
+    const F = Q.rot(q, [1, 0, 0]), U = Q.rot(q, [0, 1, 0]), h = Math.hypot(F[0], F[2]);
+    const th = h > 0.05 ? Math.atan2(F[2], F[0]) : Math.atan2(-U[2] * Math.sign(F[1]), -U[0] * Math.sign(F[1]));
+    const Rh = [-Math.sin(th), 0, Math.cos(th)], Uh = cross(Rh, F);
+    return { th: isFinite(th) ? th : th0, gam: Math.asin(Math.max(-1, Math.min(1, F[1]))), bank: Math.atan2(dot(U, Rh), dot(U, Uh)), F, U };
+  }
+  /* ⭐ Expert, the helicopter: the collective (Z more, X less: it stays where it is put) is the rotor's pull, along the
+     rotor's axis — about half holds it up when level; the cyclic turns it (pushed: the nose goes down, to the side: it
+     rolls) and it stays as it is left, every way round; the pedals turn its nose, and more pull swings it a little (the
+     rotor's torque); moving, the tail fin turns it into the wind. S = { x, y, th, alt, vx, vy, vh, yaw, col, q } */
+  function heliExpertAdvance(S, k, dt) {
+    const out = {}, floor = heliFloor(S.x, S.y), ground = S.alt <= floor + 0.05;
+    if (!S.q) S.q = Q.of(S.th, 0, 0);
+    S.col = Math.max(0, Math.min(1, S.col + k.col * 0.25 * dt));
+    const sp = Math.hypot(S.vx, S.vy), T = GRAV * S.col / 0.5 * (1 + 0.1 * Math.min(1, sp / 30));
+    let A0 = qAngles(S.q, S.th), U = A0.U;
+    const ay = T * U[1] - GRAV - 0.9 * S.vh;
+    if (ground && ay <= 0 && S.vh <= 0) {                                         // on its skids: it stands level
+      S.vh = 0; S.vx *= Math.max(0, 1 - dt * 6); S.vy *= Math.max(0, 1 - dt * 6); S.yaw = 0; S.alt = floor; S.q = Q.of(A0.th, 0, 0); S.th = A0.th; out.ground = true; return out;
+    }
+    const slip = sp > 4 ? wrapA(Math.atan2(S.vy, S.vx) - S.th) : 0, vane = Math.min(1, sp / 30) * Math.sin(slip) * 1.2;
+    S.yaw += (k.rud * 1.5 - 0.45 * (S.col - 0.5) + vane - 1.8 * S.yaw) * dt;
+    const soft = v => v * Math.abs(v) * 0.7;                                       // (gentle round the middle: a little stick, a little turn; at most 0.7 rad/s)
+    S.rr = (S.rr || 0) + (soft(k.sd) - (S.rr || 0)) * Math.min(1, dt * 3); S.pr = (S.pr || 0) + (-soft(k.fw) - (S.pr || 0)) * Math.min(1, dt * 3);   // (roll and pitch rates: quick, but not at once)
+    S.q = Q.body(S.q, S.rr, -S.yaw, S.pr, dt);
+    const A = qAngles(S.q, S.th); U = A.U; S.th = A.th; out.tilt = Math.acos(Math.max(-1, Math.min(1, U[1])));
+    S.vx += (T * U[0] - 0.18 * S.vx) * dt; S.vy += (T * U[2] - 0.18 * S.vy) * dt; S.vh += (T * U[1] - GRAV - 0.9 * S.vh) * dt;
+    const nx = S.x + S.vx * dt, ny = S.y + S.vy * dt, na = S.alt + S.vh * dt;
+    const ok = (x, y) => !heliHits(x, y, na);
+    if (ok(nx, ny)) { S.x = nx; S.y = ny; }
+    else { out.hit = Math.hypot(S.vx, S.vy) > 12; if (ok(nx, S.y)) { S.x = nx; S.vy = 0; } else if (ok(S.x, ny)) { S.y = ny; S.vx = 0; } else S.vx = S.vy = 0; }
+    out.wrapped = heliWrap(S);
+    const f2 = heliFloor(S.x, S.y);
+    if (na <= f2) {
+      out.landed = true; out.hard = S.vh < -12 || Math.hypot(S.vx, S.vy) > 16 || out.tilt > 0.4; out.crash = out.tilt > 1.2;
+      S.alt = f2; S.vh = 0; S.rr = S.pr = 0; S.q = Q.of(S.th, 0, 0); if (out.hard) { S.vx *= 0.3; S.vy *= 0.3; }
+    } else S.alt = Math.min(HELI_MAX, na);
+    return out;
+  }
+  // 🚁 off one side of the map: back on at the other, as the planes do (true: it wrapped)
+  function heliWrap(o) {
+    const W = COLS * CELL, H = ROWS * CELL, x = ((o.x % W) + W) % W, y = ((o.y % H) + H) % H, w = x !== o.x || y !== o.y;
+    o.x = x; o.y = y; return w;
+  }
+  function heliExpertCtl() {
+    const c = walkVector();
+    return { fw: c ? -c.y * c.m : 0, sd: c ? c.x * c.m : 0, col: (input.up ? 1 : 0) - (input.down ? 1 : 0), rud: (input.yawR ? 1 : 0) - (input.yawL ? 1 : 0), expert: true };
+  }
+  const heliState = () => ({ x: free.x, y: free.y, th: free.th, alt: free.alt || 0, vx: car.vx || 0, vy: car.vy || 0, vh: car.vh || 0, yaw: car.yaw || 0, col: car.col == null ? 0 : car.col, q: car.q ? car.q.slice() : null, rr: car.rr || 0, pr: car.pr || 0 });
+  function heliExpertStep(dt) {
+    const k = heliExpertCtl(), S = heliState(), was = S.alt > heliFloor(S.x, S.y) + 0.4, ev = heliExpertAdvance(S, k, dt);
+    if (ev.wrapped) { car.trail = null; wayKey = ''; }
+    Object.assign(free, { x: S.x, y: S.y, th: S.th, alt: S.alt }); Object.assign(car, { vx: S.vx, vy: S.vy, vh: S.vh, yaw: S.yaw, col: S.col, q: S.q, rr: S.rr, pr: S.pr, tilt: ev.tilt || 0 });
+    const hx = Math.cos(free.th), hy = Math.sin(free.th);
+    car.v = S.vx * hx + S.vy * hy; car.vs = -S.vx * hy + S.vy * hx; car.ctl = k; car.cyc = { x: 0, y: 0 };
+    car.rpm = Math.min(1, (car.rpm || 0) + dt * 0.6);
+    car.mainK = (car.mainK || 1) + ((0.75 + 0.55 * S.col + 0.15 * Math.min(1, car.tilt || 0)) - (car.mainK || 1)) * Math.min(1, dt * 3);
+    car.tailK = (car.tailK || 1) + ((1 + 0.55 * k.rud + 0.5 * (S.col - 0.5)) - (car.tailK || 1)) * Math.min(1, dt * 4);
+    if (ev.hit) bump();
+    if (ev.landed && was) toast(ev.crash ? '💥 Crash! It came down on its side — keep the rotor up near the ground.' : ev.hard ? '💥 A hard landing! Come down slower: a little more collective (Z) near the ground.' : '🛬 Nice landing!');
+    if (ev.ground && k.col > 0 && S.col < 0.5 && performance.now() - (car.colHint || 0) > 8000) { car.colHint = performance.now(); toast('⭐ Keep raising the collective (Z): at about half, it lifts.'); }
+    free.steer = 0; free.under = free.atMouth = false;
+  }
+  function heliStep(dt, done) {
+    if (free.alt == null) free.alt = 0;
+    if (expert() && !car.auto) return heliExpertStep(dt);
+    const floor = heliFloor(free.x, free.y), p = P();
+    let c = walkVector(), tx = 0, ty = 0, wantVh = ((input.up ? 1 : 0) - (input.down ? 1 : 0)) * HELI_VH, yawIn = (input.yawR ? 1 : 0) - (input.yawL ? 1 : 0);
+    if (car.auto && (c || wantVh || yawIn)) { car.auto = null; renderAutoLand(); toast('🚁 Autopilot off: you have the controls.'); }
+    if (car.auto) { const a = autoLand(dt, floor, p); tx = a.tx; ty = a.ty; wantVh = a.vh; yawIn = a.yaw; c = tx || ty ? { x: tx, y: ty, m: 1 } : null; }
+    else if (c) {                                              // the cyclic goes by the helicopter, not the view: ahead of its nose, and to its sides
+      const fw = -c.y * c.m, sd = c.x * c.m, hx = Math.cos(free.th), hy = Math.sin(free.th);
+      tx = hx * fw - hy * sd; ty = hy * fw + hx * sd;
+    }
+    car.cyc = { x: tx, y: ty }; car.ctl = { vh: wantVh, yaw: yawIn * 1.4 };
+    // the rotors: faster for more lift (up, and the cyclic pushed), slower letting it down; the tail rotor with the pedals
+    const lift = wantVh / HELI_VH, push = Math.min(1, Math.hypot(tx, ty));
+    car.mainK = (car.mainK || 1) + ((0.85 + 0.3 * Math.max(0, lift) - 0.2 * Math.max(0, -lift) + 0.12 * push) - (car.mainK || 1)) * Math.min(1, dt * 3);
+    car.tailK = (car.tailK || 1) + ((1 + 0.55 * yawIn) - (car.tailK || 1)) * Math.min(1, dt * 4);
+    car.vh = (car.vh || 0) + Math.max(-30 * dt, Math.min(30 * dt, wantVh - (car.vh || 0)));
+    free.alt = Math.max(floor, Math.min(HELI_MAX, free.alt + car.vh * dt));
+    if (free.alt <= floor && car.vh < 0) car.vh = 0;
+    const air = free.alt > floor + 0.4;
+    car.rpm = Math.min(1, (car.rpm || 0) + dt * 0.6);
+    let vx = car.vx || 0, vy = car.vy || 0;
+    car.yaw = (car.yaw || 0) + Math.max(-3 * dt, Math.min(3 * dt, (air ? yawIn * 1.4 : 0) - (car.yaw || 0)));
+    free.th = wrapA(free.th + car.yaw * dt);
+    if (air) {
+      const gx = tx * p.vmax, gy = ty * p.vmax, dx = gx - vx, dy = gy - vy, d = Math.hypot(dx, dy), a = (c ? p.accel : p.accel * 0.8) * dt;
+      if (d > a) { vx += dx / d * a; vy += dy / d * a; } else { vx = gx; vy = gy; }
+      const nx = free.x + vx * dt, ny = free.y + vy * dt;
+      const ok = (x, y) => !heliHits(x, y, free.alt);
+      if (ok(nx, ny)) { free.x = nx; free.y = ny; }
+      else {                                                   // against a building: it slides along it
+        if (Math.hypot(vx, vy) > 12) bump();
+        if (ok(nx, free.y)) { free.x = nx; vy = 0; } else if (ok(free.x, ny)) { free.y = ny; vx = 0; } else vx = vy = 0;
+      }
+      if (heliWrap(free)) { car.trail = null; wayKey = ''; }
+    } else {                                                   // on its skids: it stays put till it lifts
+      vx *= Math.max(0, 1 - dt * 6); vy *= Math.max(0, 1 - dt * 6); if (Math.hypot(vx, vy) < 0.3) vx = vy = 0;
+      if (!car.auto && (c || input.yawL || input.yawR) && performance.now() - (car.liftHint || 0) > 6000) { car.liftHint = performance.now(); toast('🚁 Lift off first: hold Z (or ⬆️ Up) to go up, X (⬇️ Down) to come down.'); }
+    }
+    car.vx = vx; car.vy = vy;
+    const hx = Math.cos(free.th), hy = Math.sin(free.th);
+    car.v = vx * hx + vy * hy; car.vs = -vx * hy + vy * hx;       // ahead, and to the right (for the tilt in 3D)
+    free.steer = 0; free.under = free.atMouth = false;
+  }
+  /* 🛬 auto-landing (C, or the 🛬 Land button): to the nearest helipad — up first, above anything in the way, across to
+     right over it (its nose the way it goes), and straight down onto it. Any control taken back turns it off. */
+  /* ✈️ the plane, flown: one step of `dt` for a state S = { x, y, th, alt, spd, gam (the climb angle), bank, thr (0–1) }
+     with the controls k = { sx (the yoke to the right, -1–1), sy (pushed: -1 … pulled: +1), thr (-1, 0, +1), rud (-1–1) }.
+     The same sums show its way (drawPlaneWay): `quiet` there, no bumps. → what happened: { hit, landed, hard, stall } */
+  // the small plane, and the airliner (bigger, faster, slower to turn): A() is the one being flown
+  const PL = { vmax: 76, stall: 30, rotate: 36, accel: 10, bank: 0.8, bankRate: 1.5, pitch: 0.34, pitchRate: 0.9, climbDrag: 22, roll: 4, thrust: 14 };
+  const PLJ = { vmax: 112, stall: 46, rotate: 54, accel: 8, bank: 0.6, bankRate: 0.85, pitch: 0.24, pitchRate: 0.5, climbDrag: 22, roll: 5, thrust: 12 };
+  const A = () => (VEHICLES[opts.vehicle] && VEHICLES[opts.vehicle].jet ? PLJ : PL);
+  const GRAV = 25;                                         // (map units a second², for ⭐ Expert: a little under real gravity)
+  /* k.expert (⭐ Expert): the full model — the yoke rolls and pitches it at a rate (and the wings stay banked till rolled
+     back), the lift is only as much as its speed gives, banked it sinks unless pulled, and the speed is the thrust less
+     the drag and the climb. Without (🔰 Assisted): the yoke sets the bank and the climb, and let go it flies level.
+     k.thrSet (the autopilot): a throttle to go to; k.brake: the wheel brakes; k.noWrap: no wrapping round the map. */
+  function planeAdvance(S, k, dt, quiet) {
+    const out = {}, P = A();
+    if (k.thrSet != null) S.thr += Math.max(-0.6 * dt, Math.min(0.6 * dt, k.thrSet - S.thr)); else S.thr = Math.max(0, Math.min(1, S.thr + k.thr * 0.5 * dt));
+    const floor = heliFloor(S.x, S.y), ground = S.alt <= floor + 0.05;
+    if (k.expert && !ground) return planeExpertAir(S, k, dt, P, out);
+    S.q = null;
+    let a = Math.max(-P.accel, Math.min(P.accel, (S.thr * P.vmax - S.spd) * 0.45)) - P.climbDrag * Math.sin(S.gam);
+    if (ground && S.thr < 0.05) a = -P.roll;
+    if (ground && k.brake) a = -14;
+    S.spd = Math.max(0, S.spd + a * dt);
+    const L = Math.max(0, Math.min(1, (S.spd - P.stall) / 10));                    // how well the wings hold it up (0: stalled)
+    if (!ground) {
+      S.bank += Math.max(-P.bankRate * dt, Math.min(P.bankRate * dt, k.sx * P.bank - S.bank));
+      const want = k.sy * P.pitch * L - (1 - L) * 0.4;
+      S.gam += Math.max(-P.pitchRate * dt, Math.min(P.pitchRate * dt, want - S.gam));
+      if (L < 0.3) out.stall = true;
+      S.th = wrapA(S.th + Math.tan(S.bank) * 1.15 * Math.min(1.6, 45 / Math.max(S.spd, 20)) * dt + k.rud * 0.25 * dt);
+    } else {
+      S.bank = 0; S.gam = 0;
+      S.th = wrapA(S.th + k.rud * 1.1 * Math.min(1, S.spd / 12) * dt);            // the nosewheel steers it
+      if (S.spd >= P.rotate && k.sy > 0.2) { S.gam = 0.08; if (k.expert) S.q = Q.of(S.th, 0.08, 0); }   // pulled up, fast enough: off it goes
+    }
+    const hs = S.spd * Math.cos(S.gam), nx = S.x + Math.cos(S.th) * hs * dt, ny = S.y + Math.sin(S.th) * hs * dt;
+    let na = S.alt + S.spd * Math.sin(S.gam) * dt;
+    if (ground && S.gam <= 0) {                                                    // rolling: where a car could go
+      groundRules = true; const g = groundAt(nx, ny); groundRules = false;
+      if (g === 'wall') { out.hit = S.spd > 6; S.spd = 0; return out; }
+      S.x = nx; S.y = ny; S.alt = floor; return out;
+    }
+    if (heliHits(nx, ny, na)) { out.hit = true; S.spd *= 0.3; S.gam = Math.min(S.gam, -0.2); return out; }
+    const W = COLS * CELL, H = ROWS * CELL;
+    if (k.noWrap) { S.x = nx; S.y = ny; }
+    else { S.x = ((nx % W) + W) % W; S.y = ((ny % H) + H) % H; }                   // (off one side of the map: back on at the other)
+    out.wrapped = S.x !== nx || S.y !== ny;
+    const f2 = heliFloor(S.x, S.y);
+    if (na <= f2) {                                                                // down: landed (or not so well)
+      out.landed = true; out.hard = S.spd * Math.sin(-S.gam) > 9 || Math.abs(S.bank) > 0.35;
+      na = f2; S.gam = 0; S.bank = 0; if (out.hard) S.spd *= 0.4;
+    }
+    S.alt = Math.min(HELI_MAX * 1.4, na);
+    return out;
+  }
+  const expert = () => opts.flight === 'expert';
+  /* 🔰 Assisted ⇄ ⭐ Expert, for the aircraft (the dashboard's pill, F): Assisted holds it steady (let go, it hovers or flies
+     level, and the helicopter's height stays put); Expert is the full model (planeAdvance, heliExpertAdvance) */
+  function setExpert(on) {
+    opts.flight = on ? 'expert' : 'assist'; saveOpts();
+    if (isHeli() && on) { car.col = 0.5 * Math.min(1, (free.alt || 0) > heliFloor(free.x, free.y) + 0.4 ? 1 : 0); car.q = null; car.rr = car.pr = 0; }
+    if (!on) { car.q = null; car.pq = null; car.rr = car.pr = 0; }      // (in the air: the collective that holds it there)
+    if (car.auto) { car.auto = null; renderAutoLand(); }
+    toast(on ? '⭐ Expert: the full flight model — nothing holds it steady for you.' : '🔰 Assisted: let go and it ' + (isHeli() ? 'hovers.' : 'flies level.'));
+    renderMode();
+  }
+  /* ⭐ Expert, the plane in the air: the yoke turns it about its own axes (pulled: the nose comes up, to the side: it
+     rolls) — every way round, loops and rolls, and upside down; the rudder yaws it. The lift is what its speed gives
+     (at most its weight, along its own up), gravity pulls down, and the path bends with the two: banked it turns and
+     sinks unless pulled; slow, it stalls and the nose falls. The speed is the thrust less the drag, and the climb. */
+  function planeExpertAir(S, k, dt, P, out) {
+    if (!S.q) S.q = Q.of(S.th, S.gam, S.bank);
+    const lc = Math.min(1.25, (S.spd / P.stall) ** 2 * 0.8), lift = GRAV * Math.min(1, lc);
+    if (lc < 0.6) out.stall = true;
+    // the pilot: rates about its own axes (they come on quickly, not at once)
+    S.rr = (S.rr || 0) + (k.sx * P.bankRate * 1.4 - (S.rr || 0)) * Math.min(1, dt * 5);
+    S.pr = (S.pr || 0) + (k.sy * P.pitchRate * 1.6 * Math.max(0.25, Math.min(1, lc)) - (S.pr || 0)) * Math.min(1, dt * 5);
+    S.q = Q.body(S.q, S.rr, -k.rud * 0.35, S.pr, dt);
+    // the path bends with the lift and gravity (across its forward line)
+    let F = Q.rot(S.q, [1, 0, 0]); const U = Q.rot(S.q, [0, 1, 0]), g = [0, -GRAV, 0], gf = dot(g, F);
+    const an = [lift * U[0] + g[0] - gf * F[0], lift * U[1] + g[1] - gf * F[1], lift * U[2] + g[2] - gf * F[2]], aL = Math.hypot(an[0], an[1], an[2]);
+    if (aL > 1e-6) { const ax = cross(F, an); S.q = Q.norm(Q.mul(Q.axis(ax, aL / Math.max(S.spd, 8) * dt), S.q)); }
+    F = Q.rot(S.q, [1, 0, 0]);
+    S.spd = Math.max(0, S.spd + (S.thr * P.thrust - P.thrust * (S.spd / P.vmax) ** 2 + dot(g, F) * 0.8) * dt);
+    const A = qAngles(S.q, S.th); S.th = A.th; S.gam = A.gam; S.bank = A.bank;
+    const nx = S.x + F[0] * S.spd * dt, ny = S.y + F[2] * S.spd * dt; let na = S.alt + F[1] * S.spd * dt;
+    if (heliHits(nx, ny, na)) { out.hit = true; S.spd *= 0.3; return out; }
+    const W = COLS * CELL, H = ROWS * CELL;
+    if (k.noWrap) { S.x = nx; S.y = ny; } else { S.x = ((nx % W) + W) % W; S.y = ((ny % H) + H) % H; }
+    out.wrapped = S.x !== nx || S.y !== ny;
+    const f2 = heliFloor(S.x, S.y);
+    if (na <= f2) {                                                                // down: landed, or not so well (upside down: crashed)
+      out.landed = true; const up = A.U[1];
+      out.hard = S.spd * -F[1] > 9 || Math.abs(S.bank) > 0.35 || up < 0.8; out.crash = up < 0.2;
+      na = f2; S.gam = 0; S.bank = 0; S.rr = S.pr = 0; S.q = null; if (out.hard) S.spd *= out.crash ? 0 : 0.4;
+    }
+    S.alt = Math.min(HELI_MAX * 1.4, na);
+    return out;
+  }
+  function planeCtl() {
+    const c = walkVector();
+    return { sx: c ? c.x * c.m : 0, sy: c ? c.y * c.m : 0, thr: (input.up ? 1 : 0) - (input.down ? 1 : 0), rud: (input.yawR ? 1 : 0) - (input.yawL ? 1 : 0), expert: expert() };
+  }
+  /* 🛬 the plane's autopilot (C): to the nearest runway end it can land from, onto the line of the runway a good way out,
+     down the slope to the threshold, and the brakes on the runway; 🔰 Assisted flying throughout. Any control taken back
+     turns it off. */
+  function runwayEnds() {
+    const out = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      if (!isRunway(grid[r][c])) continue;
+      [['EW', 0, 1], ['NS', 1, 0]].forEach(([ax, dr, dc]) => {
+        if (isRunway(liveCell(r - dr, c - dc))) return;                             // (its first square)
+        let n = 0; while (isRunway(liveCell(r + dr * n, c + dc * n))) n++;
+        if (n < 3) return;
+        const a = { x: (c + 0.5) * CELL, y: (r + 0.5) * CELL }, b = { x: (c + dc * (n - 1) + 0.5) * CELL, y: (r + dr * (n - 1) + 0.5) * CELL };
+        [[a, b], [b, a]].forEach(([p, q]) => { const ux = Math.sign(q.x - p.x), uy = Math.sign(q.y - p.y); out.push({ ux, uy, T: { x: p.x - ux * CELL / 2, y: p.y - uy * CELL / 2 }, len: n * CELL }); });
+      });
+    }
+    return out;
+  }
+  function startPlaneAuto() {
+    const ends = runwayEnds();
+    if (!ends.length) { toast('✈️ There’s no runway on the map (three squares or more) to land on.'); return; }
+    if ((free.alt || 0) <= heliFloor(free.x, free.y) + 0.05) { toast('✈️ You’re on the ground already.'); return; }
+    let best = null, bc = 1e9;
+    ends.forEach(e => { const E = { x: e.T.x - e.ux * CELL * 2.2, y: e.T.y - e.uy * CELL * 2.2 }, d = Math.hypot(E.x - free.x, E.y - free.y), turn = Math.abs(wrapA(Math.atan2(e.uy, e.ux) - free.th)); const c = d + turn * 60; if (c < bc) { bc = c; best = e; } });
+    car.auto = { rw: best, phase: 'out' };
+    renderAutoLand(); toast('🛬 Autopilot: lining up with the runway. Take the controls to stop.');
+  }
+  function planeAuto(S) {
+    const R = car.auto.rw, P = A(), ux = R.ux, uy = R.uy, dx = S.x - R.T.x, dy = S.y - R.T.y, s = dx * ux + dy * uy, d = -dx * uy + dy * ux;
+    const head = Math.atan2(uy, ux), k = { sx: 0, sy: 0, thr: 0, rud: 0, noWrap: true }, ground = S.alt <= heliFloor(S.x, S.y) + 0.05;
+    if (car.auto.phase === 'roll' || ground) {                                     // on the runway: straight along it, braking
+      car.auto.phase = 'roll'; k.thrSet = 0; k.brake = true; k.rud = Math.max(-1, Math.min(1, wrapA(head - S.th) * 3 - d * 0.04));
+      if (S.spd < 0.5) { car.auto = null; renderAutoLand(); toast('🛬 Landed on the runway.'); }
+      return k;
+    }
+    const TD = CELL * 0.3, rad = S.spd / Math.max(0.3, Math.tan(P.bank) * 1.15 * Math.min(1.6, 45 / Math.max(S.spd, 20))), out = Math.max(CELL * 2.5, rad * 3.5), look = Math.max(90, rad * 1.5);
+    /* 'out': first out along the runway's line, well past where the final starts (room to turn onto it); then 'approach':
+       for a point on that line `look` ahead of it (never tighter than it can turn); lined up near enough: 'final' */
+    if (car.auto.phase === 'approach' && s > 0 && !(Math.abs(d) < 14 && Math.abs(wrapA(head - S.th)) < 0.4)) car.auto.phase = 'out';
+    if (car.auto.phase === 'out' && s < -out + rad * 0.5) car.auto.phase = 'approach';
+    let tx, ty;
+    // out: beside the line, two turns' width off it (on the side it is), so the turn back onto it ends on it
+    if (car.auto.phase === 'out') { if (!car.auto.side) car.auto.side = d < 0 ? -1 : 1; const o = out + rad * 0.5, w = 2 * rad * car.auto.side; tx = R.T.x - ux * o - uy * w; ty = R.T.y - uy * o + ux * w; }
+    else { car.auto.side = 0; const a = s + look; tx = R.T.x + ux * a; ty = R.T.y + uy * a; }
+    const want = Math.atan2(ty - S.y, tx - S.x), err = wrapA(want - S.th);
+    k.sx = Math.max(-1, Math.min(1, err * 2.2)) * (car.auto.phase === 'final' && S.alt < 10 ? 0.4 : 1);      // (wings near level close to the ground)
+    if (car.auto.phase === 'approach' && s < 0 && Math.abs(d) < 14 && Math.abs(wrapA(head - S.th)) < 0.35) car.auto.phase = 'final';
+    const hold = Math.max(34, heliTops(S.x, S.y, S.x + Math.cos(S.th) * 80, S.y + Math.sin(S.th) * 80) + 12);
+    let altWant = hold, vWant = P.stall + 22;
+    if (car.auto.phase === 'final') { altWant = Math.min(hold, Math.max(0, (TD - (s + 25)) * 0.2)); vWant = P.stall + 9; }
+    const gam = Math.max(-0.3, Math.min(0.25, Math.atan2(altWant - S.alt, 30)));
+    k.sy = Math.max(-1, Math.min(1, gam / P.pitch));
+    k.thrSet = Math.max(0, Math.min(1, vWant / P.vmax + (vWant - S.spd) * 0.03));
+    if (car.auto.phase === 'final' && S.alt < 3) k.thrSet = 0;
+    return k;
+  }
+  function planeStep(dt, done) {
+    if (free.alt == null) free.alt = 0;
+    let k = planeCtl();
+    if (car.auto && (k.sx || k.sy || k.thr || k.rud)) { car.auto = null; renderAutoLand(); toast('✈️ Autopilot off: you have the controls.'); }
+    const S = { x: free.x, y: free.y, th: free.th, alt: free.alt, spd: car.spd || 0, gam: car.gam || 0, bank: car.bank || 0, thr: car.thr || 0, q: car.pq ? car.pq.slice() : null, rr: car.rr || 0, pr: car.pr || 0 };
+    if (car.auto) k = planeAuto(S);
+    if (!car.auto && (free.x < 0 || free.y < 0 || free.x >= COLS * CELL || free.y >= ROWS * CELL)) k.noWrap = false;   // (the autopilot off out there: back on the map)
+    const was = S.alt > heliFloor(S.x, S.y) + 0.05, ev = planeAdvance(S, k, dt);
+    Object.assign(free, { x: S.x, y: S.y, th: S.th, alt: S.alt }); Object.assign(car, { spd: S.spd, gam: S.gam, bank: S.bank, thr: S.thr, pq: S.q, rr: S.rr, pr: S.pr });
+    car.ctl = k; car.v = S.spd; car.vs = 0; car.rpm = Math.min(1, (car.rpm || 0) + dt * 0.8);
+    if (ev.wrapped) { car.trail = null; wayKey = ''; }
+    if (ev.hit) { bump(); if (performance.now() - (car.hitAt || 0) > 3000) { car.hitAt = performance.now(); toast(was ? '💥 Ouch! Fly round the tall buildings — or over them.' : '✈️ A plane can only roll where a car could go.'); } }
+    if (ev.landed && was && !car.auto) toast(ev.crash ? '💥 Crash! It came down upside down.' : ev.hard ? '💥 A hard landing! Come down slower, with the wings level.' : '🛬 Nice landing!');
+    if (ev.stall && !car.auto && performance.now() - (car.stallAt || 0) > 5000) { car.stallAt = performance.now(); toast('⚠️ Stall! Too slow to fly: more throttle (Z), and push the yoke a little.'); }
+    if (!was && !(S.alt > heliFloor(S.x, S.y) + 0.05) && k.sy > 0.2 && S.spd < A().rotate && S.spd > 5 && performance.now() - (car.rotHint || 0) > 6000) { car.rotHint = performance.now(); toast('✈️ Faster first: more throttle (Z), then pull the yoke (↓) to lift off.'); }
+    free.steer = 0; free.under = free.atMouth = false;
+  }
+  // ✈️ its way, for the next few seconds with the controls as they are (as the helicopter's: the tunnel in 3D)
+  function drawPlaneWay() {
+    const S = { x: free.x, y: free.y, th: free.th, alt: free.alt || 0, spd: car.spd || 0, gam: car.gam || 0, bank: car.bank || 0, thr: car.thr || 0, q: car.pq ? car.pq.slice() : null, rr: car.rr || 0, pr: car.pr || 0 }, k = car.ctl || planeCtl(), dt = 0.05;
+    const col = t => GUIDE_COLORS[t <= HELI_WAY_T / 3 ? 0 : t <= HELI_WAY_T * 2 / 3 ? 1 : 2];
+    const pts = [{ x: S.x, y: S.y, h: S.alt, col: col(0), hx: Math.cos(S.th), hy: Math.sin(S.th) }];
+    for (let t = dt; t <= HELI_WAY_T + 1e-6; t += dt) {
+      const e = planeAdvance(S, k, dt, true); if (e.hit || e.wrapped) break;
+      pts.push({ x: S.x, y: S.y, h: S.alt, col: col(t), hx: Math.cos(S.th), hy: Math.sin(S.th) });
+    }
+    HouseCity.heliWay = pts;
+    const flat = pts.filter((q, i) => !i || Math.hypot(q.x - pts[0].x, q.y - pts[0].y) > car.L / 2 + 1);
+    if (flat.length > 1) drawGuides(flat, true); else car.wayEl.innerHTML = '';
+    car.wayAsk.setAttribute('opacity', 0);
+  }
+  function heliTops(x0, y0, x1, y1) {                         // the highest roof on the straight way from one point to another
+    let top = 0; const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 8)), tall = (HouseCity.tallBuildings && HouseCity.tallBuildings()) || [];
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n, r = Math.floor(y / CELL), cc = Math.floor(x / CELL);
+      const t = inGrid(r, cc) && grid[r][cc].kind === 'building' && HouseCity.roofTop ? HouseCity.roofTop(r, cc) : 0; if (t > top) top = t;
+      tall.forEach(b => { if (b.top > top && Math.hypot(b.x - x, b.y - y) < CELL * 0.7) top = b.top; });
+    }
+    return top;
+  }
+  function startAutoLand() {
+    if (!(flying() && free.on)) return;
+    if (isPlane()) { if (car.auto) { car.auto = null; renderAutoLand(); toast('✈️ Autopilot off.'); } else startPlaneAuto(); return; }
+    if (car.auto) { car.auto = null; renderAutoLand(); toast('🚁 Autopilot off.'); return; }
+    const pads = (HouseCity.heliPads && HouseCity.heliPads()) || [];
+    if (!pads.length) { toast('🚁 There’s no helipad on the map to land on: put a 🚁 Heliport down.'); return; }
+    let best = null, bd = 1e9;
+    pads.forEach(q => { const d = Math.hypot(q.x - free.x, q.y - free.y) + Math.abs(q.h - (free.alt || 0)) * 0.3; if (d < bd) { bd = d; best = q; } });
+    if (Math.hypot(best.x - free.x, best.y - free.y) < 4 && (free.alt || 0) <= best.h + 0.5) { toast('🚁 You’re on a helipad already.'); return; }
+    const cruise = Math.min(HELI_MAX, Math.max(best.h + 20, free.alt || 0, heliTops(free.x, free.y, best.x, best.y) + 14));
+    car.auto = { pad: best, phase: 'go', cruise };
+    renderAutoLand();
+    const where = isAirport(grid[best.r][best.c]) ? 'the airport' : best.ground ? 'the heliport' : 'the roof of the ' + (PLACE_NAMES[grid[best.r][best.c].symbol] || 'building');
+    toast('🛬 Autopilot: landing at ' + where + '. Take the controls to stop.');
+  }
+  function autoLand(dt, floor, p) {
+    const A = car.auto, live = ((HouseCity.heliPads && HouseCity.heliPads()) || []).find(q => q.key === A.pad.key);
+    if (!live) { car.auto = null; renderAutoLand(); toast('🚁 That helipad has gone: you have the controls.'); return { tx: 0, ty: 0, vh: 0, yaw: 0 }; }
+    A.pad = live;
+    const dx = live.x - free.x, dy = live.y - free.y, d = Math.hypot(dx, dy), alt = free.alt || 0, out = { tx: 0, ty: 0, vh: 0, yaw: 0 };
+    if (A.phase === 'go') {
+      out.vh = Math.max(-HELI_VH, Math.min(HELI_VH, (A.cruise - alt) * 1.5));
+      if (alt >= A.cruise - 6 || alt > live.h + 30) {          // high enough: across
+        const v = Math.min(p.vmax, Math.sqrt(2 * p.accel * 0.7 * Math.max(0, d - 0.3)), d * 1.6) / p.vmax;
+        out.tx = dx / (d || 1) * v; out.ty = dy / (d || 1) * v;
+        if (d > 15) { const err = wrapA(Math.atan2(dy, dx) - free.th); out.yaw = Math.max(-1, Math.min(1, err * 1.5)); }
+      }
+      if (d < 1.5 && Math.hypot(car.vx || 0, car.vy || 0) < 2) A.phase = 'down';
+    } else {                                                   // right over it: down
+      out.tx = dx * 0.06; out.ty = dy * 0.06;
+      out.vh = -Math.max(2.5, Math.min(HELI_VH, (alt - live.h) * 0.8));
+      if (alt <= Math.max(floor, live.h) + 0.05) { car.auto = null; car.vx = car.vy = 0; renderAutoLand(); toast('🛬 Landed.'); }
+    }
+    return out;
+  }
+  function renderAutoLand() { const b = document.getElementById('heliAutoBtn'); if (b) { b.setAttribute('aria-pressed', String(!!car.auto)); b.classList.toggle('on', !!car.auto); } }
   function freeStep(dt, done) {
+    if (isPlane()) return planeStep(dt, done);
+    if (flying()) return heliStep(dt, done);
     const ground = groundAt(free.x, free.y), onGrass = ground !== 'road';
     if (ground === 'danger' && performance.now() - dangerAt > 3500) { dangerAt = performance.now(); toast('⚠️ Danger! You shouldn’t drive here!'); }
     const vg = Math.min(offRoadSpeed(free.x, free.y), P().vmax);
@@ -1848,6 +2295,7 @@
   function setFreeMode(on) {
     if (walking() && free.on) { renderMode(); return; }        // on foot: no driving modes
     if (sailing() && free.on) { if (!on) toast('⛴️ A ship has no lanes: steer it yourself.'); renderMode(); return; }
+    if (flying() && free.on) { setExpert(!expert()); return; }
     if (align) return;                                         // already on its way back to the lane (or into a space)
     if (!on && free.on && free.under) { if (!alignInTunnel()) toast('🚇 Drive out of the tunnel first.'); return; }
     if (parkMode === 'parked') {
@@ -2071,11 +2519,14 @@
     const wk = walking() && free.on;
     ensurePad();
     if ($('dash').classList.contains('walking') !== wk) $('dash').classList.toggle('walking', wk);
+    $('dash').classList.toggle('flying', flying() && free.on);                       // 🚁 ✈️ the aircraft's controls
+    $('dash').classList.toggle('plane', isPlane() && free.on);
+    labelControls();
     const top = document.querySelector('#drivePanel .drive-top b'), hint = document.querySelector('#drivePanel .drive-hint');
     if (top) { if (!top.dataset.car) top.dataset.car = top.textContent; top.textContent = wk ? '🚶 Walking' : top.dataset.car; }
     const stopB = document.getElementById('driveStopBtn');
     if (stopB) { if (!stopB.dataset.car) stopB.dataset.car = stopB.textContent; stopB.textContent = wk ? '✕ Stop walking' : stopB.dataset.car; }
-    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · hold Shift to run · O options · Esc stop' : hint.dataset.car; }
+    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = isPlane() && free.on ? '✈️ ↑ ↓ ← → / WASD or the pad: the yoke (↓ pull: nose up · ↑ push: nose down · ← → roll) · Z more throttle, X less · Q ↶ E ↷: the rudder pedals · M my way · V north up / plane up · O options' : flying() && free.on ? '🚁 ↑ ↓ ← → / WASD or the pad: the cyclic (fly that way) · Z up, X down: the collective · Q ↶ E ↷: the pedals (turn) · C 🛬 auto-land · M my way · V north up / heli up · O options' : wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · hold Shift to run · O options · Esc stop' : hint.dataset.car; }
     if (wk) {
       setRun(walk.run);
       $('modePill').title = 'On foot';
@@ -2089,6 +2540,11 @@
     $('modeNote').textContent = parkMode === 'in' ? '🅿️ Parking…' : parkMode === 'parked' ? '🅿️ Parked. Press ↩️ Back out or ⏪ Reverse to drive on.' : align ? '🛟 Back to the lane…' : free.on
       ? 'You steer. ⬅️ ➡️: hold longer to turn more.'
       : 'The car keeps to its lane. ⬅️ ➡️ turn at the next corner.';
+    if (flying() && free.on) {                                  // 🔰 ⇄ ⭐ for the aircraft
+      $('modePill').innerHTML = expert() ? '⭐<span class="pill-word"> Expert</span>' : '🔰<span class="pill-word"> Assisted</span>';
+      $('modePill').title = (expert() ? 'Expert: the full flight model' : 'Assisted: it holds itself steady') + ' · press to switch (F)';
+      $('modeNote').textContent = ''; return;
+    }
     $('modePill').innerHTML = align ? '🛟<span class="pill-word"> Back to the lane…</span>' : freeUi ? '🎮<span class="pill-word"> Free driving</span>' : '🛟<span class="pill-word"> Driver assist</span>';
     $('modePill').title = (freeUi ? 'Free driving' : 'Driver assist') + ' · press to switch (F)';
     $('dash').classList.toggle('free', freeUi);
@@ -2663,6 +3119,25 @@
       return;
     }
     const ang = Math.atan2(p.hy, p.hx) * 180 / Math.PI;
+    if (isPlane()) {                                           // ✈️ bigger the higher it flies, its propeller turning with the throttle
+      const alt = Math.max(0, free.alt || 0), sc = 1 + 0.45 * alt / 78, k = car.ctl || {};
+      car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)}) scale(${sc.toFixed(3)})`);
+      const pr = car.el.querySelector('.prop'), th = car.thr || 0; car.spin = (car.spin || 0) + (car.rpm || 0) * (0.2 + th) * 0.7;
+      if (pr) pr.setAttribute('transform', `translate(10.4 0) scale(1 ${(0.25 + 0.75 * Math.abs(Math.sin(car.spin))).toFixed(2)}) translate(-10.4 0)`);
+      Object.assign(car.el, { planeAlt: alt, planeThr: th, planeRpm: (car.rpm || 0) * (0.25 + th), planeBank: car.bank || 0, planeGam: car.gam || 0, planeQuat: car.pq || null, planeAil: k.sx || 0, planeElev: k.sy || 0, planeRud: k.rud || 0 });
+      updateHeliDash();
+      camera(p);
+      return;
+    }
+    if (flying()) {                                            // 🚁 bigger the higher it flies (as the city's are), its rotor turning
+      const alt = Math.max(0, free.alt || 0), sc = 1 + 0.45 * alt / 78;
+      car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)}) scale(${sc.toFixed(3)})`);
+      car.spin = (car.spin || 0) + (car.rpm || 0) * (car.mainK || 1) * 0.55; const ro = car.el.querySelector('.rotor'); if (ro) ro.setAttribute('transform', `rotate(${((car.spin * 57.3) % 360).toFixed(1)})`);
+      Object.assign(car.el, { heliAlt: alt, heliRpm: (car.rpm || 0) * (car.mainK || 1), heliTail: (car.rpm || 0) * (car.tailK || 1), heliV: car.v, heliS: car.vs || 0, heliYaw: car.yaw || 0, heliQuat: expert() && !car.auto && car.q ? car.q : null, heliLanded: alt <= heliFloor(free.x, free.y) + 0.4 });
+      updateHeliDash();
+      camera(p);
+      return;
+    }
     car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${ang.toFixed(1)})`);
     // rear lamps: white while backing up, red when braking or stopped
     const lamp = car.v < -0.5 || (pedal.reversing && input.brake) ? TAIL.rev : (input.brake || Math.abs(car.v) < 0.5) ? TAIL.brake : TAIL.off;
@@ -2770,8 +3245,65 @@
   }
   holdPedal($('gasBtn'), 'gas');
   holdPedal($('brakeBtn'), 'brake');
+  /* 🚁 the helicopter's own controls, while flying it (#dash.flying), in place of the wheel and the pedals:
+     on the left the collective, ⬆️ Up (Z) and ⬇️ Down (X), with the height between them, and 🛬 Land (C); the walker's pad for the cyclic
+     (the rotor tilts, and the helicopter flies that way: arrows / WASD); and either side of it the anti-torque pedals,
+     ↶ (Q) and ↷ (E), that turn its nose */
+  (function heliControls() {
+    const dash = document.getElementById('dash'); if (!dash) return;
+    const box = document.createElement('div'); box.className = 'heli-col'; box.id = 'heliCol';
+    box.innerHTML = '<button type="button" class="pedal" id="heliUpBtn" aria-label="Collective up (Z)" title="Collective: up (Z)"><span class="pe">⬆️</span><span>Up · Z</span></button>'
+      + '<span class="heli-alt" id="heliAlt">0 m</span>'
+      + '<button type="button" class="pedal" id="heliDownBtn" aria-label="Collective down (X)" title="Collective: down (X)"><span class="pe">⬇️</span><span>Down · X</span></button>'
+      + '<button type="button" class="pedal heli-auto" id="heliAutoBtn" aria-pressed="false" aria-label="Auto-land at the nearest helipad (C)" title="Auto-land at the nearest helipad (C)"><span class="pe">🛬</span><span>Land · C</span></button>';
+    const yaw = (id, area, pe, word, key) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pedal heli-yaw'; b.id = id; b.style.gridArea = area;
+      b.setAttribute('aria-label', 'Pedal: turn ' + word + ' (' + key + ')'); b.title = 'Anti-torque pedal: turn ' + word + ' (' + key + ')'; b.innerHTML = '<span class="pe">' + pe + '</span><span>' + key + '</span>'; return b; };
+    const yl = yaw('heliYawLBtn', 'yawl', '↶', 'left', 'Q'), yr = yaw('heliYawRBtn', 'yawr', '↷', 'right', 'E');
+    dash.insertBefore(yr, dash.firstChild); dash.insertBefore(yl, dash.firstChild); dash.insertBefore(box, dash.firstChild);
+    holdPedal(document.getElementById('heliUpBtn'), 'up'); holdPedal(document.getElementById('heliDownBtn'), 'down');
+    holdPedal(yl, 'yawL'); holdPedal(yr, 'yawR');
+    const au = document.getElementById('heliAutoBtn'); au.addEventListener('click', e => { e.preventDefault(); startAutoLand(); }); noBuzz(au);
+    if (!document.getElementById('heliColStyle')) {
+      const st = document.createElement('style'); st.id = 'heliColStyle';
+      st.textContent = '.heli-col, #dash .heli-yaw{display:none}'
+        + '#dash.flying{ grid-template-columns:auto auto auto auto !important; grid-template-areas:"col yawl steer yawr" "extra extra extra extra" !important; }'
+        + '#dash.flying .steer, #dash.flying .pedals, #dash.flying .ask-note, #dash.flying #sigU, #dash.flying .park-row, #dash.flying #parkStack, #dash.flying .park-btn, #dash.flying .park-next{ display:none !important; }'
+        + '#dash.flying .dpad{ display:grid; } #dash.flying .heli-col{ display:flex; } #dash.flying .heli-yaw{ display:flex; }'
+        + '.heli-col{grid-area:col;flex-direction:column;align-items:center;gap:3px}'
+        + '.heli-col .pedal, #dash .heli-yaw{width:54px;height:46px;background:#1864ab;border:2px solid #74c0fc;flex-direction:column;align-items:center;justify-content:center;font-size:.68rem;color:#fff;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none}'
+        + '#dash .heli-yaw{height:70px;background:#5f3dc4;border-color:#b197fc;align-self:center}'
+        + '.heli-col .pedal .pe, #dash .heli-yaw .pe{font-size:1.1rem;line-height:1}.heli-col .pedal.down, #dash .heli-yaw.down{filter:brightness(1.35)}'
+                + '.heli-col .heli-auto{background:#2b8a3e;border-color:#8ce99a;margin-top:4px}.heli-col .heli-auto.on{background:#e8590c;border-color:#ffc078}'
+        + '.heli-alt{font:700 .72rem/1 ui-monospace,monospace;color:#e9ecef;background:#212529;border-radius:6px;padding:2px 5px;min-width:3.4em;text-align:center}';
+      document.head.appendChild(st);
+    }
+  })();
+  /* the controls' names, for what is being driven: on foot the pad walks; in the helicopter it is the cyclic, with the
+     collective and the anti-torque pedals; in the plane the yoke, with the throttle and the rudder pedals */
+  const YOKE_NAMES = { '0,-1': 'push (nose down)', '0,1': 'pull (nose up)', '-1,0': 'roll left', '1,0': 'roll right', '-1,-1': 'push and roll left', '1,-1': 'push and roll right', '-1,1': 'pull and roll left', '1,1': 'pull and roll right' };
+  const CYCLIC_NAMES = { '0,-1': 'forward', '0,1': 'back', '-1,0': 'left', '1,0': 'right', '-1,-1': 'forward and left', '1,-1': 'forward and right', '-1,1': 'back and left', '1,1': 'back and right' };
+  let labelsFor = '';
+  function labelControls() {
+    const kind = free.on ? (walking() ? 'walk' : aircraft() || 'car') : 'car'; if (kind === labelsFor || !padEl) return; labelsFor = kind;
+    padEl.setAttribute('aria-label', kind === 'heli' ? 'Cyclic: hold an arrow, or drag from the pad' : kind === 'plane' ? 'Yoke: hold an arrow, or drag from the pad' : 'Walk: hold an arrow, or drag from the pad');
+    padEl.querySelectorAll('button[data-dx]').forEach(b => { const k = b.dataset.dx + ',' + b.dataset.dy, t = kind === 'heli' ? 'Cyclic: ' + CYCLIC_NAMES[k] : kind === 'plane' ? 'Yoke: ' + YOKE_NAMES[k] : 'Walk ' + PAD_NAMES[k]; b.setAttribute('aria-label', t); b.title = t; });
+    const set = (id, pe, word, title) => { const b = document.getElementById(id); if (!b) return; b.innerHTML = '<span class="pe">' + pe + '</span><span>' + word + '</span>'; b.title = title; b.setAttribute('aria-label', title); };
+    if (kind === 'plane') {
+      set('heliUpBtn', '⏫', 'Throttle · Z', 'Throttle: more (Z)'); set('heliDownBtn', '⏬', 'Throttle · X', 'Throttle: less (X)');
+      set('heliYawLBtn', '↶', 'Q', 'Rudder pedal: left (Q)'); set('heliYawRBtn', '↷', 'E', 'Rudder pedal: right (E)');
+    } else {
+      set('heliUpBtn', '⬆️', 'Up · Z', 'Collective: up (Z)'); set('heliDownBtn', '⬇️', 'Down · X', 'Collective: down (X)');
+      set('heliYawLBtn', '↶', 'Q', 'Anti-torque pedal: turn left (Q)'); set('heliYawRBtn', '↷', 'E', 'Anti-torque pedal: turn right (E)');
+    }
+    heliAltShown = '';
+  }
+  let heliAltShown = '';
+  function updateHeliDash() {
+    const d = document.getElementById('dash'); if (d && !d.classList.contains('flying')) d.classList.add('flying');
+    const t = Math.round(Math.max(0, free.alt || 0) / 4) + ' m' + (isPlane() ? ' · ' + Math.round((car.thr || 0) * 100) + '%' : expert() ? ' · ' + Math.round((car.col || 0) * 100) + '%' : ''); if (t !== heliAltShown) { heliAltShown = t; const e = document.getElementById('heliAlt'); if (e) e.textContent = t; }
+  }
   function releaseAll() {
-    input.gas = input.brake = input.left = input.right = false;
+    input.gas = input.brake = input.left = input.right = input.up = input.down = input.yawL = input.yawR = false;
     walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; renderPad();
     document.querySelectorAll('.pedal.down').forEach(b => b.classList.remove('down'));
     if (car.el) renderSignals();
@@ -2782,6 +3314,7 @@
   // · U U-turn · F free driving / driver assist · M my way · O options
   const KEYS = { ArrowUp: 'gas', w: 'gas', W: 'gas', ArrowDown: 'brake', ' ': 'brake', s: 'brake', S: 'brake' };
   const PEDAL_BTN = { gas: 'gasBtn', brake: 'brakeBtn' };
+  const COLLECTIVE = { z: 'up', Z: 'up', x: 'down', X: 'down', q: 'yawL', Q: 'yawL', e: 'yawR', E: 'yawR' }, COLLECTIVE_BTN = { up: 'heliUpBtn', down: 'heliDownBtn', yawL: 'heliYawLBtn', yawR: 'heliYawRBtn' };      // 🚁 collective, pedals
   const STEER = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
   const WALK_KEYS = { ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down', ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
   let locked = false;          // a pilot drives: the keys and the pedals do nothing
@@ -2803,6 +3336,17 @@
       if (!e.repeat && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
       return;
     }
+    if (flying() && free.on) {                               // 🚁 the cyclic (the walker's keys), the collective, the pedals, and the options
+      const k = WALK_KEYS[e.key];
+      if (k) { e.preventDefault(); walk.keys[k] = true; renderPad(); return; }
+      if (COLLECTIVE[e.key]) { e.preventDefault(); input[COLLECTIVE[e.key]] = true; const b = document.getElementById(COLLECTIVE_BTN[COLLECTIVE[e.key]]); if (b) b.classList.add('down'); return; }
+      if (!e.repeat && (e.key === 'o' || e.key === 'O')) { e.preventDefault(); openDrawer(!drawerOpen()); }
+      if (!e.repeat && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
+      if (!e.repeat && (e.key === 'm' || e.key === 'M')) { e.preventDefault(); setShowWay(!showWay); }          // (🗺️ My way: the tunnel)
+      if (!e.repeat && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); startAutoLand(); }              // 🛬
+      if (!e.repeat && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); setExpert(!expert()); }       // 🔰 ⇄ ⭐
+      return;
+    }
     if (KEYS[e.key]) { e.preventDefault(); input[KEYS[e.key]] = true; $(PEDAL_BTN[KEYS[e.key]]).classList.add('down'); return; }
     if (STEER[e.key] && free.on) { e.preventDefault(); input[STEER[e.key]] = true; renderSignals(); return; }
     if (e.repeat) return;
@@ -2822,6 +3366,7 @@
     if (e.key === 'Shift' && walk.run) setRun(false);
     if (KEYS[e.key]) { input[KEYS[e.key]] = false; $(PEDAL_BTN[KEYS[e.key]]).classList.remove('down'); }
     if (STEER[e.key]) { input[STEER[e.key]] = false; renderSignals(); }
+    if (COLLECTIVE[e.key]) { input[COLLECTIVE[e.key]] = false; const b = document.getElementById(COLLECTIVE_BTN[COLLECTIVE[e.key]]); if (b) b.classList.remove('down'); }
   }, MODE === 'playground');
 
   /* ═══════════════ ⚙️ OPTIONS (the driver's drawer) ═══════════════
@@ -2976,11 +3521,12 @@
     $('optGasCurve').value = opts.gasCurve; $('gasCurveIcon').innerHTML = curveIcon(opts.gasCurve);
   }
   function setOpt(k, v) {
-    const wasWalking = walking(), wasSailing = sailing();
+    const wasWalking = walking(), wasSailing = sailing(), wasFlying = aircraft();
     opts[k] = v; saveOpts(); syncOptions();
     try { window.dispatchEvent(new CustomEvent('backseat-options', { detail: { k, v } })); } catch (e) { /* (an old browser: the 3D view looks again soon) */ }
     if (k === 'vehicle' || k === 'color' || k === 'hair' || k === 'clothes') restyleCar();
     if (k === 'vehicle' && car.sm && S.screen === 'game') {
+      if (aircraft() !== wasFlying) { toast(isHeli() ? '🚁 Drop the helicopter again: anywhere on the map.' : isPlane() ? '✈️ Drop the plane again: on a runway is best.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
       if (sailing() !== wasSailing) { toast(sailing() ? '⛴️ Drop the ship again, on the water.' : '🚗 Drop it again, on a road.'); window.BackseatDrive.stop(); return; }
       if (walking() && !wasWalking) startWalking(); else if (!walking() && wasWalking) stopWalking();
     }
@@ -3116,6 +3662,48 @@
       renderMode(); renderPark(true); drawCar();
       return true;
     }
+    /* 🚁 the helicopter on square (r, c): on its helipad (a roof's, up there), or on the ground in the square's middle */
+    function startHeli(r, c) {
+      const no = t => { window.BackseatDrive.whyNot = t; return false; };
+      if (!inGrid(r, c)) return no('🚁 Drop the helicopter on the map.');
+      let road = null, best = 1e9;
+      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
+      if (!road) return no('🚁 The map needs at least one road too.');
+      S.city = mapCity(road[0], road[1], roadExits(road[0], road[1])[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
+      startDriving();
+      const pad = ((HouseCity.heliPads && HouseCity.heliPads()) || []).find(p => p.r === r && p.c === c);
+      const x = pad ? pad.x : c * CELL + CELL / 2, y = pad ? pad.y : r * CELL + CELL / 2;
+      Object.assign(free, { x, y, th: -Math.PI / 2, steer: 0, under: false, atMouth: false, on: true, alt: pad ? pad.h : 0 });
+      car.v = 0; car.vh = 0; car.vx = car.vy = car.vs = car.yaw = 0; car.col = 0; car.q = null; car.rr = car.pr = 0; car.auto = null; car.ctl = null; renderAutoLand(); car.rpm = 0; car.signal = null; walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; car.waiting = false; wayKey = ''; hideWay();
+      renderMode(); renderPark(true); drawCar();
+      toast('🚁 Z (⬆️ Up) to lift off, X (⬇️ Down) to come down · arrows / WASD or the pad: the cyclic · Q ↶ E ↷ turn · C 🛬 auto-land');
+      return true;
+    }
+    function startPlane(r, c) {
+      const no = t => { window.BackseatDrive.whyNot = t; return false; };
+      if (!inGrid(r, c)) return no('✈️ Drop the plane on the map.');
+      let road = null, best = 1e9;
+      for (let a = 0; a < ROWS; a++) for (let b = 0; b < COLS; b++) if (isLane(grid[a][b]) && roadExits(a, b).length) { const d = Math.abs(a - r) + Math.abs(b - c); if (d < best) { best = d; road = [a, b]; } }
+      if (!road) return no('✈️ The map needs at least one road too.');
+      S.city = mapCity(road[0], road[1], roadExits(road[0], road[1])[0] || 'E'); S.role = 'driver'; S.leg = 0; S.screen = 'game'; S.seed = Date.now();
+      tunnelInfo = null; document.body.dataset.role = 'driver'; mapView.z = 2.4;
+      startDriving();
+      // on a runway: lined up along it, at the end with the most of it ahead
+      const rw = typeof isRunway === 'function' && isRunway(grid[r][c]), ew = rw && (isRunway(liveCell(r, c - 1)) || isRunway(liveCell(r, c + 1))), ns = rw && (isRunway(liveCell(r - 1, c)) || isRunway(liveCell(r + 1, c)));
+      let x = c * CELL + CELL / 2, y = r * CELL + CELL / 2, th = -Math.PI / 2;
+      if (rw) {
+        const run = (dr, dc) => { let n = 0, a = r + dr, b = c + dc; while (isRunway(liveCell(a, b))) { n++; a += dr; b += dc; } return n; };
+        if (ew || !ns) { const e = run(0, 1), w = run(0, -1); th = e >= w ? 0 : Math.PI; } else { const so = run(1, 0), no = run(-1, 0); th = so >= no ? Math.PI / 2 : -Math.PI / 2; }
+      }
+      groundRules = true; const g0 = groundAt(x, y); groundRules = false;
+      if (g0 === 'wall' && !rw) return no('✈️ Put the plane down where a car could go: a runway, a road or the grass.');
+      Object.assign(free, { x, y, th, steer: 0, under: false, atMouth: false, on: true, alt: 0 });
+      car.v = 0; car.spd = 0; car.gam = 0; car.bank = 0; car.thr = 0; car.pq = null; car.rr = car.pr = 0; car.auto = null; renderAutoLand(); car.rpm = 0; car.ctl = null; car.signal = null; walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; car.waiting = false; wayKey = ''; hideWay();
+      renderMode(); renderPark(true); drawCar();
+      toast('✈️ Z: more throttle, X: less · on the runway, fast enough, pull the yoke (↓) to lift off · ← → roll · Q E rudder');
+      return true;
+    }
     /* 🚶 someone on foot on an empty square (its middle) or a place (at its door, or out in front of it): the trip is
        worked out from the nearest road, as a ship's is */
     function startOnFoot(r, c) {
@@ -3146,6 +3734,8 @@
       start(r, c) {
         window.BackseatDrive.whyNot = '';
         if (sailing()) return startShip(r, c);
+        if (isPlane()) return startPlane(r, c);
+        if (flying()) return startHeli(r, c);
         if (walking() && inGrid(r, c) && (!grid[r][c].kind || grid[r][c].kind === 'building')) return startOnFoot(r, c);        // 🚶 on foot: an empty square, or a place, will do too
         if (!inGrid(r, c) || !isLane(grid[r][c])) return false;
         const ex = roadExits(r, c), dir = ex[0] || 'E';
@@ -3165,13 +3755,14 @@
         if (car.layer) { car.layer.remove(); car.layer = null; }
         if (viewEl) viewEl.remove();
         unpark(); align = null; free.on = false; free.under = free.atMouth = false;
-        walk.pad = null; walk.v = 0; if ($('dash')) $('dash').classList.remove('walking');
+        walk.pad = null; walk.v = 0; if ($('dash')) $('dash').classList.remove('walking', 'flying'); input.up = input.down = input.yawL = input.yawR = false;
         delete document.body.dataset.role;
         if (HouseCity.resetMapView) HouseCity.resetMapView();
         if (typeof window.BackseatDrive.onStop === 'function') window.BackseatDrive.onStop();
       },
       get driving() { return S.screen === 'game'; },
       get sailing() { return sailing(); },
+      get flying() { return flying(); }, get aircraft() { return aircraft(); },                       // 🚁 the vehicle chosen is the helicopter: it starts anywhere
       get walking() { return walking(); },                    // 🚶 on foot: roads, empty squares and places                    // ⛴️ the vehicle chosen is a ship: it starts on the water
       // for a page that drives the car itself (or watches it): see "a pilot" above
       api: {

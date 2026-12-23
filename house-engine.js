@@ -574,13 +574,19 @@ ${pastelCSS()}
     /* (moved to S) */
     const MIN_SIZE = 3, MAX_SIZE = 24;
   
-    const LEVELS = [-1, 0, 1, 2];
-    const MIN_LEVEL = -1, MAX_LEVEL = 2;
+    // up to 8 storeys over the ground (the ground floor and seven more), and a basement
+    const LEVELS = [-1, 0, 1, 2, 3, 4, 5, 6, 7];
+    const MIN_LEVEL = -1, MAX_LEVEL = 7;
     const LEVEL_INFO = {
       '-1': { short: 'B', tag: 'B1F', name: 'Basement' },
       '0':  { short: 'G', tag: 'GF',  name: 'Ground floor' },
       '1':  { short: '1', tag: '1F',  name: 'First floor' },
-      '2':  { short: '2', tag: '2F',  name: 'Second floor' }
+      '2':  { short: '2', tag: '2F',  name: 'Second floor' },
+      '3':  { short: '3', tag: '3F',  name: 'Third floor' },
+      '4':  { short: '4', tag: '4F',  name: 'Fourth floor' },
+      '5':  { short: '5', tag: '5F',  name: 'Fifth floor' },
+      '6':  { short: '6', tag: '6F',  name: 'Sixth floor' },
+      '7':  { short: '7', tag: '7F',  name: 'Seventh floor' }
     };
   
     const T = 0.16;          // wall thickness (m)
@@ -2684,6 +2690,20 @@ ${pastelCSS()}
       });
       return new Set([...best.values()].map(o => o.k));
     }
+    /* How high a column reaches, up to whatever is over it: its own storey's roof (up to its underside, where the roof
+       slopes too), or on the storey above (when it's shown) a column at the same spot (up to that storey's floor) or
+       that storey's roof (up under it). null: nothing over it, as high as its own storey's walls. */
+    function colReach(k, st, L) {
+      if (state.wallsDown && L === state.level) return null;
+      const [X, Y] = colXY(k), x = X / 2, y = Y / 2, E = 1e-6;
+      const over = r => { const R_ = roofRect(r.r || r); return x > R_.x0 - E && x < R_.x1 + E && y > R_.y0 - E && y < R_.y1 + E; };
+      const under = r => roofZ(r, WALL_H, x, y) - 0.02;                // (up to the roof's underside: a slope's too)
+      const mine = (st.roofs || []).find(over); if (mine) return under(mine.r || mine);
+      const up = L + 1 <= state.level && state.floors[L + 1]; if (!up) return null;
+      if (up.columns && up.columns.has(k)) return LEVEL_H;
+      const theirs = (up.roofs || []).find(over); if (theirs) return LEVEL_H + under(theirs.r || theirs);
+      return null;
+    }
     function buildDrawables(st, L) {
       const baseH = (state.wallsDown && L === state.level) ? cutH() : WALL_H;   // walls down: every wall at the cut height
       const full = (state.cutout && !state.wallsDown && L === state.level) ? cutoutFull(st) : null;
@@ -2863,7 +2883,7 @@ ${pastelCSS()}
       (st.columns || []).forEach(({ k, cls }) => {
         const fp = colFootprint(k), round = (st.colStyles && st.colStyles.get(k)) === 'round';
         const [CX, CY] = colXY(k), ch = CX % 2 ? (full ? CUT_H : baseH) : vertexH(CX / 2, CY / 2);
-        items.push({ fp, cls, src: 'col:' + k, boxes: [box(fp, 0, ch, 'col', { cyl: round })] });
+        items.push({ fp, cls, src: 'col:' + k, boxes: [box(fp, 0, Math.max(ch, colReach(k, st, L) || 0), 'col', { cyl: round })] });
       });
       // basement: the pool's concrete basin fills the top of the storey under it —
       // but only over squares where a basement room actually exists there, or the
@@ -2922,6 +2942,7 @@ ${pastelCSS()}
        Every shape is a convex solid, so back-face culling is all the depth
        sorting needed inside one roof. */
     const roofRect = r => ({ x0: r.X0 / 2, x1: r.X1 / 2, y0: r.Y0 / 2, y1: r.Y1 / 2 });
+    const GABLE_EAVE = T / 2 + 0.1;   // how far a gable roof reaches past its square (m): past the walls' outer faces
     function roofRise(r) {
       const R_ = roofRect(r);
       if (r.type === 'flat') return 0.25;
@@ -2940,12 +2961,15 @@ ${pastelCSS()}
                  { p: [C, D, Dt, Ct], kind: 'side' }, { p: [D, A, At, Dt], kind: 'side' }, { p: [A, D, C, B], kind: 'bottom' }];
         faces[0].kind = 'top';
       } else if (isGable(r.type)) {
-        const A = [x0, y0, ze], B = [x1, y0, ze], C = [x1, y1, ze], D = [x0, y1, ze];
+        // the eaves and the ends reach a little past the roof's square (GABLE_EAVE), so that it covers the walls' full
+        // thickness; the slope carries on down past the walls' tops, so the ridge stays where it was
+        const o = GABLE_EAVE, ez = ze - h * o / ((r.dir ? x1 - x0 : y1 - y0) / 2);
+        const A = [x0 - o, y0 - o, ez], B = [x1 + o, y0 - o, ez], C = [x1 + o, y1 + o, ez], D = [x0 - o, y1 + o, ez];
         if (!r.dir) {
-          const ym = (y0 + y1) / 2, E = [x0, ym, zr], F = [x1, ym, zr];
+          const ym = (y0 + y1) / 2, E = [x0 - o, ym, zr], F = [x1 + o, ym, zr];
           faces = [slope([A, B, F, E], A, B, E), slope([D, C, F, E], D, C, E), { p: [A, E, D], kind: 'end' }, { p: [B, F, C], kind: 'end' }, { p: [A, B, C, D], kind: 'bottom' }];
         } else {
-          const xm = (x0 + x1) / 2, E = [xm, y0, zr], F = [xm, y1, zr];
+          const xm = (x0 + x1) / 2, E = [xm, y0 - o, zr], F = [xm, y1 + o, zr];
           faces = [slope([A, D, F, E], A, D, E), slope([B, C, F, E], B, C, E), { p: [A, B, E], kind: 'end' }, { p: [D, C, F], kind: 'end' }, { p: [A, B, C, D], kind: 'bottom' }];
         }
       } else {   // shed (box or open)
@@ -3322,8 +3346,12 @@ ${pastelCSS()}
       }
       const below = (rm[L - 1] || EMPTY_ROOMS).inRoom;
       const holes = holeSquares(L);
+      // the lid over the top storey (a square with nothing of this storey on it) is left off where a roof covers it
+      const roofsBelow = (state.floors[L - 1] && state.floors[L - 1].roofs) || [];
+      const roofed = (r, c) => roofsBelow.some(q => { const R_ = roofRect(q.r || q); return c + 0.5 > R_.x0 && c + 0.5 < R_.x1 && r + 0.5 > R_.y0 && r + 0.5 < R_.y1; });
+      const lidOnly = (r, c) => !inRoomL(r, c) && !fencedL(r, c);
       // a fenced area up here is a balcony: it gets a floor too
-      const has = (r, c) => (below(r, c) || inRoomL(r, c) || fencedL(r, c)) && !holes.has(r + ',' + c);
+      const has = (r, c) => (below(r, c) || inRoomL(r, c) || fencedL(r, c)) && !holes.has(r + ',' + c) && !(lidOnly(r, c) && roofed(r, c));
       const z1 = baseZ(L), z0 = z1 - FLOOR_T;
       for (let r = 0; r < state.ROWS; r++) for (let c = 0; c < state.COLS; c++) {
         if (!has(r, c)) continue;

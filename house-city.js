@@ -260,7 +260,8 @@
   const PLACE_CHIPS = [
     "🏫", "🍞", "🧰", "🌳", "🏦", "☕", "💊", "🧸", "👟", "🍦",
     "🍫", "🎁", "🎈", "🍰", "🐶", "🏥", "🏠", "🏢", "⛪",
-    "🅿️", "🏪", "🍕", "🎮", "💇", "🐟", "⚓", "🚉", "🚇", "🚏", "✈️"
+    "🅿️", "🏪", "🍕", "🎮", "💇", "🐟", "⚓", "🚉", "🚇", "🚏", "✈️",
+    "🍺", "🏛️", "💍", "🍽️"
   ];
 
   // Captions shown under each chip in the 🏗️ Build drawer only —
@@ -273,7 +274,8 @@
     "🐶": "pet shop", "🏥": "hospital", "🏠": "house", "🏢": "office",
     "⛪": "church", "🚉": "train station", "🅿️": "parking lot",
     "🏪": "conve\u00ADnience store", "🍕": "pizzeria", "🎮": "game store",
-    "💇": "hair salon", "🐟": "fish market", "⚓": "ferry", "🚇": "subway", "🚏": "bus stop", "✈️": "airport"
+    "💇": "hair salon", "🐟": "fish market", "⚓": "ferry", "🚇": "subway", "🚏": "bus stop", "✈️": "airport",
+    "🍺": "bar", "🏛️": "museum", "💍": "jewelry store", "🍽️": "restaurant"
   };
 
   const FERRY_SYMBOL = "⚓";
@@ -1280,7 +1282,7 @@
       return;
     }
 
-    if (cell.kind === 'building') { drawAlleys(art, r, c); return; }
+    if (cell.kind === 'building') { drawAlleys(art, r, c); if (isAirport(cell)) { const p = airportPadSpot(r, c); drawHelipad(art, p.x, p.y, AIRPAD_R); } return; }
 
     if (cell.kind === 'rail') {
       const on = railNeighbors(r, c);
@@ -1703,7 +1705,9 @@
     "culdesac": { label: "Cul-de-sac" },
     // 🚦 not a square of its own: dropped on a junction, it gives that junction its own kind of traffic lights (the next
     // one each time), instead of the one chosen in ⚙️ Options (cell.lights)
-    "lights": { label: "Traffic lights (this junction’s own kind)" }
+    "lights": { label: "Traffic lights (this junction’s own kind)" },
+    // 🚁 a helipad: helicopters land on it (and on the ✈️ airport's pad, and on the roofs of tall places)
+    "heliport": { label: "Heliport" }
   };
   // A footbridge takes its kind from what it's dropped on (or, on empty
   // ground, from what's next to it): over a road, water or track, its deck
@@ -1788,6 +1792,24 @@
   const PARK_SYMBOL = '🌳', AIRPORT_SYMBOL = '✈️', RUNWAY_W = 36, RUNWAY_COLOR = '#4b4e54';
   const isRunway = cell => !!cell && cell.kind === 'special' && cell.special === 'runway';
   const isAirport = cell => !!cell && cell.kind === 'building' && cell.symbol === AIRPORT_SYMBOL;
+  /* 🚁 a helipad of radius R at (cx, cy): a dark disc, a white ring with a yellow edge, and a big white H */
+  const HELI_GROUND = '#b9b6ae';
+  function drawHelipad(art, cx, cy, R) {
+    const g = svgEl('g', { class: 'helipad' });
+    g.appendChild(svgEl('circle', { cx, cy, r: R, fill: '#4a4d52' }));
+    g.appendChild(svgEl('circle', { cx, cy, r: R - 1.6, fill: 'none', stroke: '#f2c94c', 'stroke-width': 1.4 }));
+    g.appendChild(svgEl('circle', { cx, cy, r: R * 0.72, fill: 'none', stroke: '#f5f5f5', 'stroke-width': 1.2 }));
+    const h = R * 0.62, w = R * 0.42, t = R * 0.13;
+    g.appendChild(svgEl('path', { d: `M ${cx - w} ${cy - h / 2} h ${t * 1.6} v ${h / 2 - t / 2} h ${2 * w - 3.2 * t} v ${-(h / 2 - t / 2)} h ${t * 1.6} v ${h} h ${-t * 1.6} v ${-(h / 2 - t / 2)} h ${-(2 * w - 3.2 * t)} v ${h / 2 - t / 2} h ${-t * 1.6} Z`, fill: '#f5f5f5' }));
+    art.appendChild(g);
+  }
+  // the ✈️ airport's helipad: in the corner of its square away from the runway (map units)
+  const AIRPAD_R = 10;
+  function airportPadSpot(r, c) {
+    const d = ['N', 'S', 'E', 'W'].find(k => isRunway(liveCell(r + DIRVEC[k][0], c + DIRVEC[k][1]))) || 'N';
+    const sx = d === 'E' ? -1 : 1, sy = d === 'S' ? -1 : 1, m = AIRPAD_R + 3;
+    return { x: c * CELL + (sx < 0 ? m : CELL - m), y: r * CELL + (sy < 0 ? m : CELL - m) };
+  }
   // `get(r, c)` lets the rules test a change before it's made
   const liveCell = (r, c) => inGrid(r, c) ? grid[r][c] : null;
   function runwayDirs(r, c, get = liveCell) {
@@ -1934,6 +1956,11 @@
       return;
     }
     if (special === 'roundabout' || special === 'culdesac') { drawCircleTile(art, r, c, special, preview); return; }
+    if (special === 'heliport') {                             // 🚁 a concrete square, the pad on it: a ring and an H
+      art.appendChild(svgEl('rect', { x: x0, y: y0, width: CELL, height: CELL, fill: HELI_GROUND }));
+      drawHelipad(art, cx, cy, 20);
+      return;
+    }
     // Parking lot: a fully paved square in the sidewalk colour that
     // roads can enter from any side. Two rows of parking bays line the
     // top and bottom edges with a clear aisle through the middle, so
@@ -5006,7 +5033,7 @@
     tunnelVehLayer = svgEl('g', { id: 'tunnelCarLayer', mask: 'url(#tunnelMask)' });
     tunnelClip.appendChild(tunnelVehLayer);
     pedLayer = svgEl('g', { id: 'pedLayer', 'clip-path': 'url(#carClip)' });
-    airLayer = svgEl('g', { id: 'airLayer', 'clip-path': 'url(#carClip)' }); planes = [];
+    airLayer = svgEl('g', { id: 'airLayer', 'clip-path': 'url(#carClip)' }); planes = []; helis = [];
     // in the traffic overlay, over the whole map (the labels and the route are mirrored above it);
     // classic rendering: in the map itself, under the labels and the route
     const under = classicRender ? (qsMain('#labelLayer') || qsMain('#pathLayer')) : null;
@@ -7620,7 +7647,9 @@
     const L = rw.cells.length, kinds = L >= PLANE.big.need ? ['small', 'big'] : ['small'];
     const kind = kinds.length > 1 && Math.random() < 0.45 ? 'big' : 'small', P = PLANE[kind];
     const arriving = force ? force === 'arr' : Math.random() < 0.5;
-    const path = arriving ? arrivalPath(rw, P) : departurePath(rw, P);
+    // ✈️ a few tries (each comes from, or goes to, somewhere else off the map): the one that keeps furthest from the tall buildings
+    const tall = tallBuildings(); let path = null, clash = 1e9;
+    for (let i = 0; i < (tall.length ? 14 : 1) && clash > 0; i++) { const q = arriving ? arrivalPath(rw, P) : departurePath(rw, P), n = pathClash(q, tall); if (n < clash) { clash = n; path = q; } }
     const liv = pick(PLANE_LIVERIES);
     const shadow = makePlaneEl(kind, liv, true), body = makePlaneEl(kind, liv, false);
     const g = svgEl('g', {}); g.appendChild(shadow); g.appendChild(body);
@@ -7664,6 +7693,192 @@
     });
   }
 
+  /* ── 🚁 Helicopters ──
+     They fly between the helipads: a 🚁 heliport square, the ✈️ airport's pad, and the flat roofs of the tall places
+     (🏢 🏥 🏨). One comes in from off the map (or starts on a pad, its rotor winding up), lands at a pad or two, waits
+     there — people get off and on at the pads on the ground — and flies off the map again. Heights `h` are in map
+     units above the ground (the 3D map: hAt + h); `alt` = h / 78, as for the planes, for the 2D drawing.
+     A 3D map with buildings tells where a roof's pad is: HouseCity.padAt(r, c) → { x, y, h } or null. */
+  const HELI_ROOFS = new Set(['🏢', '🏥', '🏨']);
+  const HELI = { cruise: 72, v: 32, accel: 9, climb: 13, turn: 1.5, roofH: 46 };
+  /* 🏢 how tall the tall places are (🏢 🏥 🏨): 2 to 8 storeys, the same every time for a square; but never more than 3 in
+     the row or the column of a runway, along the way it lies (the planes come in low there). A helipad goes only on the
+     roof of one 6 storeys or more — and it is those that the helicopters and the planes keep away from.
+     STOREY_H: map units a storey (the 3D map with buildings says exactly: HouseCity.roofTop). */
+  const MAX_STOREYS = 8, PAD_STOREYS = 6, RUNWAY_CAP = 3, STOREY_H = 11.3;
+  let storeyMemo = { ver: -1, at: new Map() };
+  function runwayLine(r, c) {
+    for (let cc = 0; cc < COLS; cc++) if (isRunway(grid[r][cc]) && (runwayRun(r, cc, 'EW') >= 2 || runwayRun(r, cc, 'NS') < 2)) return true;
+    for (let rr = 0; rr < ROWS; rr++) if (isRunway(grid[rr][c]) && (runwayRun(rr, c, 'NS') >= 2 || runwayRun(rr, c, 'EW') < 2)) return true;
+    return false;
+  }
+  function storeysAt(r, c) {
+    if (!inGrid(r, c)) return null;
+    const g = grid[r][c]; if (!g || g.kind !== 'building' || !HELI_ROOFS.has(g.symbol)) return null;
+    if (storeyMemo.ver !== gridVer) storeyMemo = { ver: gridVer, at: new Map() };
+    const k = r * 1000 + c; if (storeyMemo.at.has(k)) return storeyMemo.at.get(k);
+    const h = Math.imul(((r * 73856093) ^ (c * 19349663)) >>> 0, 2654435761) >>> 0;
+    let n = 2 + (h >>> 9) % (MAX_STOREYS - 1);
+    if (runwayLine(r, c)) n = Math.min(n, RUNWAY_CAP);
+    storeyMemo.at.set(k, n); return n;
+  }
+  const roofTopAt = (r, c) => { const t = window.HouseCity && HouseCity.roofTop && HouseCity.roofTop(r, c); return t > 0 ? t : (storeysAt(r, c) || 1) * STOREY_H + 1; };
+  // the buildings that stand in the way up there: { key, r, c, x, y, top }
+  function tallBuildings() {
+    const out = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const n = storeysAt(r, c); if (n >= PAD_STOREYS) out.push({ key: r + ',' + c, r, c, x: (c + 0.5) * CELL, y: (r + 0.5) * CELL, top: roofTopAt(r, c) }); }
+    return out;
+  }
+  // how much a flight path goes near them, too low (0: clear)
+  function pathClash(path, tall) {
+    if (!tall.length) return 0;
+    let n = 0;
+    for (let i = 0; i < path.length; i += 2) { const q = path[i], h = (q.alt || 0) * 78; tall.forEach(t => { if (h < t.top + 14 && Math.hypot(q.x - t.x, q.y - t.y) < CELL * 0.9) n++; }); }
+    return n;
+  }
+  const isHeliport = cell => !!cell && cell.kind === 'special' && cell.special === 'heliport';
+  let helis = [], heliSpawnIn = 3;
+  const HELI_LIVERIES = [['#e53935', '#fafafa'], ['#1e88e5', '#fafafa'], ['#263238', '#fbc02d'], ['#fafafa', '#c62828'], ['#2e7d32', '#fafafa'], ['#fb8c00', '#37474f']];
+  // drawn pointing along +x, 22 long, its rotor 22 across; `sh`: the flat shadow
+  function makeHeliEl(liv, sh) {
+    const g = svgEl('g', {}), f = c => (sh ? 'rgba(0,0,0,0.22)' : c), st = sh ? {} : { stroke: 'rgba(0,0,0,0.35)', 'stroke-width': 0.4 };
+    if (!sh) [-1, 1].forEach(sd => g.appendChild(svgEl('rect', { x: -4.5, y: sd * 3.4 - 0.4, width: 10, height: 0.8, rx: 0.4, fill: '#455a64' })));            // skids
+    g.appendChild(svgEl('path', Object.assign({ d: 'M -3 -0.7 L -12.5 -0.45 L -12.5 0.45 L -3 0.7 Z', fill: f(liv[0]) }, st)));                        // tail boom
+    g.appendChild(svgEl('path', Object.assign({ d: 'M -11.6 -2.6 L -12.8 -2.6 L -12.8 2.6 L -11.6 2.6 Z', fill: f(liv[0]) }, st)));                       // tail fins
+    g.appendChild(svgEl('ellipse', Object.assign({ cx: 1, cy: 0, rx: 6.2, ry: 2.9, fill: f(liv[0]) }, st)));                                            // the cabin
+    if (!sh) {
+      g.appendChild(svgEl('path', { d: 'M 3.2 -2.3 C 6.6 -2 7.4 -0.8 7.2 0 C 7.4 0.8 6.6 2 3.2 2.3 Z', fill: '#90caf9', stroke: 'rgba(0,0,0,0.3)', 'stroke-width': 0.3 }));   // windscreen
+      g.appendChild(svgEl('rect', { x: -3, y: -2.95, width: 4.6, height: 0.7, fill: liv[1] })); g.appendChild(svgEl('rect', { x: -3, y: 2.25, width: 4.6, height: 0.7, fill: liv[1] }));
+      g.appendChild(svgEl('line', { x1: -12.2, x2: -12.2, y1: 1.2, y2: 4.4, stroke: 'rgba(60,60,60,0.55)', 'stroke-width': 0.5, class: 'trotor' }));
+    }
+    const rot = svgEl('g', { class: 'rotor' });
+    [0, 90].forEach(a => rot.appendChild(svgEl('rect', { x: -11, y: -0.45, width: 22, height: 0.9, rx: 0.4, fill: sh ? 'rgba(0,0,0,0.14)' : 'rgba(55,60,66,0.78)', transform: `rotate(${a})` })));
+    if (!sh) rot.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 1, fill: '#37474f' }));
+    const hub = svgEl('g', { transform: 'translate(0.5 0)' }); hub.appendChild(rot); g.appendChild(hub);
+    return g;
+  }
+  // every helipad on the map: { key, r, c, x, y, h, ground }
+  function heliPads() {
+    const out = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const g = grid[r][c], key = r + ',' + c;
+      if (isHeliport(g)) out.push({ key, r, c, x: (c + 0.5) * CELL, y: (r + 0.5) * CELL, h: 0, ground: true });
+      else if (isAirport(g)) {
+        const p = window.HouseCity && HouseCity.padAt && HouseCity.padAt(r, c);
+        out.push(p ? { key, r, c, x: p.x, y: p.y, h: p.h, ground: !(p.h > 1) } : Object.assign({ key, r, c, h: 0, ground: true }, airportPadSpot(r, c)));
+      } else if (g.kind === 'building' && HELI_ROOFS.has(g.symbol) && storeysAt(r, c) >= PAD_STOREYS) {
+        const p = window.HouseCity && HouseCity.padAt && HouseCity.padAt(r, c);
+        if (p !== null) out.push(p ? { key, r, c, x: p.x, y: p.y, h: p.h, ground: false } : { key, r, c, x: (c + 0.5) * CELL, y: (r + 0.5) * CELL, h: Math.max(HELI.roofH, roofTopAt(r, c) + 0.15), ground: false });
+      }
+    }
+    return out;
+  }
+  const padTaken = (key, but) => helis.some(o => o !== but && o.stops.length && o.stops[0].key === key);
+  function spawnHeli() {
+    if (!airLayer) return;
+    const pads = heliPads();
+    if (!pads.length || helis.length >= Math.min(3, pads.length)) return;
+    const free = pads.filter(p => !padTaken(p.key)); if (!free.length) return;
+    const ground = free.filter(p => p.ground && !helis.some(o => Math.hypot(o.x - p.x, o.y - p.y) < 16));
+    const startOn = ground.length && Math.random() < 0.35 ? pick(ground) : null;
+    const first = startOn || pick(free), rest = free.filter(p => p !== first && p.key !== first.key);
+    const stops = startOn ? (rest.length && Math.random() < 0.5 ? [pick(rest)] : []) : [first].concat(rest.length && Math.random() < 0.45 ? [pick(rest)] : []);
+    const liv = pick(HELI_LIVERIES), shadow = makeHeliEl(liv, true), body = makeHeliEl(liv, false), g = svgEl('g', {});
+    g.appendChild(shadow); g.appendChild(body); airLayer.appendChild(g);
+    const from = startOn ? { x: startOn.x, y: startOn.y } : offMapPoint();
+    const hl = { type: 'heli', el: g, body, shadow, liv, x: from.x, y: from.y, h: startOn ? startOn.h : HELI.cruise, hdg: startOn ? Math.random() * 6.28 : from.th, v: startOn ? 0 : HELI.v * 0.8,
+      vh: 0, stops, exit: null, phase: startOn ? 'wait' : 'fly', wait: startOn ? 3 + Math.random() * 2 : 0, rpm: startOn ? 0 : 1, at: startOn || null, spin: Math.random() * 6, op: 1 };
+    if (startOn) hl.stops.unshift(startOn);                          // (its first stop: where it stands)
+    helis.push(hl);
+    if (startOn) heliPeople(hl, startOn, false);
+    placeHeli(hl);
+  }
+  // people at a pad on the ground: off the helicopter and away to the square's edge (`off`), or from the edge to it
+  function heliPeople(hl, pad, off) {
+    if (!pad.ground || !pedLayer) return;
+    const n = 1 + (Math.random() < 0.4 ? 1 : 0);
+    const edge = () => { const d = pick(['N', 'S', 'E', 'W'].filter(k => { const a = pad.r + DIRVEC[k][0], b = pad.c + DIRVEC[k][1]; return inGrid(a, b) && isRoadCarrier(grid[a][b]); }).concat(['S'])), cx = (pad.c + 0.5) * CELL, cy = (pad.r + 0.5) * CELL, j = (Math.random() - 0.5) * 20;
+      return { x: cx + DIRVEC[d][1] * (CELL / 2 - 2) + (DIRVEC[d][0] ? j : 0), y: cy + DIRVEC[d][0] * (CELL / 2 - 2) + (DIRVEC[d][1] ? j : 0) }; };
+    for (let i = 0; i < n; i++) {
+      const sd = i ? -1 : 1, door = { x: pad.x - Math.sin(hl.hdg) * 4.5 * sd, y: pad.y + Math.cos(hl.hdg) * 4.5 * sd }, out = { x: pad.x - Math.sin(hl.hdg) * 8 * sd, y: pad.y + Math.cos(hl.hdg) * 8 * sd }, e = edge();
+      const p = walkStraight(off ? [door, out, e] : [e, out, door], { role: 'passenger' });
+      if (p) { p.heli = hl; if (!off) hl.boarding = (hl.boarding || 0) + 1; if (!off) p.onArrive = () => { hl.boarding = Math.max(0, (hl.boarding || 1) - 1); }; }
+    }
+  }
+  function placeHeli(hl) {
+    const alt = Math.max(0, hl.h) / 78, sc = 1 + 0.45 * alt, ox = 1 + alt * 20, oy = 1 + alt * 15, d = hl.hdg * 180 / Math.PI;
+    hl.alt = alt;
+    hl.body.setAttribute('transform', `translate(${hl.x.toFixed(2)} ${hl.y.toFixed(2)}) rotate(${d.toFixed(1)}) scale(${sc.toFixed(3)})`);
+    hl.shadow.setAttribute('transform', `translate(${(hl.x + ox).toFixed(2)} ${(hl.y + oy).toFixed(2)}) rotate(${d.toFixed(1)})`);
+    const W = COLS * CELL, H = ROWS * CELL, out = Math.max(0, -hl.x, hl.x - W, -hl.y, hl.y - H);
+    hl.op = Math.max(0, Math.min(1, 1 - out / (CELL * 1.2)));
+    hl.el.setAttribute('opacity', hl.op.toFixed(3));
+    const a = (hl.spin * 180 / Math.PI) % 360;
+    [hl.body, hl.shadow].forEach(b => { const r = b.querySelector('.rotor'); if (r) r.setAttribute('transform', `rotate(${a.toFixed(1)})`); });
+    const tr = hl.body.querySelector('.trotor'); if (tr) tr.setAttribute('opacity', (0.3 + 0.7 * Math.abs(Math.sin(hl.spin * 3))).toFixed(2));
+  }
+  function removeHeli(hl) { hl.el.remove(); helis = helis.filter(o => o !== hl); }
+  function stepHelis(dt) {
+    if (!airLayer) return;
+    heliSpawnIn -= dt;
+    if (heliSpawnIn <= 0) { heliSpawnIn = 6 + Math.random() * 9; spawnHeli(); }
+    helis.slice().forEach(hl => {
+      hl.rpm += Math.max(-dt * 0.25, Math.min(dt * 0.5, (hl.phase === 'off' ? 0 : 1) - hl.rpm));
+      hl.spin += dt * 34 * hl.rpm;
+      const pad = hl.stops[0] || null;
+      if (pad && !isHeliport(liveCell(pad.r, pad.c)) && window.HouseCity && HouseCity.padAt) { const q = HouseCity.padAt(pad.r, pad.c); if (q) { pad.x = q.x; pad.y = q.y; pad.h = q.h; pad.ground = !(q.h > 1); } }   // (a roof's pad, once its building is up)
+      if (hl.phase === 'wait') {
+        hl.v = 0;
+        if (hl.rpm > 0.95 && !(hl.boarding > 0)) hl.wait -= dt;
+        if (hl.wait <= 0) { hl.stops.shift(); hl.at = null; hl.phase = 'lift'; }
+      } else if (hl.phase === 'lift') {                            // straight up, off the pad
+        if (hl.base == null) hl.base = hl.h;
+        const top = hl.base + 14;
+        hl.h += HELI.climb * dt * Math.min(1, 0.35 + (hl.h - hl.base) / 6);
+        if (hl.h >= top) { hl.phase = 'fly'; hl.base = null; }
+      } else if (hl.phase === 'fly') {
+        let tx, ty;
+        if (pad) { tx = pad.x; ty = pad.y; } else { if (!hl.exit) hl.exit = offMapPoint(); tx = hl.exit.x; ty = hl.exit.y; }
+        const dx = tx - hl.x, dy = ty - hl.y, dist = Math.hypot(dx, dy);
+        // round the tall buildings it would fly into (not the one it is landing on): pushed off them, and sideways round them
+        let wx = dx / (dist || 1), wy = dy / (dist || 1);
+        if (!hl.tallAt || hl.tallAt !== gridVer) { hl.tall = tallBuildings(); hl.tallAt = gridVer; }
+        const R0 = CELL * 1.05, ux = wx, uy = wy;
+        hl.tall.forEach(t => {
+          if ((pad && pad.key === t.key) || hl.h > t.top + 16) return;
+          const bx = hl.x - t.x, by = hl.y - t.y, d = Math.hypot(bx, by) || 1; if (d > R0 * 1.7 || d > dist + CELL * 0.5) return;
+          const k = Math.min(2.5, (R0 * 1.7 - d) / (R0 * 0.6)), sd = (-uy * -bx + ux * -by) > 0 ? -1 : 1;      // (the side away from it)
+          wx += bx / d * k + -uy * sd * k * 1.3; wy += by / d * k + ux * sd * k * 1.3;
+        });
+        const want = Math.atan2(wy, wx), err = angleDiff(hl.hdg, want);
+        hl.hdg += Math.max(-HELI.turn * dt, Math.min(HELI.turn * dt, err));
+        const vWant = Math.min(HELI.v, pad ? Math.sqrt(2 * HELI.accel * 0.8 * Math.max(0, dist - 0.5)) : HELI.v) * Math.max(0.15, Math.cos(Math.min(1.5, Math.abs(err))));
+        hl.v += Math.max(-HELI.accel * 1.2 * dt, Math.min(HELI.accel * dt, vWant - hl.v));
+        let hWant = pad && dist < 20 ? pad.h + 12 : Math.max(HELI.cruise, (pad ? pad.h : 0) + 26);
+        hl.tall.forEach(t => { if (!(pad && pad.key === t.key) && hl.h > t.top + 4 && Math.hypot(hl.x - t.x, hl.y - t.y) < CELL * 1.25) hWant = Math.max(hWant, t.top + 14); });   // (already over it: it stays over it)
+        hl.h += Math.max(-HELI.climb * 0.8 * dt, Math.min(HELI.climb * dt, hWant - hl.h));
+        hl.x += Math.cos(hl.hdg) * hl.v * dt; hl.y += Math.sin(hl.hdg) * hl.v * dt;
+        if (pad && dist < 1.6 && hl.v < 3) { hl.phase = 'land'; hl.v = 0; }
+        if (!pad && dist < 8) { removeHeli(hl); return; }
+      } else if (hl.phase === 'land') {                            // straight down onto the pad
+        hl.x += (pad.x - hl.x) * Math.min(1, dt * 2); hl.y += (pad.y - hl.y) * Math.min(1, dt * 2);
+        const above = hl.h - pad.h;
+        hl.h -= Math.min(above, Math.max(2.2, Math.min(HELI.climb * 0.7, above * 0.9)) * dt);
+        if (above <= 0.02) { hl.h = pad.h; hl.phase = 'wait'; hl.at = pad; hl.wait = 4 + Math.random() * 4; heliPeople(hl, pad, true); if (Math.random() < 0.6) setTimeout(() => { if (helis.includes(hl) && hl.phase === 'wait') heliPeople(hl, pad, false); }, 1200); }
+      }
+      placeHeli(hl);
+    });
+  }
+  // the map changed: a helicopter whose pad went away takes off (or, still on its way, flies on to the next, or away)
+  function checkHelis() {
+    const keys = new Map(heliPads().map(p => [p.key, p]));
+    helis.forEach(hl => {
+      const gone = p => !keys.has(p.key) || Math.hypot(keys.get(p.key).x - p.x, keys.get(p.key).y - p.y) > 2 || Math.abs(keys.get(p.key).h - p.h) > 2;
+      if (hl.phase === 'wait' && hl.stops[0] && gone(hl.stops[0])) { hl.wait = 0; }
+      hl.stops = hl.stops.filter((p, i) => (i === 0 && hl.phase === 'wait') || !gone(p));
+    });
+  }
+
   function stepTraffic(t) {
     rafId = 0;
     if (!trafficOn) return;
@@ -7676,7 +7891,7 @@
     if (sig !== netSig) {
       rebuildNetwork(); netSig = sig;
       buildTunnelMask();
-      checkPlanes();
+      checkPlanes(); checkHelis();
       const ends = roadEndpoints();
       vehicles.slice().forEach(v => {
         if (v.type === 'road' && v.parked) { if (!hostValid(v.park.host)) removeVehicle(v); return; }
@@ -7701,6 +7916,7 @@
     shipSpawnIn -= dt;
     if (shipSpawnIn <= 0) { shipSpawnIn = 4 + Math.random() * 5; spawnShip(); }
     stepPlanes(dt);
+    stepHelis(dt);
 
     railOccupancy();
     stepPeds(dt);
@@ -7904,6 +8120,7 @@
       if (rafId) cancelAnimationFrame(rafId); rafId = 0;
       vehicles.forEach(v => v.el.remove()); vehicles = []; clearPeds(); pedSigs = []; parkSpots = {};
       planes.forEach(pl => pl.el.remove()); planes = [];
+      helis.forEach(hl => hl.el.remove()); helis = [];
       if (sigLayer) sigLayer.innerHTML = ''; signals = []; railSigs = {}; resv = {}; occ = {};
       if (bridgeLayer) bridgeLayer.innerHTML = '';
       if (trailLayer) trailLayer.innerHTML = ''; trails = [];
@@ -8489,7 +8706,7 @@
   function heightsOut() { if (!heights) return null; heldClasses(); return Array.from(heights, v => Math.round(v * 100) / 100); }
 
   window.HouseCity = {
-    layWake, makeHills,
+    layWake, makeHills, heliPads, storeysAt, tallBuildings,
     undo: undoStep, redo: redoStep,
     config: CITY_CFG, loadCity, validateCity, serializeCity: typeof serializeCity === 'function' ? serializeCity : null,
     setTraffic, applyMapView, resetMapView, clearAllPaths, drawPathVisual, setRenderStyle, getRenderStyle,
