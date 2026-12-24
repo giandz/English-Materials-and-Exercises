@@ -1597,7 +1597,43 @@
      way), or the arrow keys / WASD (two at once for the diagonals). The walker
      goes where it is told, as one sees it: up is up the screen, however the map is turned; on the sidewalks, the grass and across the streets;
      buildings, water and the edge of the map are in the way. ── */
-  const walk = { pad: null, keys: { up: false, down: false, left: false, right: false }, phase: 0, v: 0, run: false };
+  const walk = { pad: null, keys: { up: false, down: false, left: false, right: false }, phase: 0, v: 0, run: false, stance: 'stand', air: null, roll: null };
+  /* 🧍 the walker's stance: standing (walking, running), 🧎 crouching (crouch-walking), lying down (the military crawl) —
+     the control on the left (C, Z) — each slow, or fast with 🏃 Run (Shift): a low crouch-walk or a higher, quicker one; the
+     low crawl or the high crawl on hands and knees. 🦘 The jump (Space, the button on the right): a hop on the spot, a leap
+     from a walk or a run (further from a run), from crouch-walking a forward roll (from the fast one, a dive roll); lying
+     down, it gets up. Not in the water. */
+  const STANCE_SPEED = { stand: [1, 2.1], crouch: [0.38, 0.7], prone: [0.16, 0.42] };      // (slow, fast: times walking speed)
+  function setStance(st) {
+    if (!walking() || !free.on) return;
+    if (st !== 'stand' && swimmable(free.x, free.y)) { toast('🏊 Not in the water'); return; }
+    if (walk.roll || walk.air || walk.getup) return;
+    // from lying down: up on the hands (and knees), into a squat, and then up (or the crouch)
+    if (walk.stance === 'prone' && st !== 'prone') { walk.getup = { t: 0, to: st }; walk.stance = st; renderStance(); walkPose(); return; }
+    walk.stance = st; renderStance(); walkPose();
+  }
+  function walkJump() {
+    if (!walking() || !free.on || walk.air || walk.roll || walk.getup) return;
+    if (swimmable(free.x, free.y)) return;
+    if (walk.stance === 'prone') { setStance('crouch'); return; }                 // (lying down: up first)
+    const p = P(), moving = walk.v > p.vmax * 0.25;
+    if (walk.stance === 'crouch' && moving) {                                     // 🤸 a forward roll, as far as once round (house-city-three.js: HouseCity.walkerRollR); from the fast crouch-walk, a dive first
+      // fast: a dive roll, back up crouching; slow: a dive flat onto the front, and on in the crawl
+      const r = HouseCity.walkerRollR || 1.5, dive = !!walk.run;
+      walk.roll = dive ? { d: 0, D: 10 + (2 * Math.PI - 1.55) * r, dive } : { d: 0, D: 13, dive: true, flop: true }; walk.v = Math.max(walk.v, p.vmax * (dive ? 1.45 : 1.15)); walkPose(); return;
+    }
+    const runLeap = moving && walk.v > p.vmax * 1.3;
+    walk.air = moving ? { t: 0, T: runLeap ? 0.72 : 0.6, h: runLeap ? 3.4 : 2.6, leap: true } : { t: 0, T: 0.5, h: 2.3, leap: false };
+    if (moving) walk.v *= runLeap ? 1.12 : 1.18;
+    walkPose();
+  }
+  // what the 3D walker does now (house-city-three.js: HouseCity.walkerPose)
+  function walkPose() {
+    const a = walk.air, r = walk.roll;
+    const gu = walk.getup;
+    if (gu) { HouseCity.walkerPose = gu.t < 0.4 ? { stance: 'prone', fast: true, air: null, roll: null } : { stance: 'crouch', fast: false, air: null, roll: null }; return; }      // (getting up: 🐛 → on the hands and knees → a squat → …)
+    HouseCity.walkerPose = { stance: walk.stance, fast: !!walk.run, air: a ? { u: a.t / a.T, h: a.h * 4 * (a.t / a.T) * (1 - a.t / a.T), leap: a.leap } : null, roll: r ? { d: r.d, D: r.D, dive: r.dive, flop: !!r.flop } : null };
+  }
   const RUN = 2.1;                     // 🏃 running: this many times walking speed
   function walkVector() {
     if (walk.pad) return walk.pad;
@@ -1630,11 +1666,17 @@
       walk.head = wrapA(walk.head + v.x * v.m * dt * 1.5);
       v = { x: v.x * c + v.y * s, y: v.y * c - v.x * s, m: v.m };
     }
+    if (walk.air) { walk.air.t += dt; if (walk.air.t >= walk.air.T) { walk.air = null; walk.v *= 0.8; } v = null; go = 0; }      // 🦘 in the air: on the way it was going
+    if (walk.getup) { walk.getup.t += dt; if (walk.getup.t >= 0.9) walk.getup = null; }      // (getting up on the move: crawling, crouching, then on)
+    if (walk.roll) { walk.roll.d += walk.v * dt; if (walk.roll.d >= walk.roll.D) { if (walk.roll.flop) { walk.stance = 'prone'; walk.v *= 0.3; renderStance(); } walk.roll = null; } v = null; go = 0; }
     const wet = swimmable(free.x, free.y);                      // 🏊 swimming: slower (the front crawl, running, a little less so)
+    if (wet && walk.stance !== 'stand') { walk.stance = 'stand'; renderStance(); }
     if (wet && !walk.wasWet && performance.now() - (walk.swimHint || 0) > 20000) { walk.swimHint = performance.now(); toast('🏊 Swimming! Stop to tread water · hold Shift for the front crawl'); }
     walk.wasWet = wet;
-    const target = (v ? v.m : go) * p.vmax * (walk.run ? RUN : 1) * (wet ? (walk.run ? 0.32 : 0.42) : 1);
-    walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
+    const gs = walk.getup ? (walk.getup.t < 0.4 ? STANCE_SPEED.prone[1] : STANCE_SPEED.crouch[0]) : null;
+    const target = (v ? v.m : go) * p.vmax * (wet ? (walk.run ? RUN * 0.32 : 0.42) : gs != null ? gs : STANCE_SPEED[walk.stance][walk.run ? 1 : 0]);
+    if (walk.air) { } else if (walk.roll) walk.v = walk.roll.flop ? walk.v : Math.max(p.vmax * 0.55, walk.v + (p.vmax * 0.6 - walk.v) * Math.min(1, dt * 1.2));      // (rolling: on, slowing, never stopping half way round)
+    else walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
     if (v) {                                                    // turn to face the way (quickly), but walk that way at once
       const want = Math.atan2(v.y, v.x), d = wrapA(want - free.th);
       free.th = wrapA(free.th + Math.sign(d) * Math.min(Math.abs(d), dt * 14));
@@ -1646,7 +1688,7 @@
     else if (!walkerBlocked(nx, free.y)) free.x = nx;           // slide along a wall
     else if (!walkerBlocked(free.x, ny)) free.y = ny;
     else walk.v = 0;
-    car.v = walk.v;
+    car.v = walk.v; walkPose();
     const g = groundAt(free.x, free.y);
     const byWater = wet || waterish(grid[Math.floor(free.y / CELL)][Math.floor(free.x / CELL)]) || [[10, 0], [-10, 0], [0, 10], [0, -10]].some(([a, b]) => swimmable(free.x + a, free.y + b));      // (by the water: on foot, one may swim)
     if (g === 'danger' && !byWater && walk.v > 1 && performance.now() - dangerAt > 3500) { dangerAt = performance.now(); toast('⚠️ Careful! Don’t walk here.'); }
@@ -1667,7 +1709,7 @@
     // off the roadway, onto the sidewalk on the right, if there is one
     const sx = p.x - p.hy * 10, sy = p.y + p.hx * 10;
     if (!walkerBlocked(sx, sy)) { free.x = sx; free.y = sy; }
-    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; car.signal = null; car.waiting = false;
+    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; car.signal = null; car.waiting = false; walk.stance = 'stand'; walk.air = walk.roll = walk.getup = null; walkPose(); renderStance();
     input.gas = input.brake = input.left = input.right = input.up = input.down = input.yawL = input.yawR = false;
     if (mapView.z < 3.4) { mapView.z = 3.4; }
     wayKey = ''; hideWay();
@@ -1675,8 +1717,8 @@
   }
   // back in a vehicle: it drives itself back into the nearest lane (driver assist)
   function stopWalking() {
-    walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; walk.v = 0;
-    renderPad();
+    walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; walk.v = 0; walk.stance = 'stand'; walk.air = walk.roll = walk.getup = null; HouseCity.walkerPose = null;
+    renderPad(); renderStance();
     if (mapView.z > 2.4) mapView.z = 2.4;
     if (free.on) setFreeMode(false);
     renderMode();
@@ -1697,6 +1739,30 @@
       : '<span class="dpad-mid"><span class="dpad-knob" id="dpadKnob"></span></span>').join('');
     dash.insertBefore(padEl, dash.firstChild);
     noBuzz(padEl);                                   // (held a long time, like the pedals)
+    // 🧍🧎 the stance (left of the pad) and 🦘 the jump (right of it)
+    if (!document.getElementById('stanceCtl')) {
+      const sc = document.createElement('div'); sc.className = 'stance-ctl'; sc.id = 'stanceCtl'; sc.setAttribute('role', 'radiogroup'); sc.setAttribute('aria-label', 'Stance');
+      sc.innerHTML = [['stand', '🧍', 'Stand', 'Stand up: walk and run'], ['crouch', '🧎', 'Crouch · C', 'Crouch: crouch-walk (C)'], ['prone', '🐛', 'Lie · Z', 'Lie down: crawl (Z)']]
+        .map(([k, e, l, t]) => '<button type="button" role="radio" data-stance="' + k + '" title="' + t + '" aria-label="' + t + '"><span class="pe">' + e + '</span><span>' + l + '</span></button>').join('');
+      sc.addEventListener('click', e => { const b = e.target.closest('button[data-stance]'); if (b) setStance(b.dataset.stance); });
+      const jb = document.createElement('button'); jb.type = 'button'; jb.className = 'pedal jump-btn'; jb.id = 'jumpBtn'; jb.title = 'Jump: a hop, a leap on the move, a roll when crouch-walking (Space)'; jb.setAttribute('aria-label', 'Jump (Space)');
+      jb.innerHTML = '<span class="pe">🦘</span><span>Jump</span>';
+      jb.addEventListener('pointerdown', e => { if (e.cancelable) e.preventDefault(); walkJump(); jb.classList.add('down'); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => jb.addEventListener(t, () => jb.classList.remove('down')));
+      jb.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); walkJump(); } });
+      dash.insertBefore(jb, padEl.nextSibling); dash.insertBefore(sc, padEl);
+      if (!document.getElementById('stanceStyle')) {
+        const st = document.createElement('style'); st.id = 'stanceStyle';
+        st.textContent = '.stance-ctl, #dash .jump-btn{ display:none; }'
+          + '#dash.walking .stance-ctl{ display:flex; flex-direction:column; gap:5px; } #dash.walking .jump-btn{ display:flex; }'
+          + '.stance-ctl button{ width:66px; height:44px; border-radius:12px; background:#3a3f4a; border:2px solid #555c6a; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:.62rem; line-height:1.1; cursor:pointer; padding:0; }'
+          + '.stance-ctl button .pe{ font-size:1.05rem; } .stance-ctl button[aria-checked="true"]{ background:#2b8a3e; border-color:#8ce99a; }'
+          + '#dash .jump-btn{ width:66px; height:92px; flex-direction:column; align-items:center; justify-content:center; background:#e67700; border:2px solid #ffc078; color:#fff; border-radius:14px; font-size:.72rem; touch-action:none; }'
+          + '#dash .jump-btn .pe{ font-size:1.3rem; } #dash .jump-btn.down{ filter:brightness(1.3); }';
+        document.head.appendChild(st);
+      }
+      renderStance();
+    }
     // 🏃 run: held down (as Shift is), beside ⚙️ Options, only on foot
     const extra = dash.querySelector('.steer-extra');
     if (extra && !document.getElementById('runBtn')) {
@@ -1741,6 +1807,7 @@
     padEl.addEventListener('contextmenu', e => e.preventDefault());
     return padEl;
   }
+  function renderStance() { document.querySelectorAll('#stanceCtl button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.stance === walk.stance))); }
   function setRun(on) {
     walk.run = !!on; HouseCity.walkerRuns = walk.run;
     const rb = document.getElementById('runBtn');
@@ -2802,12 +2869,12 @@
     if (top) { if (!top.dataset.car) top.dataset.car = top.textContent; top.textContent = wk ? '🚶 Walking' : top.dataset.car; }
     const stopB = document.getElementById('driveStopBtn');
     if (stopB) { if (!stopB.dataset.car) stopB.dataset.car = stopB.textContent; stopB.textContent = wk ? '✕ Stop walking' : stopB.dataset.car; }
-    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = isPlane() && free.on ? '✈️ ↑ ↓ ← → / WASD or the pad: the yoke (↓ pull: nose up · ↑ push: nose down · ← → roll) · Z more throttle, X less · Q ↶ E ↷: the rudder pedals · M my way · V north up / plane up · O options' : flying() && free.on ? '🚁 ↑ ↓ ← → / WASD or the pad: the cyclic (fly that way) · Z up, X down: the collective · Q ↶ E ↷: the pedals (turn) · C 🛬 auto-land · M my way · V north up / heli up · O options' : wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · hold Shift to run · O options · Esc stop' : hint.dataset.car; }
+    if (hint) { if (!hint.dataset.car) hint.dataset.car = hint.textContent; hint.textContent = isPlane() && free.on ? '✈️ ↑ ↓ ← → / WASD or the pad: the yoke (↓ pull: nose up · ↑ push: nose down · ← → roll) · Z more throttle, X less · Q ↶ E ↷: the rudder pedals · M my way · V north up / plane up · O options' : flying() && free.on ? '🚁 ↑ ↓ ← → / WASD or the pad: the cyclic (fly that way) · Z up, X down: the collective · Q ↶ E ↷: the pedals (turn) · C 🛬 auto-land · M my way · V north up / heli up · O options' : wk ? '↑ ↓ ← → / WASD walk (two at once: diagonally) · drag from the pad to walk any way · hold Shift to run · Space jump · C crouch · Z lie down · O options · Esc stop' : hint.dataset.car; }
     if (wk) {
       setRun(walk.run);
       $('modePill').title = 'On foot';
       $('modeNote').textContent = '';
-      $('keysNote').textContent = 'Keyboard: ↑ ↓ ← → or W A S D walk (hold two for a diagonal) · hold Shift to run · O options · Esc stop';
+      $('keysNote').textContent = 'Keyboard: ↑ ↓ ← → or W A S D walk (hold two for a diagonal) · hold Shift to run · Space jump (a hop, a leap, a roll when crouching) · C crouch · Z lie down · O options · Esc stop';
       renderPad();
       return;
     }
@@ -3217,20 +3284,21 @@
       H + ' .drive-top{ position:fixed; top:calc(6px + env(safe-area-inset-top, 0px)); left:' + LT + '; width:max-content; max-width:calc(100vw - 150px); border-radius:14px; padding:3px 6px 3px 12px; gap:8px; flex-wrap:nowrap; background:rgba(35,38,45,.86); }',
       H + ' .drive-top .drive-hint{ max-width:min(560px, calc(100vw - 340px)); font-size:.72rem; line-height:1.25; }',
       '@media (pointer: coarse), (max-width: 760px){ ' + H + ' .drive-top .drive-hint{ display:none; } }', H + ' .drive-top .action-btn{ padding:3px 10px; font-size:.8rem; }',
-      H + ' #dash{ display:block !important; position:static; background:none !important; padding:0 !important; margin:0 !important; pointer-events:none; }',
-      H + ' #dash > *{ position:fixed; margin:0 !important; }',
-      H + ' #dash .steer-extra{ top:calc(42px + env(safe-area-inset-top, 0px)); left:' + LT + '; width:max-content; max-width:calc(100vw - 150px); justify-content:flex-start; flex-wrap:wrap; background:rgba(35,38,45,.7); border-radius:999px; padding:3px 6px; }',
-      H + ' #dash .ask-note{ bottom:calc(' + E + ' + 4px); left:50%; transform:translateX(-50%); width:max-content; max-width:40vw; text-shadow:0 1px 3px #000; pointer-events:none; }',
-      // the left hand
-      H + ' #dash .steer, ' + H + ' #dash .heli-col, ' + H + ' #dash .train-lever{ left:' + L + '; bottom:' + E + '; }',
-      H + ' #dash .steer{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px 8px; }',
-      H + ' #dash #heliYawLBtn{ left:calc(' + L + ' + 62px); bottom:' + E + '; } ' + H + ' #dash #heliYawRBtn{ left:calc(' + L + ' + 124px); bottom:' + E + '; }',
-      H + ' #dash.plane #heliYawLBtn{ left:calc(' + L + ' + 101px); } ' + H + ' #dash.plane #heliYawRBtn{ left:calc(' + L + ' + 163px); }',
-      // the right hand
-      H + ' #dash .pedals, ' + H + ' #dash .dpad, ' + H + ' #dash .train-brake{ right:' + R + '; bottom:' + E + '; }',
-      H + ' #dash .pedals{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px 8px; }',
-      H + ' #dash .train-stick{ right:calc(' + R + ' + 80px); bottom:' + E + '; background:rgba(43,47,55,.82); border-radius:18px; padding:6px; }',
-      H + ' #dash .train-lever{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px; }',
+      // the controls: one row, in the middle at the bottom, the stick (the wheel, the cyclic, the pad, the points) in the
+      // middle and its pedals either side, all on the bottom line; scaled down to fit (--hud-k, hudFrame)
+      H + ' #dash{ display:flex !important; position:fixed; left:0; right:0; margin-inline:auto !important; bottom:' + E + '; transform:none !important; width:max-content; align-items:flex-end; justify-content:center; gap:8px; background:none !important; padding:0 !important; pointer-events:none; grid-template-columns:none !important; grid-template-areas:none !important; }',
+      H + ' #dash > *{ position:relative; margin:0 !important; grid-area:auto !important; }',
+      H + ' #dash > :not(.steer-extra):not(.ask-note), ' + H + ' #dash .pedals > *{ zoom:var(--hud-k, 1); }',
+      H + ' #dash .steer-extra{ position:fixed; transform:none; top:calc(42px + env(safe-area-inset-top, 0px)); left:' + LT + '; width:max-content; max-width:calc(100vw - 150px); justify-content:flex-start; flex-wrap:wrap; background:rgba(35,38,45,.7); border-radius:999px; padding:3px 6px; }',
+      H + ' #dash .ask-note{ position:absolute; bottom:100%; left:50%; transform:translateX(-50%); width:max-content; max-width:60vw; text-shadow:0 1px 3px #000; pointer-events:none; margin-bottom:6px !important; }',
+      H + ' #dash .pedals{ display:contents !important; }',
+      H + ' #dash.walking .pedals > *, ' + H + ' #dash.flying .pedals > *, ' + H + ' #dash.train .pedals > *{ display:none !important; }',
+      H + ' #dash > *{ align-self:flex-end !important; }',
+      H + ' #dash #brakeBtn, ' + H + ' #dash #heliYawLBtn, ' + H + ' #dash .train-lever, ' + H + ' #dash .stance-ctl{ order:1; }',
+      H + ' #dash .steer, ' + H + ' #dash .dpad, ' + H + ' #dash .train-stick{ order:2; }',
+      H + ' #dash #gasBtn, ' + H + ' #dash #heliYawRBtn, ' + H + ' #dash .train-brake, ' + H + ' #dash .jump-btn{ order:3; }',
+      H + ' #dash .heli-col{ order:0; }',
+      H + ' #dash .steer, ' + H + ' #dash .train-stick, ' + H + ' #dash .train-lever, ' + H + ' #dash .stance-ctl{ background:rgba(43,47,55,.82); border-radius:18px; padding:6px; }',
       H + ' #dash .heli-col{ background:rgba(43,47,55,.6); border-radius:16px; padding:4px; }',
       H + ' .car-drawer{ position:fixed; left:50%; top:50%; transform:translate(-50%, -50%); width:min(420px, calc(100vw - 24px)); max-height:calc(100vh - 110px); overflow-y:auto; margin:0 !important; z-index:5; }',
       // see-through, one control at a time (the whole panel never fades)
@@ -3256,7 +3324,7 @@
   function hudBeside() {
     const root = document.documentElement.style, tools = [...document.querySelectorAll('.map-tools')].find(e => e.offsetParent !== null);
     const t = tools && tools.getBoundingClientRect(), dash = document.getElementById('dash');
-    const groups = { '--hud-lt': [hud.panel.querySelector('.drive-top'), dash.querySelector('.steer-extra')], '--hud-lb': ['.steer', '.heli-col', '.train-lever', '#heliYawLBtn', '#heliYawRBtn'].map(q => dash.querySelector(q)) };
+    const groups = { '--hud-lt': [hud.panel.querySelector('.drive-top'), dash.querySelector('.steer-extra')] };
     for (const v in groups) {
       let top = 1e9, bottom = -1e9;
       groups[v].forEach(e => { if (!e) return; const b = e.getBoundingClientRect(); if (!b.width || !b.height) return; top = Math.min(top, b.top); bottom = Math.max(bottom, b.bottom); });
@@ -3267,14 +3335,22 @@
   }
   function hudFrame() {
     if (!hud.panel) return;
-    if (hud.panel.hidden || S.screen !== 'game') { hud.lift = 0; hud.scrolled = false; document.documentElement.style.removeProperty('--hud-lt'); document.documentElement.style.removeProperty('--hud-lb'); hud.panel.querySelectorAll('.hud-see').forEach(e => e.classList.remove('hud-see')); return; }
+    if (hud.panel.hidden || S.screen !== 'game') { hud.lift = 0; hud.scrolled = false; document.documentElement.style.removeProperty('--hud-lt'); document.documentElement.style.removeProperty('--hud-lb'); document.documentElement.style.removeProperty('--hud-k'); hud.panel.querySelectorAll('.hud-see').forEach(e => e.classList.remove('hud-see')); return; }
     const now = performance.now(); if (now - hud.t < 150) return; hud.t = now;
     const map = hudMap(); if (!map) { hud.lift = 0; return; }
     const isHud = hud.panel.classList.contains('hud'), m = map.getBoundingClientRect();
     if (isHud) hudBeside();
     // a phone: once, bring the map's top to the top of the screen, for the most map above the controls
     if (isHud && !hud.scrolled) { hud.scrolled = true; setTimeout(() => { const b = map.getBoundingClientRect(); if (Math.abs(b.top) > 4) window.scrollBy({ top: b.top - 4, behavior: 'smooth' }); }, 450); }
-    const ctl = isHud ? [hud.panel.querySelector('.drive-top'), ...document.getElementById('dash').children] : [hud.panel];
+    const dash = document.getElementById('dash'), ped = dash.querySelector('.pedals');
+    if (isHud) {                                                  // (the row: no wider than the screen, nor over 3/5 of its height)
+      const k0 = +getComputedStyle(document.documentElement).getPropertyValue('--hud-k') || 1, b = dash.getBoundingClientRect();
+      if (b.width && b.height) {
+        const k = Math.max(0.55, Math.min(1, (innerWidth - 16) / (b.width / k0), innerHeight * 0.6 / (b.height / k0)));
+        const q = Math.round(k * 50) / 50; if (Math.abs(q - k0) > 0.019) { if (q >= 1) document.documentElement.style.removeProperty('--hud-k'); else document.documentElement.style.setProperty('--hud-k', q); }
+      }
+    }
+    const ctl = isHud ? [hud.panel.querySelector('.drive-top'), ...[...dash.children].filter(e => e !== ped), ...(ped ? ped.children : [])] : [hud.panel];
     let top = Math.max(m.top, 0), bottom = Math.min(m.bottom, innerHeight);
     const mid = (m.left + m.right) / 2, band = (m.right - m.left) * 0.17, c = hudCarRect(), pad = 8;
     ctl.forEach(e => {
@@ -3284,7 +3360,7 @@
     });
     if (bottom - top < 80) { const k = (top + bottom) / 2; top = k - 40; bottom = k + 40; }
     hud.lift = Math.round(2 * ((m.top + m.bottom) / 2 - (top + bottom) / 2));
-    (isHud ? ctl : [...document.getElementById('dash').children]).forEach(e => {
+    (isHud ? ctl : [...dash.children]).forEach(e => {
       if (!e || !e.classList) return; const b = e.getBoundingClientRect();
       e.classList.toggle('hud-see', !!c && isHud && b.width > 0 && c.right > b.left - pad && c.left < b.right + pad && c.bottom > b.top - pad && c.top < b.bottom + pad);
     });
@@ -3496,7 +3572,9 @@
   function drawCar() {
     const p = carPose();
     if (walking()) {
-      car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${(free.th * 180 / Math.PI).toFixed(1)})`);
+      // on the flat map: bigger in the air, smaller crouching or rolling, long lying down
+      const wa = walk.air, kx = wa ? 1 + 0.32 * Math.sin(Math.PI * wa.t / wa.T) : walk.roll ? 0.8 : walk.stance === 'crouch' ? 0.86 : walk.stance === 'prone' ? 1.35 : 1, ky = wa ? kx : walk.stance === 'prone' && !walk.roll ? 0.78 : kx;
+      car.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${(free.th * 180 / Math.PI).toFixed(1)})` + (kx !== 1 || ky !== 1 ? ` scale(${kx.toFixed(3)} ${ky.toFixed(3)})` : ''));
       const a = walk.head == null ? free.th : walk.head;
       camera(Object.assign({}, p, { hx: Math.cos(a), hy: Math.sin(a) }));
       return;
@@ -3773,6 +3851,9 @@
       if (!e.repeat && (e.key === 'o' || e.key === 'O')) { e.preventDefault(); openDrawer(!drawerOpen()); }
       if (e.key === 'Shift') { setRun(true); return; }
       if (!e.repeat && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); setOpt('view', opts.view === 'car' ? 'north' : 'car'); }
+      if (!e.repeat && e.key === ' ') { e.preventDefault(); walkJump(); return; }                                                  // 🦘
+      if (!e.repeat && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); setStance(walk.stance === 'crouch' ? 'stand' : 'crouch'); return; }      // 🧎
+      if (!e.repeat && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); setStance(walk.stance === 'prone' ? 'stand' : 'prone'); return; }       // 🐛
       return;
     }
     if (isTrain() && free.on) {                              // 🚆 the lever, the stick, the brakes, and the options

@@ -1642,14 +1642,15 @@
         const sw = swimAt(q.x, q.y);                                                         // 🏊 out of their depth: swimming
         if (sw) { p._y = null; crowd.draw(p._look, { x: q.x, y: sw.y, z: q.y, yaw: p.angle, phase: (p._sp = (p._sp || 0) + p.vel * dtNow * 0.9), stride: 0, pose: p.vel < 0.3 ? 'tread' : p.vel > 5 ? 'crawl' : 'breast', t: t + (p.latBase || 0) }); return; }
         const y = surf(q.x, q.y, q.hx, q.hy, 'ped'); p._y = p._y == null ? y : p._y + (y - p._y) * 0.4;
-        crowd.draw(p._look, { x: q.x, y: p._y + 0.06, z: q.y, yaw: p.angle + (p.twist || 0), phase: p.step, stride: p.vel > 0.3 ? Math.min(1, p.vel / 4) : 0,
-          pose: p.hailTaxi && !p.boarding ? 'hail' : p.chat ? 'talk' : null, t: t + (p.latBase || 0) });          // (no growing or shrinking: there, or not)
+        const pP = { x: q.x, y: p._y + 0.06, z: q.y, yaw: p.angle + (p.twist || 0), phase: 0, stride: p.vel > 0.3 ? Math.min(1, p.vel / 4) : 0, pose: p.hailTaxi && !p.boarding ? 'hail' : p.chat ? 'talk' : null, t: t + (p.latBase || 0) };
+        { const dd = p._lx == null ? 0 : Math.min(30, Math.hypot(q.x - p._lx, q.y - p._lz)), lam = crowd.gaitLen(p._look, pP); p._lx = q.x; p._lz = q.y; p._ph = (p._ph || 0) + (lam > 0.05 ? dd / lam : dd * 0.9); pP.phase = p._ph; }      // (the steps as long as the way they go: no sliding)
+        crowd.draw(p._look, pP);          // (no growing or shrinking: there, or not)
       });
       player();
       const er = byId('errandWalker'), ep = er && poseOf(er);                                  // the one who runs the errands (out of the car, into the place, and back)
       if (ep) {
         const W = errand || (errand = { el: null }); if (W.el !== er) { const f = [...er.querySelectorAll('ellipse, circle')].map(q => attr(q, 'fill')).filter(q => /^#/.test(q)); Object.assign(W, { el: er, x: ep.x, z: ep.z, ph: 0, st: 0, look: HousePeople3D.look(11, { shirt: f[2], hair: f[5] }) }); }
-        const d = Math.hypot(ep.x - W.x, ep.z - W.z); W.x = ep.x; W.z = ep.z; W.ph += d * 0.75; W.st += ((d > 0.01 ? 1 : 0) - W.st) * 0.25; const op = +(attr(er, 'opacity') || 1);
+        const d = Math.hypot(ep.x - W.x, ep.z - W.z); W.x = ep.x; W.z = ep.z; W.st += ((d > 0.01 ? 1 : 0) - W.st) * 0.25; { const lam = crowd.gaitLen(W.look, { stride: W.st, phase: W.ph }); W.ph += lam > 0.05 ? d / lam : d * 0.75; } const op = +(attr(er, 'opacity') || 1);
         if (op > PED_SHOW) crowd.draw(W.look, { x: ep.x, y: surf(ep.x, ep.z, Math.cos(ep.a), Math.sin(ep.a), 'ped') + 0.06, z: ep.z, yaw: ep.a, phase: W.ph, stride: W.st, t: clock });
       } else errand = null;
       { const who = peds.filter(p => p.pos && +(attr(p.el, 'opacity') || 1) > PED_SHOW).map(p => [p.pos.x, p.pos.y]); if (walker && walker.el && walker.el.isConnected) who.push([walker.x, walker.z]); if (errand && errand.el && errand.el.isConnected && +(attr(errand.el, 'opacity') || 1) > PED_SHOW) who.push([errand.x, errand.z]);
@@ -1705,14 +1706,38 @@
           if (first) return; first = p; p.foot = true;
           const W = walker || (walker = { x: p.x, z: p.z, ph: 0, st: 0, el: null });
           if (W.el !== el) { W.el = el; W.look = el.person ? HousePeople3D.person(el.person) : HousePeople3D.look(7); }      // (house-drive.js says who it is)
-          const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z; W.st += ((v > 0.5 ? clamp(v / 7, 0.6, 1.7) : 0) - W.st) * 0.25; W.ph += d * (HouseCity.walkerRuns ? 0.42 : 0.75);      // (running: longer strides, fewer of them)
+          const d = Math.hypot(p.x - W.x, p.z - W.z), v = Math.min(60, d / Math.max(0.008, dtNow)); W.x = p.x; W.z = p.z;
           const swW = swimAt(p.x, p.z);                                                  // 🏊 the walker, swimming: treading water still, breaststroke, or (running) front crawl
-          if (swW) { W.y = swW.y; p.y = swW.y;      // (the camera down at the water with them)
+          if (swW) { W.y = swW.y; p.y = swW.y; W.airH = 0; W.eyeK = 1; W.key = 'swim'; W.last = null;      // (the camera down at the water with them)
             W.sp = (W.sp || 0) + v * dtNow * (HouseCity.walkerRuns ? 0.55 : 0.8); HouseCity.walkerSwims = v < 0.5 ? 'tread' : HouseCity.walkerRuns ? 'crawl' : 'breast';
             crowd.draw(W.look, { x: p.x, y: swW.y, z: p.z, yaw: p.a, phase: W.sp, stride: 0, pose: HouseCity.walkerSwims, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return; }
           HouseCity.walkerSwims = null;
           W.y = surf(p.x, p.z, Math.cos(p.a), Math.sin(p.a), 'ped') * 0.4 + (W.y || 0) * 0.6;
-          crowd.draw(W.look, { x: p.x, y: W.y + 0.06, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, run: !!HouseCity.walkerRuns, t: clock, scale: fp.k > 0.7 ? 0 : 1 }); return;
+          /* 🧎 crouching, lying down (each slow, or fast with 🏃), 🦘 in the air, 🤸 rolling (house-drive.js: HouseCity.walkerPose);
+             from one to the next smoothly (the crowd's p.from, p.k); the walk's phase goes with the ground covered, by the
+             pose's own step (crowd.gaitLen), so the feet do not slide; the eyes as low as the head */
+          const WP = HouseCity.walkerPose || {}, air = WP.air, rl = WP.roll, low = WP.stance === 'crouch' || WP.stance === 'prone';
+          const pose = rl ? 'roll' : air ? 'jump' : WP.stance === 'crouch' ? 'crouch' : WP.stance === 'prone' ? 'prone' : null, fast = !!WP.fast && low;
+          const ref = WP.stance === 'crouch' ? (fast ? 9.8 : 5.3) : WP.stance === 'prone' ? (fast ? 5.9 : 2.2) : 7;      // (their own top speeds: a stride of 1)
+          W.st += ((v > 0.4 ? (low ? clamp(v / ref, 0.5, 1) : clamp(v / 7, 0.6, 1.7)) : 0) - W.st) * 0.25;
+          const r = 88 * crowd.unit * W.look.size; HouseCity.walkerRollR = r;
+          let roll = 0, tuck = 1, lift = 0;
+          const feet = a => Math.max(0, 227 * Math.cos(a) + 14 - 88) * crowd.unit * W.look.size;      // (stretched out, tipped a: high enough for the feet to be on the ground, not under it)
+          if (rl) {                                                                        // turning over as it goes: as far round as it has rolled
+            if (rl.flop) { const u = Math.min(1, rl.d / rl.D); roll = 0.35 + 1.15 * u; tuck = 0; lift = feet(roll) + 0.5 * r * Math.sin(Math.PI * u) * Math.min(1, u / 0.25) - 0.62 * r * u * u * (3 - 2 * u); }      // (low and long: off the feet, pushing)      // (a dive flat onto the front: low at the end, as lying down)
+            else if (!rl.dive) roll = rl.d / r;
+            else { const Ld = Math.max(0.5, rl.D - (2 * Math.PI - 1.55) * r); if (rl.d < Ld) { const u = rl.d / Ld; roll = 0.35 + 1.2 * u; tuck = 0; lift = feet(roll) + 0.55 * r * Math.sin(Math.PI * u) * Math.min(1, u / 0.25); } else { roll = 1.55 + (rl.d - Ld) / r; tuck = (q => q * q * (3 - 2 * q))(Math.min(1, (rl.d - Ld) / (1.2 * r))); } }
+          }
+          const ground = W.y + 0.06, yOff = (air ? air.h : 0) + lift, sc = fp.k > 0.7 ? 0 : 1;
+          const P = { x: p.x, y: ground + yOff, ground, z: p.z, yaw: p.a, phase: W.ph, stride: W.st, run: !!HouseCity.walkerRuns, pose, fast, air: air ? air.u : 0, leap: air && air.leap, roll, tuck, t: clock, scale: sc };
+          const lam = crowd.gaitLen(W.look, P); W.ph += lam > 0.05 ? d / lam : d * 0.75; P.phase = W.ph;
+          const key = (pose || 'walk') + (fast ? '+' : '');
+          if (key !== W.key) { W.from = W.last; W.k = 0; W.tk = pose === 'jump' || pose === 'roll' || W.key === 'jump' ? 0.14 : 0.3; W.key = key; }
+          W.k = Math.min(1, (W.k == null ? 1 : W.k) + dtNow / (W.tk || 0.3));
+          if (W.from && W.k < 1) { P.from = Object.assign({}, W.from, { x: p.x, z: p.z, yaw: p.a, y: ground + W.from.yOff, ground, scale: sc }); P.k = W.k * W.k * (3 - 2 * W.k); }
+          W.last = Object.assign({}, P, { from: null, k: null, yOff });
+          W.airH = yOff; W.eyeK = pose === 'roll' ? 0.35 : pose === 'crouch' ? (fast ? 0.6 : 0.44) : pose === 'prone' ? (fast ? 0.42 : 0.2) : 1;
+          crowd.draw(W.look, P); return;
         }
         if (el.m3.kind === 'moto') { const two = !!el.querySelector('[data-passenger]') && el.querySelector('[data-passenger]').style.display !== 'none'; if (!!el.m3.two !== two) { el.m3.two = two; const old = models.get(el); if (old) { movers.remove(old); models.delete(el); } } }      // (someone rides behind, or has got off)
         /* in a tunnel? In by a mouth, and till it comes out again (not on a street that crosses over it) */
@@ -1899,7 +1924,7 @@
       const m = drive.m, e = smooth(fp.k); let up = 0;
       let roll = 0;
       if (m) { const v = EYES[drive.kind] || EYES.car; m.updateMatrixWorld(); eyeP.set(v[0], v[1], v[2]).applyMatrix4(m.matrixWorld); up = m.rotation.z; if (/^(heli|plane|jet)$/.test(drive.kind)) roll = -m.rotation.x; }      // (✈️ 🚁 banking: the view banks with it)
-      else eyeP.set(drive.x + Math.cos(drive.a) * 0.5, (walker ? walker.y + 6.4 * walker.look.size : 6.4), drive.z + Math.sin(drive.a) * 0.5);
+      else eyeP.set(drive.x + Math.cos(drive.a) * 0.5, (walker ? walker.y + (walker.airH || 0) + 6.4 * walker.look.size * (walker.eyeK || 1) : 6.4), drive.z + Math.sin(drive.a) * 0.5);
       fp.tip += (up - fp.tip) * (1 - Math.exp(-dt * 12)); fp.roll = (fp.roll || 0) + (roll - (fp.roll || 0)) * (1 - Math.exp(-dt * 12));
       if (m && /^(heli|plane|jet)$/.test(drive.kind)) {             // ✈️ 🚁 the aircraft: its own way round, whatever that is (looped, rolled, upside down), and a look about
         eyeQ.copy(m.quaternion).multiply(fpLook.setFromEuler(eyeE.set(-0.06 + fp.pitch, -Math.PI / 2 + fp.yaw, 0)));

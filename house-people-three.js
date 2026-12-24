@@ -22,6 +22,10 @@
           🏊 swimming (y: the water's surface): 'tread' (upright, treading water: the legs beating round, the hands sculling),
           'breast' (breaststroke: lying in the water, the frog kick and the arms' sweep, by phase), 'crawl' (front crawl:
           flat out, the flutter kick and the arms going round, by phase)
+          🧎 'crouch' (knees bent deep, leaning in; with a stride: crouch-walking) · 'prone' (lying on the front, on the
+          elbows; with a stride: the military crawl, a knee and the other elbow drawn up in turn)
+          🦘 'jump' (in the air, y: how high: air 0–1 through the jump, leap true: legs split, as from a walk or a run;
+          else a hop: the knees drawn up, the arms up; ground: where the shadow falls) · 'roll' (a forward roll, tucked: roll, the turn so far, radians)
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
   'use strict';
@@ -107,11 +111,14 @@
     /* where the person being drawn is: local px (x to their right, y up, z forward) → the world.
        (right, up, forward is a left-handed frame, so X goes in the other way round: the shapes are the same either way) */
     let cy = 1, sy = 0, ox = 0, oy = 0, oz = 0, K = U, nS = 0, pc = 1, ps = 0, pv = 0;      // (pc, ps, pv: the body tipped forward about its hips, pv high: swimming)
+    let hc = 1, hs = 0, hy0 = 0, hz0 = 0, tc = 1, ts = 0, ty0 = 0;      // (tc, ts: the upper body leaning forward about the hips at ty0: running)                // (the head alone, nodded forward (hs > 0) or back about the neck at (hy0, hz0), before the body's tip)
     function put(S, X, Y, Z, at, col) {
       if (S.n >= S.max) return -1;
       const i = S.n++, A = S.A, j = i * 16, C = S.C;
       const w = (v, k, p) => {
         let x = v[0], y = v[1], z = v[2];
+        if (hs) { if (p) { y -= hy0; z -= hz0; } const y1 = y * hc - z * hs; z = y * hs + z * hc; y = y1; if (p) { y += hy0; z += hz0; } }
+        if (ts) { if (p) y -= ty0; const y1 = y * tc - z * ts; z = y * ts + z * tc; y = y1 + (p ? ty0 : 0); }
         if (ps) { if (p) y -= pv; const y2 = y * pc - z * ps; z = y * ps + z * pc; y = y2 + (p ? pv : 0); }      // (tipped forward: the head ahead, the front down)
         A[j + k] = (z * cy - x * sy) * K; A[j + k + 1] = y * K; A[j + k + 2] = (z * sy + x * cy) * K; A[j + k + 3] = p;
       };
@@ -131,35 +138,128 @@
     }
     const EYE = lin('#1d1512'), LIP = lin('#a03a35');
 
-    function draw(L, p) {
+    const TWO = 2 * Math.PI, wrapP = a => ((a % TWO) + TWO) % TWO, mixN = (a, b, f) => a + (b - a) * f, smooth = f => f * f * (3 - 2 * f);
+    // a two-bone limb from A toward T (l1, l2 long), its middle joint bending toward bend: { m: the joint, e: the end }
+    function ik(A, T, l1, l2, bend) {
+      const dx = T[0] - A[0], dy = T[1] - A[1], dz = T[2] - A[2], d = Math.hypot(dx, dy, dz) || 1e-6, dc = Math.min(d, l1 + l2 - 0.01);
+      const u = [dx / d, dy / d, dz / d], a = (l1 * l1 - l2 * l2 + dc * dc) / (2 * dc), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+      const bd = bend[0] * u[0] + bend[1] * u[1] + bend[2] * u[2], b = [bend[0] - u[0] * bd, bend[1] - u[1] * bd, bend[2] - u[2] * bd], bl = Math.hypot(b[0], b[1], b[2]) || 1;
+      return { m: [A[0] + u[0] * a + b[0] / bl * h, A[1] + u[1] * a + b[1] / bl * h, A[2] + u[2] * a + b[2] / bl * h], e: [A[0] + u[0] * dc, A[1] + u[1] * dc, A[2] + u[2] * dc] };
+    }
+    /* the legs of a pose, and how it goes over the ground: lam, how far it goes for each radian of phase (local px), and c,
+       how far ahead of where it is going evenly it is just now — what a foot (a knee, an elbow, a hand) on the ground
+       needs, so that it does not slide: the body goes as the limbs on the ground push it, unevenly if need be */
+    function body(L, p) {
+      const D = Math.PI / 180, TH = 86, SH = 82, W = L.w, hx = (L.fem ? 17 : 15.5) * W;
+      const st = Math.min(1.8, p.stride || 0), ph = p.phase || 0, run = p.run != null ? !!p.run && st > 0.4 : st > 1.2, long = run && p.run != null, m = Math.min(1, st);
+      const pose = p.pose, sit = pose === 'sit', sw = pose === 'tread' || pose === 'breast' || pose === 'crawl' ? pose : null, tt = p.t || 0;
+      const crouch = pose === 'crouch', prone = pose === 'prone', fast = !!p.fast, jump = pose === 'jump', roll = pose === 'roll', leap = jump && !!p.leap;
+      const tuck = jump ? Math.sin(Math.PI * Math.min(1, Math.max(0, p.air || 0))) : 0, rt = roll ? (p.tuck == null ? 1 : p.tuck) : 0;
+      const u = (((ph / TWO) % 1) + 1) % 1, kick = u < 0.5 ? 0 : u < 0.8 ? (u - 0.5) / 0.3 : 1 - (u - 0.8) / 0.2;
+      const legAt = (sd, hip, knee, out) => { const kn = [sd * (hx + out), -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee; return [kn, [sd * (hx + out * 0.7) * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a]; };
+      const side = sd => sd > 0 ? 0 : Math.PI;
+      const g = { D, TH, SH, W, hx, st, ph, run, long, m, sit, sw, tt, crouch, prone, fast, jump, roll, leap, tuck, rt, u, kick, H: null, tip: 0, gh: 0, lean: (run ? 0 : 3 * m) * D, torso: run ? 15 * D * m : 0, headTilt: 0, lam: 0, c: 0, F: 0, A: 0 };
+      if (sit) { g.leg = sd => { const kn = [sd * hx, 0, TH]; return [kn, [sd * hx * 0.95, -SH, TH + 4], 0]; }; }
+      else if (sw) {
+        g.H = TH + SH + 19;
+        g.leg = sd => {
+          if (sw === 'tread') { const q = tt * 4.2 + side(sd); return legAt(sd, (32 + 12 * Math.sin(q)) * D, (62 + 30 * Math.cos(q)) * D, 8); }      // the eggbeater
+          if (sw === 'breast') return legAt(sd, (4 + 34 * kick) * D, (4 + 112 * kick) * D, 26 * kick);                                        // the frog kick
+          const q = ph * 1.6 + side(sd); return legAt(sd, 13 * Math.sin(q) * D, (8 + 14 * Math.max(0, Math.cos(q))) * D, 0);                // the flutter kick
+        };
+      }
+      else if (crouch) {
+        /* 🧎 crouching: still, a deep crouch (the head about as high as the shoulders when crouch-walking fast); slow, the
+           same height, short steps; fast (p.fast), higher, longer steps, the head bowed. The feet flat, each on the ground
+           going back evenly under the body (so the body goes evenly), then lifted and brought forward */
+        const F = fast ? m : 0, Hc = mixN(58, 103, F), Z = m * mixN(34, 64, F), fb = mixN(16, 8, F) + Z * mixN(0.45, 0.1, F), lift = m * mixN(14, 28, F);      // (low: the steps mostly ahead, so the knee behind stays off the ground)      // (long, slow strides)
+        Object.assign(g, { F, H: Hc, lean: mixN(40, 30, F) * D, headTilt: 22.5 * D, bob: mixN(3, 4, F), lam: Z > 0.3 ? 2 * Z / Math.PI : 0 });
+        g.leg = sd => {
+          const pr = wrapP(ph + side(sd) - Math.PI / 2); let fz, fy = 0;
+          if (pr < Math.PI) fz = fb + Z * (1 - 2 * pr / Math.PI); else { const v = (pr - Math.PI) / Math.PI; fz = fb - Z + 2 * Z * smooth(v); fy = lift * Math.sin(Math.PI * v); }
+          const j = ik([sd * hx, 0, 0], [sd * hx * 0.95, 19 - Hc + fy, fz], TH, SH, [sd * 0.25, 0, 1]);
+          if (!g.nin) return [j.m, j.e, 0];
+          /* 🥷 still: the ninja's crouch: the foot that was ahead at the last step (g.lead) flat ahead, its knee up; the other
+             knee down on the ground, on the ball of that foot behind (blended away as it sets off) */
+          let kn, an, fa = 0;
+          if (sd === g.lead) { const q = ik([sd * hx, 0, 0], [sd * (hx * 0.95 + 4), 19 - Hc, 30], TH, SH, [sd * 0.2, 0, 1]); kn = q.m; an = q.e; }
+          else { const ky = -(Hc - 13), kz = Math.sqrt(Math.max(0, TH * TH - ky * ky - 100)); kn = [sd * (hx + 10), ky, kz]; an = [sd * (hx + 6), kn[1] + 14, kn[2] - Math.sqrt(SH * SH - 196)]; fa = -0.9; }
+          const w = g.nin, L3 = (a, b) => a.map((v, i) => v + (b[i] - v) * w);
+          return [L3(j.m, kn), L3(j.e, an), fa * w];
+        };
+        g.nin = 1 - smooth(Math.min(1, m * 1.4));
+        { const fzOf = sd => { const pr = wrapP(ph + side(sd) - Math.PI / 2); return pr < Math.PI ? 1 - 2 * pr / Math.PI : -1 + 2 * smooth((pr - Math.PI) / Math.PI); }; g.lead = fzOf(1) >= fzOf(-1) ? 1 : -1; }      // (which foot is ahead: the phase stays where the last step left it)
+      }
+      else if (prone && !fast) {
+        /* 🐛 the low crawl (slow): flat on the front, the head up to look ahead; a knee and the other elbow drawn up, then the
+           elbow pulls the body on (only then does it go): the knee and the elbow stay where they are on the ground */
+        const E = 62 * m, f0 = q => Math.max(0, Math.sin(q));
+        Object.assign(g, { H: TH + SH + 19, tip: 1.5, gh: 22, lean: 0, headTilt: -1.15 + 30 * D, bob: 3, lam: E / Math.PI, E });      // (looking ahead, the head bowed 30° from that)
+        const phi = wrapP(ph), s = phi < Math.PI / 2 ? 0 : phi < Math.PI ? E * (1 - Math.sin(phi)) : phi < 1.5 * Math.PI ? E : E + E * (1 + Math.sin(phi));
+        g.c = s - g.lam * phi;
+        g.reach = sd => { const q = wrapP(ph + (sd > 0 ? Math.PI : 0)); return { d: E * f0(q), lift: q < Math.PI / 2 ? 8 * m * Math.sin(2 * q) : 0 }; };
+        g.leg = sd => {
+          const q = ph + side(sd), f = f0(q), dK = E * f, a = Math.acos(Math.max(-1, 1 - dK / TH)), kn = [sd * (hx + TH * Math.sin(a)), -TH * Math.cos(a), -4];
+          return [kn, [kn[0] - sd * 6 * f * m, kn[1] - SH * (1 - 0.18 * f * m), -6], 0];
+        };
+      }
+      else if (prone) {
+        /* the high crawl (fast): on the hands and knees, the body off the ground, the head up; a hand and the other knee
+           together, as a walk goes (each on the ground going back under the body) */
+        const A = 38 * m, t = 1.45, c2 = Math.cos(t), s2 = Math.sin(t), gh = 70;      // (low: the knees out to the sides, the elbows out)
+        const loc = (f, h) => [h * c2 + f * s2, -h * s2 + f * c2];          // body ahead f, up h → the tipped frame's (y, z)
+        Object.assign(g, { H: TH + SH + 19, tip: t, gh, lean: 0, headTilt: -0.95, bob: 4, lam: A > 0.3 ? 2 * A / Math.PI : 0, A, loc });
+        g.leg = sd => {
+          const q = ph + side(sd), dl = A * Math.sin(q), lift = 10 * m * Math.max(0, Math.cos(q));
+          const [ky, kz] = loc(dl - 4, -(gh - 12) + lift), out = Math.sqrt(Math.max(0, TH * TH - ky * ky - kz * kz)), kn = [sd * (hx + out), ky, kz];
+          const [ay, az] = loc(-SH * 0.97, 9);
+          return [kn, [kn[0], kn[1] + ay, kn[2] + az], 0];
+        };
+        const pl = Math.cos(ph) < 0 ? ph : ph + Math.PI;
+        g.c = A - A * Math.sin(pl) - g.lam * wrapP(pl - Math.PI / 2);
+      }
+      else if (roll) {
+        Object.assign(g, { H: TH + SH + 19, lean: mixN(0, 52, rt) * D, headTilt: mixN(-0.25, 0.55, rt) });
+        g.leg = sd => legAt(sd, mixN(-14, 122, rt) * D, mixN(6, 140, rt) * D, 4);      // (stretched out: the legs a little behind, as they push off)
+      }
+      else if (jump) {
+        Object.assign(g, { H: TH + SH + 19, lean: (leap ? 12 : 4) * D });
+        g.leg = sd => leap ? (sd > 0 ? legAt(sd, (20 + 34 * tuck) * D, (10 + 14 * tuck) * D, 0) : legAt(sd, -(14 + 24 * tuck) * D, (30 + 50 * tuck) * D, 0)) : legAt(sd, 40 * tuck * D, 84 * tuck * D, 3);
+      }
+      else {
+        /* the walk and the run: each foot on the ground going back evenly under the body (so it goes evenly, the foot
+           where it is), then lifted (higher running) and brought forward; the hips as high as the leg on the ground
+           lets them (they rise and fall a little), the knees bent to suit (both legs worked out from the feet) */
+        const Z = m * (long ? 124 : run ? 112 : 92), lift = m * (long ? 74 : run ? 54 : 22), legL = (TH + SH) * (run ? 0.97 : 0.99);      // (long, slow strides)
+        const foot = sd => { const pr = wrapP(ph + side(sd) - Math.PI / 2); if (pr < Math.PI) return { z: Z * (1 - 2 * pr / Math.PI), y: 0, v: -1 };
+          const v = (pr - Math.PI) / Math.PI; return { z: -Z + 2 * Z * smooth(v), y: lift * Math.sin(Math.PI * v), v }; };
+        // the hips: walking, rising a little over the foot on the ground; running, hardly at all (the knee takes it: no bouncing)
+        const on = Math.cos(ph) < 0 ? foot(1) : foot(-1), lo = Math.sqrt(Math.max(legL * legL - Z * Z, (legL * 0.7) ** 2)), hi = Math.sqrt(Math.max(legL * legL - on.z * on.z, (legL * 0.7) ** 2)), Hh = lo + (hi - lo) * (run ? 0.25 : 0.45);
+        g.H = Hh + 19; g.lam = Z > 0.3 ? 2 * Z / Math.PI : 0; g.bob = long ? 5 : run ? 4.5 : 2.5;
+        g.leg = sd => {
+          const f = foot(sd), j = ik([sd * hx, 0, 0], [sd * hx * 0.95, -Hh + f.y, f.z], TH, SH, [0, 0, 1]);
+          return [j.m, j.e, f.v < 0 ? 0 : -0.55 * Math.sin(Math.PI * f.v) * Math.min(1, lift / 30)];
+        };
+      }
+      return g;
+    }
+
+    function drawOne(L, p) {
       const k = L.size * (p.scale == null ? 1 : p.scale);
       if (k < 0.05 || nS >= MAX) return;
       K = U * k; cy = Math.cos(p.yaw); sy = Math.sin(p.yaw); ox = p.x; oz = p.z;
-      const W = L.w, st = Math.min(1.8, p.stride || 0), ph = p.phase || 0, run = p.run != null ? !!p.run && st > 0.4 : st > 1.2, long = run && p.run != null, s = Math.sin(ph), D = Math.PI / 180;
-      const TH = 86, SH = 82, hx = (L.fem ? 17 : 15.5) * W;
-      /* the walk of house-character-three.js: thigh and shin angles, front to back */
-      const sit = p.pose === 'sit';                     /* sitting (on a bench): thighs level, shins straight down, hands in the lap */
-      const sw = p.pose === 'tread' || p.pose === 'breast' || p.pose === 'crawl' ? p.pose : null, tt = p.t || 0;
-      // 🏊 the strokes: u, the stroke's cycle (0–1) — the breaststroke's glide, pull and kick go by it
-      const u = (((ph / (2 * Math.PI)) % 1) + 1) % 1, kick = u < 0.5 ? 0 : u < 0.8 ? (u - 0.5) / 0.3 : 1 - (u - 0.8) / 0.2;
-      const legAt = (sd, hip, knee, out) => { const kn = [sd * (hx + out), -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee; return [kn, [sd * (hx + out * 0.7) * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a]; };
-      const A = (long ? 52 : run ? 38 : 24) * Math.min(1, st), leg = sd => {      /* long: a runner's long strides (p.run) */
-        if (sit) { const kn = [sd * hx, 0, TH]; return [kn, [sd * hx * 0.95, -SH, TH + 4], 0]; }
-        if (sw === 'tread') { const q = tt * 4.2 + (sd > 0 ? 0 : Math.PI); return legAt(sd, (32 + 12 * Math.sin(q)) * D, (62 + 30 * Math.cos(q)) * D, 8); }      // the eggbeater
-        if (sw === 'breast') return legAt(sd, (4 + 34 * kick) * D, (4 + 112 * kick) * D, 26 * kick);                                        // the frog kick
-        if (sw === 'crawl') { const q = ph * 1.6 + (sd > 0 ? 0 : Math.PI); return legAt(sd, 13 * Math.sin(q) * D, (8 + 14 * Math.max(0, Math.cos(q))) * D, 0); }   // the flutter kick
-        const q = ph + (sd > 0 ? 0 : Math.PI), hip = A * Math.sin(q) * D, knee = ((run ? 18 : 5) + (long ? 95 : run ? 70 : 34) * Math.max(0, Math.cos(q))) * Math.min(1, st) * D;
-        const kn = [sd * hx, -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee;
-        return [kn, [sd * hx * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a];
-      };
-      const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = sw ? TH + SH + 19 : -low;      // the hips' height: the lower foot on the floor
-      oy = p.y; pc = 1; ps = 0;
+      const g = body(L, p), { D, TH, SH, W, hx, st, ph, run, long, sit, sw, tt, crouch, prone, fast, jump, roll, leap, tuck, rt, u, kick } = g, s = Math.sin(ph), leg = g.leg;
+      const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = g.H != null ? g.H : -low;      // the hips' height: the lower foot on the floor (or as the pose has it)
+      oy = p.y; pc = 1; ps = 0; hc = 1; hs = 0; tc = 1; ts = 0;
+      if (prone) { pc = Math.cos(g.tip); ps = Math.sin(g.tip); pv = H; oy = p.y - (H - g.gh) * K; }      // 🐛 lying on the front, or on the hands and knees: tipped about the hips, so high up
+      if (roll) { const a = p.roll || 0; pc = Math.cos(a); ps = Math.sin(a); pv = H + 40; oy = p.y + (88 - pv) * K; }      // 🤸 turning over about the middle, the ball of it on the ground
+      ox += cy * g.c * K; oz += sy * g.c * K;      // (the body as far on as the limbs on the ground have taken it)
       if (sw) {                                          // 🏊 in the water: upright to the shoulders, or lying in it (tipped forward about the hips)
         const tip = sw === 'tread' ? 0.12 : sw === 'breast' ? 1.12 + 0.22 * (u > 0.75 || u < 0.05 ? 1 : 0) : 1.5;
         pc = Math.cos(tip); ps = Math.sin(tip); pv = H;
         oy = p.y - (sw === 'tread' ? H + 100 : H + 8) * K;
       }
-      const up = v => [v[0], v[1] + H, v[2]], lean = (run ? 14 : 3 * Math.min(1, st)) * D, hemL = hemOf(L), hemC = L.bottom === 'dress' || L.hemTop ? L.shirt : L.legs, skirt = L.hem != null ? !!L.bareLegs : hemL > 0;
+      const up = v => [v[0], v[1] + H, v[2]], lean = g.lean, hemL = hemOf(L), hemC = L.bottom === 'dress' || L.hemTop ? L.shirt : L.legs, skirt = L.hem != null ? !!L.bareLegs : hemL > 0;
       [[1, R], [-1, Q]].forEach(([sd, g]) => {
         const hip = [sd * hx, H, 0], kn = up(g[0]), an = up(g[1]), bare = skirt || L.bottom === 'shorts', c = skirt ? L.skin : L.legs;
         if (L.bottom === 'shorts') { const m = [(hip[0] + kn[0]) / 2, (hip[1] + kn[1]) / 2 - 12, hip[2] + (kn[2] - hip[2]) * 0.64]; tube(hip, m, 17 * W, 15.5 * W, L.legs); tube(m, kn, 13 * W, 11.5 * W, L.skin); }
@@ -170,6 +270,7 @@
         const f = Math.max(-0.5, Math.min(0.5, g[2])), hy = an[1] - 11;
         put(balls, [10.5, 0, 0], [0, 9 * Math.cos(f), 9 * Math.sin(f)], [0, -20 * Math.sin(-f), 20 * Math.cos(f)], [an[0], hy, an[2] + 10], L.shoe);
       });
+      if (g.torso) { tc = Math.cos(g.torso); ts = Math.sin(g.torso); ty0 = H; }      // (running: the upper body leaning forward from the hips)
       /* the trunk, leaning a little into the walk */
       const tz = y => Math.sin(lean) * (y - H), WA = H + 30, SHO = H + 112, cw = (L.fem ? 29 : 34) * W, ww = (L.fem ? 23 : 29) * W, hw = (L.fem ? 32 : 30) * W;
       const low2 = L.bottom === 'dress' || L.hipTop ? L.shirt : L.legs, belly = L.bare ? L.skin : L.shirt;
@@ -189,6 +290,18 @@
         const S = [sd * sh, SHO - 14, tz(SHO)];
         let el, ha;
         if (p.pose === 'hail' && sd > 0) { const w = Math.sin(t * 7) * 8; el = [S[0] + 22, S[1] + 50, S[2] + 12]; ha = [el[0] + 4 + w, el[1] + 52, el[2] + 6]; }
+        else if (prone && !fast) {                       // on the elbows, the hands ahead; an elbow drawn up in turn (the other side to the knee), then pulling
+          const r2 = g.reach(sd); el = [S[0] + sd * 30, S[1] + 18 + r2.d, S[2] + 20 - r2.lift]; ha = [sd * 16, el[1] + 58, S[2] + 22 - r2.lift];
+        }
+        else if (prone) {                                // on the hands, under the shoulders: a hand forward in turn (with the other knee)
+          const q = ph + (sd > 0 ? Math.PI : 0), da = g.A * Math.sin(q), lift = 10 * g.m * Math.max(0, Math.cos(q)), shH = g.gh + (S[1] - H) * pc - S[2] * ps;
+          const [ty, tz2] = g.loc(14 + da, -(shH - 10) + lift), [by, bz] = g.loc(-0.4, 0.6), j = ik(S, [sd * (sh + 22), S[1] + ty, S[2] + tz2], 58, 52, [sd * 1, by, bz]);
+          el = j.m; ha = j.e;
+        }
+        else if (roll) {                                 // tucked: hugging the knees; stretched out (the dive): reaching ahead
+          const hug = [[S[0] + sd * 10, S[1] - 30, S[2] + 52], [sd * 22, H + 10, S[2] + 86]], out2 = [[S[0] + sd * 6, S[1] + 54, S[2] + 14], [sd * 14, S[1] + 108, S[2] + 22]];
+          el = out2[0].map((v, i) => mixN(v, hug[0][i], rt)); ha = out2[1].map((v, i) => mixN(v, hug[1][i], rt));
+        }
         else if (sw) {                                   // 🏊 the arms: sculling, the breaststroke's sweep, the crawl's windmill
           const lerp = (a2, b2, f) => a2.map((v, i) => v + (b2[i] - v) * f), sm2 = f => f * f * (3 - 2 * f);
           if (sw === 'tread') { const w = tt * 4.2 + sd; el = [S[0] + sd * 44, S[1] - 26, S[2] + 18]; ha = [el[0] + sd * 28 * Math.cos(w), el[1] - 8, el[2] + 30 + 12 * Math.sin(w)]; }
@@ -205,8 +318,17 @@
         else {
           if (p.pose === 'talk') { a = (10 + 8 * Math.sin(t * 2.1 + sd)) * D; e = (70 + 26 * Math.sin(t * 3.3 + sd * 1.7)) * D; }
           if (sit) { a = 22 * D; e = 58 * D; out = 4 * D; }
+          if (crouch) { const F = g.F; a = (mixN(50, 10, F) - mixN(8 * g.m, 12, F) * Math.sin(ph + (sd > 0 ? 0 : Math.PI))) * D; e = mixN(34, 22, F) * D; out = mixN(12, 8, F) * D; }      // (slow: the hands out by the knees; fast: low, hanging)
+          if (jump && !leap) { a = (40 + 110 * tuck) * D; e = 18 * D; out = 14 * D; }                                       // a hop: the arms swing up
+          if (leap) { a = (sd > 0 ? -38 : 64) * (0.5 + tuck) * D; e = 26 * D; out = 12 * D; }                                 // a leap: against the legs
           el = [S[0] + sd * 58 * Math.sin(out), S[1] - 58 * Math.cos(a), S[2] + 58 * Math.sin(a)];
           ha = [el[0] + sd * 2, el[1] - 52 * Math.cos(a + e), el[2] + 52 * Math.sin(a + e)];
+          if (crouch && g.nin) {                         // 🥷 a forearm across the raised knee, the other hand just off the ground ahead
+            let e2, h2;
+            if (sd === g.lead) { const k2 = up((sd > 0 ? R : Q)[0]); e2 = [k2[0] + sd * 2, k2[1] + 13, k2[2] - 2]; h2 = [e2[0] - sd * 16, e2[1] - 8, e2[2] + 46]; }
+            else { const q = ik(S, [sd * (hx + 22), 16, 64], 58, 52, [sd * 0.7, 0.3, -0.4]); e2 = q.m; h2 = q.e; }
+            const w = g.nin; el = el.map((v, i) => v + (e2[i] - v) * w); ha = ha.map((v, i) => v + (h2[i] - v) * w);
+          }
         }
         const arm = L.arm == null ? (L.sleeve ? 1 : 0.5) : L.arm, up2 = arm > 0 ? L.shirt : L.skin, lo2 = arm > 0.6 ? L.shirt : L.skin;
         ball(S[0], S[1], S[2], 12.5 * W, 12.5 * W, 12.5 * W, up2);
@@ -217,6 +339,8 @@
       });
       /* neck, head, hair (a little bigger than life, so faces read from far away) */
       const hz = tz(SHO) + 3, hy = SHO + 44, r = 35;
+      const nod = g.headTilt + (g.bob || 0) * D * g.m * Math.sin(2 * ph + 0.6);      // (bowed, or looking up from lying down; nodding a little with each step)
+      if (nod) { hc = Math.cos(nod); hs = Math.sin(nod); hy0 = SHO - 8; hz0 = tz(SHO); }
       tube([0, SHO - 8, tz(SHO)], [0, SHO + 20, hz], 11, 10, L.skin);
       ball(0, hy, hz, r * 0.9, r, r * 0.92, L.skin);
       [1, -1].forEach(sd => { ball(sd * 12, hy + 3, hz + r * 0.82, 3.6, 5, 3, EYE); ball(sd * r * 0.9, hy - 1, hz - 2, 4.5, 7.5, 5, L.skin); });
@@ -253,12 +377,29 @@
         else if (K2 === 'mask') { ball(0, hy + 17, hz - 1, r + 3, r - 8, r + 2, C2); ball(0, hy - 16, hz, r + 1, r - 12, r + 2.5, C2); ball(0, hy, hz - 10, r + 3, r + 3, r - 3, C2); }
       }
       if (L.cap) { ball(0, hy + 13, hz - 4, r + 5, r * 0.86 + 5, r + 4, L.cap); ball(0, hy + 14, hz + r + 4, 23, 3, 17, L.cap); }
+      hc = 1; hs = 0; tc = 1; ts = 0;
       const si = nS++, a2 = shade.instanceMatrix.array, j = si * 16, rr = sw ? 0 : 44 * K;
-      a2.fill(0, j, j + 16); a2[j] = rr; a2[j + 5] = 1; a2[j + 10] = rr; a2[j + 12] = ox; a2[j + 13] = p.y + 0.12; a2[j + 14] = oz; a2[j + 15] = 1;
+      a2.fill(0, j, j + 16); a2[j] = rr; a2[j + 5] = 1; a2[j + 10] = rr; a2[j + 12] = ox; a2[j + 13] = (p.ground != null ? p.ground : p.y) + 0.12; a2[j + 14] = oz;      /* (in the air: the shadow on the ground) */ a2[j + 15] = 1;
     }
+    /* from one pose to the next without a jump: p.from (the last pose, as drawn then) and p.k (0 → 1): every part of the
+       body drawn both ways and put in between */
+    function draw(L, p) {
+      if (!p.from || !(p.k < 1)) return drawOne(L, p);
+      const t0 = tubes.n, b0 = balls.n, s0 = nS;
+      drawOne(L, p.from);
+      const nt = tubes.n - t0, nb = balls.n - b0, ns = nS - s0;
+      const tA = tubes.A.slice(t0 * 16, (t0 + nt) * 16), tT = tubes.T.array.slice(t0 * 2, (t0 + nt) * 2), bA = balls.A.slice(b0 * 16, (b0 + nb) * 16), hA = shade.instanceMatrix.array.slice(s0 * 16, (s0 + ns) * 16);
+      tubes.n = t0; balls.n = b0; nS = s0;
+      drawOne(L, p);
+      if (tubes.n - t0 !== nt || balls.n - b0 !== nb || nS - s0 !== ns) return;
+      const k = p.k, mix = (arr, off, src) => { for (let i = 0; i < src.length; i++) arr[off + i] = src[i] + (arr[off + i] - src[i]) * k; };
+      mix(tubes.A, t0 * 16, tA); mix(tubes.T.array, t0 * 2, tT); mix(balls.A, b0 * 16, bA); mix(shade.instanceMatrix.array, s0 * 16, hA);
+    }
+    // how far a person goes on the ground for each radian of the walk's phase, as they are now (world units)
+    function gaitLen(L, p) { const g = body(L, p); return g.lam * U * L.size * (p.scale == null ? 1 : p.scale); }
     const v2 = new THREE.Vector2();
     return {
-      group, draw,
+      group, draw, gaitLen, unit: U,
       begin() { tubes.n = balls.n = nS = 0; },
       end(camera, renderer) {
         uni.uPx.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, renderer.getSize(v2).y);
