@@ -1607,13 +1607,15 @@
   function setStance(st) {
     if (!walking() || !free.on) return;
     if (st !== 'stand' && swimmable(free.x, free.y)) { toast('🏊 Not in the water'); return; }
-    if (walk.roll || walk.air || walk.getup) return;
+    if (walk.roll || walk.air || walk.getup || walk.getdown) return;
     // from lying down: up on the hands (and knees), into a squat, and then up (or the crouch)
-    if (walk.stance === 'prone' && st !== 'prone') { walk.getup = { t: 0, to: st }; walk.stance = st; renderStance(); walkPose(); return; }
+    // to the ground: a squat with both hands down, the legs thrown back (on the hands, straight), then down on the front
+    if (st === 'prone' && walk.stance !== 'prone' && !walk.getdown) { walk.getdown = { t: 0 }; walk.stance = 'prone'; renderStance(); walkPose(); return; }
+    if (walk.stance === 'prone' && st !== 'prone') { walk.getdown = null; walk.getup = { t: 0, to: st }; walk.stance = st; renderStance(); walkPose(); return; }
     walk.stance = st; renderStance(); walkPose();
   }
   function walkJump() {
-    if (!walking() || !free.on || walk.air || walk.roll || walk.getup) return;
+    if (!walking() || !free.on || walk.air || walk.roll || walk.getup || walk.getdown) return;
     if (swimmable(free.x, free.y)) return;
     if (walk.stance === 'prone') { setStance('crouch'); return; }                 // (lying down: up first)
     const p = P(), moving = walk.v > p.vmax * 0.25;
@@ -1630,8 +1632,10 @@
   // what the 3D walker does now (house-city-three.js: HouseCity.walkerPose)
   function walkPose() {
     const a = walk.air, r = walk.roll;
+    const gd = walk.getdown;
+    if (gd) { HouseCity.walkerPose = gd.t < 0.22 ? { stance: 'crouch', handsDown: true, fast: false, air: null, roll: null } : gd.t < 0.5 ? { stance: 'throw', u: (gd.t - 0.22) / 0.28, fast: false, air: null, roll: null } : gd.t < 0.56 ? { stance: 'plank', fast: false, air: null, roll: null } : { stance: 'prone', fast: false, air: null, roll: null }; return; }
     const gu = walk.getup;
-    if (gu) { HouseCity.walkerPose = gu.t < 0.4 ? { stance: 'prone', fast: true, air: null, roll: null } : { stance: 'crouch', fast: false, air: null, roll: null }; return; }      // (getting up: 🐛 → on the hands and knees → a squat → …)
+    if (gu) { HouseCity.walkerPose = gu.t < 0.2 ? { stance: 'plank', fast: false, air: null, roll: null } : gu.t < 0.48 ? { stance: 'throw', u: 1 - (gu.t - 0.2) / 0.28, fast: false, air: null, roll: null } : gu.t < 0.66 ? { stance: 'crouch', handsDown: true, fast: false, air: null, roll: null } : { stance: 'crouch', fast: false, air: null, roll: null }; return; }      // (getting up, as going down backwards: 🐛 → pushed up on the hands → the feet in, a squat on the hands → a crouch → …)
     HouseCity.walkerPose = { stance: walk.stance, fast: !!walk.run, air: a ? { u: a.t / a.T, h: a.h * 4 * (a.t / a.T) * (1 - a.t / a.T), leap: a.leap } : null, roll: r ? { d: r.d, D: r.D, dive: r.dive, flop: !!r.flop } : null };
   }
   const RUN = 2.1;                     // 🏃 running: this many times walking speed
@@ -1667,16 +1671,17 @@
       v = { x: v.x * c + v.y * s, y: v.y * c - v.x * s, m: v.m };
     }
     if (walk.air) { walk.air.t += dt; if (walk.air.t >= walk.air.T) { walk.air = null; walk.v *= 0.8; } v = null; go = 0; }      // 🦘 in the air: on the way it was going
-    if (walk.getup) { walk.getup.t += dt; if (walk.getup.t >= 0.9) walk.getup = null; }      // (getting up on the move: crawling, crouching, then on)
+    if (walk.getup) { walk.getup.t += dt; if (walk.getup.t >= 0.92) walk.getup = null; }
+    if (walk.getdown) { walk.getdown.t += dt; if (walk.getdown.t >= 0.7) walk.getdown = null; }      // (getting up on the move: crawling, crouching, then on)
     if (walk.roll) { walk.roll.d += walk.v * dt; if (walk.roll.d >= walk.roll.D) { if (walk.roll.flop) { walk.stance = 'prone'; walk.v *= 0.3; renderStance(); } walk.roll = null; } v = null; go = 0; }
     const wet = swimmable(free.x, free.y);                      // 🏊 swimming: slower (the front crawl, running, a little less so)
     if (wet && walk.stance !== 'stand') { walk.stance = 'stand'; renderStance(); }
     if (wet && !walk.wasWet && performance.now() - (walk.swimHint || 0) > 20000) { walk.swimHint = performance.now(); toast('🏊 Swimming! Stop to tread water · hold Shift for the front crawl'); }
     walk.wasWet = wet;
-    const gs = walk.getup ? (walk.getup.t < 0.4 ? STANCE_SPEED.prone[1] : STANCE_SPEED.crouch[0]) : null;
+    const gs = walk.getup ? (walk.getup.t < 0.3 ? STANCE_SPEED.prone[0] : STANCE_SPEED.crouch[0]) : walk.getdown ? STANCE_SPEED.prone[0] : null;
     const target = (v ? v.m : go) * p.vmax * (wet ? (walk.run ? RUN * 0.32 : 0.42) : gs != null ? gs : STANCE_SPEED[walk.stance][walk.run ? 1 : 0]);
     if (walk.air) { } else if (walk.roll) walk.v = walk.roll.flop ? walk.v : Math.max(p.vmax * 0.55, walk.v + (p.vmax * 0.6 - walk.v) * Math.min(1, dt * 1.2));      // (rolling: on, slowing, never stopping half way round)
-    else walk.v += Math.max(-p.brake * dt, Math.min(p.accel * (walk.run ? 1.6 : 1) * dt, target - walk.v));
+    else walk.v += Math.max(-p.brake * 0.55 * dt, Math.min(p.accel * 0.6 * (walk.run ? 1.6 : 1) * dt, target - walk.v));      // (a little inertia: picking up speed and slowing down take a moment)
     if (v) {                                                    // turn to face the way (quickly), but walk that way at once
       const want = Math.atan2(v.y, v.x), d = wrapA(want - free.th);
       free.th = wrapA(free.th + Math.sign(d) * Math.min(Math.abs(d), dt * 14));
@@ -1709,7 +1714,7 @@
     // off the roadway, onto the sidewalk on the right, if there is one
     const sx = p.x - p.hy * 10, sy = p.y + p.hx * 10;
     if (!walkerBlocked(sx, sy)) { free.x = sx; free.y = sy; }
-    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; car.signal = null; car.waiting = false; walk.stance = 'stand'; walk.air = walk.roll = walk.getup = null; walkPose(); renderStance();
+    free.on = true; car.v = 0; walk.v = 0; walk.dir = null; walk.head = null; car.signal = null; car.waiting = false; walk.stance = 'stand'; walk.air = walk.roll = walk.getup = walk.getdown = null; walkPose(); renderStance();
     input.gas = input.brake = input.left = input.right = input.up = input.down = input.yawL = input.yawR = false;
     if (mapView.z < 3.4) { mapView.z = 3.4; }
     wayKey = ''; hideWay();
@@ -1717,7 +1722,7 @@
   }
   // back in a vehicle: it drives itself back into the nearest lane (driver assist)
   function stopWalking() {
-    walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; walk.v = 0; walk.stance = 'stand'; walk.air = walk.roll = walk.getup = null; HouseCity.walkerPose = null;
+    walk.pad = null; walk.keys = { up: false, down: false, left: false, right: false }; walk.v = 0; walk.stance = 'stand'; walk.air = walk.roll = walk.getup = walk.getdown = null; HouseCity.walkerPose = null;
     renderPad(); renderStance();
     if (mapView.z > 2.4) mapView.z = 2.4;
     if (free.on) setFreeMode(false);

@@ -111,13 +111,19 @@
     /* where the person being drawn is: local px (x to their right, y up, z forward) → the world.
        (right, up, forward is a left-handed frame, so X goes in the other way round: the shapes are the same either way) */
     let cy = 1, sy = 0, ox = 0, oy = 0, oz = 0, K = U, nS = 0, pc = 1, ps = 0, pv = 0;      // (pc, ps, pv: the body tipped forward about its hips, pv high: swimming)
-    let hc = 1, hs = 0, hy0 = 0, hz0 = 0, tc = 1, ts = 0, ty0 = 0;      // (tc, ts: the upper body leaning forward about the hips at ty0: running)                // (the head alone, nodded forward (hs > 0) or back about the neck at (hy0, hz0), before the body's tip)
+    let hc = 1, hs = 0, hy0 = 0, hz0 = 0, tc = 1, ts = 0, ty0 = 0;
+    // (cu: the back curled forward, as much as cu by the shoulders, bending from the hips at cuY up: rolling)
+    let cu = 0, cuY = 0, cuSkip = false, h2c = 1, h2s = 0, h2y = 0, h2z = 0;      // (h2: the head alone, about the top of the neck, before the nod)
+    const cuA = y => cu ? cu * Math.max(0, Math.min(1.25, (y - cuY) / 112)) : 0;
+    const cuP = v => { const a = cuA(v[1]); if (!a) return v; const c = Math.cos(a), s = Math.sin(a), y = v[1] - cuY, z = v[2]; return [v[0], cuY + y * c - z * s, y * s + z * c]; };      // (tc, ts: the upper body leaning forward about the hips at ty0: running)                // (the head alone, nodded forward (hs > 0) or back about the neck at (hy0, hz0), before the body's tip)
     function put(S, X, Y, Z, at, col) {
       if (S.n >= S.max) return -1;
-      const i = S.n++, A = S.A, j = i * 16, C = S.C;
+      const i = S.n++, A = S.A, j = i * 16, C = S.C, ia = cuSkip ? 0 : cuA(at[1]), ic = Math.cos(ia), is = Math.sin(ia);
       const w = (v, k, p) => {
         let x = v[0], y = v[1], z = v[2];
+        if (h2s) { if (p) { y -= h2y; z -= h2z; } const y1 = y * h2c - z * h2s; z = y * h2s + z * h2c; y = y1; if (p) { y += h2y; z += h2z; } }
         if (hs) { if (p) { y -= hy0; z -= hz0; } const y1 = y * hc - z * hs; z = y * hs + z * hc; y = y1; if (p) { y += hy0; z += hz0; } }
+        if (ia) { if (p) y -= cuY; const y1 = y * ic - z * is; z = y * is + z * ic; y = y1 + (p ? cuY : 0); }
         if (ts) { if (p) y -= ty0; const y1 = y * tc - z * ts; z = y * ts + z * tc; y = y1 + (p ? ty0 : 0); }
         if (ps) { if (p) y -= pv; const y2 = y * pc - z * ps; z = y * ps + z * pc; y = y2 + (p ? pv : 0); }      // (tipped forward: the head ahead, the front down)
         A[j + k] = (z * cy - x * sy) * K; A[j + k + 1] = y * K; A[j + k + 2] = (z * sy + x * cy) * K; A[j + k + 3] = p;
@@ -130,10 +136,11 @@
     const ball = (x, y, z, rx, ry, rz, col) => put(balls, [rx, 0, 0], [0, ry, 0], [0, 0, rz], [x, y, z], col);
     /* a limb from a to b, thick r0 → r1; d: how deep it is against how wide */
     function tube(a, b, r0, r1, col, d) {
+      if (cu) { a = cuP(a); b = cuP(b); }          // (each end as far round the curl as it is)
       const Y = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(Y[0], Y[1], Y[2]) || 1, u = [Y[0] / l, Y[1] / l, Y[2] / l];
       let X = [1 - u[0] * u[0], -u[0] * u[1], -u[0] * u[2]]; const q = Math.hypot(X[0], X[1], X[2]) || 1; X = [X[0] / q, X[1] / q, X[2] / q];
       const Z = [X[1] * u[2] - X[2] * u[1], X[2] * u[0] - X[0] * u[2], X[0] * u[1] - X[1] * u[0]], e = r0 * (d || 1);
-      const i = put(tubes, [X[0] * r0, X[1] * r0, X[2] * r0], Y, [Z[0] * e, Z[1] * e, Z[2] * e], a, col);
+      cuSkip = !!cu; const i = put(tubes, [X[0] * r0, X[1] * r0, X[2] * r0], Y, [Z[0] * e, Z[1] * e, Z[2] * e], a, col); cuSkip = false;
       if (i >= 0) tubes.T.array[i * 2] = tubes.T.array[i * 2 + 1] = r1 / r0;
     }
     const EYE = lin('#1d1512'), LIP = lin('#a03a35');
@@ -158,7 +165,7 @@
       const u = (((ph / TWO) % 1) + 1) % 1, kick = u < 0.5 ? 0 : u < 0.8 ? (u - 0.5) / 0.3 : 1 - (u - 0.8) / 0.2;
       const legAt = (sd, hip, knee, out) => { const kn = [sd * (hx + out), -TH * Math.cos(hip), TH * Math.sin(hip)], a = hip - knee; return [kn, [sd * (hx + out * 0.7) * 0.95, kn[1] - SH * Math.cos(a), kn[2] + SH * Math.sin(a)], a]; };
       const side = sd => sd > 0 ? 0 : Math.PI;
-      const g = { D, TH, SH, W, hx, st, ph, run, long, m, sit, sw, tt, crouch, prone, fast, jump, roll, leap, tuck, rt, u, kick, H: null, tip: 0, gh: 0, lean: (run ? 0 : 3 * m) * D, torso: run ? 15 * D * m : 0, headTilt: 0, lam: 0, c: 0, F: 0, A: 0 };
+      const g = { D, TH, SH, W, hx, st, ph, run, long, m, sit, sw, tt, crouch, prone, fast, jump, roll, leap, tuck, rt, u, kick, H: null, tip: 0, gh: 0, lean: (run ? 0 : 3 * m) * D, torso: 0, headTilt: 0, lam: 0, c: 0, F: 0, A: 0 };
       if (sit) { g.leg = sd => { const kn = [sd * hx, 0, TH]; return [kn, [sd * hx * 0.95, -SH, TH + 4], 0]; }; }
       else if (sw) {
         g.H = TH + SH + 19;
@@ -173,54 +180,69 @@
            same height, short steps; fast (p.fast), higher, longer steps, the head bowed. The feet flat, each on the ground
            going back evenly under the body (so the body goes evenly), then lifted and brought forward */
         const F = fast ? m : 0, Hc = mixN(58, 103, F), Z = m * mixN(34, 64, F), fb = mixN(16, 8, F) + Z * mixN(0.45, 0.1, F), lift = m * mixN(14, 28, F);      // (low: the steps mostly ahead, so the knee behind stays off the ground)      // (long, slow strides)
-        Object.assign(g, { F, H: Hc, lean: mixN(40, 30, F) * D, headTilt: 22.5 * D, bob: mixN(3, 4, F), lam: Z > 0.3 ? 2 * Z / Math.PI : 0 });
+        Object.assign(g, { F, H: Hc, lean: 0, torso: 45 * D * F, crouchLean: 40,      /* (the upper body turned forward from the hips, not slanted, so the chest keeps its length: slow and still as the 40° slant looked, fast 45°) */ headTilt: 22.5 * D, bob: mixN(3, 4, F), lam: Z > 0.3 ? 2 * Z / Math.PI : 0 });
         g.leg = sd => {
           const pr = wrapP(ph + side(sd) - Math.PI / 2); let fz, fy = 0;
           if (pr < Math.PI) fz = fb + Z * (1 - 2 * pr / Math.PI); else { const v = (pr - Math.PI) / Math.PI; fz = fb - Z + 2 * Z * smooth(v); fy = lift * Math.sin(Math.PI * v); }
-          const j = ik([sd * hx, 0, 0], [sd * hx * 0.95, 19 - Hc + fy, fz], TH, SH, [sd * 0.25, 0, 1]);
+          const j = ik([sd * hx, 0, 0], [sd * (hx * 0.95 + 35), 19 - Hc + fy, fz], TH, SH, [sd * mixN(1.1, 0.25, F), 0, 1]);      // (low: the knees well apart)      // (the feet a head's width further apart)
           if (!g.nin) return [j.m, j.e, 0];
           /* 🥷 still: the ninja's crouch: the foot that was ahead at the last step (g.lead) flat ahead, its knee up; the other
              knee down on the ground, on the ball of that foot behind (blended away as it sets off) */
           let kn, an, fa = 0;
-          if (sd === g.lead) { const q = ik([sd * hx, 0, 0], [sd * (hx * 0.95 + 4), 19 - Hc, 30], TH, SH, [sd * 0.2, 0, 1]); kn = q.m; an = q.e; }
-          else { const ky = -(Hc - 13), kz = Math.sqrt(Math.max(0, TH * TH - ky * ky - 100)); kn = [sd * (hx + 10), ky, kz]; an = [sd * (hx + 6), kn[1] + 14, kn[2] - Math.sqrt(SH * SH - 196)]; fa = -0.9; }
+          if (sd === g.lead) { const q = ik([sd * hx, 0, 0], [sd * (hx * 0.95 + 39), 19 - Hc, 30], TH, SH, [sd * 0.2, 0, 1]); kn = q.m; an = q.e; }
+          else { const ky = -(Hc - 13), kz = Math.sqrt(Math.max(0, TH * TH - ky * ky - 1600)); kn = [sd * (hx + 40), ky, kz]; an = [sd * (hx + 38), kn[1] + 14, kn[2] - Math.sqrt(SH * SH - 196)]; fa = -0.9; }
           const w = g.nin, L3 = (a, b) => a.map((v, i) => v + (b[i] - v) * w);
           return [L3(j.m, kn), L3(j.e, an), fa * w];
         };
-        g.nin = 1 - smooth(Math.min(1, m * 1.4));
+        g.nin = p.handsDown ? 0 : 1 - smooth(Math.min(1, m * 1.4));
+        { const sl = (40 + (p.handsDown ? 14 : 10 * g.nin)) * D; g.torso = mixN(Math.atan(Math.sin(sl)), 45 * D, F); }      // (still: leaning in 10° more; going down to the ground: both hands down)
         { const fzOf = sd => { const pr = wrapP(ph + side(sd) - Math.PI / 2); return pr < Math.PI ? 1 - 2 * pr / Math.PI : -1 + 2 * smooth((pr - Math.PI) / Math.PI); }; g.lead = fzOf(1) >= fzOf(-1) ? 1 : -1; }      // (which foot is ahead: the phase stays where the last step left it)
       }
-      else if (prone && !fast) {
-        /* 🐛 the low crawl (slow): flat on the front, the head up to look ahead; a knee and the other elbow drawn up, then the
-           elbow pulls the body on (only then does it go): the knee and the elbow stay where they are on the ground */
-        const E = 62 * m, f0 = q => Math.max(0, Math.sin(q));
-        Object.assign(g, { H: TH + SH + 19, tip: 1.5, gh: 22, lean: 0, headTilt: -1.15 + 30 * D, bob: 3, lam: E / Math.PI, E });      // (looking ahead, the head bowed 30° from that)
-        const phi = wrapP(ph), s = phi < Math.PI / 2 ? 0 : phi < Math.PI ? E * (1 - Math.sin(phi)) : phi < 1.5 * Math.PI ? E : E + E * (1 + Math.sin(phi));
-        g.c = s - g.lam * phi;
-        g.reach = sd => { const q = wrapP(ph + (sd > 0 ? Math.PI : 0)); return { d: E * f0(q), lift: q < Math.PI / 2 ? 8 * m * Math.sin(2 * q) : 0 }; };
+      else if (prone) {
+        /* 🐛 the crawl: on the front, the head up to look ahead; each elbow on the ground pulling evenly half the time, then
+           lifted and reaching ahead, each knee with the other elbow (the body goes evenly, the knees and elbows stay where
+           they are on the ground). Slow: the body an eighth of a head off the ground, the knees and elbows out wide; fast
+           (p.fast): the knees drawn in, the elbows under the shoulders, the body half a head off the ground. The feet turned
+           out, on their insides */
+        const E = (fast ? 72 : 62) * m, t = 1.5, c2 = Math.cos(t), s2 = Math.sin(t), gh = 22 + (fast ? 35 : 9);
+        const zAt = (yRel, hgt) => (yRel * c2 + gh - hgt) / s2;          // (how far down the tipped frame's z: so high off the ground, so far along the body from the hips)
+        const f0 = q => { const pr = wrapP(q - Math.PI / 2); return pr < Math.PI ? 1 - pr / Math.PI : smooth((pr - Math.PI) / Math.PI); };
+        const up0 = q => { const pr = wrapP(q - Math.PI / 2); return pr < Math.PI ? 0 : Math.sin(pr - Math.PI); };
+        Object.assign(g, { H: TH + SH + 19, tip: t, gh, lean: 0, headTilt: -1.15 + 30 * D, bob: fast ? 4 : 3, lam: E / Math.PI, E, zAt, footOut: true });
+        g.reach = sd => { const q = ph + (sd > 0 ? Math.PI : 0); return { d: E * f0(q), lift: 8 * m * up0(q) }; };
         g.leg = sd => {
-          const q = ph + side(sd), f = f0(q), dK = E * f, a = Math.acos(Math.max(-1, 1 - dK / TH)), kn = [sd * (hx + TH * Math.sin(a)), -TH * Math.cos(a), -4];
-          return [kn, [kn[0] - sd * 6 * f * m, kn[1] - SH * (1 - 0.18 * f * m), -6], 0];
+          const q = ph + side(sd), f = f0(q), yk = (fast ? -68 : -82) + E * f, zk = zAt(yk, 12 + 6 * m * up0(q)), out = Math.sqrt(Math.max(0, TH * TH - yk * yk - zk * zk));
+          const kn = [sd * (hx + out), yk, zk], ya = yk - SH * 0.96;
+          return [kn, [kn[0] - sd * 6 * f * m, ya, zAt(ya, 13)], 0];
         };
       }
-      else if (prone) {
-        /* the high crawl (fast): on the hands and knees, the body off the ground, the head up; a hand and the other knee
-           together, as a walk goes (each on the ground going back under the body) */
-        const A = 38 * m, t = 1.45, c2 = Math.cos(t), s2 = Math.sin(t), gh = 70;      // (low: the knees out to the sides, the elbows out)
-        const loc = (f, h) => [h * c2 + f * s2, -h * s2 + f * c2];          // body ahead f, up h → the tipped frame's (y, z)
-        Object.assign(g, { H: TH + SH + 19, tip: t, gh, lean: 0, headTilt: -0.95, bob: 4, lam: A > 0.3 ? 2 * A / Math.PI : 0, A, loc });
+      else if (pose === 'throw') {
+        /* 🦵 from the squat on the hands to the plank (p.u 0 → 1; back again to get up): the legs thrown back and the body
+           tipping down as one, each leg worked out from where its foot is (no leg longer or shorter than it is), the
+           hands staying on the ground */
+        const u = smooth(Math.min(1, Math.max(0, p.u || 0))), tP = 1.155, t = tP * u, c2 = Math.cos(t), s2 = Math.sin(t), Hp = TH + SH + 19;
+        const gh = mixN(58, Hp * Math.cos(tP) + 4, u), loc = (f, h) => [h * c2 + f * s2, -h * s2 + f * c2];
+        Object.assign(g, { H: Hp, tip: t, gh, lean: 0, torso: Math.atan(Math.sin(54 * D)) * (1 - u), headTilt: mixN(7.5 * D, -0.5, u), throwU: u, loc });
         g.leg = sd => {
-          const q = ph + side(sd), dl = A * Math.sin(q), lift = 10 * m * Math.max(0, Math.cos(q));
-          const [ky, kz] = loc(dl - 4, -(gh - 12) + lift), out = Math.sqrt(Math.max(0, TH * TH - ky * ky - kz * kz)), kn = [sd * (hx + out), ky, kz];
-          const [ay, az] = loc(-SH * 0.97, 9);
-          return [kn, [kn[0], kn[1] + ay, kn[2] + az], 0];
+          const f = mixN(16, -(TH + SH) * Math.sin(tP), u), h = mixN(19, gh - (TH + SH) * Math.cos(tP), u) + 34 * Math.sin(Math.PI * u);
+          const [y, z] = loc(f, h - gh), j = ik([sd * hx, 0, 0], [sd * mixN(hx * 0.95 + 35, hx * 0.95, u), y, z], TH, SH, [sd * mixN(1.1, 0.1, u), 0, 1]);
+          return [j.m, j.e, 0];
         };
-        const pl = Math.cos(ph) < 0 ? ph : ph + Math.PI;
-        g.c = A - A * Math.sin(pl) - g.lam * wrapP(pl - Math.PI / 2);
+      }
+      else if (pose === 'plank') {
+        /* going down to the ground: on the hands, the arms straight, the legs thrown back, the body straight from the toes
+           to the shoulders (then down onto the front) */
+        const t = 1.155;
+        Object.assign(g, { H: TH + SH + 19, tip: t, lean: 0, headTilt: -0.5, plank: true });
+        g.gh = g.H * Math.cos(t) + 4;
+        g.leg = sd => legAt(sd, 0, 4 * D, 2);
       }
       else if (roll) {
-        Object.assign(g, { H: TH + SH + 19, lean: mixN(0, 52, rt) * D, headTilt: mixN(-0.25, 0.55, rt) });
+        Object.assign(g, { H: TH + SH + 19, lean: 0, torso: Math.atan(Math.sin(mixN(0, 52, rt) * D)), headTilt: mixN(-0.25, 0.55, rt) });      // (turned, not slanted: the chest keeps its length)
         g.leg = sd => legAt(sd, mixN(-14, 122, rt) * D, mixN(6, 140, rt) * D, 4);      // (stretched out: the legs a little behind, as they push off)
+        // coming round to the end, the back and the head come up out of the tuck (onto the feet, not the face)
+        const ar = ((p.roll || 0) % TWO + TWO) % TWO, rise = rt > 0 && (p.roll || 0) > 3 ? smooth(Math.min(1, Math.max(0, (ar - 5.0) / (TWO - 5.0)))) : 0;
+        g.rise = rise; g.torso *= 1 - 0.75 * rise; g.headTilt = mixN(g.headTilt, 0.15, rise);
       }
       else if (jump) {
         Object.assign(g, { H: TH + SH + 19, lean: (leap ? 12 : 4) * D });
@@ -231,11 +253,13 @@
            where it is), then lifted (higher running) and brought forward; the hips as high as the leg on the ground
            lets them (they rise and fall a little), the knees bent to suit (both legs worked out from the feet) */
         const Z = m * (long ? 124 : run ? 112 : 92), lift = m * (long ? 74 : run ? 54 : 22), legL = (TH + SH) * (run ? 0.97 : 0.99);      // (long, slow strides)
-        const foot = sd => { const pr = wrapP(ph + side(sd) - Math.PI / 2); if (pr < Math.PI) return { z: Z * (1 - 2 * pr / Math.PI), y: 0, v: -1 };
-          const v = (pr - Math.PI) / Math.PI; return { z: -Z + 2 * Z * smooth(v), y: lift * Math.sin(Math.PI * v), v }; };
+        // running, the whole body leans into it (about 30°): the upper body from the hips (g.torso), the feet a little behind them
+        const back = run ? 14 * m : 0;
+        const foot = sd => { const pr = wrapP(ph + side(sd) - Math.PI / 2); if (pr < Math.PI) return { z: Z * (1 - 2 * pr / Math.PI) - back, y: 0, v: -1 };
+          const v = (pr - Math.PI) / Math.PI; return { z: -Z + 2 * Z * smooth(v) - back, y: lift * Math.sin(Math.PI * v), v }; };
         // the hips: walking, rising a little over the foot on the ground; running, hardly at all (the knee takes it: no bouncing)
-        const on = Math.cos(ph) < 0 ? foot(1) : foot(-1), lo = Math.sqrt(Math.max(legL * legL - Z * Z, (legL * 0.7) ** 2)), hi = Math.sqrt(Math.max(legL * legL - on.z * on.z, (legL * 0.7) ** 2)), Hh = lo + (hi - lo) * (run ? 0.25 : 0.45);
-        g.H = Hh + 19; g.lam = Z > 0.3 ? 2 * Z / Math.PI : 0; g.bob = long ? 5 : run ? 4.5 : 2.5;
+        const on = Math.cos(ph) < 0 ? foot(1) : foot(-1), lo = Math.sqrt(Math.max(legL * legL - (Z + back) ** 2, (legL * 0.64) ** 2)), hi = Math.sqrt(Math.max(legL * legL - on.z * on.z, (legL * 0.7) ** 2)), Hh = lo + (hi - lo) * (run ? 0.25 : 0.45);
+        g.H = Hh + 19; g.lam = Z > 0.3 ? 2 * Z / Math.PI : 0; g.bob = long ? 5 : run ? 4.5 : 2.5; g.torso = run ? 30 * D * m : 0;      // (running only: not the fast crouch or crawl)
         g.leg = sd => {
           const f = foot(sd), j = ik([sd * hx, 0, 0], [sd * hx * 0.95, -Hh + f.y, f.z], TH, SH, [0, 0, 1]);
           return [j.m, j.e, f.v < 0 ? 0 : -0.55 * Math.sin(Math.PI * f.v) * Math.min(1, lift / 30)];
@@ -250,9 +274,18 @@
       K = U * k; cy = Math.cos(p.yaw); sy = Math.sin(p.yaw); ox = p.x; oz = p.z;
       const g = body(L, p), { D, TH, SH, W, hx, st, ph, run, long, sit, sw, tt, crouch, prone, fast, jump, roll, leap, tuck, rt, u, kick } = g, s = Math.sin(ph), leg = g.leg;
       const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = g.H != null ? g.H : -low;      // the hips' height: the lower foot on the floor (or as the pose has it)
-      oy = p.y; pc = 1; ps = 0; hc = 1; hs = 0; tc = 1; ts = 0;
-      if (prone) { pc = Math.cos(g.tip); ps = Math.sin(g.tip); pv = H; oy = p.y - (H - g.gh) * K; }      // 🐛 lying on the front, or on the hands and knees: tipped about the hips, so high up
-      if (roll) { const a = p.roll || 0; pc = Math.cos(a); ps = Math.sin(a); pv = H + 40; oy = p.y + (88 - pv) * K; }      // 🤸 turning over about the middle, the ball of it on the ground
+      oy = p.y; pc = 1; ps = 0; hc = 1; hs = 0; tc = 1; ts = 0; h2c = 1; h2s = 0; cu = roll ? 0.95 * rt * (1 - (g.rise || 0)) : 0; cuY = H;      // (rolling: the back rounded from the neck to the pelvis)
+      if (prone || g.plank || g.throwU != null) { pc = Math.cos(g.tip); ps = Math.sin(g.tip); pv = H; oy = p.y - (H - g.gh) * K; }      // 🐛 lying on the front, or on the hands and knees: tipped about the hips, so high up
+      if (roll) {                                        // 🤸 turning over about the middle, the ball of it on the ground: as tucked as it is, its lowest point there
+        const a = p.roll || 0; pc = Math.cos(a); ps = Math.sin(a); pv = H + 40; oy = p.y + (88 - pv) * K;
+        if (rt > 0) {
+          const sl = Math.sin(g.lean), at = (y, r0) => [[0, y, sl * (y - H)], r0], u2 = v => [v[0], v[1] + H, v[2]];
+          const tr = v => { const b = cuP(v); if (!g.torso) return b; const c = Math.cos(g.torso), sn = Math.sin(g.torso), y = b[1] - H; return [b[0], H + y * c - b[2] * sn, y * sn + b[2] * c]; };
+          const pts = [[u2(R[1]), 10], [u2(Q[1]), 10], [u2(R[0]), 12], [u2(Q[0]), 12], at(H, 28)].map(([v, r0]) => [cuP(v), r0]).concat([at(H + 100, 30), at(H + 156, 35)].map(([v, r0]) => [tr(v), r0]));
+          let lo = 1e9; pts.forEach(([b, r0]) => { const y = b[1] - pv; lo = Math.min(lo, y * pc - b[2] * ps + pv - r0); });
+          oy = mixN(oy, p.y - lo * K, rt);
+        }
+      }
       ox += cy * g.c * K; oz += sy * g.c * K;      // (the body as far on as the limbs on the ground have taken it)
       if (sw) {                                          // 🏊 in the water: upright to the shoulders, or lying in it (tipped forward about the hips)
         const tip = sw === 'tread' ? 0.12 : sw === 'breast' ? 1.12 + 0.22 * (u > 0.75 || u < 0.05 ? 1 : 0) : 1.5;
@@ -260,6 +293,7 @@
         oy = p.y - (sw === 'tread' ? H + 100 : H + 8) * K;
       }
       const up = v => [v[0], v[1] + H, v[2]], lean = g.lean, hemL = hemOf(L), hemC = L.bottom === 'dress' || L.hemTop ? L.shirt : L.legs, skirt = L.hem != null ? !!L.bareLegs : hemL > 0;
+      const g2 = g;
       [[1, R], [-1, Q]].forEach(([sd, g]) => {
         const hip = [sd * hx, H, 0], kn = up(g[0]), an = up(g[1]), bare = skirt || L.bottom === 'shorts', c = skirt ? L.skin : L.legs;
         if (L.bottom === 'shorts') { const m = [(hip[0] + kn[0]) / 2, (hip[1] + kn[1]) / 2 - 12, hip[2] + (kn[2] - hip[2]) * 0.64]; tube(hip, m, 17 * W, 15.5 * W, L.legs); tube(m, kn, 13 * W, 11.5 * W, L.skin); }
@@ -268,8 +302,10 @@
         tube(kn, an, 12 * W, 9 * W, bare ? L.skin : L.legs);
         if (L.boot) tube([kn[0] + (an[0] - kn[0]) * 0.6, kn[1] + (an[1] - kn[1]) * 0.6, kn[2] + (an[2] - kn[2]) * 0.6], an, 13 * W, 11 * W, L.shoe);
         const f = Math.max(-0.5, Math.min(0.5, g[2])), hy = an[1] - 11;
-        put(balls, [10.5, 0, 0], [0, 9 * Math.cos(f), 9 * Math.sin(f)], [0, -20 * Math.sin(-f), 20 * Math.cos(f)], [an[0], hy, an[2] + 10], L.shoe);
+        if (g2.footOut) put(balls, [0, 0, 10.5], [0, 9, 0], [sd * 20, 0, 0], [an[0] + sd * 9, an[1] - 4, an[2]], L.shoe);      // (lying down: the foot turned out, on its inside)
+        else put(balls, [10.5, 0, 0], [0, 9 * Math.cos(f), 9 * Math.sin(f)], [0, -20 * Math.sin(-f), 20 * Math.cos(f)], [an[0], hy, an[2] + 10], L.shoe);
       });
+      const unT = v => { if (!g.torso) return v; const c = Math.cos(-g.torso), sn = Math.sin(-g.torso), y = v[1] - H; return [v[0], H + y * c - v[2] * sn, y * sn + v[2] * c]; };      // (a point on the ground, or on a knee, as the turned upper body sees it)
       if (g.torso) { tc = Math.cos(g.torso); ts = Math.sin(g.torso); ty0 = H; }      // (running: the upper body leaning forward from the hips)
       /* the trunk, leaning a little into the walk */
       const tz = y => Math.sin(lean) * (y - H), WA = H + 30, SHO = H + 112, cw = (L.fem ? 29 : 34) * W, ww = (L.fem ? 23 : 29) * W, hw = (L.fem ? 32 : 30) * W;
@@ -290,13 +326,9 @@
         const S = [sd * sh, SHO - 14, tz(SHO)];
         let el, ha;
         if (p.pose === 'hail' && sd > 0) { const w = Math.sin(t * 7) * 8; el = [S[0] + 22, S[1] + 50, S[2] + 12]; ha = [el[0] + 4 + w, el[1] + 52, el[2] + 6]; }
-        else if (prone && !fast) {                       // on the elbows, the hands ahead; an elbow drawn up in turn (the other side to the knee), then pulling
-          const r2 = g.reach(sd); el = [S[0] + sd * 30, S[1] + 18 + r2.d, S[2] + 20 - r2.lift]; ha = [sd * 16, el[1] + 58, S[2] + 22 - r2.lift];
-        }
-        else if (prone) {                                // on the hands, under the shoulders: a hand forward in turn (with the other knee)
-          const q = ph + (sd > 0 ? Math.PI : 0), da = g.A * Math.sin(q), lift = 10 * g.m * Math.max(0, Math.cos(q)), shH = g.gh + (S[1] - H) * pc - S[2] * ps;
-          const [ty, tz2] = g.loc(14 + da, -(shH - 10) + lift), [by, bz] = g.loc(-0.4, 0.6), j = ik(S, [sd * (sh + 22), S[1] + ty, S[2] + tz2], 58, 52, [sd * 1, by, bz]);
-          el = j.m; ha = j.e;
+        else if (prone) {                                // on the elbows (slow: out wide; fast: under the shoulders), the forearms on the ground ahead; an elbow drawn up in turn, then pulling
+          const r2 = g.reach(sd), ey = S[1] + (fast ? 2 : 18) + r2.d, hy2 = ey + 56;
+          el = [S[0] + sd * (fast ? 12 : 30), ey, g.zAt(ey - H, 10 + r2.lift)]; ha = [sd * 16, hy2, g.zAt(hy2 - H, 9 + r2.lift)];
         }
         else if (roll) {                                 // tucked: hugging the knees; stretched out (the dive): reaching ahead
           const hug = [[S[0] + sd * 10, S[1] - 30, S[2] + 52], [sd * 22, H + 10, S[2] + 86]], out2 = [[S[0] + sd * 6, S[1] + 54, S[2] + 14], [sd * 14, S[1] + 108, S[2] + 22]];
@@ -318,15 +350,22 @@
         else {
           if (p.pose === 'talk') { a = (10 + 8 * Math.sin(t * 2.1 + sd)) * D; e = (70 + 26 * Math.sin(t * 3.3 + sd * 1.7)) * D; }
           if (sit) { a = 22 * D; e = 58 * D; out = 4 * D; }
-          if (crouch) { const F = g.F; a = (mixN(50, 10, F) - mixN(8 * g.m, 12, F) * Math.sin(ph + (sd > 0 ? 0 : Math.PI))) * D; e = mixN(34, 22, F) * D; out = mixN(12, 8, F) * D; }      // (slow: the hands out by the knees; fast: low, hanging)
+          if (crouch) { const F = g.F; a = (mixN(50 - 30 * g.m + 20 * g.m, 10, F) - mixN(8 * g.m, 12, F) * Math.sin(ph + (sd > 0 ? 0 : Math.PI))) * D; e = (mixN(34, 22, F) + 52 * g.m) * D; out = (mixN(12, 8, F) + 20 * g.m) * D; a -= g.torso * mixN(1, 0.6, F); }      /* (crouch-walking: the arms also out 20° from the sides) */      // (crouch-walking: the elbows bent, the forearms forward)      // (the arms hang as before, though the upper body is turned)      // (slow: the hands out by the knees; fast: low, hanging)
           if (jump && !leap) { a = (40 + 110 * tuck) * D; e = 18 * D; out = 14 * D; }                                       // a hop: the arms swing up
           if (leap) { a = (sd > 0 ? -38 : 64) * (0.5 + tuck) * D; e = 26 * D; out = 12 * D; }                                 // a leap: against the legs
-          el = [S[0] + sd * 58 * Math.sin(out), S[1] - 58 * Math.cos(a), S[2] + 58 * Math.sin(a)];
+          { const dx = sd * Math.sin(out), dy = -Math.cos(a) * Math.cos(out), dz = Math.sin(a) * Math.cos(out); el = [S[0] + 58 * dx, S[1] + 58 * dy, S[2] + 58 * dz]; }      // (out to the side as well as forward: the upper arm keeps its length)
           ha = [el[0] + sd * 2, el[1] - 52 * Math.cos(a + e), el[2] + 52 * Math.sin(a + e)];
+          if (g.plank || g.throwU != null || (crouch && p.handsDown)) {   // both hands flat on the ground: under the shoulders (the plank), or ahead of the feet (squatting down), or on the way
+            let T;
+            if (g.throwU != null) { const u = g.throwU, c2 = Math.cos(g.tip), s2 = Math.sin(g.tip), f = mixN(74, 96, u), h = 11 - g.gh; T = [sd * mixN(hx + 26, sh + 4, u), H + h * c2 + f * s2, -h * s2 + f * c2]; }
+            else if (g.plank) { const c2 = Math.cos(g.tip), s2 = Math.sin(g.tip), shH = g.gh + (S[1] - H) * c2 - S[2] * s2, f = 6, h = -(shH - 11); T = [sd * (sh + 4), S[1] + h * c2 + f * s2, S[2] - h * s2 + f * c2]; }
+            else T = [sd * (hx + 26), 11, 74];
+            const q = ik(S, unT(T), 58, 52, [sd * 0.8, -0.2, -0.4]); el = q.m; ha = q.e;
+          }
           if (crouch && g.nin) {                         // 🥷 a forearm across the raised knee, the other hand just off the ground ahead
             let e2, h2;
-            if (sd === g.lead) { const k2 = up((sd > 0 ? R : Q)[0]); e2 = [k2[0] + sd * 2, k2[1] + 13, k2[2] - 2]; h2 = [e2[0] - sd * 16, e2[1] - 8, e2[2] + 46]; }
-            else { const q = ik(S, [sd * (hx + 22), 16, 64], 58, 52, [sd * 0.7, 0.3, -0.4]); e2 = q.m; h2 = q.e; }
+            if (sd === g.lead) { const k2 = up((sd > 0 ? R : Q)[0]); e2 = unT([k2[0] + sd * 2, k2[1] + 13, k2[2] - 2]); h2 = unT([k2[0] + sd * 2 - sd * 16, k2[1] + 5, k2[2] + 44]); }
+            else { const q = ik(S, unT([sd * (hx + 22), 16, 64]), 58, 52, [sd * 0.7, 0.3, -0.4]); e2 = q.m; h2 = q.e; }
             const w = g.nin; el = el.map((v, i) => v + (e2[i] - v) * w); ha = ha.map((v, i) => v + (h2[i] - v) * w);
           }
         }
@@ -339,9 +378,11 @@
       });
       /* neck, head, hair (a little bigger than life, so faces read from far away) */
       const hz = tz(SHO) + 3, hy = SHO + 44, r = 35;
-      const nod = g.headTilt + (g.bob || 0) * D * g.m * Math.sin(2 * ph + 0.6);      // (bowed, or looking up from lying down; nodding a little with each step)
+      const back = crouch ? 7.5 * D : 0;      // (every crouch: the head 15° back, half at the neck, half at the head)
+      const nod = g.headTilt - back + (g.bob || 0) * D * g.m * Math.sin(2 * ph + 0.6);      // (bowed, or looking up from lying down; nodding a little with each step)
       if (nod) { hc = Math.cos(nod); hs = Math.sin(nod); hy0 = SHO - 8; hz0 = tz(SHO); }
       tube([0, SHO - 8, tz(SHO)], [0, SHO + 20, hz], 11, 10, L.skin);
+      if (back) { h2c = Math.cos(-back); h2s = Math.sin(-back); h2y = SHO + 20; h2z = hz; }      // (the head a further 7.5° back, at the top of the neck)
       ball(0, hy, hz, r * 0.9, r, r * 0.92, L.skin);
       [1, -1].forEach(sd => { ball(sd * 12, hy + 3, hz + r * 0.82, 3.6, 5, 3, EYE); ball(sd * r * 0.9, hy - 1, hz - 2, 4.5, 7.5, 5, L.skin); });
       ball(0, hy - 13, hz + r * 0.78, 7.5, 2.2, 3, LIP); ball(0, hy - 4, hz + r * 0.9, 3.6, 4.5, 4.5, L.skin);
@@ -377,7 +418,7 @@
         else if (K2 === 'mask') { ball(0, hy + 17, hz - 1, r + 3, r - 8, r + 2, C2); ball(0, hy - 16, hz, r + 1, r - 12, r + 2.5, C2); ball(0, hy, hz - 10, r + 3, r + 3, r - 3, C2); }
       }
       if (L.cap) { ball(0, hy + 13, hz - 4, r + 5, r * 0.86 + 5, r + 4, L.cap); ball(0, hy + 14, hz + r + 4, 23, 3, 17, L.cap); }
-      hc = 1; hs = 0; tc = 1; ts = 0;
+      hc = 1; hs = 0; tc = 1; ts = 0; h2c = 1; h2s = 0;
       const si = nS++, a2 = shade.instanceMatrix.array, j = si * 16, rr = sw ? 0 : 44 * K;
       a2.fill(0, j, j + 16); a2[j] = rr; a2[j + 5] = 1; a2[j + 10] = rr; a2[j + 12] = ox; a2[j + 13] = (p.ground != null ? p.ground : p.y) + 0.12; a2[j + 14] = oz;      /* (in the air: the shadow on the ground) */ a2[j + 15] = 1;
     }
@@ -386,7 +427,7 @@
     function draw(L, p) {
       if (!p.from || !(p.k < 1)) return drawOne(L, p);
       const t0 = tubes.n, b0 = balls.n, s0 = nS;
-      drawOne(L, p.from);
+      draw(L, p.from);          // (which may itself be on the way from another: no jump, whenever the pose changes)
       const nt = tubes.n - t0, nb = balls.n - b0, ns = nS - s0;
       const tA = tubes.A.slice(t0 * 16, (t0 + nt) * 16), tT = tubes.T.array.slice(t0 * 2, (t0 + nt) * 2), bA = balls.A.slice(b0 * 16, (b0 + nb) * 16), hA = shade.instanceMatrix.array.slice(s0 * 16, (s0 + ns) * 16);
       tubes.n = t0; balls.n = b0; nS = s0;
