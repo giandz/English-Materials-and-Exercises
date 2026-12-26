@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Body Movements and Sports — Clarification</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+.flow-card{ display:grid; grid-template-columns:minmax(0,1fr) min(11rem, 38%); gap:10px; align-items:center; border:1px solid var(--color-border-tertiary); border-radius:var(--border-radius-lg); background:var(--surface-2); padding:10px 12px; margin-bottom:10px; }
+.flow-card .sent{ font-size:1rem; font-weight:600; margin-bottom:6px; }
+.flow-card .note{ font-size:.8333rem; color:var(--text-secondary); margin-top:4px; }
+.flow-card .mv-view{ aspect-ratio:4/3; width:100%; border-radius:8px; }
+@media (max-width:480px){ .flow-card{ grid-template-columns:1fr; } .flow-card .mv-view{ max-width:14rem; } }
+.rule-box p{ margin:0 0 6px; }
+.rule-box p:last-child{ margin-bottom:0; }
+.hl{ font-weight:700; color:var(--text-accent); }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a2">A2 · Elementary</span>
+  <h1>Body Movements and Sports</h1>
+  <p class="subtitle">Slip, trip, dive, crouch… — and <b>he’s running</b> (now) or <b>he runs</b> (usually)?</p>
+
+  <div class="sec-div">Look</div>
+  <p class="subtitle">From the conversation. Look at the highlighted words.</p>
+  <div id="look"></div>
+
+  <div class="sec-div">Listen — Which one?</div>
+  <p class="subtitle">Tap 🔊 and listen. Then tap what you hear.</p>
+  <div class="score-bar"><span>Done: <strong id="liScore">0</strong> / <span id="liTotal">0</span></span></div>
+  <div id="listen"></div>
+
+  <div class="sec-div">Meaning 1 — Groups</div>
+  <p class="subtitle">Put each word in its group. Drag a word, or tap a word and then tap a group.</p>
+  <div class="score-bar"><span>Done: <strong id="soScore">0</strong> / <span id="soTotal">0</span></span></div>
+  <div id="sorts"></div>
+
+  <div class="sec-div">Meaning 2 — In order</div>
+  <p class="subtitle">Put the words in order. Drag a word to its place, or tap a word and then tap a place.</p>
+  <div class="score-bar"><span>Done: <strong id="scScore">0</strong> / <span id="scTotal">0</span></span></div>
+  <div id="scales"></div>
+
+  <div class="rule-box" id="meaning"></div>
+
+  <div class="sec-div">Check the meaning</div>
+  <p class="subtitle">Answer the questions about each sentence.</p>
+  <div id="ccq"></div>
+
+  <div class="sec-div">Form — Usually and now</div>
+  <p class="subtitle">Write the missing words. The bar goes green 🔴→🟢 when you are right. Then use one word in the sentence.</p>
+  <div class="score-bar"><span>Done: <strong id="wfScore">0</strong> / <span id="wfTotal">0</span></span></div>
+  <div id="families"></div>
+
+  <div class="rule-box" id="formRule"></div>
+
+  <div class="sec-div">Use — Words that go together</div>
+  <p class="subtitle">Which words go with the word in the box? Tap all the right ones.</p>
+  <div class="score-bar"><span>Done: <strong id="coScore">0</strong> / <span id="coTotal">0</span></span></div>
+  <div id="forks"></div>
+
+  <div class="sec-div">Common mistakes</div>
+  <div id="mistakes"></div>
+
+  <div class="sec-div">Error hunt</div>
+  <p class="subtitle">Some sentences have one mistake. Some are correct! Tap a word — or a space between words — to fix it. Then press OK.</p>
+  <div class="score-bar"><span>Done: <strong id="errorScore">0</strong> / <span id="errorTotal">0</span></span></div>
+  <div id="errorHuntItems"></div>
+  <footer>Body movements and sports — Vocabulary clarification (A2)</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="house-vocab.js"></script>
+<script src="house-moves-3d.js"></script>
+<script>
+window.LESSON_DICT = {
+  'jog':    { pos:'verb', def:'to run slowly, for exercise', ex:'I jog in the park every morning.', es:'trotar' },
+  'sprint': { pos:'verb', def:'to run as fast as you can, for a short time', ex:'He sprints to the ball.', es:'esprintar, correr a toda velocidad' },
+  'on purpose': { pos:'phrase', def:'because you want to — not by accident', ex:'He falls on purpose.', es:'a propósito' },
+  'by accident': { pos:'phrase', def:'when you don’t want it or plan it', ex:'She slips by accident.', es:'sin querer, por accidente' },
+  'free kick': { pos:'noun', def:'a kick that the referee gives a team when a player from the other team breaks a rule', es:'tiro libre' }
+};
+/* [sentence, the film (move, kit, seed), note] */
+const LOOK = [
+  ['Oh no! He’s <span class="hl">slipping</span>!', ['slip', 'red', 9],
+    '<b>am / is / are + -ing</b>: it is happening <b>now</b>, while we watch.'],
+  ['Players <span class="hl">often slip</span> in the rain.', ['slip', 'green', 22],
+    '<b>Present simple</b>: it happens again and again — <i>often, always, usually, never, every Saturday</i>.'],
+  ['He <span class="hl">trips</span> over the ball and <span class="hl">falls</span>!', ['trip', 'blue', 4, true],
+    'A quick action, like a TV commentator: the <b>present simple</b> is OK too.'],
+  ['The goalkeeper <span class="hl">is diving</span>! … He’s <span class="hl">diving</span>. He wants a free kick.', ['dive', 'yellow', 1],
+    '<b>dive</b> = jump forward, arms first. In soccer, also: fall <b>on purpose</b>.']
+];
+const LISTEN = [
+  { say: 'He’s slipping.', options: ['He’s slipping.', 'He’s sleeping.'], correct: 0 },
+  { say: 'She dives.', options: ['She drives.', 'She dives.'], correct: 1 },
+  { say: 'They’re crawling.', options: ['They’re crawling.', 'They’re calling.'], correct: 0 },
+  { say: 'He kneels.', options: ['He kneels.', 'He feels.'], correct: 0, note: 'The k is silent: “kneel” sounds like “neel”.' },
+  { say: 'He’s falling.', options: ['He falls.', 'He’s falling.'], correct: 1, note: '’s + -ing = now' },
+  { say: 'I always stretch.', options: ['I always stretch.', 'I’m always stretching.'], correct: 0 },
+  { say: 'They’re rolling.', options: ['They’re running.', 'They’re rolling.'], correct: 1 },
+  { say: 'She’s crouching.', options: ['She’s crouching.', 'She’s coaching.'], correct: 0 }
+];
+const SORTS = [
+  { title: 'By accident or on purpose?', groups: [{ label: 'by accident', icon: '😬' }, { label: 'on purpose', icon: '👍' }],
+    words: [['slip', 0, 'Nobody wants to slip! It happens by accident.'], ['trip', 0, 'Your foot hits something — you don’t want it.'], ['fall', 0, 'We usually fall by accident.'],
+      ['kick', 1, 'You kick the ball because you want to.'], ['jump', 1, 'You jump because you want to.'], ['kneel', 1, 'You go down on your knees because you want to.'],
+      ['stretch', 1, 'You stretch to get ready for sport.'], ['squat', 1, 'A squat is an exercise: you do it on purpose.'],
+      ['dive', 1, 'The goalkeeper dives on purpose. And a player who “dives” falls on purpose!']],
+    note: 'slip · trip · fall: by accident. But a player who <b>dives</b> falls <b>on purpose</b>!' },
+  { title: 'Now or usually?', groups: [{ label: 'now (am / is / are + -ing)', icon: '📺' }, { label: 'usually (present simple)', icon: '🔁' }],
+    words: [['right now', 0], ['at the moment', 0], ['Look!', 0, '“Look!” — it’s happening now.'], ['Listen!', 0],
+      ['every Saturday', 1], ['often', 1], ['always', 1], ['never', 1], ['on Sundays', 1, 'Every Sunday: again and again.'], ['sometimes', 1]],
+    note: 'Look! He’s running. · He often runs.' }
+];
+const SCALES = [
+  { title: 'How fast?', low: { label: 'slow', icon: '🐢' }, high: { label: 'very fast', icon: '⚡' }, words: ['walk', 'jog', 'run', 'sprint'], hues: [150, 0], note: 'walk → jog (run slowly) → run → sprint (run as fast as you can)' },
+  { title: 'How low is your head?', low: { label: 'high', icon: '🧍' }, high: { label: 'on the ground', icon: '🛌' }, words: ['stand', 'kneel', 'crouch', 'lie down'], hues: [200, 280], note: 'stand → kneel (on your knees) → crouch (low, on your feet) → lie down (flat)' }
+];
+const MEANING = '<p><strong>Now:</strong> <b>am / is / are + -ing</b> — <i>Look! The goalkeeper <b>is crouching</b>. He’s ready.</i></p>' +
+  '<p><strong>Usually:</strong> <b>present simple</b> — <i>Goalkeepers always <b>crouch</b> before a penalty. I <b>play</b> every Saturday.</i></p>' +
+  '<p><strong>On TV:</strong> commentators often use the present simple for quick actions: <i>He <b>kicks</b> … and the goalkeeper <b>dives</b>!</i></p>' +
+  '<p><strong>Accidents:</strong> you <b>slip</b> on something wet · you <b>trip</b> over something · then you <b>fall</b> (down).</p>';
+const CCQ = [
+  { sentence: 'He slips on the wet grass.', questions: [
+    { q: 'Does he want to fall?', opts: ['Yes', 'No'], correct: 1, why: 'No. You slip <b>by accident</b>.' },
+    { q: 'Is the grass dry?', opts: ['Yes', 'No'], correct: 1, why: 'No — it’s wet. We slip on wet or smooth things.' } ] },
+  { sentence: 'The goalkeeper is crouching.', questions: [
+    { q: 'Is he standing up straight?', opts: ['Yes', 'No'], correct: 1, why: 'No. His knees are bent a lot and he’s low.' },
+    { q: 'Is it happening now?', opts: ['Yes', 'No'], correct: 0, why: 'Yes. <b>is + -ing</b> = now.' } ] },
+  { sentence: 'He always dives.', questions: [
+    { q: 'Does he do it one time only?', opts: ['Yes', 'No'], correct: 1, why: 'No. <b>always</b> = every time.' },
+    { q: 'Does he fall by accident?', opts: ['Yes', 'No'], correct: 1, why: 'No — he falls on purpose. He wants a free kick.' } ] },
+  { sentence: 'Players often slip in the rain.', questions: [
+    { q: 'Are we talking only about one moment now?', opts: ['Yes', 'No'], correct: 1, why: 'No. <b>often</b> + present simple = it happens a lot.' } ] }
+];
+const FAMILY_COLUMNS = ['base', 's', 'ing'];
+const FAMILY_LABELS = { base: 'Verb', s: 'he / she … (usually)', ing: 'he’s … (now)' };
+const FAMILY_POS = { base: 'verb', s: 'verb', ing: 'verb' };
+const FAMILIES = [
+  { forms: { base: 'run', s: 'runs', ing: 'running' }, given: 'base', use: { template: 'Look! He’s {0} with the ball.', accepted: ['running'] } },
+  { forms: { base: 'slip', s: 'slips', ing: 'slipping' }, given: 'base' },
+  { forms: { base: 'dive', s: 'dives', ing: 'diving' }, given: 'base', use: { template: 'The goalkeeper is {0} for the ball!', accepted: ['diving'] } },
+  { forms: { base: 'lie down', s: 'lies down', ing: 'lying down' }, given: 'base' },
+  { forms: { base: 'stretch', s: 'stretches', ing: 'stretching' }, given: 'base', use: { template: 'The referee always {0} at half-time.', accepted: ['stretches'] } },
+  { forms: { base: 'crouch', s: 'crouches', ing: 'crouching' }, given: 'base' },
+  { forms: { base: 'get up', s: 'gets up', ing: 'getting up' }, given: 'base', use: { template: 'Is he OK? Yes, he’s {0} now.', accepted: ['getting up'] } }
+];
+const FORM_RULE = '<p><strong>he / she / it + -s:</strong> run<b>s</b>, dive<b>s</b> · after <i>ch, sh, s, x</i>: stretch<b>es</b>, crouch<b>es</b>.</p>' +
+  '<p><strong>-ing:</strong> dive → div<b>ing</b> (no e) · run → ru<b>nn</b>ing, slip → sli<b>pp</b>ing, get → ge<b>tt</b>ing (one vowel + one consonant: double it) · lie → <b>ly</b>ing.</p>' +
+  '<p><strong>Two-word verbs:</strong> the first word changes: <i>get up → gets up → getting up</i>.</p>';
+const FORKS = [
+  { word: 'slip', icon: '🍌', side: 'after', options: [
+    { text: 'on the wet grass', ok: true }, { text: 'on the ice', ok: true },
+    { text: 'over the grass', ok: false, why: 'We slip <b>on</b> something. (We trip <b>over</b> something.)' }, { text: 'at the floor', ok: false, why: 'We slip <b>on</b> the floor.' } ] },
+  { word: 'trip', icon: '🦶', side: 'after', options: [
+    { text: 'over the ball', ok: true }, { text: 'over a step', ok: true },
+    { text: 'at the ball', ok: false, why: 'We trip <b>over</b> something.' }, { text: 'in the ball', ok: false, why: 'We trip <b>over</b> the ball.' } ] },
+  { word: 'fall', icon: '💥', side: 'after', options: [
+    { text: 'down', ok: true }, { text: 'over', ok: true }, { text: 'off his bike', ok: true },
+    { text: 'up', ok: false, why: 'The opposite of fall down is <b>get up</b>.' } ] },
+  { word: 'lie', icon: '🛌', side: 'after', options: [
+    { text: 'down', ok: true }, { text: 'on the grass', ok: true }, { text: 'on your back', ok: true },
+    { text: 'up', ok: false, why: 'We <b>get up</b> — not “lie up”.' } ] },
+  { word: 'the ball', icon: '⚽', side: 'before', options: [
+    { text: 'kick', ok: true }, { text: 'catch', ok: true }, { text: 'throw', ok: true },
+    { text: 'make', ok: false, why: 'We <b>kick</b>, <b>catch</b> or <b>throw</b> the ball.' }, { text: 'do', ok: false, why: 'We don’t “do” a ball: <b>kick</b> it!' } ] }
+];
+const MISTAKES = [
+  ['Look! He runs with the ball.', 'Look! He’s running with the ball.'],
+  ['He is slip on the grass.', 'He’s slipping on the grass. / He slips on the grass.'],
+  ['She’s lieing on the grass.', 'She’s lying on the grass.'],
+  ['He’s runing very fast.', 'He’s running very fast.'],
+  ['I am play soccer every Saturday.', 'I play soccer every Saturday.'],
+  ['The goalkeeper crouch before a penalty.', 'The goalkeeper crouches before a penalty.']
+];
+const EH_ITEMS = [
+  { words: ['Look', '!', 'He', 'is', 'run', 'with', 'the', 'ball', '.'], error: { type: 'wrong', wordIndex: 4, options: ['running', 'runs', 'runing'], correct: 'running' } },
+  { words: ['She', 'is', 'lieing', 'on', 'the', 'grass', '.'], error: { type: 'wrong', wordIndex: 2, options: ['lying', 'lies', 'lyeing'], correct: 'lying' } },
+  { words: ['Players', 'often', 'slip', 'in', 'the', 'rain', '.'], error: null },
+  { words: ['I', 'am', 'play', 'soccer', 'every', 'Saturday', '.'], error: { type: 'extra', wordIndex: 1 } },
+  { words: ['The', 'goalkeeper', 'crouch', 'before', 'a', 'penalty', '.'], error: { type: 'wrong', wordIndex: 2, options: ['crouches', 'crouching', 'crouchs'], correct: 'crouches' } },
+  { words: ['He', 'is', 'diving', 'because', 'he', 'wants', 'a', 'free', 'kick', '.'], error: null },
+  { words: ['Why', 'he', 'crawling', '?'], error: { type: 'missing', gapIndex: 1, options: ['is', 'does', 'are'], correct: 'is' } },
+  { words: ['He', 'trips', 'over', 'the', 'ball', 'and', 'fall', '.'], error: { type: 'wrong', wordIndex: 6, options: ['falls', 'falling', 'fallen'], correct: 'falls' } }
+];
+
+document.getElementById('look').innerHTML = LOOK.map(([sent, film, note]) =>
+  '<div class="flow-card"><div><div class="sent">' + sent + '</div>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div>' +
+  (film ? '<div class="mv-view" data-move="' + film[0] + '" data-kit="' + film[1] + '" data-seed="' + film[2] + '" data-sex="m"' + (film[3] ? ' data-ball' : '') + ' aria-hidden="true"></div>' : '<div></div>') + '</div>').join('');
+HouseListen.build({ container: 'listen', items: LISTEN, scoreEl: 'liScore', totalEl: 'liTotal' });
+HouseSort.build({ container: 'sorts', items: SORTS, scoreEl: 'soScore', totalEl: 'soTotal' });
+HouseScale.build({ container: 'scales', items: SCALES, scoreEl: 'scScore', totalEl: 'scTotal' });
+document.getElementById('meaning').innerHTML = MEANING;
+HouseCCQ.build({ container: 'ccq', items: CCQ });
+HouseWordFamily.build({ container: 'families', columns: FAMILY_COLUMNS, labels: FAMILY_LABELS, pos: FAMILY_POS, items: FAMILIES, scoreEl: 'wfScore', totalEl: 'wfTotal' });
+document.getElementById('formRule').innerHTML = FORM_RULE;
+HouseCollocate.build({ container: 'forks', items: FORKS, scoreEl: 'coScore', totalEl: 'coTotal' });
+document.getElementById('mistakes').innerHTML = MISTAKES.map(([no, yes]) =>
+  '<div class="pair-card"><div class="pair-line no"><span class="mark">✗</span>' + no + '</div>' +
+  '<div class="pair-line yes"><span class="mark">✓</span>' + yes + '</div></div>').join('');
+HouseErrorHunt.build({ container: 'errorHuntItems', items: EH_ITEMS, scoreEl: 'errorScore', totalEl: 'errorTotal' });
+</script>
+</body>
+</html>

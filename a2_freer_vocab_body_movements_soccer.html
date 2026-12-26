@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>On the Field — Body Movements and Sports</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+/* the prompt on the card: a big picture, then the words */
+.cue-main{ font-size:1.25rem; font-weight:700; margin:4px 0 6px; text-align:center; }
+.cue-main .big{ display:block; font-size:2.6rem; line-height:1.1; margin-bottom:4px; }
+.cue-sub{ font-size:.95rem; color:var(--text-secondary); text-align:center; margin:0 0 4px; }
+/* the match on TV: a little 3D film */
+.tv-screen{ width:min(17rem, 78vw); aspect-ratio:4/3; margin:4px auto 6px; border-radius:10px; border:6px solid #2b2f36; box-shadow:0 2px 0 #15181d; background:#2b2f36; }
+.tv-screen > .mv-canvas{ border-radius:4px; }
+.tv-live{ display:inline-block; font-size:.6667rem; font-weight:700; letter-spacing:.06em; color:#fff; background:#c62828; border-radius:4px; padding:0 5px; margin-right:5px; vertical-align:2px; }
+/* only Student A looks */
+.q-card details.secret{ margin:4px 0 6px; width:100%; max-width:460px; text-align:center; }
+.q-card details.secret summary{ font-weight:700; }
+.q-card .secret-body{ padding:8px 12px; }
+.q-card details.check{ margin-top:4px; width:100%; max-width:460px; text-align:left; }
+.q-card .check-body{ padding:8px 12px; font-size:.9rem; }
+.q-card .check-body p{ margin:0 0 4px; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a2">A2 · Elementary</span>
+  <h1>On the Field</h1>
+  <p class="subtitle">Be a TV commentator, act out moves — and talk about the sports you do.</p>
+
+  <div class="rule-box">
+    <p><strong>How to play (pairs, or teacher + student):</strong></p>
+    <p>1. Student A rolls 🎲. There are three kinds of card:</p>
+    <p>📺 <b>Commentator:</b> watch the match. A is the TV commentator: say what the player <b>is doing</b> now. B asks one more question.</p>
+    <p>🤫 <b>Act it out:</b> open 🤫 (only A looks!). A acts out the move. B guesses: “<b>Are you crawling?</b>” — “<b>Yes, I am. / No, I’m not.</b>”</p>
+    <p>🔁 <b>How often?</b> A asks the question. B answers with <b>always, usually, sometimes</b> or <b>never</b> — and says why.</p>
+    <p>2. Press 👀 for help. Then change roles.</p>
+  </div>
+
+  <div class="q-card" id="qCard"><span class="q-placeholder">Roll the dice to start.</span></div>
+  <button class="dice-btn" id="diceBtn" aria-label="Roll">🎲</button>
+  <div class="roll-count">Rolls: <strong id="rollCount">0</strong></div>
+
+  <div class="sec-div">Now you</div>
+  <div class="rule-box">
+    <p><strong>Ask your partner about sports.</strong> “<b>What sport do you play? How often do you play? Do you stretch before you play? Do you ever slip or fall?</b>” Write the answers.</p>
+    <p>Then say: “<b>Luis plays soccer every Sunday. He always stretches first. He sometimes slips on wet grass!</b>” Another partner? Press <b>➕ Add partner</b>.</p>
+  </div>
+  <div id="interview"></div>
+
+  <footer>On the Field — Body movements and sports (A2)</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="house-interview.js"></script>
+<script src="house-moves-3d.js"></script>
+<script>
+const pick = HouseRandomGen.pickFrom;
+/* one card: a topic line, the cue (hidden from B when it is a secret), what to do, and the 👀 help */
+const card = o =>
+  '<span class="q-topic">' + o.topic + '</span>' +
+  (o.secret ? '<details class="secret"><summary>' + o.secret + '</summary><div class="secret-body">' : '') +
+  (o.body || '') +
+  (o.pic ? '<div class="cue-main"><span class="big">' + o.pic + '</span>' + (o.cue || '') + '</div>' : (o.cue ? '<div class="cue-main">' + o.cue + '</div>' : '')) +
+  (o.sub ? '<div class="cue-sub">' + o.sub + '</div>' : '') +
+  (o.secret ? '</div></details>' : '') +
+  (o.prompt ? '<span class="q-prompt">' + o.prompt + '</span>' : '') +
+  (o.check ? '<details class="check"><summary>' + (o.checkLabel || '👀 Examples') + '</summary><div class="check-body">' +
+    o.check.map(l => '<p>' + l + '</p>').join('') + '</div></details>' : '');
+/* 📺 the films: [move, what the commentator can say] */
+const FILMS = [
+  ['run', 'is running with the ball.'], ['kick', 'is kicking the ball.'], ['jump', 'is jumping.'], ['dive', 'is diving for the ball.'],
+  ['slip', 'is slipping … and falling!'], ['trip', 'is tripping over the ball!'], ['fall', 'is falling down.'],
+  ['roll', 'is rolling on the grass.'], ['crawl', 'is crawling on the grass!'], ['crouch', 'is crouching. Ready!'],
+  ['squat', 'is doing squats.'], ['kneel', 'is kneeling on the grass.'], ['stretch', 'is stretching.'],
+  ['lieDown', 'is lying down on the grass.'], ['getUp', 'is getting up.']
+];
+const KITS = ['red', 'blue', 'yellow', 'green', 'white'];
+const FOLLOW = ['Why is he doing that?', 'Is he OK?', 'Is it raining?', 'Who is winning?', 'What is the goalkeeper doing?', 'What happens next?'];
+/* 🤫 moves to act out */
+const ACT = [['🏃', 'run on the spot'], ['🦘', 'jump'], ['🧎', 'crouch'], ['🏋️', 'squat'], ['🙆', 'stretch your arms'], ['🧎‍♂️', 'kneel'],
+  ['🐛', 'crawl'], ['🍌', 'slip on a banana skin'], ['🦶', 'trip over a ball'], ['⚽', 'kick a ball'], ['🧤', 'dive for the ball'], ['😴', 'lie down and sleep']];
+/* 🔁 how often? */
+const OFTEN = ['Do you stretch before you exercise?', 'How often do you run?', 'Do you play soccer? How often?', 'Do you ever slip in the rain?',
+  'How often do you watch sports on TV?', 'Do you do squats or other exercises?', 'Do you ever trip over things at home?', 'How often do you walk to work or school?',
+  'Do you dance at parties?', 'Do you ever fall asleep in front of the TV?'];
+HouseRandomGen.build({
+  pick: () => { const r = Math.random();
+    if (r < 0.45) { const f = pick(FILMS); return { kind: 'tv', f, kit: pick(KITS), seed: Math.floor(Math.random() * 999), num: 2 + Math.floor(Math.random() * 20), q: pick(FOLLOW), text: 'tv' + f[0] }; }
+    if (r < 0.75) { const a = pick(ACT); return { kind: 'act', a, text: 'act' + a[1] }; }
+    const q = pick(OFTEN); return { kind: 'often', q, text: 'often' + q }; },
+  key: it => it.text,
+  render: it => it.kind === 'tv'
+    ? card({ topic: '📺 Commentator', body: '<div class="tv-screen" data-move="' + it.f[0] + '" data-kit="' + it.kit + '" data-seed="' + it.seed + '"' + (/ball/.test(it.f[1]) ? ' data-ball' : '') + '></div>',
+        cue: '<span class="tv-live">LIVE</span>What is number ' + it.num + ' doing?', sub: 'B asks: “' + it.q + '”',
+        prompt: 'A: say what the player is doing now. B: ask your question.',
+        checkLabel: '👀 What the commentator can say', check: ['🎙️ “Number ' + it.num + ' ' + it.f[1] + '”', '🎙️ “Oh no! … Wow! … Look at that!”'] })
+    : it.kind === 'act'
+    ? card({ topic: '🤫 Act it out', secret: '🤫 Student A: tap to look (B: don’t look!)', pic: it.a[0], cue: it.a[1],
+        prompt: 'A: act it out — don’t speak! B: guess.',
+        checkLabel: '👀 Help', check: ['B: “Are you …ing?” — A: “Yes, I am. / No, I’m not.”', 'B: “Are you crawling?” · “Are you diving?” · “Are you stretching?”'] })
+    : card({ topic: '🔁 How often?', cue: it.q, prompt: 'A asks. B answers — and says why.',
+        checkLabel: '👀 Examples', check: ['“I <b>always</b> stretch before I run. I don’t want to hurt my legs.”', '“I <b>sometimes</b> slip in the rain — my shoes are old!”', '“I <b>never</b> do squats. I don’t like exercise!”'] })
+});
+HouseInterview.build({
+  container: 'interview', storageKey: 'a2-vocab-body-movements-soccer',
+  fields: [
+    { icon: '⚽', label: 'a sport he or she plays', placeholder: 'soccer, basketball…' },
+    { icon: '📅', label: 'how often', placeholder: 'every Sunday…' },
+    { icon: '🙆', label: 'what he or she does before sport', placeholder: 'always stretches…' },
+    { icon: '😬', label: 'slips, trips or falls?', placeholder: 'sometimes slips on wet grass…' },
+    { icon: '📺', label: 'favorite team or player', placeholder: 'the Reds — number 9!' }
+  ]
+});
+</script>
+</body>
+</html>

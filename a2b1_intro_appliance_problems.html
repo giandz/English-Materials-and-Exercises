@@ -96,6 +96,7 @@ StickSentence.cast({
 });
 StickSentence.toggle();
 window.LESSON_DICT = {
+  'smoothie':   { pos:'noun', def:'a thick cold drink made of fruit mixed in a blender', ex:'I make a banana smoothie every morning.', es:'batido' },
   'flicker':    { pos:'verb', def:'(a light) to go on and off very quickly, again and again', ex:'The lamp keeps flickering.', es:'parpadear' },
   'beep':       { pos:'verb', def:'to make a short, high sound, like a machine', ex:'The fridge keeps beeping.', es:'pitar' },
   'seal':       { pos:'noun', def:'the soft strip around a fridge door that keeps the cold air inside', ex:'The door seal needs to be replaced.', es:'burlete, sello' },
@@ -124,17 +125,20 @@ const LINES = [
   ['Leo', '[Maybe/adverb] [the light bulb/subject] [needs/verb] [changing/verb]. [Try/verb] [a new one/object] [first/adverb].'],
   ['Ana', '[I will/none]. [Oh/none], [and/conj] [the microwave/subject] [is/aux] [missing/verb] [a knob/object], [so/conj] [I/subject] [can’t/neg] [set/verb] [the timer/object].'],
   ['Leo', '[No problem/none]. [We/subject] [have/verb] [knobs/object] [for most microwaves/prep].'],
+  ['Ana', '[One more thing/none]: [the blender/subject] [is/aux] [missing/verb] [its lid/object], [so/conj] [it/subject] [keeps/verb] [leaking/verb] [when/conj] [I/subject] [make/verb] [smoothies/object].'],
+  ['Leo', '[Ha/none]! [We/subject] [can/aux] [bring/verb] [a new lid/object] [too/adverb].'],
   ['Ana', '[Great/adj]! [Can/aux] [you/subject] [come/verb] [tomorrow/time]?'],
   ['Leo', '[Sure/none]. [Our technician/subject] [will/aux] [be/verb] [there/adverb] [at ten/time].']
 ];
 const CQ_ITEMS = [
   { q: 'What’s wrong with the washing machine?', opts: ['It won’t start.', 'It keeps shaking.', 'It’s missing its lid.'], correct: 0 },
   { q: 'What does Leo think about the fridge?', opts: ['The door seal needs to be replaced.', 'It needs cleaning.', 'It isn’t plugged in.'], correct: 0 },
-  { q: 'Why can’t Ana set the microwave timer?', opts: ['The microwave is missing a knob.', 'The microwave won’t turn on.', 'The microwave keeps beeping.'], correct: 0 }
+  { q: 'Why can’t Ana set the microwave timer?', opts: ['The microwave is missing a knob.', 'The microwave won’t turn on.', 'The microwave keeps beeping.'], correct: 0 },
+  { q: 'Why does the blender keep leaking?', opts: ['It’s missing its lid.', 'It needs cleaning.', 'Its blade needs to be replaced.'], correct: 0 }
 ];
 /* Ana’s apartment, in 3D */
 /* every ready-made problem; the buttons above show Ana’s (from the conversation), one kind at a time, or all */
-const ANA = ['washer-wont', 'fridge-beep', 'fridge-door', 'lamp-flicker', 'lamp-bulb', 'microwave-knob'];
+const ANA = ['washer-wont', 'fridge-beep', 'fridge-door', 'lamp-flicker', 'lamp-bulb', 'microwave-knob', 'blender-lid', 'blender-leak'];
 function showProblems(form) {
   const ids = form === 'ana' ? ANA : House3D.PROBLEMS.filter(p => form === 'all' || p.form === form).map(p => p.id);
   House3D.viewer({ container: 'probViewer', models: ids, start: ids.indexOf('washer-wont') >= 0 ? 'washer-wont' : ids[0],

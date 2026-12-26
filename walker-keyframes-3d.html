@@ -1,0 +1,1313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Walker Keyframes 3D</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+/* ── the walker's animation editor: the keyframe editor's timeline, transport and joint sliders, for the city's pedestrian ── */
+.wk-page{ max-width:1180px; margin:0 auto; padding:14px 14px 30px; }
+.wk-page > h1{ font-size:1.1rem; margin:0 0 8px; padding-right:110px; }
+.wk-layout{ display:grid; grid-template-columns:minmax(0,1fr) 310px; gap:16px; align-items:start; }
+@media (min-width:901px){
+  html, body{ height:100%; overflow:hidden; }
+  .wk-page{ box-sizing:border-box; height:100vh; height:100dvh; display:flex; flex-direction:column; }
+  .wk-layout{ flex:1 1 auto; min-height:0; align-items:stretch; }
+  .wk-main, .wk-side{ min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding-right:6px; }
+  .wk-main{ display:flex; flex-direction:column; }
+  .wk-main > *{ flex:0 0 auto; }
+  .wk-main > .wk-stage{ flex:1 1 0; min-height:220px; aspect-ratio:auto; }
+  .wk-main .wk-timeline{ max-height:34vh; overflow-y:auto; overscroll-behavior:contain; }
+  .wk-side{ padding-top:40px; }
+}
+@media (max-width:900px){ .wk-layout{ grid-template-columns:minmax(0,1fr); } }
+
+.wk-top{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:8px; font-size:.8rem; color:var(--text-secondary); }
+.wk-top select{ font-family:inherit; font-size:.85rem; padding:5px 8px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); max-width:100%; }
+.wk-stage{ position:relative; width:100%; aspect-ratio:16/10; background:var(--surface-1); border:1px solid var(--border);
+  border-radius:var(--radius); overflow:hidden; touch-action:none; cursor:grab; }
+.wk-stage.drag{ cursor:grabbing; }
+.wk-stage canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+/* resizing the 3D view: drag the grip under it (double-click: back to the size it had), or ⛶ to fill the screen */
+.wk-grip{ height:12px; margin:2px 0 0; cursor:ns-resize; touch-action:none; display:flex; align-items:center; justify-content:center; border-radius:6px; }
+.wk-grip::before{ content:""; width:46px; height:4px; border-radius:2px; background:var(--color-border-primary); }
+.wk-grip:hover::before, .wk-grip.drag::before{ background:var(--text-accent); }
+.wk-grip:focus-visible{ outline:2px solid var(--text-accent); }
+.wk-stage.sized{ flex:0 0 auto !important; aspect-ratio:auto !important; }
+.wk-full{ position:absolute; right:10px; top:10px; z-index:3; height:28px; min-width:32px; padding:0 8px; border-radius:100px; font-size:15px; line-height:1;
+  background:var(--color-background-primary); border:1px solid var(--color-border-secondary); box-shadow:0 2px 8px rgba(0,0,0,.12); cursor:pointer; }
+.wk-stage:fullscreen{ width:100vw; height:100vh !important; border:0; border-radius:0; aspect-ratio:auto; }
+.wk-stage:-webkit-full-screen{ width:100vw; height:100vh !important; border:0; border-radius:0; aspect-ratio:auto; }
+/* onion skin: ghosts of the frames before and after this one; looping, they wrap round the ends */
+.wk-onbtn{ right:50px; }
+.wk-trbtn{ right:90px; }
+.wk-trbtn[aria-pressed="true"]{ background:var(--color-background-info); }
+.wk-onbtn[aria-pressed="true"]{ background:var(--color-background-info); }
+.wk-onion{ position:absolute; right:10px; top:46px; z-index:4; display:flex; flex-direction:column; align-items:flex-start; gap:7px; padding:9px 12px; max-width:calc(100% - 20px);
+  background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius); box-shadow:0 6px 20px rgba(0,0,0,.18); font-size:.8rem; color:var(--text-secondary); cursor:default; }
+.wk-onion[hidden]{ display:none; }
+.wk-onion .ttl{ font-weight:600; color:var(--text-primary); }
+.wk-onion .side{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.wk-onion .side.off > :not(label:first-child){ opacity:.45; }
+.wk-onion label{ display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+.wk-onion input[type=checkbox]{ accent-color:var(--text-accent); margin:0; }
+.wk-onion select{ font-family:inherit; font-size:.8rem; padding:2px 4px; border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.wk-onion input[type=range]{ width:4.2rem; accent-color:var(--text-accent); margin:0; }
+.wk-onion input[type=color]{ width:1.9rem; height:1.5rem; padding:0; border:1px solid var(--color-border-primary); border-radius:5px; background:none; cursor:pointer; }
+.wk-onion .pct{ font-family:var(--font-mono); font-size:.7333rem; min-width:2.6em; color:var(--text-muted); }
+.wk-badge{ position:absolute; left:10px; top:10px; font-size:.7333rem; font-weight:600; padding:2px 9px; border-radius:20px;
+  background:var(--surface-2); border:1px solid var(--border); color:var(--text-secondary); pointer-events:none; }
+.wk-badge.key{ color:var(--pos-verb); border-color:var(--pos-verb); }
+.wk-hint{ position:absolute; right:10px; bottom:8px; font-size:.7rem; color:var(--text-muted); pointer-events:none; }
+.wk-msg-3d{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:20px; text-align:center; color:var(--text-secondary); }
+
+/* transport */
+.ke-transport{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:10px 0 6px; }
+.ke-transport .grp{ display:inline-flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.ke-transport .tb{ display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+  min-width:3.7rem; padding:4px 6px 3px; border-radius:var(--border-radius-md); line-height:1; }
+.ke-transport .tb-ic{ font-size:1.3rem; line-height:1.1; }
+.ke-transport .tb-lb{ font-size:.6667rem; font-weight:600; color:var(--text-secondary); white-space:nowrap; }
+.ke-transport .tb[aria-pressed="true"] .tb-lb{ color:inherit; }
+button[aria-pressed="true"]{ background:var(--color-background-info); color:var(--color-text-info); border-color:var(--color-border-info); }
+.ke-num{ display:inline-flex; align-items:center; gap:4px; font-size:.7667rem; color:var(--text-secondary); }
+.ke-num input{ width:5.6em; font-family:var(--font-mono); font-size:.8rem; padding:3px 6px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.ke-readout{ font-family:var(--font-mono); font-size:.8rem; color:var(--text-secondary); white-space:nowrap; margin-left:auto; }
+
+/* dope sheet */
+.wk-timeline{ background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius); padding:4px 0; user-select:none; touch-action:none; }
+#tl{ display:block; width:100%; height:80px; cursor:pointer; }
+#tl .tick{ stroke:var(--color-border-primary); }
+#tl .tick.big{ stroke:var(--text-muted); }
+#tl .lbl{ fill:var(--text-muted); font-family:var(--font-mono); font-size:10px; }
+#tl .lane{ fill:var(--surface-1); }
+#tl .lane.all{ fill:var(--color-background-info); fill-opacity:.45; }
+#tl .lane.act{ stroke:var(--text-accent); stroke-width:1.4; }
+#tl .tlab{ fill:var(--text-secondary); font-family:var(--font-sans); font-size:11px; cursor:pointer; }
+#tl .tlab.act{ fill:var(--text-accent); font-weight:700; }
+#tl .tlab.all{ font-weight:700; fill:var(--text-primary); }
+#tl .span{ fill:var(--text-accent); fill-opacity:.08; pointer-events:none; }
+#tl .dia{ cursor:grab; }
+#tl .dia path{ fill:var(--surface-2); stroke:var(--text-secondary); stroke-width:1.4; }
+#tl .dia.all path{ stroke:var(--text-primary); }
+#tl .dia.cur path{ fill:var(--pos-verb); stroke:var(--pos-verb); }
+#tl .ph{ stroke:var(--bad); stroke-width:1.6; pointer-events:none; }
+#tl .phk{ fill:var(--bad); }
+#tl .mir{ fill:var(--text-accent); fill-opacity:.07; pointer-events:none; }
+#tl .mirlbl{ fill:var(--text-accent); font-size:10px; font-weight:600; pointer-events:none; }
+#tl .dia.ghost{ cursor:pointer; }
+#tl .dia.ghost path{ fill:none; stroke-dasharray:2.5 2; stroke:var(--text-muted); }
+#tl .dia.ghost.cur path{ fill:none; stroke:var(--pos-verb); stroke-width:1.8; }
+.jrow.mirror{ opacity:.55; }
+#tl .empty{ fill:var(--text-muted); font-size:11px; }
+.wk-tlbar{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-bottom:5px; font-size:.7667rem; color:var(--text-muted); }
+.wk-tlbar .seg{ display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; }
+.wk-tlbar .seg button{ border:none; border-radius:0; padding:3px 10px; font-size:.7667rem; background:var(--surface-2); }
+.wk-tlbar .seg button + button{ border-left:1px solid var(--border); }
+.wk-tlbar .seg button[aria-pressed="true"]{ background:var(--text-accent); color:#fff; }
+
+/* JSON */
+.wk-json{ margin-top:10px; padding:10px 12px; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); }
+.wk-json .row{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; font-size:.8rem; color:var(--text-secondary); }
+.wk-json input[type=text]{ flex:1 1 10rem; min-width:8rem; font-family:var(--font-mono); font-size:.8rem; padding:4px 8px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.wk-json textarea{ width:100%; box-sizing:border-box; height:9.5em; resize:vertical; font-family:var(--font-mono); font-size:.7rem; line-height:1.35; padding:6px 8px;
+  border:1px solid var(--color-border-secondary); border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.wk-msg{ font-size:.7667rem; color:var(--good); min-height:1.2em; margin-top:4px; }
+
+/* side panel */
+.wk-side details{ margin-top:0; margin-bottom:8px; background:var(--surface-2); }
+.wk-side summary{ font-size:.8667rem; }
+.ke-body{ padding:8px 12px 10px; }
+.jrow{ display:grid; grid-template-columns:minmax(0,1fr) 5.4em; align-items:center; gap:1px 6px; padding:3px 4px; border-radius:6px; }
+.jrow label{ grid-column:1 / -1; font-size:.7667rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.jrow input[type=range]{ width:100%; accent-color:var(--text-accent); margin:0; }
+.jrow input[type=number]{ width:100%; font-family:var(--font-mono); font-size:.7667rem; padding:2px 4px; text-align:right;
+  border:1px solid var(--color-border-secondary); border-radius:6px; background:var(--color-background-primary); color:var(--text-primary); }
+.jrow.key{ background:var(--pos-verb-bg); }
+.jrow.key label{ color:var(--text-primary); font-weight:600; }
+.jrow.sel{ outline:2px solid var(--text-accent); outline-offset:1px; }
+.jrow.anim label::after{ content:" ◆"; color:var(--text-muted); font-size:.65rem; }
+.ped .seg{ display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; margin-bottom:8px; }
+.ped .seg button{ border:none; border-radius:0; padding:4px 11px; font-size:.8rem; background:var(--surface-2); }
+.ped .seg button + button{ border-left:1px solid var(--border); }
+.ped .seg button[aria-checked="true"]{ background:var(--text-accent); color:#fff; }
+.ped .btns{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+.ped .btns button{ font-size:.8rem; }
+.ped .who{ font-size:.7667rem; color:var(--text-secondary); margin:0 0 6px; }
+.ped .row{ display:grid; grid-template-columns:5.6em 1.4em minmax(0,1fr); align-items:center; gap:6px; margin-top:6px; font-size:.8rem; color:var(--text-secondary); }
+.ped .swatch{ width:1.3em; height:1.3em; border-radius:4px; border:1px solid var(--color-border-primary); }
+.ped select{ font-family:inherit; font-size:.8rem; padding:3px 6px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.wk-persist{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0 0 8px; padding:7px 10px; border:1px solid var(--border); border-radius:var(--radius);
+  background:var(--surface-2); font-size:.8rem; color:var(--text-secondary); }
+.wk-persist label{ display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; color:var(--text-primary); }
+.wk-persist input{ accent-color:var(--text-accent); margin:0; width:1.05rem; height:1.05rem; }
+.wk-persist.on{ background:var(--color-background-info); border-color:var(--color-border-info); }
+.wk-persist .opts{ flex:1 1 100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; font-size:.7667rem; }
+.wk-persist:not(.on) .opts{ opacity:.5; }
+.wk-persist .seg{ display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; }
+.wk-persist .seg button{ border:none; border-radius:0; padding:2px 9px; font-size:.7667rem; background:var(--surface-2); }
+.wk-persist .seg button + button{ border-left:1px solid var(--border); }
+.wk-persist .seg button[aria-pressed="true"]{ background:var(--text-accent); color:#fff; }
+.wk-persist select, .wk-persist input[type=number]{ font-family:inherit; font-size:.7667rem; padding:2px 4px; border:1px solid var(--color-border-secondary);
+  border-radius:var(--border-radius-md); background:var(--color-background-primary); color:var(--text-primary); }
+.wk-persist input[type=number]{ width:4.2em; height:auto; font-family:var(--font-mono); }
+.wk-persist small{ flex:1 1 100%; font-size:.7rem; color:var(--text-muted); }
+.note{ font-size:.7333rem; color:var(--text-muted); margin:6px 0 0; line-height:1.45; }
+.kbd{ font-family:var(--font-mono); font-size:.7rem; padding:0 4px; border:1px solid var(--border); border-radius:4px; background:var(--surface-1); }
+</style>
+</head>
+<body>
+<div class="wk-page">
+  <h1>🚶 Walker Keyframes 3D</h1>
+  <div class="wk-layout">
+    <div class="wk-main" id="wkMain">
+      <div class="wk-top">
+        <label for="animSel">Animation</label>
+        <select id="animSel" aria-label="The pedestrian's animations and poses"></select>
+      </div>
+      <div class="wk-stage" id="stage" title="Drag to look round · mouse wheel or pinch to zoom · right-drag or Shift + drag to move the view">
+        <span class="wk-badge" id="badge"></span>
+        <span class="wk-hint">drag: look round · wheel: zoom</span>
+        <button type="button" class="wk-full wk-trbtn" id="bTravel" title="Show the travel: the ground moving under the pedestrian, a post for each frame and the goal (T). Off: in place (the Travel setting is kept)" aria-label="Show the travel" aria-pressed="true">👣</button>
+        <button type="button" class="wk-full wk-onbtn" id="bOnion" title="Onion skin: ghosts of the frames before and after this one" aria-label="Onion skin" aria-pressed="false" aria-expanded="false">🧅</button>
+        <div class="wk-onion" id="onionBar" role="dialog" aria-label="Onion skin" hidden>
+          <span class="ttl">🧅 Onion skin</span>
+          <span class="side" id="on_pre"><label><input type="checkbox" id="on_pre_on"> Before</label><select id="on_pre_n" aria-label="Frames before"><option value="1">1 fr</option><option value="2">2 fr</option><option value="3">3 fr</option><option value="4">4 fr</option><option value="5">5 fr</option><option value="6">6 fr</option><option value="7">7 fr</option><option value="8">8 fr</option><option value="9">9 fr</option><option value="10">10 fr</option><option value="11">11 fr</option><option value="12">12 fr</option></select>
+            <input type="range" id="on_pre_op" min="5" max="90" step="5" aria-label="Opacity of the nearest frame before" title="Opacity of the nearest frame; farther ones fade from it"><span class="pct" id="on_pre_pct"></span><input type="color" id="on_pre_col" aria-label="Colour for the frames before"></span>
+          <span class="side" id="on_post"><label><input type="checkbox" id="on_post_on"> After</label><select id="on_post_n" aria-label="Frames after"><option value="1">1 fr</option><option value="2">2 fr</option><option value="3">3 fr</option><option value="4">4 fr</option><option value="5">5 fr</option><option value="6">6 fr</option><option value="7">7 fr</option><option value="8">8 fr</option><option value="9">9 fr</option><option value="10">10 fr</option><option value="11">11 fr</option><option value="12">12 fr</option></select>
+            <input type="range" id="on_post_op" min="5" max="90" step="5" aria-label="Opacity of the nearest frame after" title="Opacity of the nearest frame; farther ones fade from it"><span class="pct" id="on_post_pct"></span><input type="color" id="on_post_col" aria-label="Colour for the frames after"></span>
+          <label title="With 🔁 Loop on, the ghosts go on round the ends: the last frame shows the first and second after it, the first shows the last ones before it (with 🏓 ping-pong they turn back instead)"><input type="checkbox" id="on_wrap"> Wrap round the loop</label>
+          <label title="Keep drawing the ghosts while the animation plays"><input type="checkbox" id="on_play"> While playing</label>
+        </div>
+        <button type="button" class="wk-full" id="bFull" title="Fill the screen (F; Esc to leave)" aria-label="Fullscreen" aria-pressed="false">⛶</button>
+      </div>
+      <div class="wk-grip" id="grip" role="separator" aria-orientation="horizontal" aria-label="Resize the 3D view" tabindex="0" title="Drag to make the 3D view taller or shorter (↑ ↓ with the keyboard) · double-click: back to the usual size"></div>
+
+      <div class="ke-transport">
+        <span class="grp">
+          <button id="bStart" class="tb" title="First frame (Home)"><span class="tb-ic" aria-hidden="true">⏳</span><span class="tb-lb">Start</span></button>
+          <button id="bPrevKey" class="tb" title="Previous keyframe (Shift + ←)"><span class="tb-ic" aria-hidden="true">⏮️</span><span class="tb-lb">Prev key</span></button>
+          <button id="bPrev" class="tb" title="Previous frame (←)"><span class="tb-ic" aria-hidden="true">⏪</span><span class="tb-lb">Back</span></button>
+          <button id="bPlay" class="tb" title="Play / pause (Space)"><span class="tb-ic" aria-hidden="true">▶️</span><span class="tb-lb">Play</span></button>
+          <button id="bNext" class="tb" title="Next frame (→)"><span class="tb-ic" aria-hidden="true">⏩</span><span class="tb-lb">Forward</span></button>
+          <button id="bNextKey" class="tb" title="Next keyframe (Shift + →)"><span class="tb-ic" aria-hidden="true">⏭️</span><span class="tb-lb">Next key</span></button>
+          <button id="bEnd" class="tb" title="Last frame (End)"><span class="tb-ic" aria-hidden="true">⌛</span><span class="tb-lb">End</span></button>
+          <button id="bLoop" class="tb" aria-pressed="true" title="Play again and again"><span class="tb-ic" aria-hidden="true">🔁</span><span class="tb-lb">Loop</span></button>
+          <button id="bPing" class="tb" aria-pressed="false" title="Ping-pong (P): forward, then backward"><span class="tb-ic" aria-hidden="true">🏓</span><span class="tb-lb">Ping-pong</span></button>
+          <button id="bShiftB" class="tb" title="Move the whole animation back a frame ([): what was on frame 1 is on frame 0, and frame 0 goes round to the end"><span class="tb-ic" aria-hidden="true">⬅️</span><span class="tb-lb">Shift −1</span></button>
+          <button id="bShiftF" class="tb" title="Move the whole animation on a frame (]): what was on frame 0 is on frame 1, and the last frame comes round to the start"><span class="tb-ic" aria-hidden="true">➡️</span><span class="tb-lb">Shift +1</span></button>
+        </span>
+        <label class="ke-num" title="How far the pedestrian means to go on each frame (px of the 405 px figure): the ground moves under it by that much, with a small post where each frame lands and a goal at the last. 0: in place. 🎮 puts back the playground's own speed for this animation.">Travel <input type="number" id="travel" min="0" max="500" step="0.1" inputmode="decimal" aria-label="Travel per frame, px"> px/frame <button type="button" id="bGame" title="The playground's own speed for this animation" hidden>🎮</button></label>
+        <label class="ke-num" title="Alternating: the keyframes played again mirrored (left ↔ right) after them, as the second half of the loop. The mirrored half follows the first: it can't be edited by itself.">Alternate <select id="alt"><option value="">Off</option><option value="mirror">🪞 Mirrored (left ↔ right)</option></select></label>
+        <label class="ke-num">FPS <input type="number" id="fps" min="1" max="120" step="1"></label>
+        <label class="ke-num">Frames <input type="number" id="len" min="0" max="100000" step="1" title="The last frame (frames run 0 … this); alternating, the last frame of the half you edit"></label>
+        <span class="ke-readout" id="readout"></span>
+      </div>
+
+      <div class="wk-tlbar">
+        <span class="seg" id="laneSeg" role="group" aria-label="Which timelines"><button type="button" data-v="moving" aria-pressed="true" title="Only the settings that change">Moving</button><button type="button" data-v="all" aria-pressed="false" title="Every setting">All</button></span>
+        <span>drag ◆ to move it · double-click ◆ or <span class="kbd">Del</span> to delete · <span class="kbd">K</span> keys the selected setting here</span>
+      </div>
+      <div class="wk-timeline" id="tlWrap"><svg id="tl"></svg></div>
+
+      <div class="wk-json">
+        <div class="row">
+          <label for="animName">Name</label><input type="text" id="animName" maxlength="60" spellcheck="false" aria-label="Animation name">
+          <button type="button" id="bDown" title="Save the JSON below as a file">⬇️ Download</button>
+          <button type="button" id="bApply" title="Open the JSON in the box (pasted or edited)">⤴ Load from box</button>
+        </div>
+        <textarea id="json" spellcheck="false" aria-label="The animation as JSON"></textarea>
+        <div class="wk-msg" id="msg"></div>
+      </div>
+    </div>
+
+    <aside class="wk-side">
+      <details open class="ped">
+        <summary>🚶 Pedestrian</summary>
+        <div class="ke-body">
+          <div class="seg" id="genderSeg" role="radiogroup" aria-label="Man or woman"><button type="button" role="radio" data-g="m">👨 Man</button><button type="button" role="radio" data-g="f">👩 Woman</button></div>
+          <div class="btns"><button type="button" id="lookRoll" title="Somebody new: hair, clothes and all">🎲 New pedestrian</button><button type="button" id="lookLoad" title="A character saved from the Character Poser (JSON)">📂 Load character…</button></div>
+          <input type="file" id="lookFile" accept=".json,application/json" hidden>
+          <p class="who" id="lookName" hidden></p>
+          <label class="row"><span>💇 Hair</span><span class="swatch" id="hairSwatch"></span><select id="optHair" aria-label="Hair colour"></select></label>
+          <label class="row"><span>👕 Clothes</span><span class="swatch" id="clothesSwatch"></span><select id="optClothes" aria-label="Clothes colour"></select></label>
+          <p class="note">The same pedestrian as in the playground (it is shared with it). The animations are worked out on a standard body, whoever is shown.</p>
+        </div>
+      </details>
+      <div class="wk-persist" id="persistBox"><label title="On: a change to a slider is carried on to every later frame of that setting — its later keyframes move by the same amount, so the movement keeps its shape (C)"><input type="checkbox" id="persist"> 📌 Carry forward</label>
+        <span class="opts">
+          <span class="seg" id="carryMode" role="group" aria-label="How later frames change"><button type="button" data-v="add" aria-pressed="true" title="Add: later frames move by the same amount, keeping their movement">＋ Add</button><button type="button" data-v="set" aria-pressed="false" title="Set: later frames take the value itself">＝ Set</button></span>
+          <label class="ezl" style="font-weight:400;color:var(--text-secondary)">Fade <select id="carryEase" aria-label="How the change fades over the later frames" title="Hold: the whole change all the way. An easing: the change fades out along that curve, to nothing at the end of the stretch"></select></label>
+          <label style="font-weight:400;color:var(--text-secondary)" title="How many frames the change is carried over (0: to the end)">over <input type="number" id="carryOver" min="0" max="100000" step="1" aria-label="Frames to carry over (0: to the end)"> fr</label>
+        </span>
+        <small id="carryNote"></small></div>
+      <div id="joints"></div>
+      <p class="note"><b>Travel</b> sets how far each frame goes (px), and 👣 shows where the figure goes into the ground — every frame faint, the onion skin's in its colours, this one white: the ground moves under the pedestrian, with a post for each frame and a 🎯 goal at the last; 0 keeps it in place, 🎮 is the playground's speed. <b>🪞 Alternate</b> plays the keyframes again mirrored after them (left ↔ right), as the second half of the loop: those ◇ outlines follow their counterparts and can’t be edited by themselves (a click on one goes to it). <span class="kbd">Space</span> play/pause · <span class="kbd">←</span><span class="kbd">→</span> frame · <span class="kbd">Shift</span>+<span class="kbd">←</span><span class="kbd">→</span> keyframe · <span class="kbd">K</span> key · <span class="kbd">Del</span> delete key · <span class="kbd">P</span> ping-pong · <span class="kbd">[</span><span class="kbd">]</span> shift the animation a frame · <span class="kbd">F</span> fullscreen · <span class="kbd">O</span> onion skin · <span class="kbd">T</span> show travel · <span class="kbd">C</span> carry forward (＋ add or ＝ set, with a fade over a stretch if you like) · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> undo (<span class="kbd">Shift</span> to redo). Changing a slider keys that setting on this frame. Angles in degrees; lengths in px of a 405 px tall figure.</p>
+    </aside>
+  </div>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode"><span id="theme-icon">☀️</span></button>
+</div>
+<script src="house.js"></script>
+<script src="house-people-three.js"></script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   Walker Keyframes 3D — the keyframe editor (timeline, transport, joint sliders) for the playground's pedestrian
+   (house-people-three.js). Its gaits and moves are worked out by the engine; here each one is sampled into joint-angle
+   keyframes (crowd.sample), to be changed by hand and saved as JSON.
+
+   File (schema 'house-walker-animation/1'):
+     { schema, name, fps, length (the last frame; frames run 0 … length), loop, pingpong,
+       units: { angles: 'degrees', lengths: 'px of a 405 px figure' },
+       tracks: [{ param, keys: [{ frame, value, easeIn, easeOut }] }] }    every setting of HousePeople3D.RIG, each with
+     one keyframe at least. Numbers move along a curve between keyframes: linear, or 'cubic' (a slow start or arrival).
+     A pose is an animation with one keyframe on each timeline.
+     travel (optional): how far the figure means to go forward on each frame, in px (0 or missing: in place); the
+     tracks' own "Hips forward" comes on top of it.
+     alternate: 'mirror' (optional) — the loop goes on past length with the same keyframes mirrored (left ↔ right
+     swapped, sideways and turn the other way): frame length + i is frame i mirrored, up to 2 × length. Only the
+     first half is kept in tracks; the second always follows it.
+   ══════════════════════════════════════════════════════════════════════════ */
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+const HP = HousePeople3D, RIG = HP.RIG, IDS = RIG.map(r => r[0]), META = Object.fromEntries(RIG.map(r => [r[0], r]));
+const LENGTHS = new Set(['x', 'y', 'z']);                 // in px; every other setting is an angle
+const SCHEMA = 'house-walker-animation/1', STORE = 'walker-keyframes-autosave';
+const CDN = 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+
+/* ── the pedestrian: the playground's own options (house-drive.js), the same lists and the same character files ── */
+/* (copied from house-drive.js: the colours, the person) */
+// the colours, with their names: a little colour vocabulary on the side
+const COLORS = [['red', '#e53935'], ['blue', '#1e88e5'], ['yellow', '#fdd835'], ['white', '#f5f5f5'], ['black', '#263238'],
+  ['green', '#43a047'], ['orange', '#fb8c00'], ['grey', '#9e9e9e'], ['purple', '#8e24aa'], ['pink', '#ec407a'], ['brown', '#795548']];
+// 🚶 the walker's hair colours (the clothes use COLORS)
+const HAIR_COLORS = [['black', '#212121'], ['brown', '#6d4c41'], ['blond', '#f2c94c'], ['red', '#c0392b'], ['grey', '#9e9e9e'], ['white', '#f0f0f0'],
+  ['pink', '#ec407a'], ['blue', '#1e88e5'], ['green', '#43a047'], ['purple', '#8e24aa']];
+const hairHex = () => (!opts.hair && opts.person.hair) || (HAIR_COLORS.find(c => c[0] === opts.hair) || HAIR_COLORS[1])[1];
+const clothesHex = () => (!opts.clothes && opts.person.upper.col) || (COLORS.find(c => c[0] === opts.clothes) || COLORS[1])[1];
+const WALKER_SCALE = 0.95 / 0.85;  // the same size as the people in the traffic (house-city.js PED_SCALE)
+/* who the walker is: { fem, kid, size, w, skin, style (of the hair), beard, hat, glasses, bag, scarf, tie, upper, lower, shoe }, and, from a
+   character file, name, and the file's own hair and upper.col. house-people-three.js (person) says what each is. The
+   colours of the hair and the clothes are opts.hair and opts.clothes; '' is the character file's own. */
+const SKINS = ['#f7e0d2', '#f0cdb0', '#deb08a', '#bf8a5e', '#8e5d3d', '#553625'];      // (house-character.js: skin 1 … 6)
+const STYLES = { f: ['long', 'bob', 'bun', 'tail', 'pigtails', 'curly', 'long'], m: ['short', 'crew', 'quiff', 'curly', 'afro', 'bald', 'short'] };
+const PERSON0 = { fem: false, size: 1, w: 1, skin: '#deb08a', style: 'short', upper: { arm: 0.5 }, lower: { col: '#000066', leg: 'long' }, shoe: { col: '#f5f5f5' } };
+function randomPerson(fem) {
+  const any = a => a[Math.floor(Math.random() * a.length)], p = x => Math.random() < x, kid = p(0.12), cloth = () => any(COLORS)[1], low = any(['#000066', '#37474f', '#212121', '#6d4c41', '#cccc66', '#1a3c5e']), q = Math.random();
+  const u = { arm: any([0, 0.5, 0.5, 1]) }, l = { col: low, leg: 'long' };
+  if (fem && q < 0.2) { u.hem = 69; u.onepiece = true; l.leg = 'bare'; } else if (fem && q < 0.42) { l.hem = any([40, 58, 76]); l.leg = 'bare'; l.col = cloth(); } else if (q < 0.62) l.leg = 'short'; else if (q > 0.88) { u.arm = 1; u.hem = 36; }
+  const o = { fem, kid, size: kid ? 0.74 : 0.93 + Math.random() * 0.16, w: 0.88 + Math.random() * 0.3, skin: any(SKINS), style: any(fem ? STYLES.f : STYLES.m), upper: u, lower: l, shoe: { col: any(['#212121', '#f5f5f5', '#663300', '#c62828']), boot: p(0.15) } };
+  if (p(0.25)) o.hat = { kind: any(['cap', 'cap', 'beanie', fem ? 'wide' : 'fedora']), col: cloth() };
+  if (p(0.25)) o.glasses = { col: any(['#2b2b2b', '#15171a', '#8a5a2b']) };
+  if (!fem && !kid && p(0.35)) o.beard = any(['moustache', 'goatee', 'beard', 'full']);
+  if (p(0.2)) o.bag = cloth();
+  return o;
+}
+/* A character made with the Character Poser (house-character.js, JSON), simplified: the body, the hair, the kind of
+   clothes and their colours, hat, glasses, beard, bag. Not its pose, what it holds, the patterns or the face. null: it is not one. */
+const HAIR_HEX = { '1-0': '#17120f', '3-0': '#2e1f18', '4-0': '#46301f', '5-0': '#5e4128', '6-0': '#7b5a38', '7-0': '#9a7648', '8-0': '#b9955c', '9-0': '#d6b77c', '10-0': '#ead7a4', '9-1': '#cfc3a8', '8-4': '#c2a172', '5-6': '#5a3524', '5-7': '#7a4526', '7-77': '#b5551f', '6-88': '#8f1f1c', '5-99': '#5a2540', grey: '#9a9a98', white: '#e6e4de' };
+const HAIR_AS = { bald: 'bald', buzz: 'crew', crew: 'crew', short: 'short', sidepart: 'short', pompadour: 'quiff', curly: 'curly', afro: 'afro', bob: 'bob', long: 'long', ringlets: 'long', dreadlocks: 'long', ponytail: 'tail', bun: 'bun', pigtails: 'pigtails', braids: 'pigtails' };
+const BEARD_AS = { moustache: 'moustache', handlebar: 'moustache', soulpatch: 'goatee', goatee: 'goatee', chinstrap: 'beard', chops: 'beard', beard: 'beard', fullbeard: 'full' };
+const HAT_AS = { cap: ['cap', '#0066CC'], beanie: ['beanie', '#CC0000'], sunhat: ['wide', '#FFFFCC'], hardhat: ['hard', '#FFCC00'], fedora: ['fedora', '#666666'], bikehelmet: ['hard', '#CC0000'], headband: ['band', '#FF66CC'], bow: ['band', '#CC0000'], headphones: ['phones', '#333333'], headset: ['phones', '#333333'], skimask: ['mask', '#333333'] };
+const EYE_AS = { glasses: '#2b2b2b', round: '#8a5a2b', sunglasses: '#15171a', aviators: '#4d4a12', cycling: '#FF6600', sports: '#0066CC' };
+const UPPER_AS = {                                          // [its colour, how much of the arm it covers, the rest]
+  tshirt: ['#CC0000', 0.5], polo: ['#00CC66', 0.5], shirt: ['#FFFFFF', 1], tank: ['#FFCC00', 0], coat: ['#0066CC', 1, { hem: 36 }], blouse: ['#CCCCFF', 1], sportstop: ['#FF66CC', 0], bikinitop: ['#FF66CC', 0, { bare: 'top' }],
+  swimsuit: ['#0066CC', 0, { onepiece: true }], croptop: ['#FFCC00', 0.5, { bare: 'belly' }], croptank: ['#FF66CC', 0, { bare: 'belly' }], dress: ['#00CCCC', 0, { hem: 69, onepiece: true }], hoodie: ['#666666', 1], hoodieup: ['#666666', 1, { hood: true }],
+  gown: ['#660066', 0, { hem: 150, onepiece: true }], vest: ['#666666', 1], jacket: ['#000066', 1, { hem: 21 }], jacketopen: ['#000066', 1, { hem: 21 }] };
+const LOWER_AS = { jeans: ['#000066', 'long'], trousers: ['#666666', 'long'], chinos: ['#CCCC66', 'long'], shorts: ['#000000', 'short'], cargopants: ['#666600', 'long'], trackpants: ['#000066', 'long'], bellbottoms: ['#0066CC', 'long'], bikinibottom: ['#FF66CC', 'bare'],
+  swimbriefs: ['#000066', 'bare'], swimshorts: ['#00CCCC', 'short'], pleatedskirt: ['#FFFFFF', 'bare', 40], leggings: ['#000000', 'long'], skirt: ['#660066', 'bare', 76] };
+const SHOE_AS = { socks: ['#FFFFFF'], sneakers: ['#FFFFFF'], shoes: ['#000000'], boots: ['#663300', 1], hikingboots: ['#CC6600', 1], sandals: ['#CC6600'], platforms: ['#660066'], heels: ['#CC0000'] };
+function readCharacter(o) {
+  if (Array.isArray(o)) o = o[0];
+  if (o && typeof o === 'object' && o.character && typeof o.character === 'object') o = o.character;
+  if (!o || typeof o !== 'object' || !(/^house-character\//.test(o.schema) || (o.bodyType && (o.hairStyle || o.skin)))) return null;
+  const has = (t, k) => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(t, k) ? t[k] : null), col = (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v : d), n = (v, lo, hi, d) => { v = Math.round(Number(v)); return v >= lo && v <= hi ? v : d; };
+  const acc = Array.isArray(o.accessories) ? o.accessories : [], h = n(o.height, 0, 5, 3), U = has(UPPER_AS, o.upperGarment), Lo = has(LOWER_AS, o.lowerGarment), F = has(SHOE_AS, o.footwear), hat = has(HAT_AS, o.headwear), eye = has(EYE_AS, o.eyewear);
+  const swim = /^(bikini|swim)/.test(o.upperGarment || '') || /^(bikini|swim)/.test(o.lowerGarment || ''), skin = SKINS[n(o.skin, 1, 6, 3) - 1], SUIT = '#5d6b7a';
+  const p = { name: typeof o.name === 'string' ? o.name.slice(0, 40) : '', file: true, fem: o.bodyType === 'female', kid: h === 0, size: h ? [0.86, 0.93, 1, 1.07, 1.14][h - 1] : 0.76, w: [0.82, 0.91, 1, 1.14, 1.3][n(o.weight, 1, 5, 3) - 1], skin,
+    hair: has(HAIR_HEX, String(o.hairColor)) || '#46301f', style: has(HAIR_AS, o.hairStyle) || 'short', beard: h ? has(BEARD_AS, o.facialHair) : null };
+  p.upper = U ? Object.assign({ col: col(o.upperColor, U[0]), arm: U[1] }, U[2]) : swim ? (p.fem && !U ? { col: col(o.lowerColor, Lo ? Lo[0] : SUIT), arm: 0, bare: 'top' } : { col: skin, arm: 0 }) : { col: SUIT, arm: 0.5 };
+  p.lower = Lo ? { col: col(o.lowerColor, Lo[0]), leg: Lo[1], hem: Lo[2] || 0 } : { col: swim ? p.upper.col : SUIT, leg: swim || (U && U[2] && U[2].onepiece) ? 'bare' : 'short' };
+  p.shoe = F ? { col: col(o.footwearColor, F[0]), boot: !!F[1] } : { col: skin };
+  if (hat) p.hat = { kind: hat[0], col: col(o.headwearColor, hat[1]) };
+  if (eye) p.glasses = { col: col(/^(glasses|round)$/.test(o.eyewear) ? null : o.eyewearColor, eye) };
+  if (acc.includes('backpack')) p.bag = col(o.packColor, '#CC6600');
+  if (acc.includes('scarf')) p.scarf = col(o.scarfColor, '#CC0000');
+  if (acc.includes('tie')) p.tie = col(o.tieColor, '#CC0000');
+  return p;
+}
+
+const OPT_KEY = 'backseat-options';
+const opts = (() => {
+  let o = {}; try { o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}') || {}; } catch (e) { o = {}; }
+  const r = { person: o.person, hair: o.hair == null ? 'brown' : o.hair, clothes: o.clothes == null ? 'blue' : o.clothes };
+  if (!r.person || typeof r.person !== 'object' || !r.person.upper || !r.person.lower || !r.person.shoe || !r.person.skin) r.person = PERSON0;
+  if (!HAIR_COLORS.some(c => c[0] === r.hair) && !(r.hair === '' && r.person.file)) r.hair = 'brown';
+  if (!COLORS.some(c => c[0] === r.clothes) && !(r.clothes === '' && r.person.file)) r.clothes = 'blue';
+  return r;
+})();
+function saveOpts(){      // (only who the pedestrian is: the playground's other options stay as they are)
+  try { const o = JSON.parse(localStorage.getItem(OPT_KEY) || '{}') || {}; Object.assign(o, { person: opts.person, hair: opts.hair, clothes: opts.clothes }); localStorage.setItem(OPT_KEY, JSON.stringify(o)); } catch (e) { /* private mode */ }
+}
+let look = null;
+function restyle(){
+  const who = opts.person;
+  look = HP.person(Object.assign({}, who, { hair: hairHex(), upper: Object.assign({}, who.upper, { col: clothesHex() }) }));
+  syncPed(); render();
+}
+function syncPed(){
+  $('optHair').value = opts.hair; $('optClothes').value = opts.clothes;
+  document.querySelectorAll('#genderSeg button').forEach(b => b.setAttribute('aria-checked', String((b.dataset.g === 'f') === !!opts.person.fem)));
+  $('lookName').hidden = !opts.person.file; $('lookName').textContent = opts.person.file ? '📄 ' + (opts.person.name || 'A character') + ', from a file' : '';
+  $('hairSwatch').style.background = hairHex(); $('clothesSwatch').style.background = clothesHex();
+}
+{
+  const names = list => '<option value="" hidden>as in the file</option>' + list.map(c => '<option value="' + c[0] + '">' + c[0] + '</option>').join('');
+  $('optHair').innerHTML = names(HAIR_COLORS); $('optClothes').innerHTML = names(COLORS);
+  const wear = (person, hair, clothes) => { opts.person = person; opts.hair = hair; opts.clothes = clothes; saveOpts(); restyle(); };
+  document.querySelectorAll('#genderSeg button').forEach(b => b.addEventListener('click', () => {
+    const fem = b.dataset.g === 'f', p = opts.person; if (!!p.fem === fem) return;
+    const q = Object.assign({}, p, { fem });
+    if (!p.file) { q.style = (fem ? STYLES.f : STYLES.m).includes(p.style) ? p.style : (fem ? 'long' : 'short'); if (fem) delete q.beard; else if (p.lower.leg === 'bare') { q.lower = Object.assign({}, p.lower, { leg: 'long', hem: 0 }); q.upper = { arm: p.upper.arm }; } }
+    else if (fem) delete q.beard;
+    wear(q, opts.hair, opts.clothes);
+  }));
+  $('lookRoll').addEventListener('click', () => { const any = a => a[Math.floor(Math.random() * a.length)]; wear(randomPerson(!!opts.person.fem), any(HAIR_COLORS.slice(0, Math.random() < 0.85 ? 5 : HAIR_COLORS.length))[0], any(COLORS)[0]); });
+  $('lookLoad').addEventListener('click', () => $('lookFile').click());
+  $('lookFile').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+    const r = new FileReader();
+    r.onerror = () => flash('📂 Sorry, I couldn’t read that file.');
+    r.onload = () => { let p = null; try { p = readCharacter(JSON.parse(r.result)); } catch (err) { p = null; } if (!p) { flash('📂 That isn’t a character file. Save one from the Character Poser (JSON).'); return; } wear(p, '', ''); flash('🚶 ' + (p.name || 'Your character') + ' is here!'); };
+    r.readAsText(f);
+  });
+  $('optHair').addEventListener('change', e => { opts.hair = e.target.value; saveOpts(); restyle(); });
+  $('optClothes').addEventListener('change', e => { opts.clothes = e.target.value; saveOpts(); restyle(); });
+}
+
+/* ── the animation ───────────────────────────────────────────────────── */
+let S = null, frame = 0, playing = false, selParam = null, laneMode = 'moving';
+let undo = [], redo = [], lastTag = null, lastPush = 0;
+const isLen = k => LENGTHS.has(k);
+const round = (k, v) => Math.round(v * 100) / 100;
+function ease(t, out, inn){      // cubic Bézier in time: a linear side has its handle a third of the way, a cubic one flat
+  const a = out === 'cubic' ? 0 : 1 / 3, b = inn === 'cubic' ? 1 : 2 / 3, u = 1 - t;
+  return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+}
+const valueAt = (k, f) => valAtK(S.tracks[k], f);
+function valAtK(K, f){
+  if (f <= K[0].frame) return K[0].value;
+  if (f >= K[K.length - 1].frame) return K[K.length - 1].value;
+  let i = 0; while (K[i + 1].frame <= f) i++;
+  const A = K[i], B = K[i + 1];
+  return A.value + (B.value - A.value) * ease((f - A.frame) / (B.frame - A.frame), A.easeOut, B.easeIn);
+}
+const basePose = f => Object.fromEntries(IDS.map(k => [k, valueAt(k, f)]));
+/* 🪞 alternating: the second half of the loop is the first, mirrored — each setting from its counterpart on the other side */
+const twin = k => /[RL]$/.test(k) && k.length > 1 && META[k.slice(0, -1) + (k.endsWith('R') ? 'L' : 'R')] ? k.slice(0, -1) + (k.endsWith('R') ? 'L' : 'R') : k;
+const FLIP = new Set(['x', 'turn']);                       // (these go the other way)
+const mirrorVal = (k, p) => FLIP.has(k) ? -p[twin(k)] : p[twin(k)];
+const total = () => S.alternate ? 2 * S.length : S.length;
+const inMirror = f => !!S.alternate && f > S.length;
+const poseAt = f => { if (!inMirror(f)) return basePose(f); const b = basePose(f - S.length); return Object.fromEntries(IDS.map(k => [k, mirrorVal(k, b)])); };
+const ghostKeys = k => S.alternate ? S.tracks[twin(k)].map(x => x.frame + S.length).filter(f => f > S.length) : [];
+const keyAt = (k, f) => S.tracks[k].find(x => x.frame === f);
+const allFrames = () => [...new Set(IDS.flatMap(k => S.tracks[k].map(x => x.frame)))].sort((a, b) => a - b);
+const ghostFrames = () => S.alternate ? allFrames().map(f => f + S.length).filter(f => f > S.length) : [];
+const moving = k => S.tracks[k].length > 1;
+function sanitize(a){
+  if (!a || typeof a !== 'object') return null;
+  const int = (v, lo, hi, d) => { v = Math.round(Number(v)); return v >= lo && v <= hi ? v : d; };
+  const ez = e => e === 'cubic' ? 'cubic' : 'linear';
+  const src = {};
+  if (Array.isArray(a.tracks)) { for (const t of a.tracks) if (t && META[t.param] && Array.isArray(t.keys)) src[t.param] = t.keys; }
+  else if (a.tracks && typeof a.tracks === 'object') Object.assign(src, a.tracks);
+  const tracks = {};
+  for (const k of IDS) {
+    const K = [];
+    for (const x of Array.isArray(src[k]) ? src[k] : []) {
+      const f = int(x && x.frame, 0, 100000, null), v = Number(x && x.value);
+      if (f === null || !Number.isFinite(v) || K.some(y => y.frame === f)) continue;
+      K.push({ frame: f, value: v, easeIn: ez(x.easeIn), easeOut: ez(x.easeOut) });
+    }
+    if (!K.length) K.push({ frame: 0, value: REST[k] || 0, easeIn: 'linear', easeOut: 'linear' });
+    tracks[k] = K.sort((x, y) => x.frame - y.frame);
+  }
+  const last = Math.max(0, ...IDS.map(k => tracks[k][tracks[k].length - 1].frame));
+  return { name: String(a.name || 'animation').slice(0, 60), fps: int(a.fps, 1, 120, 60), length: Math.max(last, int(a.length, 0, 100000, last)),
+    loop: a.loop !== false, pingpong: a.pingpong === true, alternate: a.alternate === 'mirror' || a.alternate === true ? 'mirror' : null,
+    travel: Number.isFinite(+a.travel) && +a.travel > 0 ? Math.min(500, +a.travel) : 0, gameTravel: Number.isFinite(+a.gameTravel) && +a.gameTravel > 0 ? +a.gameTravel : 0, tracks };
+}
+const exportObj = () => ({ schema: SCHEMA, name: S.name, fps: S.fps, length: S.length, loop: S.loop, pingpong: S.pingpong, travel: S.travel || 0, ...(S.alternate ? { alternate: 'mirror', played: 2 * S.length } : {}),
+  units: { angles: 'degrees', lengths: 'px of a 405 px tall figure' }, tracks: IDS.map(k => ({ param: k, keys: S.tracks[k] })) });
+
+/* ── undo ── */
+const snap = () => JSON.stringify(S);
+function pushUndo(tag){
+  const now = performance.now();
+  if (!tag || tag !== lastTag || now - lastPush > 700) { undo.push(snap()); if (undo.length > 150) undo.shift(); redo = []; }
+  lastPush = now; lastTag = tag || null;
+}
+function doUndo(){ if (!undo.length) return; redo.push(snap()); S = JSON.parse(undo.pop()); lastTag = null; changed(true); }
+function doRedo(){ if (!redo.length) return; undo.push(snap()); S = JSON.parse(redo.pop()); lastTag = null; changed(true); }
+
+/* ── editing ── */
+let persist = false, carry = { mode: 'add', ease: 'hold', over: 0 };
+/* the easings (easings.net's set): each 'in' curve, its 'out' (mirrored) and 'in-out' (one then the other) */
+const EZ_IN = { sine: t => 1 - Math.cos(t * Math.PI / 2), quad: t => t * t, cubic: t => t ** 3, quart: t => t ** 4, quint: t => t ** 5,
+  expo: t => t <= 0 ? 0 : Math.pow(2, 10 * t - 10), circ: t => 1 - Math.sqrt(Math.max(0, 1 - t * t)),
+  back: t => 2.70158 * t ** 3 - 1.70158 * t * t, elastic: t => t <= 0 ? 0 : t >= 1 ? 1 : -Math.pow(2, 10 * t - 10) * Math.sin((10 * t - 10.75) * 2 * Math.PI / 3),
+  bounce: t => 1 - bounceOut(1 - t) };
+function bounceOut(t){ const n = 7.5625, d = 2.75; return t < 1 / d ? n * t * t : t < 2 / d ? n * (t -= 1.5 / d) * t + 0.75 : t < 2.5 / d ? n * (t -= 2.25 / d) * t + 0.9375 : n * (t -= 2.625 / d) * t + 0.984375; }
+const EASINGS = [['hold', 'Hold (no fade)'], ['linear', 'Linear']];
+for (const k of Object.keys(EZ_IN)) { const n = k[0].toUpperCase() + k.slice(1); EASINGS.push([k + 'In', n + ' in'], [k + 'Out', n + ' out'], [k + 'InOut', n + ' in-out']); }
+function easeCurve(id, t){
+  if (id === 'linear') return t;
+  const m = id.match(/^([a-z]+)(InOut|In|Out)$/); if (!m) return t; const f = EZ_IN[m[1]];
+  return m[2] === 'In' ? f(t) : m[2] === 'Out' ? 1 - f(1 - t) : t < 0.5 ? f(2 * t) / 2 : 1 - f(2 - 2 * t) / 2;
+}
+/* 📌 carrying a change on: K0, the setting's keyframes before the change (as at the start of the drag); v, the value on
+   frame f. Later frames, to the end of the stretch (over frames, or the end): Add moves them by the change, Set gives them
+   the value; with a fade, by less and less along the easing, to nothing at the end. A fade puts keyframes along the
+   curve where it needs them (thinned), and the stretch's end keeps what it had. */
+function carryOn(k, K0, f, v){
+  const end = carry.over > 0 ? Math.min(S.length, f + carry.over) : S.length, dv = v - valAtK(K0, f), ez = carry.ease;
+  const K = K0.map(x => Object.assign({}, x)).filter(x => x.frame !== f);
+  const after = (g, w) => { const o = valAtK(K0, g); return round(k, carry.mode === 'set' ? o + (v - o) * w : o + dv * w); };
+  K.push({ frame: f, value: v, easeIn: (K0.find(x => x.frame === f) || {}).easeIn || 'linear', easeOut: (K0.find(x => x.frame === f) || {}).easeOut || 'linear' });
+  if (end > f) {
+    if (ez === 'hold') {
+      for (const x of K) if (x.frame > f && x.frame <= end) x.value = after(x.frame, 1);
+      if (carry.over > 0 && end < S.length) {      // (the stretch held, then back to what it was)
+        if (!K.some(x => x.frame === end)) K.push({ frame: end, value: after(end, 1), easeIn: 'linear', easeOut: 'linear' });
+        if (!K.some(x => x.frame === end + 1)) K.push({ frame: end + 1, value: round(k, valAtK(K0, end + 1)), easeIn: 'linear', easeOut: 'linear' });
+      }
+    } else {
+      const pts = []; for (let g = f; g <= end; g++) pts.push([g, g === f ? v : after(g, 1 - easeCurve(ez, (g - f) / (end - f)))]);
+      const keep = rdp(pts, isLen(k) ? 0.3 : 0.2);
+      for (let i = K.length - 1; i >= 0; i--) if (K[i].frame > f && K[i].frame <= end) K.splice(i, 1);
+      for (const [g, val] of keep) if (g > f) K.push({ frame: g, value: val, easeIn: 'linear', easeOut: 'linear' });
+    }
+  }
+  S.tracks[k] = K.sort((a, b) => a.frame - b.frame);
+}
+let carryBase = null;
+try { persist = localStorage.getItem('walker-keyframes-persist') === '1'; } catch (e) {}
+try { const c = JSON.parse(localStorage.getItem('walker-keyframes-carry') || 'null'); if (c) carry = { mode: c.mode === 'set' ? 'set' : 'add', ease: typeof c.ease === 'string' ? c.ease : 'hold', over: Math.max(0, Math.round(+c.over) || 0) }; } catch (e) {}
+function syncCarry(){
+  for (const b of $('carryMode').children) b.setAttribute('aria-pressed', String(b.dataset.v === carry.mode));
+  $('carryEase').value = carry.ease; if (document.activeElement !== $('carryOver')) $('carryOver').value = carry.over;
+  const many = carry.over > 0, what = carry.mode === 'set' ? (many ? 'take' : 'takes') + ' the new value' : (many ? 'move' : 'moves') + ' by the same amount', far = many ? `the next ${carry.over} frames` : 'every later frame to the end';
+  $('carryNote').textContent = persist ? `On: ${far} ${what}` + (carry.ease === 'hold' ? '.' : `, less and less (${$('carryEase').selectedOptions[0].textContent.toLowerCase()}), to nothing at the end.`) : 'Off: a slider changes this frame only.';
+  try { localStorage.setItem('walker-keyframes-carry', JSON.stringify(carry)); } catch (e) {}
+}
+function setPersist(on){ persist = on; $('persist').checked = on; $('persistBox').classList.toggle('on', on); try { localStorage.setItem('walker-keyframes-persist', on ? '1' : '0'); } catch (e) {} syncCarry(); }
+$('persist').addEventListener('change', () => setPersist($('persist').checked));
+$('carryEase').innerHTML = EASINGS.map(([id, l]) => `<option value="${id}">${l}</option>`).join('');
+if (!EASINGS.some(e => e[0] === carry.ease)) carry.ease = 'hold';
+$('carryMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; carry.mode = b.dataset.v; if (!persist) setPersist(true); else syncCarry(); });
+$('carryEase').addEventListener('change', () => { carry.ease = $('carryEase').value; if (!persist) setPersist(true); else syncCarry(); });
+$('carryOver').addEventListener('change', () => { carry.over = Math.max(0, Math.round(+$('carryOver').value) || 0); syncCarry(); });
+setPersist(persist);
+const mirrorNote = () => flash(`🪞 Frame ${frame} mirrors frame ${frame - S.length}: change that one (the ◇ outline takes you there).`);
+function setValue(k, v){
+  if (!Number.isFinite(v)) return;
+  if (inMirror(frame)) { mirrorNote(); syncPanel(); return; }
+  const tag = 'set:' + k + ':' + frame + (persist ? '+' + carry.mode + carry.ease + carry.over : ''), now = performance.now();
+  if (persist && (!carryBase || carryBase.tag !== tag || now - carryBase.t > 700)) carryBase = { tag, K0: JSON.parse(JSON.stringify(S.tracks[k])) };      // (one drag works from where it started)
+  pushUndo(tag);
+  if (persist) { carryBase.t = now; carryOn(k, carryBase.K0, frame, v); }      // 📌 carried on
+  else {
+    const x = keyAt(k, frame);
+    if (x) x.value = v;
+    else { S.tracks[k].push({ frame, value: v, easeIn: 'linear', easeOut: 'linear' }); S.tracks[k].sort((a, b) => a.frame - b.frame); }
+  }
+  selParam = k; changed();
+}
+function addKey(){
+  if (inMirror(frame)) { mirrorNote(); return; }
+  const ks = selParam ? [selParam] : IDS; let n = 0;
+  pushUndo();
+  for (const k of ks) if (!keyAt(k, frame)) { S.tracks[k].push({ frame, value: round(k, valueAt(k, frame)), easeIn: 'linear', easeOut: 'linear' }); S.tracks[k].sort((a, b) => a.frame - b.frame); n++; }
+  if (!n) { undo.pop(); flash(selParam ? 'That setting already has a keyframe here.' : 'Every setting already has a keyframe here.'); return; }
+  changed(); flash(selParam ? META[selParam][1] + ' keyed on frame ' + frame + '.' : 'Every setting keyed on frame ' + frame + '.');
+}
+function deleteKeys(ks, f){
+  if (inMirror(f)) { mirrorNote(); return; }
+  let n = 0, kept = 0;
+  pushUndo();
+  for (const k of ks) { const K = S.tracks[k], i = K.findIndex(x => x.frame === f); if (i < 0) continue; if (K.length === 1) { kept++; continue; } K.splice(i, 1); n++; }
+  if (!n) { undo.pop(); if (kept) flash('A timeline keeps one keyframe at least.'); return; }
+  changed(); flash(n + ' keyframe' + (n === 1 ? '' : 's') + ' deleted on frame ' + f + '.');
+}
+function moveKeys(ks, from, to){      // keyframes on frame from go to frame to, where each setting has room
+  if (from === to || to < 0) return false;
+  if (ks.some(k => keyAt(k, to) && keyAt(k, from))) return false;
+  for (const k of ks) { const x = keyAt(k, from); if (x) { x.frame = to; S.tracks[k].sort((a, b) => a.frame - b.frame); } }
+  if (to > S.length) S.length = to;
+  return true;
+}
+
+/* ── sampling the engine's gaits and moves into keyframes ─────────────── */
+const V = 14, RUN = 2.1;                // the pedestrian's speed on foot (house-drive.js: vmax), px a second; running, times that
+const SPEED = { stand: [1, RUN], crouch: [0.38, 0.7], prone: [0.16, 0.42] };
+let crowd = null, T3 = null, sampleLook = null;
+const smooth = f => f * f * (3 - 2 * f);
+function unwrap(r, prev){ if (!prev) return r; for (const k of IDS) if (!isLen(k)) { while (r[k] - prev[k] > 180) r[k] -= 360; while (r[k] - prev[k] < -180) r[k] += 360; } return r; }
+/* a run of frames, as the city draws them (house-city-three.js): step(t, dt) → { P, v (px a second), key }; from one key to
+   the next blended as there (W.tk), here in joint angles; the body carried along by the ground covered if travel */
+function simulate(fps, T, step, travel){
+  const out = [], n = Math.max(1, Math.round(T * fps)), dt = 1 / fps;
+  let prevRaw = null, from = null, k = 1, tk = 0.3, key = null, last = null, ph = 0, dist = 0;
+  const K = 7 / 405;                    // (world units to the figure's px: the sample's crowd is 7 tall)
+  for (let i = 0; i <= n; i++) {
+    const s = step(i * dt, dt), P = Object.assign({ phase: ph }, s.P);
+    const raw = unwrap(crowd.sample(sampleLook, P, prevRaw), prevRaw); prevRaw = raw;
+    const kk = s.key || (P.pose || 'walk') + (P.fast ? '+' : '') + (P.handsDown ? 'h' : '');
+    if (key !== null && kk !== key) {
+      from = last; k = 0;
+      tk = P.pose === 'jump' || P.pose === 'roll' || key === 'jump' ? 0.14 : P.pose === 'throw' || key === 'throw' ? 0.1 : P.pose === 'plank' || P.handsDown || /^plank|h$/.test(key) ? 0.26 : 0.3;
+    }
+    key = kk;
+    const w = from && k < 1 ? smooth(k) : 1, r = {};
+    for (const id of IDS) r[id] = from && w < 1 ? from[id] + (raw[id] - from[id]) * w : raw[id];
+    if (travel) r.z += dist / K;
+    out.push(r); (out.dist || (out.dist = [])).push(travel ? dist / K : 0); last = Object.assign({}, r); if (travel) last.z -= dist / K;      // (the blend's start, as if standing where it is now)
+    k = Math.min(1, k + dt / tk);
+    const d = (s.v || 0) * dt, lam = crowd.gaitLen(sampleLook, P); ph += lam > 0.05 ? d / lam : d * 0.75; dist += d;
+  }
+  return out;
+}
+const loopOf = (P, v) => { const lam = crowd.gaitLen(sampleLook, Object.assign({ phase: 0 }, P)); return 2 * Math.PI * lam / v; };
+function gaitLoop(P, v, fps){        // one cycle of a gait, in place: the phase evenly round, the last frame the first again
+  const n = 2 * Math.max(2, Math.round(loopOf(P, v) * fps / 2)), out = []; let prev = null;      // (an even number of frames: it halves)
+  for (let i = 0; i <= n; i++) { const r = unwrap(crowd.sample(sampleLook, Object.assign({}, P, { phase: 2 * Math.PI * i / n }), prev), prev); out.push(r); prev = r; }
+  return out;
+}
+function timeLoop(P, T, fps, phaseRate, odd){   // swimming, hailing, talking: by the clock (and the phase going with it); an even number of frames unless odd
+  const n = odd ? Math.max(4, Math.round(T * fps)) : 2 * Math.max(2, Math.round(T * fps / 2)), out = []; let prev = null;
+  for (let i = 0; i <= n; i++) { const t = i * T / n, r = unwrap(crowd.sample(sampleLook, Object.assign({}, P, { t, phase: t * (phaseRate || 0) }), prev), prev); out.push(r); prev = r; }
+  return out;
+}
+const R0 = () => 88 * (7 / 405);       // the roll's radius (house-city-three.js: walkerRollR), for the standard body
+const feet = a => Math.max(0, 227 * Math.cos(a) + 14 - 88) * (7 / 405);
+const seg = list => { let t0 = 0; const s = list.map(([d, f]) => { const o = { a: t0, b: t0 + d, f }; t0 += d; return o; }); return { T: t0, at: (t, dt) => { const q = s.find(x => t < x.b - 1e-9) || s[s.length - 1]; return q.f(t - q.a, dt, q.b - q.a); } }; };
+const still = P => () => ({ P, v: 0 });
+const gaitAt = (P, v) => () => ({ P, v });
+function jumpMove(P0, v, T, h, leap, fps){
+  const s = seg([[0.3, gaitAt(P0, v)], [T, t => { const u = Math.min(1, t / T); return { P: Object.assign({}, P0, { pose: 'jump', air: u, leap, y: h * 4 * u * (1 - u) }), v }; }], [0.45, gaitAt(P0, v)]]);
+  return simulate(fps, s.T, s.at, true);
+}
+function diveMove(fps, flop){
+  const r = R0(), P0 = { pose: 'crouch', fast: !flop, stride: 1 }, v0 = V * (flop ? SPEED.crouch[0] : SPEED.crouch[1]);
+  const D = flop ? 13 : 10 + (2 * Math.PI - 1.55) * r;
+  let d = 0, v = Math.max(v0, V * (flop ? 1.15 : 1.45)), done = false;
+  const roll = (t, dt) => {
+    let roll = 0, tuck = 1, lift = 0;
+    if (flop) { const u = Math.min(1, d / D); roll = 0.8 + 0.7 * u; tuck = 0; lift = feet(roll) + 0.5 * r * Math.sin(Math.PI * u) * Math.min(1, u / 0.25) - 0.62 * r * u * u * (3 - 2 * u); }
+    else { const Ld = Math.max(0.5, D - (2 * Math.PI - 1.55) * r); if (d < Ld) { const u = d / Ld; roll = 0.8 + 0.75 * u; tuck = 0; lift = feet(roll) + 0.55 * r * Math.sin(Math.PI * u) * Math.min(1, u / 0.25); } else { roll = 1.55 + (d - Ld) / r; tuck = smooth(Math.min(1, (d - Ld) / (1.2 * r))); } }
+    const o = { P: { pose: 'roll', roll, tuck, y: lift, fast: !flop }, v };
+    d += v * dt; if (!flop) v = Math.max(V * 0.55, v + (V * 0.6 - v) * Math.min(1, dt * 1.2));
+    if (d >= D) done = true;
+    return o;
+  };
+  const dt = 1 / fps;
+  // the run up, the roll for as long as it takes, then on (crouching) or lying there
+  let phase = 0, t = 0;
+  const step = (tt, dtt) => {
+    if (phase === 0) { if (tt >= 0.3) phase = 1; else return { P: P0, v: v0 }; }
+    if (phase === 1) { if (!done) return roll(tt, dtt); phase = 2; }
+    return flop ? { P: { pose: 'prone' }, v: 0 } : { P: P0, v: v0 };
+  };
+  // (how long: run the roll once to find out)
+  { let dd = 0, vv = Math.max(v0, V * (flop ? 1.15 : 1.45)), n = 0; while (dd < D && n < 2000) { dd += vv * dt; if (!flop) vv = Math.max(V * 0.55, vv + (V * 0.6 - vv) * Math.min(1, dt * 1.2)); n++; } t = 0.3 + n * dt + (flop ? 0.6 : 0.45); }
+  return simulate(fps, t, step, true);
+}
+function getDown(fps){
+  const s = seg([[0.25, still({})], [0.7, t => ({ P: t < 0.22 ? { pose: 'crouch', handsDown: true } : t < 0.5 ? { pose: 'throw', u: (t - 0.22) / 0.28 } : t < 0.56 ? { pose: 'plank' } : { pose: 'prone' }, v: 0 })], [0.35, still({ pose: 'prone' })]]);
+  return simulate(fps, s.T, s.at, false);
+}
+function getUp(fps){
+  const s = seg([[0.25, still({ pose: 'prone' })], [0.92, t => ({ P: t < 0.2 ? { pose: 'plank' } : t < 0.48 ? { pose: 'throw', u: 1 - (t - 0.2) / 0.28 } : t < 0.66 ? { pose: 'crouch', handsDown: true } : { pose: 'crouch' }, v: 0 })], [0.5, still({})]]);
+  return simulate(fps, s.T, s.at, false);
+}
+const FPS = 60;
+const ANIMS = [
+  ['Poses (one keyframe)', [
+    ['stand', '🧍 Standing', () => [crowd.sample(sampleLook, {})]],
+    ['ninja', '🥷 Ninja crouch', () => [crowd.sample(sampleLook, { pose: 'crouch' })]],
+    ['squat', '🤲 Squat, hands down', () => [crowd.sample(sampleLook, { pose: 'crouch', handsDown: true })]],
+    ['plank', '🙇 Plank (on the way down)', () => [crowd.sample(sampleLook, { pose: 'plank' })]],
+    ['proneLow', '🐛 Lying down, low', () => [crowd.sample(sampleLook, { pose: 'prone' })]],
+    ['proneHigh', '🐛 Lying down, high', () => [crowd.sample(sampleLook, { pose: 'prone', fast: true })]],
+    ['sit', '🪑 Sitting', () => [crowd.sample(sampleLook, { pose: 'sit' })]]]],
+  ['Loops', [
+    ['walk', '🚶 Walking', () => gaitLoop({ stride: 1, run: false }, V, FPS), true, V, 'alt'],
+    ['run', '🏃 Running', () => gaitLoop({ stride: 1.7, run: true }, V * RUN, FPS), true, V * RUN, 'alt'],
+    ['crouchSlow', '🧎 Crouch-walking, slow', () => gaitLoop({ pose: 'crouch', stride: 1 }, V * SPEED.crouch[0], FPS), true, V * SPEED.crouch[0], 'alt'],
+    ['crouchFast', '🧎 Crouch-walking, fast', () => gaitLoop({ pose: 'crouch', stride: 1, fast: true }, V * SPEED.crouch[1], FPS), true, V * SPEED.crouch[1], 'alt'],
+    ['crawlLow', '🐛 Crawling, low (slow)', () => gaitLoop({ pose: 'prone', stride: 1 }, V * SPEED.prone[0], FPS), true, V * SPEED.prone[0], 'alt'],
+    ['crawlHigh', '🐛 Crawling, high (fast)', () => gaitLoop({ pose: 'prone', stride: 1, fast: true }, V * SPEED.prone[1], FPS), true, V * SPEED.prone[1], 'alt'],
+    ['tread', '🏊 Treading water', () => timeLoop({ pose: 'tread' }, 2 * Math.PI / 4.2, FPS), true],
+    ['breast', '🏊 Breaststroke', () => { const rate = V * 0.42 * 0.8; return timeLoop({ pose: 'breast' }, 2 * Math.PI / rate, FPS, rate); }, true, V * 0.42],
+    ['frontCrawl', '🏊 Front crawl', () => { const rate = V * RUN * 0.32 * 0.55; return timeLoop({ pose: 'crawl' }, 2.5 * Math.PI / rate, FPS, rate); }, true, V * RUN * 0.32, 'alt'],
+    ['hail', '🙋 Hailing a taxi', () => timeLoop({ pose: 'hail' }, 2 * Math.PI / 7 * 2, FPS, 0, true), true],
+    ['talk', '💬 Talking', () => timeLoop({ pose: 'talk' }, 2 * Math.PI / 2.1 * 2, FPS, 0, true), true]]],
+  ['Moves', [
+    ['hop', '🦘 Hop (standing jump)', () => jumpMove({}, 0, 0.5, 2.3, false, FPS)],
+    ['leap', '🦘 Leap from a walk', () => jumpMove({ stride: 1 }, V * 1.18, 0.6, 2.6, true, FPS)],
+    ['runLeap', '🦘 Leap from a run', () => jumpMove({ stride: 1.7, run: true }, V * RUN * 1.12, 0.72, 3.4, true, FPS)],
+    ['diveRoll', '🤸 Dive roll', () => diveMove(FPS, false)],
+    ['diveFlop', '🤿 Dive to the ground (from a slow crouch-walk)', () => diveMove(FPS, true)],
+    ['getDown', '⬇️ Getting down (standing → lying)', () => getDown(FPS)],
+    ['getUp', '⬆️ Getting up (lying → standing)', () => getUp(FPS)]]]];
+const frames1 = id => ANIMS[0][1].every(a => a[0] !== id);
+const ANIM = Object.fromEntries(ANIMS.flatMap(g => g[1].map(a => [a[0], a])));
+/* the frames as keyframes: each setting thinned to the keyframes that shape it (Ramer–Douglas–Peucker) */
+function rdp(pts, tol){
+  if (pts.length < 3) return pts;
+  const A = pts[0], B = pts[pts.length - 1]; let dmax = 0, idx = 0;
+  for (let i = 1; i < pts.length - 1; i++) { const t = (pts[i][0] - A[0]) / (B[0] - A[0]), d = Math.abs(pts[i][1] - (A[1] + (B[1] - A[1]) * t)); if (d > dmax) { dmax = d; idx = i; } }
+  if (dmax <= tol) return [A, B];
+  return [...rdp(pts.slice(0, idx + 1), tol).slice(0, -1), ...rdp(pts.slice(idx), tol)];
+}
+function toAnim(id){
+  /* the default clips (house-people-three.js HousePeople3D.CLIPS): opened as they are */
+  const C = HP.CLIPS && HP.CLIPS[id];
+  if (C) return sanitize({ name: id, fps: C.fps, length: C.length, loop: C.loop, alternate: C.alternate || null, travel: C.travel || 0, gameTravel: C.travel || 0,
+    tracks: Object.fromEntries(Object.entries(C.tracks).map(([k, K]) => [k, K.map(([f, v]) => ({ frame: f, value: v, easeIn: 'linear', easeOut: 'linear' }))])) });
+  const a = ANIM[id], loop = !!a[3], tracks = {};
+  let frames = a[2]();
+  /* a gait whose second half is its first with left and right swapped: only that first half is kept, and it alternates
+     (🪞 Mirrored) — so an edit on one side goes to the other step too */
+  const alt = a[5] === 'alt' && frames.length > 2 && (frames.length - 1) % 2 === 0;
+  if (alt) { const half = (frames.length - 1) / 2, d = frames.dist; frames = frames.slice(0, half + 1); if (d) frames.dist = d.slice(0, half + 1); }
+  /* a move: its even part becomes Travel (px a frame, how far it goes all told over its frames), and Hips forward keeps
+     only where it runs ahead of that or lags behind */
+  let mt = 0;
+  if (frames.dist && frames.length > 1) {
+    const n = frames.length - 1; mt = Math.round(frames.dist[n] / n * 100) / 100;
+    if (mt > 0) frames.forEach((r, i) => { r.z -= mt * i; });
+  }
+  for (const k of IDS) {
+    const pts = frames.map((r, i) => [i, round(k, r[k])]);
+    let keep = pts.length === 1 ? pts : rdp(pts, isLen(k) ? 0.6 : 0.4);
+    if (keep.length === 2 && Math.abs(keep[0][1] - keep[1][1]) < 1e-6) keep = [keep[0]];      // (it doesn't change: one keyframe)
+    tracks[k] = keep.map(([f, v]) => ({ frame: f, value: v, easeIn: 'linear', easeOut: 'linear' }));
+  }
+  const gt = a[4] ? Math.round(a[4] / FPS / (7 / 405) * 100) / 100 : mt;      // (the playground's speed, as px a frame)
+  return { alternate: alt ? 'mirror' : null, travel: gt, gameTravel: gt, name: id, fps: FPS, length: frames.length > 1 ? frames.length - 1 : 30,      // (a pose: one keyframe, with room after it to make it move)
+    loop: loop || frames.length === 1, pingpong: false, tracks };
+}
+let REST = {};
+
+/* ── the dope sheet ──────────────────────────────────────────────────── */
+const tl = $('tl'), PAD = 14, RULER = 24, LANE = 24;
+let TW = 600, TH = 80, GUT = 150, lanes = [];
+const fx = f => GUT + f / Math.max(1, total()) * (TW - GUT - PAD);
+const xf = x => Math.max(0, Math.min(total(), Math.round((x - GUT) / (TW - GUT - PAD) * Math.max(1, total()))));
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const laneLabel = k => { const m = META[k], side = /^Right/.test(m[2]) ? 'R ' : /^Left/.test(m[2]) ? 'L ' : ''; return side + m[1].replace(/\s*\(.*\)/, ''); };
+function drawTimeline(){
+  if (!S) return;
+  TW = Math.max(260, tl.clientWidth || 600); GUT = TW < 520 ? 108 : 150;
+  const shown = IDS.filter(k => laneMode === 'all' || moving(k) || (S.alternate && moving(twin(k))) || k === selParam);
+  lanes = [null, ...shown];
+  const H = TH = RULER + 8 + LANE * lanes.length;
+  tl.style.height = H + 'px'; tl.setAttribute('viewBox', `0 0 ${TW} ${H}`);
+  let s = '';
+  // the ruler
+  const N = total(), px = (TW - GUT - PAD) / Math.max(1, N), steps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 1200];
+  const lab = steps.find(t => t * px >= 40) || 1200, minor = steps.find(t => t * px >= 6) || lab;
+  if (S.alternate) s += `<rect class="mir" x="${fx(S.length)}" y="${RULER}" width="${fx(N) - fx(S.length)}" height="${H - RULER}"/><text class="mirlbl" x="${fx(S.length) + 4}" y="${RULER + 7}">🪞 mirrored</text>`;
+  for (let f = 0; f <= N; f += minor) { const big = f % lab === 0, x = fx(f); s += `<line class="tick${big ? ' big' : ''}" x1="${x}" x2="${x}" y1="${big ? 12 : 17}" y2="${RULER}"/>` + (big ? `<text class="lbl" x="${x}" y="9" text-anchor="middle">${f}</text>` : ''); }
+  if (N % lab) s += `<text class="lbl" x="${fx(N)}" y="9" text-anchor="end">${N}</text>`;
+  const fr = allFrames();
+  lanes.forEach((k, i) => {
+    const y = RULER + 8 + LANE * i + LANE / 2, all = k === null, act = !all && k === selParam ? ' act' : '';
+    s += `<rect class="lane${all ? ' all' : ''}${act}" x="${GUT}" y="${y - 10}" width="${TW - GUT - PAD}" height="20" rx="5" data-lane="${all ? '*' : k}"/>`;
+    s += `<text class="tlab${all ? ' all' : ''}${act}" x="8" y="${y + 4}" data-lane="${all ? '*' : k}"><title>${all ? 'Every keyframe: drag to move all on that frame' : esc(META[k][2] + ' · ' + META[k][1])}</title>${all ? '◆ All keyframes' : esc(laneLabel(k).slice(0, GUT < 150 ? 15 : 22))}</text>`;
+    const F = all ? fr : S.tracks[k].map(x => x.frame);
+    if (!all && F.length > 1) s += `<rect class="span" x="${fx(F[0])}" y="${y - 10}" width="${fx(F[F.length - 1]) - fx(F[0])}" height="20"/>`;
+    for (const f of F) {
+      const x = fx(f), cur = f === frame ? ' cur' : '';
+      s += `<g class="dia${all ? ' all' : ''}${cur}" data-lane="${all ? '*' : k}" data-f="${f}"><rect x="${x - 7}" y="${y - 10}" width="14" height="20" fill="transparent"/><path d="M${x},${y - 7}L${x + 7},${y}L${x},${y + 7}L${x - 7},${y}Z"/></g>`;
+    }
+    // the mirrored half: outlines of the counterpart's keyframes, not to be moved; a click goes to the keyframe they follow
+    for (const f of all ? ghostFrames() : ghostKeys(k)) {
+      const x = fx(f), cur = f === frame ? ' cur' : '', src = all ? '*' : twin(k);
+      s += `<g class="dia ghost${cur}" data-lane="${all ? '*' : k}" data-src="${src}" data-f="${f}"><title>Mirrors ${all ? 'frame ' + (f - S.length) : esc(laneLabel(src)) + ' on frame ' + (f - S.length)}: click to go there</title><rect x="${x - 7}" y="${y - 10}" width="14" height="20" fill="transparent"/><path d="M${x},${y - 7}L${x + 7},${y}L${x},${y + 7}L${x - 7},${y}Z"/></g>`;
+    }
+  });
+  if (lanes.length === 1) s += `<text class="empty" x="${(GUT + TW) / 2}" y="${RULER + 8 + LANE * 1.5}" text-anchor="middle">Nothing moves: change a slider on another frame, or show All.</text>`;
+  const x = fx(frame);
+  s += `<line class="ph" x1="${x}" x2="${x}" y1="12" y2="${H - 2}"/><path class="phk" d="M${x - 6},11H${x + 6}V18L${x},24L${x - 6},18Z"/>`;
+  tl.innerHTML = s;
+  $('readout').textContent = `Frame ${frame} / ${N} · ${(frame / S.fps).toFixed(2)} s`;
+}
+let tdrag = null;
+const tlX = e => { const r = tl.getBoundingClientRect(); return (e.clientX - r.left) / r.width * TW; };
+tl.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const lab = e.target.closest('.tlab'), g = e.target.closest('.dia');
+  if (lab) { const k = lab.dataset.lane; selParam = k === '*' ? null : k; syncPanel(true); drawTimeline(); return; }
+  if (g && g.classList.contains('ghost')) { pause(); const src = g.dataset.src; if (src !== '*') selParam = src; goto(+g.dataset.f - S.length); syncPanel(true); return; }
+  if (g) {
+    pause();
+    const k = g.dataset.lane, f = +g.dataset.f;
+    if (k !== '*') selParam = k;
+    tdrag = { ks: k === '*' ? IDS.slice() : [k], f, pushed: false };
+    goto(f);
+  } else { pause(); tdrag = { scrub: true }; goto(xf(tlX(e))); }
+  try { tl.setPointerCapture(e.pointerId); } catch (_) {}
+});
+tl.addEventListener('pointermove', e => {
+  if (!tdrag) return;
+  const f = xf(tlX(e));
+  if (tdrag.scrub) { if (f !== frame) goto(f); return; }
+  if (f === tdrag.f) return;
+  const snapS = tdrag.pushed ? null : snap();
+  if (moveKeys(tdrag.ks.filter(k => keyAt(k, tdrag.f)), tdrag.f, f)) {
+    if (!tdrag.pushed) { undo.push(snapS); redo = []; tdrag.pushed = true; }
+    tdrag.f = f; frame = f; changed();
+  }
+});
+const endT = () => { tdrag = null; };
+tl.addEventListener('pointerup', endT); tl.addEventListener('pointercancel', endT); tl.addEventListener('lostpointercapture', endT);
+tl.addEventListener('dblclick', e => { const g = e.target.closest('.dia'); if (!g || g.classList.contains('ghost')) return; const k = g.dataset.lane; deleteKeys(k === '*' ? IDS : [k], +g.dataset.f); });
+$('laneSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; laneMode = b.dataset.v; for (const x of $('laneSeg').children) x.setAttribute('aria-pressed', String(x === b)); drawTimeline(); });
+if (window.ResizeObserver) new ResizeObserver(() => drawTimeline()).observe($('tlWrap')); else addEventListener('resize', drawTimeline);
+
+/* ── the joint sliders ───────────────────────────────────────────────── */
+function buildPanel(){
+  let h = '', g = '';
+  for (const [k, label, group, lo, hi] of RIG) {
+    if (group !== g) { if (g) h += '</div></details>'; g = group; h += `<details${/Body|Trunk|Head/.test(group) ? ' open' : ''}><summary>${({ Body: '🧍', Trunk: '🫁', Head: '🙂' })[group] || (/arm/.test(group) ? '💪' : '🦵')} ${group}</summary><div class="ke-body">`; }
+    const unit = isLen(k) ? ' (px)' : '';
+    h += `<div class="jrow" data-k="${k}"><label for="r_${k}" title="${esc(label + unit)}">${esc(label + unit)}</label>`
+      + `<input type="range" id="r_${k}" min="${lo}" max="${hi}" step="${isLen(k) ? 1 : 0.5}"><input type="number" id="n_${k}" step="${isLen(k) ? 1 : 0.5}" aria-label="${esc(group + ' · ' + label)}"></div>`;
+  }
+  $('joints').innerHTML = h + '</div></details>';
+}
+let typingEl = null;      // the slider or number box whose own input is being applied (syncPanel leaves it as the person has it)
+function syncPanel(scroll){
+  if (!S) return;
+  const p = poseAt(frame);
+  for (const k of IDS) {
+    const r = $('r_' + k), n = $('n_' + k), v = Math.round(p[k] * 10) / 10, row = r.parentNode;
+    if (r !== typingEl) r.value = v;      // (every box shows this frame's value — only the one being typed in or dragged right now is left alone)
+    if (n !== typingEl) n.value = v;
+    const mir = inMirror(frame);
+    row.classList.toggle('key', mir ? !!keyAt(twin(k), frame - S.length) : !!keyAt(k, frame)); row.classList.toggle('anim', moving(k)); row.classList.toggle('sel', k === selParam);
+    row.classList.toggle('mirror', mir); r.disabled = n.disabled = mir;
+  }
+  if (scroll && selParam) { const row = $('r_' + selParam).parentNode, d = row.closest('details'); if (d && !d.open) d.open = true; row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+}
+$('joints').addEventListener('input', e => { const row = e.target.closest('.jrow'); if (!row || e.target.value === '') return; pause(); typingEl = e.target; try { setValue(row.dataset.k, +e.target.value); } finally { typingEl = null; } });
+// (leaving a number box: it shows the value again as it is, tidied)
+$('joints').addEventListener('focusout', e => { if (e.target.type === 'number') syncPanel(); });
+$('joints').addEventListener('focusin', e => { const row = e.target.closest('.jrow'); if (row && selParam !== row.dataset.k) { selParam = row.dataset.k; syncPanel(); drawTimeline(); } });
+$('joints').addEventListener('click', e => { const lab = e.target.closest('.jrow label'); if (lab) { selParam = lab.parentNode.dataset.k; syncPanel(); drawTimeline(); } });
+
+/* ── JSON ── */
+let jsonT = 0;
+function syncJSON(now){
+  clearTimeout(jsonT);
+  const go = () => { if (document.activeElement !== $('json')) $('json').value = JSON.stringify(exportObj(), null, 1); };
+  if (now) go(); else jsonT = setTimeout(go, 200);
+}
+$('animName').addEventListener('input', () => { pushUndo('name'); S.name = $('animName').value.slice(0, 60); autosave(); syncJSON(); });
+$('bDown').onclick = () => {
+  const name = (S.name || 'animation').replace(/[^\w\- ]+/g, '_').trim() || 'animation';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(exportObj(), null, 1)], { type: 'application/json' }));
+  a.download = name + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  flash('⬇️ ' + name + '.json');
+};
+$('bApply').onclick = () => {
+  let a = null; try { a = sanitize(JSON.parse($('json').value)); } catch (e) { a = null; }
+  if (!a) { flash('That isn’t an animation in JSON.'); return; }
+  pause(); pushUndo(); S = a; frame = Math.min(frame, S.length); $('json').blur(); changed(true); flash('Opened from the box.');
+};
+
+/* ── playback ── */
+let raf = 0, t0 = 0, f0 = 0, dir = 1;
+function goto(f){ frame = Math.max(0, Math.min(total(), f)); drawTimeline(); syncPanel(); badge(); render(); }
+function tick(now){
+  const n = total();
+  let f = f0 + dir * Math.floor(Math.max(0, now - t0) / 1000 * S.fps);
+  if (f > n) {
+    if (S.pingpong && n > 0) { dir = -1; f0 = n; t0 = now - Math.min(f - n, n) * 1000 / S.fps; return tick(now); }
+    if (S.loop && n > 0) { lap++; f0 = 0; t0 = now - ((f - n - 1) % n) * 1000 / S.fps; return tick(now); }      // (a loop's last frame is its first again: shown once)
+    pause(); goto(n); return;
+  }
+  if (f < 0) { if (S.loop && n > 0) { dir = 1; f0 = 0; t0 = now - Math.min(-f, n) * 1000 / S.fps; return tick(now); } pause(); goto(0); return; }
+  if (f !== frame) { frame = f; drawTimeline(); syncPanel(); badge(); render(); }
+  raf = requestAnimationFrame(tick);
+}
+function play(){ if (playing || total() < 1) return; dir = 1; if (frame >= total() && !S.pingpong) frame = 0; playing = true; t0 = performance.now(); f0 = frame; setPlayBtn(); raf = requestAnimationFrame(tick); }
+function pause(){ if (!playing) return; playing = false; cancelAnimationFrame(raf); setPlayBtn(); syncPanel(); }
+const toggle = () => playing ? pause() : play();
+function setPlayBtn(){ const b = $('bPlay'); b.querySelector('.tb-ic').textContent = playing ? '⏸️' : '▶️'; b.querySelector('.tb-lb').textContent = playing ? 'Pause' : 'Play'; b.setAttribute('aria-pressed', String(playing)); }
+function keyStep(d){
+  const ks = [...new Set(selParam ? [...S.tracks[selParam].map(x => x.frame), ...ghostKeys(selParam)] : [...allFrames(), ...ghostFrames()])].sort((a, b) => a - b);
+  const t = d < 0 ? ks.filter(f => f < frame).pop() : ks.find(f => f > frame);
+  if (t !== undefined) { pause(); goto(t); }
+}
+$('bPlay').onclick = toggle;
+$('bStart').onclick = () => { pause(); lap = 0; goto(0); };
+$('bEnd').onclick = () => { pause(); goto(total()); };
+$('bPrev').onclick = () => { pause(); goto(frame - 1); };
+$('bNext').onclick = () => { pause(); goto(frame + 1); };
+$('bPrevKey').onclick = () => keyStep(-1);
+$('bNextKey').onclick = () => keyStep(1);
+$('bLoop').onclick = () => { S.loop = !S.loop; syncTransport(); autosave(); syncJSON(); };
+$('bPing').onclick = () => { S.pingpong = !S.pingpong; syncTransport(); autosave(); syncJSON(); };
+function syncTransport(){
+  $('bLoop').setAttribute('aria-pressed', String(S.loop)); $('bPing').setAttribute('aria-pressed', String(S.pingpong));
+  if (document.activeElement !== $('fps')) $('fps').value = S.fps;
+  if (document.activeElement !== $('len')) $('len').value = S.length;
+  $('alt').value = S.alternate || '';
+  if (document.activeElement !== $('travel')) $('travel').value = S.travel || 0;
+  $('bGame').hidden = !S.gameTravel || Math.abs(S.gameTravel - (S.travel || 0)) < 1e-6; $('bGame').title = 'The playground’s own speed for this animation: ' + S.gameTravel + ' px a frame';
+}
+function setTravel(v){
+  v = Math.max(0, Math.min(500, Math.round((+v || 0) * 100) / 100)); if (v === (S.travel || 0)) { syncTransport(); return; }
+  pushUndo('travel'); S.travel = v; changed(); syncTransport();
+}
+$('travel').addEventListener('input', () => { if ($('travel').value !== '' && Number.isFinite(+$('travel').value)) setTravel($('travel').value); });
+$('travel').addEventListener('change', () => setTravel($('travel').value));
+$('bGame').onclick = () => { setTravel(S.gameTravel); flash('🎮 ' + S.gameTravel + ' px a frame, as in the playground.'); };
+$('alt').addEventListener('change', () => {
+  pause(); pushUndo(); S.alternate = $('alt').value || null; frame = Math.min(frame, total()); changed(true);
+  flash(S.alternate ? `🪞 Frames ${S.length}–${2 * S.length} now play frames 0–${S.length} mirrored, left ↔ right. Edit the first half; the second follows it.` : 'Alternating off: just the keyframes you made.');
+});
+$('fps').addEventListener('change', () => { const v = Math.round(+$('fps').value); if (v >= 1 && v <= 120) { pushUndo(); S.fps = v; if (playing) { t0 = performance.now(); f0 = frame; } changed(); } syncTransport(); });
+$('len').addEventListener('change', () => {
+  const v = Math.round(+$('len').value), min = Math.max(0, ...allFrames());
+  if (Number.isFinite(v) && v >= min && v <= 100000) { pushUndo(); S.length = v; frame = Math.min(frame, total()); changed(); }
+  else flash(v < min ? 'The last keyframe is on frame ' + min + '.' : 'Type a number of frames.');
+  syncTransport();
+});
+
+/* ── the dropdown ── */
+$('animSel').innerHTML = '<option value="">📂 Load an animation or pose…</option>' + ANIMS.map(([g, list]) => `<optgroup label="${esc(g)}">` + list.map(a => `<option value="${a[0]}">${esc(a[1])}</option>`).join('') + '</optgroup>').join('');
+$('animSel').addEventListener('change', () => {
+  const id = $('animSel').value; if (!id) return;
+  if (!crowd) { flash('Still loading three.js…'); $('animSel').value = ''; return; }
+  pause(); if (S) pushUndo();
+  S = toAnim(id); frame = 0; lap = 0; selParam = null; changed(true);
+  const nk = allFrames().length, nm = IDS.filter(moving).length;
+  flash(frames1(id) ? `${ANIM[id][1]}: ${S.length + 1} frames at ${S.fps} fps, ${nm} settings moving, keyframes on ${nk} frames.` : `${ANIM[id][1]}: one keyframe.`);
+  $('animSel').blur();
+});
+
+/* ── keyboard ── */
+document.addEventListener('keydown', e => {
+  const t = e.target, tag = t && t.tagName, typing = tag === 'TEXTAREA' || (tag === 'INPUT' && (t.type === 'text' || t.type === 'number'));
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { if (typing) return; e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { if (typing) return; e.preventDefault(); doRedo(); return; }
+  if (typing || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+  switch (e.key) {
+    case ' ': e.preventDefault(); if (tag === 'BUTTON') t.blur(); toggle(); break;
+    case 'ArrowLeft': e.preventDefault(); e.shiftKey ? keyStep(-1) : (pause(), goto(frame - 1)); break;
+    case 'ArrowRight': e.preventDefault(); e.shiftKey ? keyStep(1) : (pause(), goto(frame + 1)); break;
+    case 'Home': e.preventDefault(); pause(); lap = 0; goto(0); break;
+    case 'End': e.preventDefault(); pause(); goto(total()); break;
+    case 'k': case 'K': pause(); addKey(); break;
+    case 'p': case 'P': $('bPing').click(); break;
+    case ']': shiftAnim(1); break;
+    case '[': shiftAnim(-1); break;
+    case 'f': case 'F': toggleFull(); break;
+    case 't': case 'T': $('bTravel').click(); break;
+    case 'c': case 'C': setPersist(!persist); flash(persist ? '📌 Carry forward on: slider changes go on to the end.' : '📌 Carry forward off: slider changes stay on this frame.'); break;
+    case 'o': case 'O': ON.pre.on = ON.post.on = !(ON.pre.on || ON.post.on); try { localStorage.setItem(ON_KEY, JSON.stringify(ON)); } catch (_) {} syncOnion(); render(); break;
+    case 'Escape': selParam = null; syncPanel(); drawTimeline(); break;
+    case 'Delete': case 'Backspace': pause(); deleteKeys(selParam ? [selParam] : IDS, frame); break;
+  }
+});
+
+/* ── shifting the whole animation a frame on or back, round the ends ──────
+   Every keyframe moves d frames. Looping, what goes off one end comes round at the other: the cycle is its frames 0 … length
+   (the last the first again), or, alternating, both halves — a keyframe going past the end of the half you edit comes back at
+   its start on the other side (mirrored), as the mirrored half has it. The ends get keyframes with what the animation had
+   there (so it still joins up), and a setting that ends up the same all through keeps one keyframe. Not looping, the frames
+   0 … length go round as they are. */
+function shiftAnim(d){
+  if (!S || S.length < 1) return;
+  pause();
+  const L = S.length, N = total(), P = S.loop ? N : N + 1, alt = !!S.alternate && S.loop;
+  const oldAt = g => poseAt(((g % P) + P) % P);           // (the animation as it was, round the loop)
+  const NK = Object.fromEntries(IDS.map(k => [k, []])), put2 = (k, x) => { const K = NK[k], i = K.findIndex(y => y.frame === x.frame); if (i >= 0) K[i] = x; else K.push(x); };
+  for (const k of IDS) for (const x of S.tracks[k]) {
+    if (S.loop && x.frame === L && S.tracks[k].length > 1) continue;      // (the seam: made again below)
+    let g = x.frame + d;
+    if (alt && (g >= L || g < 0)) { const t = twin(k); put2(t, Object.assign({}, x, { frame: g >= L ? g - L : g + L, value: FLIP.has(k) ? -x.value : x.value })); continue; }
+    g = ((g % P) + P) % P;
+    if (S.loop && !alt && g === L) g = 0;
+    put2(k, Object.assign({}, x, { frame: g }));
+  }
+  if (S.loop) {
+    const at0 = oldAt(-d);                                 // what frame 0 shows now: the frame before (or after) it, round the loop
+    for (const k of IDS) if (!NK[k].some(x => x.frame === 0)) NK[k].push({ frame: 0, value: round(k, at0[k]), easeIn: 'linear', easeOut: 'linear' });
+    for (const k of IDS) {                                 // and the last, as the loop goes on: the first again, or its mirror
+      const v0 = NK[alt ? twin(k) : k].find(x => x.frame === 0).value, vL = alt && FLIP.has(k) ? -v0 : v0;
+      const e = NK[k].find(x => x.frame === L); if (e) e.value = vL; else NK[k].push({ frame: L, value: vL, easeIn: 'linear', easeOut: 'linear' });
+    }
+  }
+  else {                                                   // (not looping: both ends keep what they would show, from round the end)
+    const a0 = oldAt(-d), aL = oldAt(L - d);
+    for (const k of IDS) { if (!NK[k].some(x => x.frame === 0)) NK[k].push({ frame: 0, value: round(k, a0[k]), easeIn: 'linear', easeOut: 'linear' });
+      if (!NK[k].some(x => x.frame === L)) NK[k].push({ frame: L, value: round(k, aL[k]), easeIn: 'linear', easeOut: 'linear' }); }
+  }
+  for (const k of IDS) {
+    let K = NK[k].sort((a, b) => a.frame - b.frame);
+    if (!K.length) K = [{ frame: 0, value: valueAt(k, 0), easeIn: 'linear', easeOut: 'linear' }];
+    if (K.every(x => Math.abs(x.value - K[0].value) < 1e-6)) K = [Object.assign({}, K[0], { frame: 0 })];      // (the same all through)
+    NK[k] = K;
+  }
+  pushUndo(); S.tracks = NK; changed();
+  flash(d > 0 ? '➡️ Everything one frame on' + (S.loop ? ', the last frame round to the start.' : ', frame ' + L + ' round to frame 0.') : '⬅️ Everything one frame back' + (S.loop ? ', frame 0 round to the end.' : ', frame 0 round to frame ' + L + '.'));
+}
+$('bShiftF').onclick = () => shiftAnim(1);
+$('bShiftB').onclick = () => shiftAnim(-1);
+
+/* ── messages, saving ── */
+let msgT = 0;
+function flash(t){ $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => $('msg').textContent = '', 4000); }
+let saveT = 0;
+function autosave(){ clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORE, snap()); } catch (e) {} }, 300); }
+function changed(all){
+  if (all) { syncTransport(); if (document.activeElement !== $('animName')) $('animName').value = S.name; }
+  autosave(); drawTimeline(); syncPanel(); syncJSON(all); render();
+  badge();
+}
+function badge(){
+  const mir = inMirror(frame), k = mir ? IDS.some(id => keyAt(id, frame - S.length)) : IDS.some(id => keyAt(id, frame));
+  $('badge').textContent = (mir ? `🪞 Mirror of frame ${frame - S.length} · ` : '') + (k ? '◆ Keyframe' : 'In-between'); $('badge').className = 'wk-badge' + (k && !mir ? ' key' : '');
+}
+
+/* ── the 3D view: the pedestrian on flat ground ──────────────────────── */
+const GRID_N = 228, GRID_CELL = 400 / GRID_N;      // (the grid's cells, about 1.75 a side)
+let ground = null, grid = null;
+let renderer = null, scene = null, camera = null, need = true, follow = { x: 0, y: 3, z: 0 };
+const cam = { th: 0.75, ph: 0.3, r: 12, px: 0, py: -0.4 };
+function render(){ need = true; }
+const worldK = () => 7 / 405 * (look ? look.size : 1);      // px of the figure → the world (the figure is 7 tall, 405 px)
+/* lap: how many times a looping animation with travel has come round while playing — it goes on from where the last run
+   ended instead of going back (the posts and the goal: this run's only). Back to 0 at ⏳ Start, Home, or another animation. */
+let lap = 0, showTravel = true;
+try { showTravel = localStorage.getItem('walker-keyframes-show-travel') !== '0'; } catch (e) {}
+const lapOn = () => S.loop && !S.pingpong && (S.travel || 0) > 0;
+/* 👣 off: drawn in place, no posts or goal (the Travel setting itself stays, and is saved) */
+const travelAt = f => !showTravel ? 0 : (S.travel || 0) * (f + (lapOn() ? lap * total() : 0)) * worldK();          // how far on frame f is meant to be, forward (+x)
+function hipsAt(p, f){      // where the hips are, in the world
+  const K = worldK();
+  return { x: (p.z || 0) * K + travelAt(f), y: (p.y == null ? 187 : p.y) * K, z: (p.x || 0) * K };
+}
+/* a small post on the ground where each frame goes, and a goal where the last one does: they stay on the ground,
+   and the camera goes along with the pedestrian, so the world moves under it */
+let marks = null, marksKey = '';
+function syncMarks(){
+  const N = total(), d = S.travel || 0, key = d + '|' + N + '|' + (look ? look.size : 1) + '|' + frame + '|' + (lapOn() ? lap : 0) + '|' + showTravel;
+  if (key === marksKey) return; marksKey = key;
+  const on = showTravel && d > 0 && N > 0;
+  marks.posts.visible = marks.goal.visible = on; if (!on) return;
+  const n = Math.min(N, marks.max - 1), step = N / Math.max(1, n), M = new T3.Matrix4(), cur = new T3.Color(0xe11d48), base = new T3.Color(0x3b5b8a);
+  for (let i = 0; i <= n; i++) {
+    const f = Math.round(i * step), tall = f === frame ? 1.6 : (f % 10 === 0 ? 1.15 : 0.85);
+    M.makeScale(1, tall, 1).setPosition(travelAt(f), 0, 0); marks.posts.setMatrixAt(i, M); marks.posts.setColorAt(i, f === frame ? cur : base);
+  }
+  marks.posts.count = n + 1; marks.posts.instanceMatrix.needsUpdate = true; if (marks.posts.instanceColor) marks.posts.instanceColor.needsUpdate = true;
+  marks.goal.position.set(travelAt(N), 0, 0);
+}
+function makeMarks(THREE){
+  const max = 1200, posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 6).translate(0, 0.225, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), max);
+  posts.count = 0; posts.frustumCulled = false; posts.renderOrder = 2; scene.add(posts);
+  const goal = new THREE.Group(), red = new THREE.MeshLambertMaterial({ color: 0xe11d48 }), white = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const ring = (r0, r1, m, y) => { const g = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40).rotateX(-Math.PI / 2), m); g.position.y = y; goal.add(g); };
+  ring(0.55, 0.75, red, 0.02); ring(0.32, 0.55, white, 0.021); ring(0, 0.32, red, 0.022);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 8).translate(0, 0.35, 0), red); goal.add(pole);      // (a short post in the middle)
+  goal.renderOrder = 2; scene.add(goal);
+  marks = { posts, goal, max };
+}
+function draw3d(){
+  if (!renderer || !S) return;
+  const st = $('stage'), w = st.clientWidth, h = st.clientHeight;
+  if (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); }
+  const p = poseAt(frame), hp = hipsAt(p, frame);
+  follow.x = hp.x; follow.z = hp.z; follow.y = 3.2;      // (the camera goes along with the pedestrian: the ground moves under it)
+  if (ground) { ground.position.x = follow.x; grid.position.x = Math.round(follow.x / GRID_CELL) * GRID_CELL; }      // (however far it goes: the grid by whole cells, so its lines stay where they are on the ground)
+  syncMarks();
+  const tx = follow.x + cam.px * Math.sin(cam.th) * -1, tz = follow.z + cam.px * Math.cos(cam.th), ty = follow.y + cam.py;
+  camera.position.set(tx + cam.r * Math.cos(cam.ph) * Math.cos(cam.th), ty + cam.r * Math.sin(cam.ph), tz + cam.r * Math.cos(cam.ph) * Math.sin(cam.th));
+  camera.lookAt(tx, ty, tz);
+  crowd.begin(); crowd.draw(look, { x: travelAt(frame), y: 0, z: 0, ground: 0, yaw: 0, t: 0, rig: p }); crowd.end(camera, renderer);
+  drawGhosts();
+  drawContacts();
+  renderer.render(scene, camera);
+}
+function loop3d(){ if (need || playing) { need = false; draw3d(); } requestAnimationFrame(loop3d); }
+function orbit(){
+  const st = $('stage'); let drag = null; const pts = new Map();
+  st.addEventListener('contextmenu', e => e.preventDefault());
+  st.addEventListener('pointerdown', e => {
+    if (e.target.closest('.wk-full, .wk-onion')) return;      // (👣 travel, 🧅, ⛶)
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, pinch: pts.size === 2 ? null : undefined };
+    st.classList.add('drag'); try { st.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  st.addEventListener('pointermove', e => {
+    if (!drag || !pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (drag.d) cam.r = Math.max(4, Math.min(60, cam.r * drag.d / d)); drag.d = d; render(); return; }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.pan) { cam.px += dx * cam.r / 600; cam.py += dy * cam.r / 600; }
+    else { cam.th += dx * 0.008; cam.ph = Math.max(-0.15, Math.min(1.45, cam.ph + dy * 0.006)); }
+    render();
+  });
+  const up = e => { pts.delete(e.pointerId); if (!pts.size) { drag = null; st.classList.remove('drag'); } else if (drag) drag.d = 0; };
+  st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+  st.addEventListener('wheel', e => { if (e.target.closest('.wk-onion')) return; e.preventDefault(); cam.r = Math.max(4, Math.min(60, cam.r * Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)))); render(); }, { passive: false });
+}
+function start3d(THREE){
+  T3 = THREE;
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.outputColorSpace = THREE.SRGBColorSpace;
+  $('stage').prepend(renderer.domElement);
+  scene = new THREE.Scene();
+  const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  const sky = () => { scene.background = new THREE.Color(dark() ? 0x1b2230 : 0xdfeaf2); ground.material.color.set(dark() ? 0x55604f : 0xa9c08f); };
+  camera = new THREE.PerspectiveCamera(38, 1.6, 0.1, 500);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667755, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(20, 40, 15); scene.add(sun);
+  ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xa9c08f, transparent: true, opacity: 0.82 }));
+  ground.renderOrder = 1; scene.add(ground);
+  grid = new THREE.GridHelper(400, GRID_N, 0x000000, 0x000000); grid.material.transparent = true; grid.material.opacity = 0.12; grid.position.y = 0.01; grid.renderOrder = 2; scene.add(grid);
+  sky(); new MutationObserver(() => { sky(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  crowd = HP.crowd(THREE, { scene, max: 2, height: 7 });
+  makeMarks(THREE);
+  makeContacts(THREE);
+  orbit();
+  if (window.ResizeObserver) new ResizeObserver(render).observe($('stage'));
+  requestAnimationFrame(loop3d);
+}
+
+/* ── onion skin ──────────────────────────────────────────────────────────
+   Ghosts of the frames before and after this one, each a figure of its own washed in its side's colour; the nearest has
+   the slider's opacity and each farther one fades in equal steps (3 frames at 60 %: 60, 40, 20 %). Looping with “Wrap
+   round” on, the frames go on round the ends — the last frame's ghosts after it are the first and second, frame 0's
+   before it the last ones — and, with ping-pong, they turn back at the ends as the playback does. Without loop they stop. */
+const ON_KEY = 'walker-keyframes-onion', ON_DEF = { pre: { on: false, n: 3, op: 40, col: '#e11d48' }, post: { on: false, n: 3, op: 40, col: '#10b981' }, wrap: true, play: false };
+let ON = JSON.parse(JSON.stringify(ON_DEF));
+try { const o = JSON.parse(localStorage.getItem(ON_KEY) || 'null'); if (o) { ON.wrap = o.wrap !== false; ON.play = o.play === true;
+  for (const w of ['pre', 'post']) if (o[w]) ON[w] = { on: !!o[w].on, n: Math.max(1, Math.min(12, +o[w].n || 3)), op: Math.max(5, Math.min(90, +o[w].op || 40)), col: /^#[0-9a-f]{6}$/i.test(o[w].col) ? o[w].col : ON_DEF[w].col }; } } catch (e) {}
+const ghostCrowds = [];
+function ghostCrowd(i){      // one small crowd for each ghost (each has its own opacity), its outline and shadow left out
+  if (ghostCrowds[i]) return ghostCrowds[i];
+  const c = HP.crowd(T3, { scene, max: 1, height: 7 });
+  const solid = c.group.children.filter(m => m.isInstancedMesh && m.material.type === 'MeshToonMaterial');
+  for (const m of c.group.children) if (!solid.includes(m)) m.visible = false;
+  for (const m of solid) { m.material = m.material.clone(); m.material.transparent = true; m.material.depthWrite = false; m.renderOrder = 3; }
+  return (ghostCrowds[i] = { c, solid });
+}
+function ghostFrame(f){      // frame f, or where it falls going on round the loop (null: past the end)
+  const N = total();
+  if (f >= 0 && f <= N) return f;
+  if (!ON.wrap || !S.loop || N < 1) return null;
+  if (S.pingpong) { const P = 2 * N, m = ((f % P) + P) % P; return m <= N ? m : P - m; }
+  return ((f % (N + 1)) + N + 1) % (N + 1);
+}
+const linHex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); };
+function drawGhosts(){
+  let i = 0;
+  if (!(playing && !ON.play)) for (const w of ['pre', 'post']) {
+    const o = ON[w]; if (!o.on) continue;
+    const tint = linHex(o.col);
+    for (let k = o.n; k >= 1; k--) {
+      const raw = frame + (w === 'pre' ? -k : k), f = ghostFrame(raw); if (f === null || f === frame) continue;
+      const gx = travelAt(S.loop && !S.pingpong ? raw : f);      // (round the loop it goes on forward, as the next cycle would)
+      const g = ghostCrowd(i++), op = o.op / 100 * (o.n - k + 1) / o.n;
+      g.c.begin(); g.c.draw(look, { x: gx, y: 0, z: 0, ground: 0, yaw: 0, t: 0, rig: poseAt(f) }); g.c.end(camera, renderer);
+      for (const m of g.solid) {
+        m.material.opacity = op;
+        const C = m.instanceColor.array;      // (washed in the side's colour: a light, even tint that still shows the shading)
+        for (let j = 0; j < m.count * 3; j += 3) { const l = 0.3 * C[j] + 0.59 * C[j + 1] + 0.11 * C[j + 2], v = 0.45 + 0.55 * l; C[j] = tint[0] * v; C[j + 1] = tint[1] * v; C[j + 2] = tint[2] * v; }
+        m.instanceColor.needsUpdate = true;
+      }
+      g.c.group.visible = true;
+    }
+  }
+  for (let j = i; j < ghostCrowds.length; j++) ghostCrowds[j].c.group.visible = false;
+}
+function syncOnion(){
+  $('bOnion').setAttribute('aria-pressed', String(ON.pre.on || ON.post.on));
+  $('on_wrap').checked = ON.wrap; $('on_play').checked = ON.play;
+  for (const w of ['pre', 'post']) {
+    const o = ON[w];
+    $(`on_${w}_on`).checked = o.on; $(`on_${w}_n`).value = o.n; $(`on_${w}_op`).value = o.op; $(`on_${w}_pct`).textContent = o.op + '%'; $(`on_${w}_col`).value = o.col;
+    $(`on_${w}`).classList.toggle('off', !o.on);
+  }
+}
+$('onionBar').addEventListener('input', e => {
+  const t = e.target, m = t.id.match(/^on_(pre|post)_(on|n|op|col)$/);
+  if (t.id === 'on_wrap') ON.wrap = t.checked; else if (t.id === 'on_play') ON.play = t.checked;
+  else if (m) { const o = ON[m[1]]; if (m[2] === 'on') o.on = t.checked; else if (m[2] === 'n') o.n = +t.value; else if (m[2] === 'op') o.op = +t.value; else o.col = t.value; }
+  else return;
+  try { localStorage.setItem(ON_KEY, JSON.stringify(ON)); } catch (_) {}
+  syncOnion(); render();
+});
+$('onionBar').addEventListener('pointerdown', e => e.stopPropagation());
+$('bOnion').addEventListener('click', e => { e.stopPropagation(); const open = $('onionBar').hidden; $('onionBar').hidden = !open; $('bOnion').setAttribute('aria-expanded', String(open)); });
+document.addEventListener('pointerdown', e => { if (!$('onionBar').hidden && !e.composedPath().some(n => n === $('onionBar') || n === $('bOnion'))) { $('onionBar').hidden = true; $('bOnion').setAttribute('aria-expanded', 'false'); } });
+syncOnion();
+
+/* ── where the figure goes into the ground (with 👣) ─────────────────────
+   The outline of every part that is below the floor, sliced at it: the figure's own shapes (its tubes and balls, as drawn),
+   each cut by the plane of the ground. Every frame of the animation faint, where its frame lands; the frames the onion skin
+   shows in its colours; this frame white, over everything (seen through the feet) — a foot that slides shows as outlines
+   that don't sit on one another while it is down. Worked out with a crowd of one of its own, nothing drawn; each pose once. */
+let contacts = null, probe = null, sliceCache = new Map(), sliceLook = null;
+function makeContacts(THREE){
+  probe = HP.crowd(THREE, { max: 1, height: 7 });
+  const mk = (opts, order) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(3), 3));
+    const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial(Object.assign({ depthTest: false, transparent: true }, opts))); m.frustumCulled = false; m.renderOrder = order; scene.add(m); return m; };
+  contacts = { all: mk({ color: 0x333333, opacity: 0.35 }, 5), onion: mk({ vertexColors: true, opacity: 0.9 }, 6), cur: mk({ color: 0xffffff, opacity: 1 }, 7), key: '' };
+}
+/* the outlines of one pose where it goes below the floor, as [x0, z0, x1, z1, …] (the figure's own px → the world, at x 0) */
+function sliceAt(p){
+  if (sliceLook !== look) { sliceCache.clear(); sliceLook = look; }
+  const key = IDS.map(k => Math.round(p[k] * 100)).join(',');
+  let out = sliceCache.get(key); if (out) return out;
+  probe.begin(); probe.draw(look, { x: 0, y: 0, z: 0, ground: 0, yaw: 0, t: 0, rig: p }); probe.end(camera, renderer);
+  out = [];
+  for (const m of probe.group.children) {
+    if (!m.isInstancedMesh || m.material.type !== 'MeshToonMaterial' || !m.count) continue;
+    const P = m.geometry.attributes.position.array, I = m.geometry.index ? m.geometry.index.array : null, A = m.instanceMatrix.array, T = m.geometry.attributes.aTaper, nv = P.length / 3;
+    const wy = new Float32Array(nv), wx = new Float32Array(nv), wz = new Float32Array(nv);
+    for (let i = 0; i < m.count; i++) {
+      const o = i * 16, sx = Math.hypot(A[o], A[o + 1], A[o + 2]), sy = Math.hypot(A[o + 4], A[o + 5], A[o + 6]), sz = Math.hypot(A[o + 8], A[o + 9], A[o + 10]);
+      const tx = T ? Math.max(1, T.array[i * 2]) : 1, tz = T ? Math.max(1, T.array[i * 2 + 1]) : 1;
+      if (A[o + 13] - (sx * tx + sy + sz * tz) > 0.001) continue;      // (all above the floor: nothing to cut)
+      let lo = 1e9;
+      for (let v = 0; v < nv; v++) {
+        let x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+        if (T) { x *= 1 + (T.array[i * 2] - 1) * y; z *= 1 + (T.array[i * 2 + 1] - 1) * y; }      // (as the shader tapers a tube)
+        wx[v] = A[o] * x + A[o + 4] * y + A[o + 8] * z + A[o + 12]; wy[v] = A[o + 1] * x + A[o + 5] * y + A[o + 9] * z + A[o + 13]; wz[v] = A[o + 2] * x + A[o + 6] * y + A[o + 10] * z + A[o + 14];
+        if (wy[v] < lo) lo = wy[v];
+      }
+      if (lo >= 0) continue;
+      const nt = I ? I.length / 3 : nv / 3, idx = t => I ? I[t] : t;
+      for (let t = 0; t < nt; t++) {
+        const a = idx(t * 3), b = idx(t * 3 + 1), c = idx(t * 3 + 2), pts = [];
+        for (const [u, w] of [[a, b], [b, c], [c, a]]) if ((wy[u] < 0) !== (wy[w] < 0)) { const k = wy[u] / (wy[u] - wy[w]); pts.push(wx[u] + (wx[w] - wx[u]) * k, wz[u] + (wz[w] - wz[u]) * k); }
+        if (pts.length === 4) out.push(pts[0], pts[1], pts[2], pts[3]);
+      }
+    }
+  }
+  out = Float32Array.from(out);
+  if (sliceCache.size > 3000) sliceCache.clear();
+  sliceCache.set(key, out);
+  return out;
+}
+function setLines(m, segs, cols){      // segs: [[outline, x offset, colour?], …]
+  let n = 0; for (const [q] of segs) n += q.length / 2;
+  const pos = new Float32Array(Math.max(3, n * 3)), col = cols ? new Float32Array(Math.max(3, n * 3)) : null; let j = 0;
+  for (const [q, dx, c] of segs) for (let i = 0; i < q.length; i += 2) { pos[j] = q[i] + dx; pos[j + 1] = 0.012; pos[j + 2] = q[i + 1]; if (col) { col[j] = c.r; col[j + 1] = c.g; col[j + 2] = c.b; } j += 3; }
+  m.geometry.setAttribute('position', new T3.BufferAttribute(pos, 3)); if (col) m.geometry.setAttribute('color', new T3.BufferAttribute(col, 3));
+  m.geometry.setDrawRange(0, n); m.geometry.computeBoundingSphere();
+}
+function drawContacts(){
+  if (!contacts) return;
+  const on = showTravel;
+  contacts.all.visible = contacts.onion.visible = contacts.cur.visible = on; if (!on) return;
+  const N = total(), allKey = snap() + '|' + (lapOn() ? lap : 0) + '|' + (look ? look.size : 1) + '|' + (look && look.fem);
+  if (allKey !== contacts.key) {      // (every frame: made again only when the animation, the run or the figure changes)
+    contacts.key = allKey; const segs = [];
+    for (let f = 0; f <= N; f++) segs.push([sliceAt(poseAt(f)), travelAt(f)]);
+    setLines(contacts.all, segs);
+  }
+  const og = [];
+  if (!(playing && !ON.play)) for (const w of ['pre', 'post']) {
+    const o = ON[w]; if (!o.on) continue; const c = new T3.Color(o.col);
+    for (let k = 1; k <= o.n; k++) { const raw = frame + (w === 'pre' ? -k : k), f = ghostFrame(raw); if (f === null || f === frame) continue;
+      og.push([sliceAt(poseAt(f)), travelAt(S.loop && !S.pingpong ? raw : f), c]); }
+  }
+  setLines(contacts.onion, og, true);
+  setLines(contacts.cur, [[sliceAt(poseAt(frame)), travelAt(frame)]]);
+}
+
+/* ── 👣 showing the travel, or not ── */
+function setShowTravel(on){
+  showTravel = on; $('bTravel').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('walker-keyframes-show-travel', on ? '1' : '0'); } catch (e) {}
+  render();
+}
+$('bTravel').addEventListener('click', e => { e.stopPropagation(); setShowTravel(!showTravel); flash(showTravel ? '👣 Travel shown: the ground moves under the pedestrian, with a post for each frame.' : '👣 Travel hidden: the pedestrian stays in place (Travel is still set, and saved).'); });
+setShowTravel(showTravel);
+
+/* ── resizing the 3D view ── */
+const SIZE_KEY = 'walker-keyframes-view-height';
+function setViewH(h, save){
+  const st = $('stage');
+  if (h == null) { st.classList.remove('sized'); st.style.height = ''; }
+  else { h = Math.round(Math.max(160, Math.min(innerHeight * 0.92, h))); st.classList.add('sized'); st.style.height = h + 'px'; }
+  if (save) try { h == null ? localStorage.removeItem(SIZE_KEY) : localStorage.setItem(SIZE_KEY, String(h)); } catch (e) {}
+  render();
+}
+{
+  const g = $('grip'); let d = null;
+  g.addEventListener('pointerdown', e => { e.preventDefault(); d = { y: e.clientY, h: $('stage').getBoundingClientRect().height }; g.classList.add('drag'); try { g.setPointerCapture(e.pointerId); } catch (_) {} });
+  g.addEventListener('pointermove', e => { if (d) setViewH(d.h + e.clientY - d.y, false); });
+  const end = () => { if (!d) return; d = null; g.classList.remove('drag'); setViewH($('stage').getBoundingClientRect().height, true); };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end); g.addEventListener('lostpointercapture', end);
+  g.addEventListener('dblclick', () => { setViewH(null, true); flash('The 3D view is back to its usual size.'); });
+  g.addEventListener('keydown', e => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); setViewH($('stage').getBoundingClientRect().height + (e.key === 'ArrowDown' ? 1 : -1) * (e.shiftKey ? 80 : 20), true); });
+  try { const h = parseFloat(localStorage.getItem(SIZE_KEY)); if (h > 0) setViewH(h, false); } catch (e) {}
+}
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function toggleFull(){
+  const st = $('stage');
+  if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else { const go = st.requestFullscreen || st.webkitRequestFullscreen; if (go) Promise.resolve(go.call(st)).catch(() => flash('Fullscreen isn’t available here.')); else flash('Fullscreen isn’t available here.'); }
+}
+$('bFull').onclick = toggleFull;
+for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, () => { const on = fsEl() === $('stage'); $('bFull').setAttribute('aria-pressed', String(on)); $('bFull').title = on ? 'Leave fullscreen (Esc)' : 'Fill the screen (F; Esc to leave)'; render(); });
+
+/* ── start ── */
+buildPanel();
+restyle();
+const ready = () => {
+  sampleLook = HP.person(PERSON0);
+  REST = crowd.sample(sampleLook, {});
+  let a = null; try { a = sanitize(JSON.parse(localStorage.getItem(STORE) || 'null')); } catch (e) { a = null; }
+  S = a || toAnim('walk'); if (!a) $('animSel').value = 'walk';
+  changed(true);
+};
+const src = document.documentElement.getAttribute('data-h3d-three') || CDN;
+import(new URL(src, document.baseURI).href).then(THREE => { start3d(THREE); ready(); })
+  .catch(err => { console.error(err); const m = document.createElement('div'); m.className = 'wk-msg-3d'; m.textContent = 'three.js could not load (are you offline?), so the pedestrian can’t be shown or sampled.'; $('stage').appendChild(m); });
+})();
+</script>
+</body>
+</html>

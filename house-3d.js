@@ -239,7 +239,7 @@
         }
         gE.forEach(function (e) { ghosts.push({ a: e[0], b: e[1], group: s.group || s.part || null, part: s.part || null }); });
       }
-      fs.forEach(function (f) { faces.push({ ghost: !!s.ghost, pts: f, col: rgb(s.col), part: s.part || null, group: s.group || s.part || null, id: s.id || null, on: s.on || null, layer: s.layer || 1, bias: (s.bias || 0) + (ext(s) < big * 0.3 ? 2.5 : 0), clipY: s.clipY, clipZ: s.clipZ, seamless: s.seamless, alpha: s.alpha, key: s.key, shape: si }); });
+      fs.forEach(function (f) { faces.push({ ghost: !!s.ghost, pts: f, col: rgb(s.col), part: s.part || null, group: s.group || s.part || null, id: s.id || null, on: s.on || null, layer: s.layer || 1, bias: (s.bias || 0) + (ext(s) < big * 0.3 ? 2.5 : 0), clipY: s.clipY, clipZ: s.clipZ, seamless: s.seamless, alpha: s.alpha, key: s.key, shape: si, colFn: s.colFn, alphaFn: s.alphaFn }); });
     });
     model._faces = faces;
     model._ghosts = ghosts;
@@ -317,7 +317,11 @@
     return par ? out.concat(this.ops(par)) : out;
   };
   Scene.prototype.place = function (p, ops) {
-    for (var i = 0; i < ops.length; i++) p = ops[i].rot ? rotate(p, ops[i].rot.ax, ops[i].deg, ops[i].rot.pivot) : add(p, ops[i].move);
+    for (var i = 0; i < ops.length; i++) {
+      var o = ops[i];
+      if (o.scale) { var pv = o.pivot || [0, 0, 0]; p = [pv[0] + (p[0] - pv[0]) * o.scale[0], pv[1] + (p[1] - pv[1]) * o.scale[1], pv[2] + (p[2] - pv[2]) * o.scale[2]]; }
+      else p = o.rot ? rotate(p, o.rot.ax, o.deg, o.rot.pivot) : add(p, o.move);
+    }
     return p;
   };
   /* → { col, lv } for the brightest light on group g now, or null */
@@ -348,9 +352,10 @@
       var ops = opsOf(f.group), pts = ops.length ? f.pts.map(function (p) { return self.place(p, ops); }) : f.pts;
       if (f.clipY != null) pts = pts.map(function (p) { return p[1] < f.clipY ? [p[0], f.clipY, p[2]] : p; });
       if (f.clipZ != null) pts = pts.map(function (p) { return p[2] < f.clipZ ? [p[0], p[1], f.clipZ] : p; });
-      var col = f.col, lc = litOf(f.group);
+      var col = f.colFn ? f.colFn(self) : f.col, lc = litOf(f.group), alpha = f.alphaFn ? f.alphaFn(self) : f.alpha;
+      if (alpha != null && alpha < 0.01) return;   /* see-through all the way: not drawn */
       if (f.key != null && pressed[f.key]) { var d = pressed[f.key]; pts = pts.map(function (p) { return [p[0], p[1] - 0.3 * d, p[2]]; }); col = mul(col, 1 - 0.35 * d); }
-      out.push({ pts: pts, col: lc ? mix(col, lc.col, lc.lv) : col, glow: lc ? lc.lv : 0, part: f.part, bias: f.bias, id: f.id, on: f.on, layer: f.layer, seamless: f.seamless, alpha: f.alpha });
+      out.push({ pts: pts, col: lc ? mix(col, lc.col, lc.lv) : col, glow: lc ? lc.lv : 0, part: f.part, bias: f.bias, id: f.id, on: f.on, layer: f.layer, seamless: f.seamless, alpha: alpha });
     });
     /* 7-segment displays: the lit segments, lying on their screen */
     (this.m.displays || []).forEach(function (d, i) {
@@ -951,7 +956,7 @@
       if (rigs.has(model)) return rigs.get(model);
       var root = new T.Group(), map = {}, list = [], dyn = [];
       function bucket(o) {
-        var k = [o.group, o.part, o.key, o.alpha, o.layer].join('|');
+        var k = [o.group, o.part, o.key, o.alpha, o.layer, o.dyn || ''].join('|');
         if (!map[k]) { map[k] = Object.assign({ pos: [], col: [], lpos: [], lcol: [] }, o); list.push(map[k]); }
         return map[k];
       }
@@ -965,6 +970,11 @@
         }
         if (f.ghost) return;
         if (f.clipY != null || f.clipZ != null) { dyn.push(f); return; }
+        if (f.colFn || f.alphaFn) {
+          addPoly(bucket({ group: f.group, part: f.part, key: null, alpha: f.alphaFn ? 0.5 : (f.alpha != null ? f.alpha : null), layer: f.on ? (f.layer || 1) : 0,
+            dyn: 's' + f.shape, colFn: f.colFn, alphaFn: f.alphaFn }), f.pts, f.colFn ? [255, 255, 255] : f.col, f.seamless);
+          return;
+        }
         addPoly(bucket({ group: f.group, part: f.part, key: f.key != null ? f.key : null, alpha: f.alpha != null ? f.alpha : null, layer: f.on ? (f.layer || 1) : 0 }), f.pts, f.col, f.seamless);
       });
       list.forEach(function (B) {
@@ -1011,6 +1021,10 @@
           var pv = op.rot.pivot || [0, 0, 0], k = AX[op.rot.ax] || norm(op.rot.ax);
           axis.set(k[0], k[1], k[2]);
           tmp.makeTranslation(-pv[0], -pv[1], -pv[2]); tmp2.makeRotationAxis(axis, op.deg * Math.PI / 180); tmp3.makeTranslation(pv[0], pv[1], pv[2]);
+          M.premultiply(tmp).premultiply(tmp2).premultiply(tmp3);
+        } else if (op.scale) {
+          var sp = op.pivot || [0, 0, 0];
+          tmp.makeTranslation(-sp[0], -sp[1], -sp[2]); tmp2.makeScale(op.scale[0], op.scale[1], op.scale[2]); tmp3.makeTranslation(sp[0], sp[1], sp[2]);
           M.premultiply(tmp).premultiply(tmp2).premultiply(tmp3);
         } else M.premultiply(tmp.makeTranslation(op.move[0], op.move[1], op.move[2]));
       });
@@ -1089,6 +1103,8 @@
           var e = L ? c01(L.col).map(function (v) { return v * L.lv; }) : [0, 0, 0];
           if (on && o.rainbow) { var rc = c01(rgb(o.rainbow)); e = [e[0] + rc[0] * 0.5, e[1] + rc[1] * 0.5, e[2] + rc[2] * 0.5]; B.mat.color.multiplyScalar(0.5); }
           B.mat.emissive.setRGB(e[0], e[1], e[2]);
+          if (B.colFn) { var dc = B.colFn(scene); B.mat.color.setRGB(dc[0] / 255 * dim, dc[1] / 255 * dim, dc[2] / 255 * dim); }
+          if (B.alphaFn) { var da = B.alphaFn(scene); B.mat.opacity = Math.max(0, Math.min(1, da)); mesh.visible = da >= 0.01; }
           if (on && markLum == null) { var cs = B.col, n = cs.length / 3, s = [0, 0, 0]; for (var i = 0; i < cs.length; i += 3) { s[0] += cs[i]; s[1] += cs[i + 1]; s[2] += cs[i + 2]; } markLum = lum(s.map(function (v) { return v / n * 255; })); }
         }
         if (B.hl) B.hl.visible = !!on;
@@ -3601,6 +3617,200 @@
     withPower(m, powered([[8, 3, -12], [8, 1.2, -18], [0, 1.5, -21]], -6, -21));
   })();
 
+  /* ── blender: a motor base with a speed knob (0 · 1 · 2 · 3) and a power light, a jar that comes off (half full of
+        water) with a lid and a blade, four bowls of fruit and a glass beside it.
+        Running: the blade turns and a white vortex spins in the water (the water goes cloudy); off, it settles and the
+        water clears again. "Blend" a fruit: the lid opens, the fruit goes into the jar, the blender runs and the drink
+        turns the colour of the fruit in it (over 3 seconds, and then it stays that colour, not see-through).
+        "Pour": the jar is lifted and tipped over the glass, and the drink goes into the glass ── */
+  (function () {
+    var WATER = [150, 205, 235], FOAM = [236, 244, 248], LQ0 = 12.7, LQ1 = 31.5, GL = [19, 2];
+    var FRUIT = {
+      banana: { name: 'banana slices', col: [243, 230, 162], at: [-15, 12] },
+      strawberries: { name: 'strawberries', col: [214, 38, 58], at: [-6, 16] },
+      mango: { name: 'mango slices', col: [246, 165, 48], at: [4, 16] },
+      pineapple: { name: 'pineapple slices', col: [245, 214, 66], at: [13, 13] }
+    };
+    var FK = Object.keys(FRUIT);
+    var jarOn = function (sc) { return sc.val.jarOff < 0.02 && sc.val.pour < 0.02; };
+    var running = function (sc) { return sc.plugged() && sc.val.speed > 0.5 && jarOn(sc); };
+    var st0 = function (sc) {   /* the drink's state: how full, its colour, how cloudy */
+      var st = sc.state;
+      if (st.water == null) { st.water = 0.5; st.poured = 0; st.blended = {}; st.col = WATER.slice(); st.aer = 0; st.vx = 0; st.va = 0; st.gl = 0; st.gcol = WATER.slice(); st.gsolid = false; }
+      return st;
+    };
+    var inJar = function (sc) { return FK.filter(function (k) { return sc.val['f_' + k] > 0.99; }); };
+    var level = function (sc) { var st = st0(sc); return Math.max(0, Math.min(1, st.water + 0.06 * inJar(sc).length - st.poured)); };
+    var avg = function (ks) { var c = [0, 0, 0]; ks.forEach(function (k) { c = add(c, FRUIT[k].col); }); return mul(c, 1 / ks.length); };
+    /* the colour and see-through-ness shown now */
+    var liqCol = function (sc) { var st = st0(sc); return st.solid || st.mixing ? st.col : mix(WATER, FOAM, 0.5 * st.aer); };
+    var liqOp = function (sc) { var st = st0(sc); return st.solid ? 1 : st.mixing ? 0.45 + 0.55 * st.mixT : 0.3 + 0.22 * st.aer; };
+    var pouring = function (sc) { return sc.val.pour > 0.94 && level(sc) > 0.01; };
+    var reset = { fx: 'do', fn: function (sc) {
+      var st = st0(sc); st.water = 0.5; st.poured = 0; st.blended = {}; st.solid = false; st.mixing = false; st.col = WATER.slice(); st.aer = 0;
+      FK.forEach(function (k) { sc.val['f_' + k] = 0; delete sc.anim['f_' + k]; });
+    } };
+    var blendSeq = function (k) { return function (sc) {
+      var pre = sc.val['f_' + k] > 0.5 || level(sc) < 0.2 ? [reset] : [], w = pre.length ? 300 : 0;
+      return pre.concat([{ m: 'lid', to: 1, wait: w }, { m: 'f_' + k, to: 1, wait: w + 450 }, { m: 'lid', to: 0, wait: w + 2300 },
+        { m: 'speed', to: 3, wait: w + 2900 }, { m: 'speed', to: 0, wait: w + 6400 }]);
+    }; };
+    var pourSeq = function (sc) {
+      var st = st0(sc), pre = [];
+      if (level(sc) < 0.05) pre.push(reset);
+      if (st.gl > 0.9) pre.push({ fx: 'do', fn: function (s2) { st0(s2).gl = 0; } });
+      return pre.concat([{ m: 'speed', to: 0 }, { m: 'pour', to: 1 }, { m: 'pour', to: 0, wait: 6400 }]);
+    };
+    /* the jar: taken off and put on the table, or lifted and tipped over the glass (about the rim on the right) */
+    var RIM = [7.2, 32.2, 0];
+    var jarOps = function (sc) {
+      var out = [], j = sc.val.jarOff, p = sc.val.pour;
+      if (p) {
+        /* straight up off the base, across above the glass, then down to the glass while it tips:
+           the rim's path (the jar never goes down into the base) */
+        var P = [RIM, add(RIM, [0, 16, 0]), [16.5, RIM[1] + 16, 3], [16.5, 15.2, 3]], seg = p < 0.3 ? 0 : p < 0.55 ? 1 : 2;
+        var a = [0, 0.3, 0.55, 1], f = ease((p - a[seg]) / (a[seg + 1] - a[seg])), rim = add(P[seg], mul(sub(P[seg + 1], P[seg]), f));
+        var t = seg < 2 ? 0 : f;
+        if (t) out.push({ rot: { ax: 'z', pivot: RIM }, deg: -105 * t });
+        out.push({ move: sub(rim, RIM) });
+      } else if (j) {
+        var v = ease(j);
+        out.push({ move: add(mul([-23, -10.4, -7], v), [0, 8 * Math.sin(Math.PI * v), 0]) });
+      }
+      return out;
+    };
+    var liqOps = function (sc) { return [{ scale: [1, Math.max(0.002, level(sc)) / 0.999 * (LQ1 - LQ0) / (LQ1 - LQ0), 1], pivot: [0, LQ0, 0] }].concat(sc.ops('jar')); };
+    /* a fruit: from its bowl up and over into the jar; blended: gone (into the base, out of sight) */
+    var fruitOps = function (k) { return function (sc) {
+      var v = sc.val['f_' + k], F = FRUIT[k], st = st0(sc);
+      if (st.blended[k]) return [{ move: [-F.at[0], 2, -F.at[1]] }];
+      if (!v) return [];
+      var from = [0, 0, 0], top = [-F.at[0], 36, -F.at[1]], inside = [-F.at[0], 15, -F.at[1]], pos;
+      if (v < 0.65) { var u = ease(v / 0.65); pos = add(mul(top, u), [0, 6 * Math.sin(Math.PI * u), 0]); }
+      else { var w = (v - 0.65) / 0.35; pos = add(top, mul(sub(inside, top), w * w)); }
+      var out = [{ move: add(from, pos) }];
+      if (v > 0.99) {
+        if (st.mixing) out.push({ rot: { ax: 'y', pivot: [0, 0, 0] }, deg: st.va * 1.5 }, { scale: [1, 1, 1].map(function () { return Math.max(0.02, 1 - st.mixT); }), pivot: [0, 16.5, 0] });
+        out = out.concat(sc.ops('jar'));
+      }
+      return out;
+    }; };
+    var shapes = [
+      B([-8, 8, 0, 10, -8, 8], '#2f3338', null, null, { id: 'bbase' }),
+      B([-7.5, 7.5, 10, 10.4, -7.5, 7.5], '#b9c0c8'),
+      C([0, 5, 8.55], 'z', 2.1, 1.1, '#e9ecef', 'knob', 'bknob', { id: 'bkn', on: 'bbase', seg: 20 }),
+      B([-0.25, 0.25, 5.6, 6.9, 9.1, 9.25], '#2f3338', 'knob', 'bknob', { on: 'bkn', layer: 2 }),
+      B([-5.4, -4.6, 6.6, 7.4, 8, 8.06], '#3a1616', 'light', 'blight', { on: 'bbase', layer: 2 }),
+      /* the jar: collar, glass (see-through, inside and out), handle on the left, lid, blade */
+      B([-6, 6, 10.4, 12.6, -6, 6], '#202326', 'jar', 'jar'),
+      C([0, 22.4, 0], 'y', 5.6, 19.6, '#e6f3f8', 'jar', 'jar', { r2: 7.2, open: 'top', seg: 26, alpha: 0.2 }),
+      C([0, 22.45, 0], 'y', 5.35, 19.5, '#e6f3f8', 'jar', 'jar', { r2: 6.95, open: 'top', inside: true, seg: 26, alpha: 0.14 }),
+      B([-10, -8.6, 15, 29.5, -0.9, 0.9], '#202326', 'jar', 'jar'),
+      B([-8.8, -5.8, 15, 16.4, -0.8, 0.8], '#202326', 'jar', 'jar'), B([-8.8, -6.4, 28.1, 29.5, -0.8, 0.8], '#202326', 'jar', 'jar'),
+      C([0, 32.8, 0], 'y', 7.5, 1.2, '#202326', 'lid', 'lid', { seg: 26 }),
+      C([0, 33.9, 0], 'y', 2, 1, '#2f3338', 'lid', 'lid', { seg: 16 }),
+      C([0, 13.2, 0], 'y', 0.7, 1.2, '#9aa3ad', 'blade', 'blade', { seg: 10 }),
+      rotBox([-3.6, 3.6, 13.5, 13.75, -0.45, 0.45], 'y', 0, [0, 0, 0], '#cfd5db', 'blade', 'blade'),
+      rotBox([-3.2, 3.2, 13.3, 13.55, -0.45, 0.45], 'y', 90, [0, 0, 0], '#cfd5db', 'blade', 'blade'),
+      /* the teeth at the ends: two bent up, two bent down */
+      B([3.25, 3.6, 13.75, 15, -0.45, 0.45], '#cfd5db', 'blade', 'blade'), B([-3.6, -3.25, 13.75, 15, -0.45, 0.45], '#cfd5db', 'blade', 'blade'),
+      B([-0.45, 0.45, 12.2, 13.3, 2.85, 3.2], '#cfd5db', 'blade', 'blade'), B([-0.45, 0.45, 12.2, 13.3, -3.2, -2.85], '#cfd5db', 'blade', 'blade'),
+      /* the drink: its sides, and its top (that the vortex shows through) */
+      C([0, (LQ0 + LQ1) / 2, 0], 'y', 5.15, LQ1 - LQ0, '#ffffff', null, 'liq', { open: 'top', seg: 26, colFn: liqCol, alphaFn: liqOp, bias: -0.5 }),
+      C([0, LQ1, 0], 'y', 5.15, 0.02, '#ffffff', null, 'liq', { flat: true, open: 'bottom', seg: 26, colFn: liqCol, bias: -0.4,
+        alphaFn: function (sc) { return liqOp(sc) * (1 - 0.9 * st0(sc).vx); } })
+    ];
+    /* the vortex: a funnel in the drink, in white and light stripes that turn */
+    var funnel = function (odd) {
+      var fs = [], n = 16;
+      for (var i = odd; i < n; i += 2) {
+        var a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2, tip = [0, LQ1 - 13, 0];
+        var p0 = [4.9 * Math.cos(a0), LQ1, 4.9 * Math.sin(a0)], p1 = [4.9 * Math.cos(a1), LQ1, 4.9 * Math.sin(a1)];
+        fs.push(orient([tip, p0, p1], [0, LQ1 - 200, 0]));   /* looks up and in: you see into the funnel */
+      }
+      return { t: 'faces', faces: fs, col: '#ffffff', group: 'vortex', bias: -0.3,
+        colFn: function (sc) { var c = liqCol(sc); return odd ? mix(c, [255, 255, 255], 0.85) : mix(c, [40, 70, 95], 0.35); },
+        alphaFn: function (sc) { return 0.95 * st0(sc).vx; } };
+    };
+    shapes.push(funnel(0), funnel(1));
+    /* the bowls of fruit */
+    FK.forEach(function (k, n) {
+      var F = FRUIT[k], x = F.at[0], z = F.at[1], g = 'fr_' + k, rnd = function (i) { return ((i * 9301 + 49297 + n * 233) % 233280) / 233280; };
+      shapes.push(lathe([x, z], [[2.2, 0], [3.4, 0.6], [4, 1.8], [4.1, 2.6], [3.8, 2.6]], 20, false, '#f4f2ec', k));
+      shapes.push(lathe([x, z], [[2, 0.25], [3.2, 0.8], [3.8, 1.9], [3.85, 2.55]], 20, true, '#e9e6dd', k));
+      for (var i = 0; i < 6; i++) {
+        var a = rnd(i) * 6.283, r = i ? 1.2 + rnd(i + 7) * 1.4 : 0, px = x + r * Math.cos(a), pz = z + r * Math.sin(a), py = 1.4 + (i % 3) * 0.45;
+        if (k === 'banana') shapes.push(C([px, py + 0.2, pz], 'y', 0.95, 0.35, '#f3e6a2', k, g, { seg: 12 }));
+        else if (k === 'strawberries') { shapes.push(C([px, py + 0.7, pz], 'y', 0.85, 1.5, '#d6263a', k, g, { r2: 0.25, seg: 10 })); shapes.push(C([px, py - 0.05, pz], 'y', 0.6, 0.2, '#3f9a3a', k, g, { seg: 8 })); }
+        else if (k === 'mango') shapes.push(rotBox([px - 0.9, px + 0.9, py, py + 0.7, pz - 0.6, pz + 0.6], 'y', rnd(i + 3) * 180, [px, 0, pz], '#f6a530', k, g));
+        else shapes.push(rotBox([px - 1, px + 1, py, py + 0.5, pz - 0.7, pz + 0.7], 'y', rnd(i + 5) * 180, [px, 0, pz], '#f5d642', k, g));
+      }
+    });
+    /* the glass, the drink in it, and the stream when the jar is tipped */
+    shapes.push(
+      C([GL[0], 5.6, GL[1]], 'y', 3.1, 11, '#e6f3f8', 'glass', null, { r2: 3.6, open: 'top', seg: 22, alpha: 0.22 }),
+      C([GL[0], 5.65, GL[1]], 'y', 2.9, 10.9, '#e6f3f8', 'glass', null, { r2: 3.4, open: 'top', inside: true, seg: 22, alpha: 0.14 }),
+      C([GL[0], 5.7, GL[1]], 'y', 2.85, 10.2, '#ffffff', null, 'gliq', { r2: 3.2, seg: 22, bias: -0.5,
+        colFn: function (sc) { return st0(sc).gcol; }, alphaFn: function (sc) { var st = st0(sc); return st.gl < 0.01 ? 0 : st.gsolid ? 1 : 0.4; } }),
+      B([16.15, 16.85, 1, 15.4, GL[1] + 0.65, GL[1] + 1.35], '#ffffff', null, null, { colFn: liqCol, alphaFn: function (sc) { return pouring(sc) ? (st0(sc).solid ? 1 : 0.6) : 0; } })
+    );
+    var groups = { jar: { ops: jarOps }, lid: { parent: 'jar' }, blade: { parent: 'jar' }, liq: { ops: liqOps },
+      vortex: { ops: function (sc) { var st = st0(sc); return [{ rot: { ax: 'y', pivot: [0, 0, 0] }, deg: st.va }, { scale: [1, Math.max(0.04, st.vd || 0), 1], pivot: [0, LQ1, 0] }].concat(sc.ops('liq')); } },
+      gliq: { ops: function (sc) { return [{ scale: [1, Math.max(0.002, st0(sc).gl), 1], pivot: [GL[0], 0.6, GL[1]] }]; } } };
+    var motions = {
+      speed: { do: [{ g: 'bknob', rot: { ax: 'z', pivot: [0, 5, 8.55], deg: -70 } }], dur: 220 },
+      lid: { do: [{ g: 'lid', rot: { ax: 'x', pivot: [0, 33, -7.5], deg: -75 } }], dur: 500 },
+      jarOff: { do: [], dur: 1300 },
+      pour: { do: [], dur: 2600 }
+    };
+    var parts = {
+      knob: { name: 'knob', can: [{ v: 'switch on', m: 'speed', to: 1 }, { v: 'change the speed', m: 'speed', to: 'cycle', max: 3 }, { v: 'switch off', m: 'speed', to: 0 }], zoom: 2.6, view: { yaw: -15, pitch: 12 } },
+      jar: { name: 'jar', can: [{ v: 'pour', seq: pourSeq, period: 10000, if: function (sc) { return sc.val.jarOff < 0.05; } },
+        { v: 'take off', m: 'jarOff', to: 1, if: function (sc) { return sc.val.pour < 0.02; } }, { v: 'put on', m: 'jarOff', to: 0 },
+        { v: 'fill with water', seq: function () { return [reset]; }, noop: function (sc) { var st = st0(sc); return !st.solid && !inJar(sc).length && Math.abs(level(sc) - 0.5) < 0.01; } }], zoom: 1.3, view: { yaw: -30, pitch: 15 } },
+      lid: { name: 'lid', can: [{ v: 'take off', m: 'lid', to: 1 }, { v: 'put on', m: 'lid', to: 0 }], zoom: 2, view: { yaw: -30, pitch: 30 } },
+      blade: { name: 'blade', can: [{ v: 'spin', m: 'speed', to: 1 }, { v: 'blend' }], zoom: 2.4, view: { yaw: -30, pitch: 40 } },
+      glass: { name: 'glass', can: [{ v: 'drink', fx: 'do', fn: function (sc) { st0(sc).gl = 0; }, noop: function (sc) { return !(st0(sc).gl > 0.01); } }], zoom: 2, view: { yaw: -40, pitch: 25 } },
+      light: { name: 'power light', can: [{ v: 'switch on', m: 'speed', to: 1 }], zoom: 3, view: { yaw: -15, pitch: 12 } }
+    };
+    FK.forEach(function (k) {
+      groups['fr_' + k] = { ops: fruitOps(k) };
+      motions['f_' + k] = { do: [], dur: 1700 };
+      parts[k] = { name: FRUIT[k].name, can: [{ v: 'blend', seq: blendSeq(k), period: 10500, noop: function (sc) { return sc.val['f_' + k] > 0.5 || !jarOn(sc); } }, { v: 'eat' }],
+        zoom: 2.2, view: { yaw: -25, pitch: 40 } };
+    });
+    var m = define('blender', {
+      name: 'blender', view: { yaw: -26, pitch: 16, zoom: 1.3 },
+      groups: groups, motions: motions, shapes: shapes, parts: parts,
+      update: function (sc, ms) {
+        var st = st0(sc), on = running(sc), k3 = sc.val.speed / 3, busy = false;
+        var vx0 = st.vx; st.vx = on ? Math.min(0.55 + 0.45 * k3, st.vx + ms / 500) : Math.max(0, st.vx - ms / 1500);
+        if (st.vx) st.va = (st.va + ms * (0.25 + 0.5 * k3)) % 360;
+        var vd0 = st.vd || 0, vdT = on ? k3 : 0;   /* the vortex's depth follows the speed, and flattens when it stops */
+        st.vd = vd0 + (vdT - vd0) * Math.min(1, ms / (on ? 450 : 1300));
+        if (Math.abs(st.vd - vdT) < 0.002) st.vd = vdT;
+        var pending = inJar(sc).filter(function (k) { return !st.blended[k]; });
+        if (on && pending.length) {
+          if (!st.mixing) { st.mixing = true; st.mixT = 0; st.from = (st.solid ? st.col : WATER).slice(); st.to = avg(inJar(sc)); }
+          st.mixT = Math.min(1, st.mixT + ms / 3000);
+          st.col = mix(st.from, st.to, ease(st.mixT));
+          if (st.mixT >= 1) { pending.forEach(function (k) { st.blended[k] = true; }); st.solid = true; st.mixing = false; }
+          busy = true;
+        }
+        var a0 = st.aer; st.aer = on ? Math.min(1, st.aer + ms / 700) : Math.max(0, st.aer - ms / 4000);
+        if (pouring(sc)) {   /* into the glass */
+          var d = Math.min(level(sc), ms / 1000 * 0.2);
+          st.poured += d; st.gl = Math.min(1, st.gl + d * 1.7); st.gcol = liqCol(sc).slice(); st.gsolid = !!st.solid; busy = true;
+        }
+        return busy || on || st.vx !== vx0 || st.aer !== a0 || st.vd !== vd0;
+      },
+      spins: [{ g: 'blade', ax: 'y', pivot: [0, 0, 0], ease: 300, rate: function (sc) { return running(sc) ? sc.val.speed * 900 : 0; } },
+        { g: 'jar', wobble: [0.06, 0, 0.05], hz: 14, ease: 300, when: running, scale: function (sc) { return sc.val.speed / 3; } }],
+      lights: [{ g: 'blight', col: [255, 60, 40], when: running, fadeIn: 100, fadeOut: 300 }]
+    });
+    withPower(m, powered([[6, 2, -8], [6, 1.2, -13], [0, 1.5, -16]], -6, -16));
+  })();
+
   /* ══ problems ════════════════════════════════════════════════════════════
      An appliance with something wrong with it: a copy of a model, with a caption under the viewer.
        House3D.problem(id, base, spec) → the new model.  House3D.PROBLEMS: the ready-made ones (below).
@@ -3783,7 +3993,16 @@
       decals: [{ kind: 'dirt', on: 'eov', at: [0, 24.5, 13.03], w: 22, h: 9, n: 12, seed: 5 },
         { kind: 'dirt', on: 'dtr', g: 'dtray', at: [0, 3.14, 9.7], u: [1, 0, 0], v: [0, 0, -1], w: 16, h: 9.5, n: 10, seed: 8 }] } },
     { id: 'dishwasher-rack', base: 'dishwasher', part: 'rack2', form: 'missing', text: 'The dishwasher is missing its top rack.', spec: { missing: ['rack2'], hide: ['cups'], pose: { dwdoor: 1 } } },
-    { id: 'espresso-pf', base: 'espresso', part: 'portafilter', form: 'missing', text: 'The espresso machine is missing its portafilter.', spec: { missing: ['portafilter'] } }
+    { id: 'espresso-pf', base: 'espresso', part: 'portafilter', form: 'missing', text: 'The espresso machine is missing its portafilter.', spec: { missing: ['portafilter'] } },
+    /* the blender */
+    { id: 'blender-wont', base: 'blender', part: 'knob', form: 'wont', text: 'The blender won’t start.', spec: { stuck: { speed: [0, 0] }, attempt: { part: 'knob', v: 'switch on' } } },
+    { id: 'blender-leak', base: 'blender', part: 'jar', form: 'keeps', text: 'The blender keeps leaking.', spec: {
+      leak: { at: [2, 9.8, 8.3] },
+      extra: [C([1.5, 0.04, 11], 'y', 3.6, 0.03, '#9fd2f0', null, null, { flat: true, open: 'bottom', seg: 20, alpha: 0.8 })] } },
+    { id: 'blender-dirty', base: 'blender', part: 'knob', form: 'needs', text: 'The blender needs cleaning.', spec: { nomark: true,
+      decals: [{ kind: 'dirt', on: 'bbase', at: [0, 5, 8.03], w: 15, h: 9.4, n: 12, seed: 11 }] } },
+    { id: 'blender-blade', base: 'blender', part: 'blade', form: 'needs', text: 'The blade needs to be replaced.', spec: { nomark: true, recolor: { blade: '#8a5a2e' } } },
+    { id: 'blender-lid', base: 'blender', part: 'lid', form: 'missing', text: 'The blender is missing its lid.', spec: { missing: ['lid'] } }
   ];
   PROBLEMS.forEach(function (p) { problem(p.id, p.base, Object.assign({ text: p.text, focus: p.part }, p.spec)); });
 

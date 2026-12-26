@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>What a Match! — Body Movements and Sports</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){ /* localStorage/matchMedia unavailable — CSS media query still applies */ }
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+/* the word cards: a little film of each move; the word goes under it */
+.mv-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr)); gap:8px; margin:0 0 .75rem; }
+.mv-card{ position:relative; border-radius:var(--border-radius-lg); border:1.5px solid var(--color-border-tertiary); background:var(--surface-2); overflow:hidden; cursor:pointer; transition:border-color .15s, box-shadow .15s; }
+.mv-card:hover{ border-color:var(--color-border-primary); }
+.mv-card:focus-visible{ outline:2px solid var(--text-accent); outline-offset:2px; }
+.mv-card .mv-view{ aspect-ratio:4/3; width:100%; }
+.mv-card .mv-word{ display:flex; align-items:center; justify-content:center; gap:.3em; min-height:2.1rem; padding:3px 6px; font-weight:700; font-size:.9333rem; color:var(--text-muted); border-top:1px dashed var(--color-border-tertiary); }
+.mv-card.mv-sel-target{ border-color:var(--text-accent); }
+.mv-card.mv-done{ border-color:var(--good); cursor:default; }
+.mv-card.mv-done .mv-word{ color:var(--good); background:var(--good-bg); border-top-style:solid; border-top-color:var(--good); cursor:pointer; }
+.mv-card.mv-bad{ border-color:var(--bad); animation:mv-shake .3s; }
+@keyframes mv-shake{ 0%,100%{ translate:0; } 25%{ translate:-5px; } 75%{ translate:5px; } }
+@media (prefers-reduced-motion:reduce){ .mv-card.mv-bad{ animation:none; } }
+.mv-tray{ display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding:8px; margin:0 0 .5rem; border-radius:14px; background:color-mix(in srgb, var(--color-text-primary) 4%, transparent); position:sticky; top:4px; z-index:5; backdrop-filter:blur(4px); }
+.mv-tray:empty{ display:none; }
+.mv-chip{ display:inline-flex; align-items:center; min-height:2.3rem; padding:4px 13px; border-radius:999px; border:1.5px solid var(--color-border-secondary); background:var(--surface-2); color:var(--text-primary); font:inherit; font-size:.9333rem; font-weight:600; cursor:pointer; }
+.mv-chip:hover{ border-color:var(--color-border-primary); }
+.mv-chip.mv-sel{ border-color:var(--text-accent); background:var(--color-background-info); color:var(--color-text-info); }
+.mv-chip.mv-bad{ border-color:var(--bad); background:var(--bad-bg); color:var(--bad); animation:mv-shake .3s; }
+/* the TV in a thought bubble: what Sam and Mia are watching */
+.tv{ display:flex; flex-direction:column; align-items:center; gap:5px; }
+.tv-screen{ width:min(15rem, 62vw); aspect-ratio:4/3; border-radius:10px; border:6px solid #2b2f36; box-shadow:0 2px 0 #15181d; background:#2b2f36; }
+.tv-screen > .mv-canvas{ border-radius:4px; }
+.tv-cap{ font-size:.8667rem; font-weight:600; max-width:15rem; text-align:center; line-height:1.4; }
+.tv-cap .tv-live{ display:inline-block; font-size:.6667rem; font-weight:700; letter-spacing:.06em; color:#fff; background:#c62828; border-radius:4px; padding:0 5px; margin-right:5px; vertical-align:1px; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a2">A2 · Elementary</span>
+  <h1>What a Match!</h1>
+  <p class="subtitle">Sam and Mia are watching a soccer match on TV. Some very strange things happen on the field!</p>
+
+  <div class="sec-div">Words for this lesson</div>
+  <p class="subtitle">Watch the people move. Tap a word, then tap the person who is doing it.</p>
+  <div class="score-bar"><span>Matched: <strong id="mvScore">0</strong> / <span id="mvTotal">0</span></span><button id="mvReset">↺ Reset</button></div>
+  <div class="mv-tray" id="mvTray" aria-label="Words"></div>
+  <div class="mv-grid" id="mvGrid"></div>
+  <div class="win-msg" id="mvWin">🎉 Great! You know the words for the conversation.</div>
+  <div class="feedback" id="mvFeedback"></div>
+
+  <div class="sec-div">Before you read</div>
+  <p class="subtitle">Read these three questions first. Then look for the answers in the conversation.</p>
+  <div id="preQuestions"></div>
+
+  <div class="sec-div">The conversation</div>
+  <div class="setting-chip" data-vn-bg="livingroom"><span class="section-icon">🛋️</span> Saturday afternoon — the living room. The big match is on TV, and it’s raining at the stadium.</div>
+  <p class="subtitle">The 📺 under a line shows you what is happening in the match.</p>
+  <button class="grammar-toggle-btn" id="grammarToggle">🎨 Show Grammar</button>
+  <div class="pos-legend"></div>
+  <div id="conversation"></div>
+
+  <div class="sec-div">Check your answers</div>
+  <p class="subtitle">The same three questions. Now choose the correct answer.</p>
+  <div id="quiz"></div>
+
+  <footer>What a Match! — Vocabulary: body movements and sports (A2)</footer>
+</div>
+
+<div id="theme-toggle-wrap">
+  <button id="theme-toggle" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
+    <span id="theme-icon">☀️</span>
+  </button>
+</div>
+<script src="house.js"></script>
+<script src="house-moves-3d.js"></script>
+<script>
+/* what the new words mean (the learner's dictionary shows these first) */
+window.LESSON_DICT = {
+  'kick':     { pos:'verb', def:'to hit something with your foot', ex:'He kicks the ball.', es:'patear' },
+  'slip':     { pos:'verb', def:'to slide by accident on something wet or smooth, and almost fall or fall', ex:'He slips on the wet grass.', es:'resbalar' },
+  'trip':     { pos:'verb', def:'to hit your foot on something when you walk or run, and fall or almost fall', ex:'She trips over the ball.', es:'tropezar' },
+  'fall':     { pos:'verb', def:'to go down to the ground by accident', ex:'Be careful! Don’t fall!', es:'caerse' },
+  'dive':     { pos:'verb', def:'to jump forward with your arms first; in soccer, also: to fall on purpose so the referee gives you a free kick', ex:'The goalkeeper dives and catches the ball.', es:'lanzarse; tirarse (fingir una falta)' },
+  'roll':     { pos:'verb', def:'to turn over and over on the ground', ex:'The children roll down the hill.', es:'rodar' },
+  'crawl':    { pos:'verb', def:'to move on your hands and knees, or flat on your front, near the ground', ex:'Babies crawl before they walk.', es:'gatear, arrastrarse' },
+  'crouch':   { pos:'verb', def:'to bend your knees a lot and go down low, on your feet', ex:'The goalkeeper is crouching. He’s ready.', es:'agacharse, ponerse en cuclillas' },
+  'squat':    { pos:'verb', def:'to bend your knees and go down, with your back straight, then go up again — an exercise', ex:'I do twenty squats every morning.', es:'hacer sentadillas' },
+  'kneel':    { pos:'verb', def:'to go down so one knee or both knees are on the ground', ex:'He kneels on the grass.', es:'arrodillarse' },
+  'stretch':  { pos:'verb', def:'to make your arms, legs or body long, to get ready for sport', ex:'Always stretch before you run.', es:'estirarse' },
+  'lie down': { pos:'verb', def:'to put your body flat on the ground or on a bed', ex:'He’s lying on the grass.', es:'acostarse, tumbarse' },
+  'get up':   { pos:'verb', def:'to stand again after you sit or lie', ex:'She gets up and runs again.', es:'levantarse' },
+  'referee':  { pos:'noun', def:'the person who makes sure the players follow the rules', ex:'The referee is stretching.', es:'árbitro' },
+  'goalkeeper': { pos:'noun', def:'the player who stops the ball in front of the goal', ex:'The goalkeeper catches the ball.', es:'portero, arquero' },
+  'free kick': { pos:'noun', def:'a kick that the referee gives a team when a player from the other team breaks a rule', es:'tiro libre' },
+  'half-time': { pos:'noun', def:'the short break in the middle of a match', es:'medio tiempo' },
+  'on purpose': { pos:'phrase', def:'because you want to — not by accident', ex:'He falls on purpose.', es:'a propósito' }
+};
+function sayIt(text){ if (window.HouseDict && HouseDict.say) HouseDict.say(String(text).replace(/\s+/g, ' ').trim()); }
+
+/* ── the word cards: [word, move, seed, kit] ──────────────────────────── */
+const CARDS = [
+  ['run', 'run', 11], ['kick', 'kick', 12, 'red'], ['jump', 'jump', 13], ['dive', 'dive', 14, 'yellow'], ['slip', 'slip', 15],
+  ['trip', 'trip', 16, 'blue'], ['fall', 'fall', 17], ['roll', 'roll', 18], ['crawl', 'crawl', 19], ['crouch', 'crouch', 20],
+  ['squat', 'squat', 21], ['kneel', 'kneel', 22], ['stretch', 'stretch', 23, 'black'], ['lie down', 'lieDown', 24], ['get up', 'getUp', 25]
+];
+(function wordCards(){
+  const grid = document.getElementById('mvGrid'), tray = document.getElementById('mvTray'), fb = document.getElementById('mvFeedback');
+  const scoreEl = document.getElementById('mvScore'), win = document.getElementById('mvWin');
+  document.getElementById('mvTotal').textContent = CARDS.length;
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  let sel = null, done = 0;
+  function bad(n){ n.classList.remove('mv-bad'); void n.offsetWidth; n.classList.add('mv-bad'); setTimeout(() => n.classList.remove('mv-bad'), 500); }
+  function build(){
+    sel = null; done = 0; scoreEl.textContent = 0; win.classList.remove('show'); fb.textContent = '';
+    grid.innerHTML = shuffle(CARDS).map(([w, mv, seed, kit]) =>
+      '<div class="mv-card" tabindex="0" role="button" data-w="' + w + '" aria-label="Who is doing this?">' +
+        '<div class="mv-view" data-move="' + mv + '" data-seed="' + seed + '"' + (kit ? ' data-kit="' + kit + '"' : '') + '></div>' +
+        '<div class="mv-word" data-dict="off">?</div></div>').join('');
+    tray.innerHTML = shuffle(CARDS).map(([w]) => '<button type="button" class="mv-chip" data-w="' + w + '">' + w + '</button>').join('');
+  }
+  function place(card){
+    if (!sel || card.classList.contains('mv-done')) return;
+    if (card.dataset.w === sel.dataset.w) {
+      card.classList.add('mv-done'); card.removeAttribute('tabindex');
+      const word = card.querySelector('.mv-word'); word.textContent = '🔊 ' + card.dataset.w; word.dataset.say = card.dataset.w;
+      sel.remove(); sel = null; sayIt(card.dataset.w);
+      scoreEl.textContent = ++done; fb.textContent = '';
+      if (done === CARDS.length) win.classList.add('show');
+    } else { bad(card); bad(sel); sel.classList.remove('mv-sel'); sel = null; fb.textContent = 'Not that one — watch again!'; }
+  }
+  tray.addEventListener('click', e => {
+    const c = e.target.closest('.mv-chip'); if (!c) return;
+    if (sel) sel.classList.remove('mv-sel');
+    sel = sel === c ? null : c; if (sel) sel.classList.add('mv-sel');
+  });
+  grid.addEventListener('click', e => {
+    const card = e.target.closest('.mv-card'); if (!card) return;
+    if (card.classList.contains('mv-done')) { if (e.target.closest('.mv-word')) sayIt(card.dataset.w); return; }
+    place(card);
+  });
+  grid.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('mv-card')) { e.preventDefault(); place(e.target); } });
+  document.getElementById('mvReset').addEventListener('click', build);
+  build();
+})();
+
+/* ── the conversation ─────────────────────────────────────────────────────
+   [words/pos] is coloured by 🎨 Show Grammar; a line can show the match on TV (a thought bubble):
+   { move, kit, seed, cap } — the same player is always the same seed */
+const SPEAKERS = {
+  Sam: { avatar: '👨🏾', av: 'av-a', side: 'left' },
+  Mia: { avatar: '👩🏻', av: 'av-b', side: 'right' }
+};
+const R9 = { kit: 'red', seed: 9 }, B4 = { kit: 'blue', seed: 4 }, R7 = { kit: 'red', seed: 7 }, GK = { kit: 'yellow', seed: 1 }, B5 = { kit: 'blue', seed: 5 }, REF = { kit: 'black', seed: 30 };
+const tv = (move, who, cap, ball) => Object.assign({ move, cap, ball }, who);   /* ball: the ball is in the shot (the line talks about it) */
+const LINES = [
+  ['Sam', 'Quick, Mia! [The match/subject] [is/aux] [starting/verb]!'],
+  ['Mia', '[I/subject][’m/aux] [coming/verb]! [Who/wh] [is/aux] [playing/verb]?'],
+  ['Sam', 'The Reds and the Blues. [Look/verb]! [Number 9/subject] [is/aux] [running/verb] [with the ball/prep].', tv('run', R9, 'Number 9 is running with the ball.', true)],
+  ['Mia', 'He’s so fast! … Oh no! [He/subject][’s/aux] [slipping/verb]!', tv('slip', R9, 'Oops! He slips on the wet grass and falls on his back.')],
+  ['Sam', '[It/subject][’s/aux] [raining/verb], so the grass is wet. [Players/subject] [often/adverb] [slip/verb] [in the rain/prep].'],
+  ['Mia', 'Poor guy! Is he OK? … Yes, [he/subject][’s/aux] [getting up/verb] [now/time].', tv('getUp', R9, 'Number 9 is getting up. He’s OK!')],
+  ['Sam', 'Now number 4 from the Blues has the ball. He’s running and … oh! [He/subject] [trips/verb] [over the ball/prep] and [falls/verb]!', tv('trip', B4, 'Number 4 trips over the ball and falls down.', true)],
+  ['Mia', 'Ha! [He/subject][’s/aux] [lying/verb] [on the grass/prep]. He looks so surprised!'],
+  ['Sam', 'Look at the Blues’ goalkeeper. [He/subject][’s/aux] [crouching/verb] [in front of the goal/prep]. He’s ready.', tv('crouch', GK, 'The goalkeeper is crouching. He’s ready.')],
+  ['Mia', '[Why/wh] [do/aux] [goalkeepers/subject] [crouch/verb] [like that/adverb]?'],
+  ['Sam', '[They/subject] [always/adverb] [crouch/verb]. Then they can jump fast. Watch — number 7 [is/aux] [kicking/verb] [the ball/object] …', tv('kick', R7, 'Number 7 from the Reds kicks the ball …')],
+  ['Mia', '… and [the goalkeeper/subject] [is/aux] [diving/verb]! Wow, he catches it!', tv('dive', GK, '… and the goalkeeper dives. Great save!', true)],
+  ['Sam', 'Look at that Blue player. [Why/wh] [is/aux] [he/subject] [rolling/verb] [on the grass/prep]? Nobody touched him!', tv('roll', B5, 'Number 5 from the Blues is rolling on the grass.')],
+  ['Mia', 'Is he hurt?'],
+  ['Sam', 'No, [he/subject] [isn’t/aux]. [He/subject][’s/aux] [diving/verb]. [He/subject] [always/adverb] [does/verb] [that/object]!'],
+  ['Mia', 'Diving? But there isn’t any water!'],
+  ['Sam', 'Ha! In soccer, “dive” also means you fall on purpose. [He/subject] [wants/verb] [a free kick/object].'],
+  ['Mia', 'Wait … now [he/subject][’s/aux] [crawling/verb]! [What/wh] [is/aux] [he/subject] [doing/verb]?', tv('crawl', B5, 'Now number 5 is crawling on the grass!')],
+  ['Sam', 'I think [he/subject][’s/aux] [looking/verb] [for his contact lens/prep]!'],
+  ['Mia', 'This match is crazy! … Oh, it’s half-time. Look at the referee! [He/subject][’s/aux] [stretching/verb].', tv('stretch', REF, 'Half-time. The referee is stretching.')],
+  ['Sam', 'And now [he/subject][’s/aux] [doing/verb] [squats/object]!', tv('squat', REF, 'Now the referee is doing squats.')],
+  ['Mia', '[Does/aux] [he/subject] [do/verb] [that/object] [every match/time]?'],
+  ['Sam', 'Yes. [Referees/subject] [run/verb] [a lot/adverb] [in a match/time], so [they/subject] [stretch/verb] [at half-time/time].'],
+  ['Mia', 'The second half is starting. Look, number 9 [is/aux] [jumping/verb] … GOAL!', tv('jump', R9, 'Number 9 jumps and heads the ball. GOAL!', true)],
+  ['Sam', 'Yes! [He/subject][’s/aux] [kneeling/verb] [on the grass/prep]. He’s so happy!', tv('kneel', R9, 'Number 9 is kneeling on the grass.')],
+  ['Mia', 'I [don’t/aux] [usually/adverb] [watch/verb] [soccer/object], but this is fun!'],
+  ['Sam', 'I [play/verb] [every Saturday/time], you know. And I [never/adverb] [slip/verb]!'],
+  ['Mia', 'Really? What about this morning, in the kitchen? 😄']
+];
+const mark = t => t.replace(/\[([^\]\/]+)\/([a-z]+)\]/g, (_, w, p) => p === 'none' ? w : '<span class="pos-hl pos-' + p + '">' + w + '</span>');
+const conv = document.getElementById('conversation');
+LINES.forEach(([who, text, show]) => {
+  const s = SPEAKERS[who], right = s.side === 'right';
+  const think = show ? HouseThink.html('<div class="tv"><div class="tv-screen" data-move="' + show.move + '" data-kit="' + show.kit + '" data-seed="' + show.seed + '" data-sex="m"' + (show.ball ? ' data-ball' : '') + '></div>' +
+    '<div class="tv-cap"><span class="tv-live">LIVE</span>' + show.cap + '</div></div>', { label: 'On TV' }) : '';
+  conv.insertAdjacentHTML('beforeend',
+    '<div class="bubble-wrap' + (right ? ' right' : '') + (show ? ' has-think' : '') + '">' +
+      '<div class="avatar ' + s.av + '">' + s.avatar + '</div>' +
+      '<div class="bubble-col"><div class="bname' + (right ? ' right' : '') + '">' + who + '</div>' +
+      '<div class="bubble ' + (right ? 'right' : 'left') + '">' + mark(text) + '</div>' + think + '</div>' +
+    '</div>');
+});
+
+const CQ_ITEMS = [
+  { q: 'Why does number 9 slip?', opts: ['The grass is wet.', 'He trips over the ball.', 'A Blue player kicks him.'], correct: 0 },
+  { q: 'Why is number 5 rolling on the grass?', opts: ['He’s hurt.', 'He wants a free kick.', 'He’s looking for the ball.'], correct: 1 },
+  { q: 'What does the referee do at half-time?', opts: ['He sits down and drinks water.', 'He crawls on the grass.', 'He stretches and does squats.'], correct: 2 }
+];
+HouseComprehension.build({ pre: 'preQuestions', quiz: 'quiz', items: CQ_ITEMS });
+</script>
+<script>HouseGrammar.init();</script>
+</body>
+</html>
