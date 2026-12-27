@@ -30,7 +30,8 @@
   .sg-team b{display:inline-block;width:10px;height:18px;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.5)}
   .sg-n{font-size:20px;background:#fff;color:#111;border-radius:5px;padding:0 9px}
   .sg-clock{background:#ffd400;color:#111;border-radius:8px;padding:6px 10px;font-size:17px;font-variant-numeric:tabular-nums;display:flex;align-items:center}
-  .sg-tools{position:absolute;top:10px;right:10px;display:flex;gap:6px}
+  .sg-tools{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:4}
+  .sg-tools .sg-full[hidden]{display:none}
   .sg-tools button{background:rgba(10,20,40,.82);color:#fff;border:0;border-radius:8px;width:40px;height:36px;font-size:18px;cursor:pointer}
   .sg-msg{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%) scale(.8);font-size:34px;font-weight:900;letter-spacing:.06em;opacity:0;
     text-shadow:0 3px 0 #0008,0 0 18px #000a;transition:opacity .2s,transform .2s;pointer-events:none;white-space:nowrap}
@@ -86,7 +87,7 @@
   .ps{display:inline-block;width:22px;text-align:center;font-weight:900}
   .ps.x{color:#5b7fd6}.ps.o{color:#e5484d}.ps.s{color:#d463b5}.ps.t{color:#2fae8f}
   details.sg-how summary{cursor:pointer;font-weight:700;margin-top:4px}
-  .sg-help{position:absolute;right:10px;top:54px;width:min(380px,calc(100% - 20px))}
+  .sg-help{position:absolute;z-index:4;right:10px;top:54px;width:min(380px,calc(100% - 20px))}
   .sg-help .sg-card{padding:14px 16px}
   /* touch */
   .sg-pad{display:none}
@@ -144,7 +145,7 @@
       <div class="sg-btns"><button data-btn="through">△</button><button data-btn="lob">□</button><button data-btn="shoot">○</button><button data-btn="pass">✕</button></div>
     </div>
   </div>
-  <div class="sg-tools"><button data-a="help" title="Controls" aria-label="Controls">❔</button><button data-a="sound" title="Sound" aria-label="Sound on or off">🔊</button><button data-a="pause" title="Pause (P)" aria-label="Pause">⏸</button></div>
+  <div class="sg-tools"><button data-a="full" class="sg-full" title="Full screen (F)" aria-label="Full screen">⛶</button><button data-a="help" title="Controls" aria-label="Controls">❔</button><button data-a="sound" title="Sound" aria-label="Sound on or off">🔊</button><button data-a="pause" title="Pause (P)" aria-label="Pause">⏸</button></div>
 
   <div class="sg-menu">
     <div class="sg-card">
@@ -175,6 +176,7 @@
           <tr><td><kbd>Shift</kbd> or <kbd>E</kbd> R1</td><td>Sprint</td></tr>
           <tr><td><kbd>Q</kbd> L1</td><td>Change player</td></tr>
           <tr><td><kbd>P</kbd> or <kbd>Esc</kbd></td><td>Pause</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Full screen on or off</td></tr>
           <tr><td><kbd>R</kbd></td><td>After a goal: watch the replay (drag to turn the camera, wheel to zoom)</td></tr>
           <tr><td>👥</td><td>Two players: both use these keys, each on their own device</td></tr>
         </table>

@@ -947,7 +947,9 @@
     const BTN = { pass: ['KeyS'], shoot: ['KeyD'], lob: ['KeyA'], through: ['KeyW'], sprint: ['ShiftLeft', 'ShiftRight', 'KeyE'], switch: ['KeyQ'], pause: ['KeyP', 'Escape'] };
     const PAD = { pass: 0, shoot: 1, lob: 2, through: 3, switch: 4, sprint: 5, pause: 9 };
     addEventListener('keydown', e => {
-      if (ST.mode === 'menu' || e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      const typing = e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.type === 'range' || e.target.type === 'radio');
+      if (e.code === 'KeyF' && !e.repeat && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { fullscreen(); e.preventDefault(); return; }
+      if (ST.mode === 'menu' || typing) return;
       if (/^(Arrow|Space)/.test(e.code) || Object.values(BTN).some(a => a.includes(e.code))) e.preventDefault();
       if (G.replay) {
         const Rp = G.replay, c = Rp.fc;
@@ -1485,6 +1487,25 @@
       const wait = $('.sg-mp-wait'); if (wait) wait.hidden = !(fr && G.net == null && ST.mode === 'menu');
     }
 
+    /* ═══ full screen: the whole page (or, inside the ICwhatUC session page, the session page around it) ═══ */
+    function fsDoc() { try { if (global.top !== global && global.top.document) return global.top.document; } catch (e) { /* another site around us */ } return document; }
+    function fsOn() { const d = fsDoc(); return !!(d.fullscreenElement || d.webkitFullscreenElement); }
+    function fsCan() { const d = fsDoc(), el = d.documentElement; return !!(el.requestFullscreen || el.webkitRequestFullscreen); }
+    function fullscreen() {
+      const d = fsDoc(), el = d.documentElement;
+      try {
+        if (fsOn()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+        else { const r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' }); if (r && r.catch) r.catch(() => hud.flash('Full screen is not allowed here', 2)); }
+      } catch (e) { hud.flash('Full screen is not allowed here', 2); }
+    }
+    function fsButton() {
+      const b = $('[data-a=full]'); if (!b) return;
+      b.hidden = !fsCan();
+      const on = fsOn(); b.textContent = on ? '🗗' : '⛶'; b.title = on ? 'Leave full screen (F)' : 'Full screen (F)'; b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+    }
+    for (const d of new Set([document, fsDoc()])) { d.addEventListener('fullscreenchange', () => { fsButton(); setTimeout(resize, 50); }); d.addEventListener('webkitfullscreenchange', () => { fsButton(); setTimeout(resize, 50); }); }
+    setTimeout(fsButton, 0);
+
     function pause(on) { G.paused = on; root.classList.toggle('sg-paused', on); hud.pauseMenu(on); }
 
     /* ═══ the camera: along the side, as on TV ═══ */
@@ -1655,6 +1676,7 @@
       if (a === 'resume' || a === 'pause') { if (G.net && G.net.role === 'guest') net.send('soccer-pause', {}); else pause(a === 'resume' ? false : !G.paused); }
       if (a === 'sound') { sound.on = !sound.on; b.textContent = sound.on ? '🔊' : '🔇'; }
       if (a === 'help') { const h = $('.sg-help'); h.hidden = !h.hidden; }
+      if (a === 'full') fullscreen();
       if (a === 'replay') startReplay(G.clip);
       if (a === 'rp') { const c = G.replays[+b.dataset.i]; if (ST.mode === 'over') { hud.overlay(null); G.backTo = 'over'; } startReplay(c); }
     });
