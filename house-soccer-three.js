@@ -323,7 +323,10 @@
       let aShirt = away.shirt;
       if (colDist(home.shirt, aShirt) < 140) aShirt = colDist(home.shirt, away.alt) >= 140 ? away.alt : (colDist(home.shirt, '#ffffff') > 140 ? '#ffffff' : '#222222');
       G.teams = [makeTeam(home, 0, !o.auto, home.shirt), makeTeam(away, 1, !!o.friend, aShirt)];
-      G.teams[0].src = o.auto ? null : localSrc; G.teams[1].src = o.friend ? remoteSrc : null; G.local = o.auto ? null : G.teams[0];
+      if (o.coach && !o.auto) { const t = G.teams[0]; t.human = false; t.coach = true; }
+      root.classList.toggle('sg-coach', !!o.coach && !o.auto); coach.sel = null; coach.drag = null;
+      if (o.coach && !o.auto) setTimeout(() => hud.flash('Drag from a player to where he runs · from the ball to where it goes', 4), 1700);
+      G.teams[0].src = o.auto || o.coach ? null : localSrc; G.teams[1].src = o.friend ? remoteSrc : null; G.local = o.auto ? null : G.teams[0];
       const gkc = ['#2e7d32', '#ff9800', '#9c27b0', '#00bcd4', '#212121', '#fdd835'].filter(c => colDist(c, home.shirt) > 120 && colDist(c, aShirt) > 120);
       G.teams.forEach((t, k) => { t.gkShirt = gkc[k % gkc.length] || '#9c27b0'; t.gk.L.shirt = lin(t.gkShirt); });
       G.fanCols = [home.shirt, home.shirt, home.shirt, aShirt, aShirt, home.shorts];
@@ -355,6 +358,7 @@
 
     /* ═══ restarts (kick-off, throw-in, corner, goal kick, free kick) ═══ */
     function setRestart(type, team, x, z, taker) {
+      for (const q of team.players.concat(opp(team).players)) { q.order = null; }
       ST.restart = { type, team, x, z, taker: taker || null, t: 0 };
       ball.owner = null; ball.held = false; ball.x = x; ball.z = z; ball.y = type === 'throw' ? 2.1 : BR; ball.vx = ball.vy = ball.vz = 0;
       if (team.human) team.ctrl = null;
@@ -384,7 +388,7 @@
       if (ready) {
         ball.owner = tk; ball.last = t; ball.lastP = tk;
         if (t.human && !G.opts.auto) { /* waits for a button */ }
-        else if (r.t > 1.8 + rand() * 0.6) cpuRestartKick(r, tk);
+        else if (r.t > (t.coach ? 6 : 1.8 + rand() * 0.6)) cpuRestartKick(r, tk);       // (the coach gets time to plan it)
       }
     }
     function defaultAim(r) {
@@ -522,14 +526,14 @@
           release(p); if (m && p.team.human && !G.opts.auto) p.team.ctrl = m;
         } };
     }
-    function doShoot(p, power, dir) {
+    function doShoot(p, power, dir, atZ) {
       G.stats.shots[p.team.idx]++;
       kickAct(p, power, () => {
         const gx = goalX(p.team), side = p.team.side;
-        let aimZ = dir && Math.abs(dir[1]) > 0.3 ? Math.sign(dir[1]) * (GW - 0.6) : (p.z > 0 ? -1 : 1) * (GW - 1.2) * (p.team.human ? 0.5 : 0.8 + rand() * 0.2);
+        let aimZ = atZ != null ? clamp(atZ, -GW + 0.35, GW - 0.35) : dir && Math.abs(dir[1]) > 0.3 ? Math.sign(dir[1]) * (GW - 0.6) : (p.z > 0 ? -1 : 1) * (GW - 1.2) * (p.team.human ? 0.5 : 0.8 + rand() * 0.2);
         const dist = hyp(gx - p.x, aimZ - p.z);
         const pres = pressureOn(p);
-        const sk = p.team.human ? 0.93 : skill(p);
+        const sk = p.team.human || p.team.coach ? 0.93 : skill(p);
         aimZ += (rand() - 0.5) * (0.6 + dist * 0.08 + pres * 2.2) * (1.6 - sk);
         let h = 0.25 + power * power * 2.6 + (rand() - 0.5) * 0.4 + dist * 0.01;
         if (power > 0.9) h += (power - 0.9) * 12;               // (too much power: over the bar)
@@ -867,6 +871,22 @@
       }
       /* with the ball */
       if (b.owner === p) return aiCarry(p, dt, slow);
+      /* the coach's orders: run there, or go after that player */
+      if (p.order && t.coach) {
+        const o = p.order;
+        if (ST.t > o.until || o.type === 'press' && (b.owner ? b.owner.team === t : false)) p.order = null;
+        else if (o.type === 'run' && !(p.recv > 0)) {
+          const d = hyp(o.x - p.x, o.z - p.z);
+          if (d < 0.8) { o.at = o.at || ST.t; steer(p, 0, 0, dt); if (ST.t - o.at > 2.5) p.order = null; }
+          else moveTo(p, o.x, o.z, 7.6, dt);
+          return;
+        } else if (o.type === 'press') {
+          const q = o.q; p.pressing = true;
+          moveTo(p, q.x + q.vx * 0.25, q.z + q.vz * 0.25, 7.6, dt, Math.atan2(q.z - p.z, q.x - p.x));
+          if (b.owner === q && hyp(q.x - p.x, q.z - p.z) < 1.9 && !p.act && rand() < 0.6 * dt) slide(p);
+          return;
+        }
+      }
       /* the ball is ours */
       if (b.owner && b.owner.team === t) {
         if (p.runTo && p.runT > 0) { p.runT -= dt; moveTo(p, p.runTo[0], p.runTo[1], 7.6 * slow, dt); return; }
@@ -915,6 +935,11 @@
       const t = p.team, s = t.side, gx = goalX(t);
       if (p.act && p.act.type === 'kick') return;
       p.aiT += dt;
+      if (p.order && p.order.type === 'run' && t.coach) {         // the coach said: dribble there
+        const o = p.order, dx = o.x - p.x, dz = o.z - p.z, d = hyp(dx, dz);
+        if (d < 1 || ST.t > o.until) p.order = null;
+        else { const v = 6.3 * (pressureOn(p) > 0.4 ? 1.05 : 1); steer(p, dx / d * v, dz / d * v, dt); p.aiT = 0; return; }
+      }
       const dg = hyp(gx - p.x, p.z), pres = pressureOn(p);
       /* shoot? */
       if (dg < 24 && Math.abs(p.z) < 18 && (pres > 0.2 || dg < 17 || rand() < 0.02) && p.aiT > 0.3) { doShoot(p, clamp(0.45 + dg * 0.012 + rand() * 0.2, 0.4, 0.86), [0, (rand() - 0.5) * 2]); return; }
@@ -1506,6 +1531,129 @@
     for (const d of new Set([document, fsDoc()])) { d.addEventListener('fullscreenchange', () => { fsButton(); setTimeout(resize, 50); }); d.addEventListener('webkitfullscreenchange', () => { fsButton(); setTimeout(resize, 50); }); }
     setTimeout(fsButton, 0);
 
+    /* ═══ coach mode (like Winning Eleven: Playmaker): no buttons, only the mouse or a finger ═══
+       Drag from one of your players to a point: he runs there (with the ball: he dribbles there).
+       Drag from the player with the ball to a point: the pass goes there, and the teammate nearest
+       it runs to meet it (onto a teammate: to his feet · into the goal: a shot there).
+       Drag onto an opponent: go after him. Or tap a player, then tap where.
+       Everyone else plays by themselves. */
+    const coach = { sel: null, drag: null, lines: [] };
+    const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), v2 = new THREE.Vector2(), hitV = new THREE.Vector3(), pv = new THREE.Vector3();
+    const coachOn = () => !!(G.teams[0] && G.teams[0].coach) && !G.replay && !G.paused && ST.mode === 'play';
+    function groundAt(cx, cy) {
+      const r = renderer.domElement.getBoundingClientRect();
+      v2.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(v2, camera);
+      return ray.ray.intersectPlane(ground, hitV) ? [hitV.x, hitV.z] : null;
+    }
+    function screenOf(x, y, z) { const r = renderer.domElement.getBoundingClientRect(); pv.set(x, y, z).project(camera); return [(pv.x + 1) / 2 * r.width + r.left, (1 - pv.y) / 2 * r.height + r.top]; }
+    function pickAt(team, cx, cy, px) {
+      let best = null, bd = px;
+      for (const p of team.players) {
+        for (const h of [0.2, 0.9, 1.6]) { const [sx, sy] = screenOf(p.x, h, p.z), d = hyp(sx - cx, sy - cy); if (d < bd) { bd = d; best = p; } }
+      }
+      return best;
+    }
+    function coachPass(p, x, z) {
+      const t = p.team, gx = goalX(t);
+      x = clamp(x, -PL - 1, PL + 1); z = clamp(z, -PW - 1, PW + 1);
+      if (ST.restart && ST.restart.type === 'throw') { doThrow(p, [x - p.x, z - p.z]); return 'throw'; }
+      /* at the goal: a shot there */
+      if ((x - gx) * t.side > -2.2 && Math.abs(z) < GW + 1.5 && p.role !== 'GK') { const pw = clamp(0.5 + hyp(gx - p.x, p.z) * 0.008, 0.5, 0.82); doShoot(p, pw, null, z); return 'shot'; }
+      /* who goes for it: the teammate nearest the point */
+      let m = null, md = 1e9;
+      for (const q of t.players) { if (q === p || q.role === 'GK') continue; const d = hyp(q.x - x, q.z - z); if (d < md) { md = d; m = q; } }
+      const d = hyp(x - p.x, z - p.z);
+      let block = 0;
+      for (const o of opp(t).players) { const u = clamp(((o.x - p.x) * (x - p.x) + (o.z - p.z) * (z - p.z)) / (d * d || 1), 0, 1), cx = p.x + (x - p.x) * u - o.x, cz = p.z + (z - p.z) * u - o.z; if (hyp(cx, cz) < 1.3 && u > 0.08 && u < 0.95) block++; }
+      const lob = d > 30 || block > 0 && d > 9 || p.role === 'GK' && ball.held;
+      if (m) { m.recv = 3.5; m.order = { type: 'run', x, z, until: ST.t + 5 }; m.runTo = [x, z]; m.runT = 3.5; }
+      if (p.role === 'GK' && ball.held && !lob) { doThrowGk(p); return 'throw'; }
+      if (lob) doLob(p, clamp(d / 50, 0.3, 0.95), null, { x, z });
+      else kickAct(p, 0.3, () => { groundKick(p, x, z, md > 4 ? 0.15 : 0.05, md > 4); }, true);
+      return lob ? 'lob' : 'pass';
+    }
+    function coachOrder(p, x, z, foe) {
+      const t = p.team;
+      if (ball.owner === p && (!ball.held || p.role === 'GK')) { coachPass(p, x, z); coach.sel = null; return; }
+      if (p.role === 'GK') return;
+      if (foe) p.order = { type: 'press', q: foe, until: ST.t + 6 };
+      else p.order = { type: 'run', x: clamp(x, -PL + 0.5, PL - 0.5), z: clamp(z, -PW + 0.5, PW - 0.5), until: ST.t + 8 };
+      coach.sel = null;
+    }
+    {
+      const SLOP = 12;
+      const big = e => e.pointerType === 'touch' ? 54 : 34;
+      stage.addEventListener('pointerdown', e => {
+        if (!coachOn() || e.button > 0) return;
+        const t = G.teams[0], p = pickAt(t, e.clientX, e.clientY, big(e));
+        coach.drag = { p: p || coach.sel, id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, fresh: !!p, cx: e.clientX, cy: e.clientY };
+        if (!coach.drag.p) {                       // a tap on their man with the ball: the nearest of yours goes after him
+          const foe = pickAt(opp(t), e.clientX, e.clientY, big(e));
+          if (foe && ball.owner === foe) { const n = nearestTo(t, foe.x, foe.z); if (n.p) n.p.order = { type: 'press', q: foe, until: ST.t + 6 }; }
+          coach.drag = null; return;
+        }
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+        e.preventDefault();
+      });
+      stage.addEventListener('pointermove', e => {
+        const D = coach.drag; if (!D || D.id !== e.pointerId) return;
+        D.cx = e.clientX; D.cy = e.clientY;
+        if (hyp(e.clientX - D.x0, e.clientY - D.y0) > SLOP) D.moved = true;
+      });
+      const end = e => {
+        const D = coach.drag; if (!D || D.id !== e.pointerId) return;
+        coach.drag = null;
+        if (!coachOn()) return;
+        const t = G.teams[0];
+        if (D.fresh && !D.moved) { coach.sel = coach.sel === D.p ? null : D.p; return; }     // a tap on a player: picked (tap again: not)
+        const g = groundAt(e.clientX, e.clientY); if (!g) return;
+        const foe = ball.owner !== D.p ? pickAt(opp(t), e.clientX, e.clientY, big(e)) : null;
+        coachOrder(D.p, g[0], g[1], foe);
+      };
+      stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', () => { coach.drag = null; });
+    }
+    /* what the coach sees: a line to where each order goes, and the one being drawn */
+    const coachMat = c => new THREE.LineDashedMaterial({ color: c, dashSize: 0.7, gapSize: 0.45, transparent: true, opacity: 0.95, depthTest: false });
+    function coachLine(i) {
+      if (!coach.lines[i]) {
+        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+        const ln = new THREE.Line(geo, coachMat('#ffffff')); ln.renderOrder = 5; ln.frustumCulled = false;
+        const rg = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.65, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthTest: false }));
+        rg.renderOrder = 5; scene.add(ln, rg); coach.lines[i] = { ln, rg };
+      }
+      return coach.lines[i];
+    }
+    function drawLine(i, x0, z0, x1, z1, col) {
+      const L = coachLine(i), a = L.ln.geometry.attributes.position;
+      a.setXYZ(0, x0, 0.06, z0); a.setXYZ(1, x1, 0.06, z1); a.needsUpdate = true; L.ln.computeLineDistances();
+      L.ln.material.color.set(col); L.rg.material.color.set(col); L.rg.position.set(x1, 0.05, z1);
+      L.ln.visible = L.rg.visible = true;
+    }
+    function coachDraw() {
+      let n = 0;
+      const t = G.teams[0], on = t && t.coach && ST.mode === 'play' && !G.replay;
+      if (on) {
+        for (const p of t.players) {
+          const o = p.order; if (!o) continue;
+          if (o.type === 'run') drawLine(n++, p.x, p.z, o.x, o.z, ball.owner === p ? '#ffeb3b' : '#ffffff');
+          else if (o.type === 'press' && o.q) drawLine(n++, p.x, p.z, o.q.x, o.q.z, '#ff9800');
+        }
+        const D = coach.drag;
+        if (D && D.moved && D.p) {
+          const g = groundAt(D.cx, D.cy);
+          if (g) {
+            const foe = ball.owner !== D.p ? pickAt(opp(t), D.cx, D.cy, 40) : null, gx = goalX(t);
+            const shot = ball.owner === D.p && (g[0] - gx) * t.side > -2.2 && Math.abs(g[1]) < GW + 1.5;
+            drawLine(n++, D.p.x, D.p.z, foe ? foe.x : g[0], foe ? foe.z : g[1], shot ? '#ff3d3d' : foe ? '#ff9800' : ball.owner === D.p ? '#ffeb3b' : '#80deea');
+          }
+        }
+        /* the cursor: on the picked player, or on yours with the ball */
+        t.ctrl = coach.sel || (ball.owner && ball.owner.team === t ? ball.owner : (coach.drag && coach.drag.p) || null);
+      }
+      for (let i = n; i < coach.lines.length; i++) coach.lines[i].ln.visible = coach.lines[i].rg.visible = false;
+    }
+
     function pause(on) { G.paused = on; root.classList.toggle('sg-paused', on); hud.pauseMenu(on); }
 
     /* ═══ the camera: along the side, as on TV ═══ */
@@ -1533,6 +1681,7 @@
       if (cp) { cursor.position.set(cp.x, HEIGHT * cp.L.size + 0.55 + Math.sin(tt * 6) * 0.06, cp.z); ring.position.set(cp.x, 0.04, cp.z); cursor.rotation.y = tt * 2; }
       cursor2.visible = ring2.visible = !!op && live;
       if (op) { cursor2.position.set(op.x, HEIGHT * op.L.size + 0.55 + Math.sin(tt * 6 + 1) * 0.06, op.z); ring2.position.set(op.x, 0.04, op.z); cursor2.rotation.y = -tt * 2; }
+      coachDraw();
       drawPlayers();
       renderer.render(scene, camera);
     }
@@ -1548,7 +1697,7 @@
           const [a, b] = G.teams;
           el.score.innerHTML = `<span class="sg-team"><b style="background:${a.shirt}"></b>${a.nat.flag} ${code(a.nat)}</span><span class="sg-n">${a.score} – ${b.score}</span><span class="sg-team">${code(b.nat)} ${b.nat.flag}<b style="background:${b.shirt}"></b></span>`;
         },
-        flash(text, secs, big) { el.msg.textContent = text; el.msg.className = 'sg-msg on' + (big ? ' big' : ''); msgT = secs; },
+        flash(text, secs, big) { el.msg.textContent = text; el.msg.className = 'sg-msg on' + (big ? ' big' : '') + (String(text).length > 28 ? ' long' : ''); msgT = secs; },
         frame(dt) {
           if (msgT > 0) { msgT -= dt; if (msgT <= 0) el.msg.className = 'sg-msg'; }
           const halfLen = G.opts.half * 60, m = Math.min(45, Math.floor(ST.clock / halfLen * 45)) + (ST.half === 2 ? 45 : 0), sec = Math.floor((ST.clock / halfLen * 45 * 60) % 60);
@@ -1634,6 +1783,7 @@
       if (!h.value) h.value = list[0].name;
       const len = $('#sg-len'), lv = $('#sg-len-v'); len.value = saved.half || 10; lv.textContent = len.value;
       len.oninput = () => lv.textContent = len.value;
+      if (saved.ctl === 'coach') { const c = menu.querySelector('input[name=sg-ctl][value=coach]'); if (c) c.checked = true; }
       if (saved.diff != null) { const r = menu.querySelector(`input[name=sg-diff][value="${saved.diff}"]`); if (r) r.checked = true; }
       const sw = () => { const n = NAT.byName(h.value), m = NAT.byName(a.value); $('.sg-kit.h').style.cssText = `--a:${n.shirt};--b:${n.shorts}`; $('.sg-kit.a').style.cssText = m ? `--a:${m.shirt};--b:${m.shorts}` : '--a:#ccc;--b:#999'; };
       h.onchange = a.onchange = sw; sw();
@@ -1649,7 +1799,9 @@
         const vsFriend = net.friend && (menu.querySelector('input[name=sg-vs]:checked') || {}).value === 'friend';
         if (vsFriend) G.net = { role: 'host', peer: net.friend.id, name: net.friend.name };
         else if (G.net) { if (G.net.role === 'host') net.send('soccer-menu', {}); else net.send('soccer-quit', {}); G.net = null; }
-        startMatch({ home, away, half, diff, auto: false, friend: !!vsFriend });
+        const coachMode = !vsFriend && (menu.querySelector('input[name=sg-ctl]:checked') || {}).value === 'coach';
+        try { const sv = JSON.parse(localStorage.getItem('soccer-game') || '{}'); sv.ctl = coachMode ? 'coach' : 'keys'; localStorage.setItem('soccer-game', JSON.stringify(sv)); } catch (e) {}
+        startMatch({ home, away, half, diff, auto: false, friend: !!vsFriend, coach: coachMode });
         hud.score(); updateCam(0, true);
         try { stage.focus(); } catch (e) {}
       };
@@ -1730,7 +1882,7 @@
     }
     /* already in a session (the next page of a lesson, or opened from a link): connect at once */
     try { if (/[#&]icw=/.test(location.hash) || sessionStorage.getItem('icwhatuc-session')) net.load().catch(() => {}); } catch (e) { /* no storage */ }
-    Object.assign(G, { loop, netApi: net, startMatch, netFrame, guestState, start, step, render, hud, updateCam, pause, resize, POSE, sound, startReplay, stopReplay, replayFrame, nets });
+    Object.assign(G, { coachApi: { screenOf, groundAt, coach, coachPass }, loop, netApi: net, startMatch, netFrame, guestState, start, step, render, hud, updateCam, pause, resize, POSE, sound, startReplay, stopReplay, replayFrame, nets });
     return G;
   }
 

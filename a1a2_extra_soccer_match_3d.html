@@ -37,6 +37,7 @@
     text-shadow:0 3px 0 #0008,0 0 18px #000a;transition:opacity .2s,transform .2s;pointer-events:none;white-space:nowrap}
   .sg-msg.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
   .sg-msg.big{font-size:72px;color:#ffd400}
+  .sg-msg.long{font-size:22px;letter-spacing:.02em;white-space:normal;width:min(90%,640px);text-align:center;line-height:1.3}
   .sg-bottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
   .sg-name{background:rgba(10,20,40,.82);border-radius:6px;padding:3px 12px;font-weight:800;font-size:15px;min-height:24px;letter-spacing:.05em}
   .sg-name:empty{visibility:hidden}
@@ -125,6 +126,8 @@
   .sg-list b{width:100%;text-align:center;font-size:15px}
   .sg-chip{border:1px solid #bcc;background:#f4f7f8;color:#16202a;border-radius:16px;padding:5px 12px;font-size:14px;cursor:pointer}
   @media (max-width:700px){ .sg-rp-tip{display:none} .sg-rp-bar{gap:4px;padding:6px} .sg-rp-bar button{padding:0 7px;font-size:14px} }
+  .sg-coach .sg-pad{display:none!important}
+  .sg-coach .sg-stage{cursor:crosshair}
   .sg-err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
   @media (orientation:portrait){ .sg-msg{top:44%} .sg-tools{top:56px} .sg-touch .sg-bottom{top:104px;bottom:auto;flex-direction:column-reverse} .sg-msg:not(.big){font-size:22px;white-space:normal;text-align:center;width:90%} }
   @media (max-width:600px){ .sg-score{font-size:14px;gap:6px;padding:5px 8px} .sg-n{font-size:16px} .sg-msg.big{font-size:52px} .sg-field{grid-template-columns:90px 1fr 30px} .sg-len{grid-template-columns:90px 1fr 60px} }
@@ -154,6 +157,9 @@
       <div class="sg-field"><label for="sg-home">Your team</label><select id="sg-home"></select><span class="sg-kit h"></span></div>
       <div class="sg-field"><label for="sg-away">Opponent</label><select id="sg-away"></select><span class="sg-kit a"></span></div>
       <div class="sg-len"><label for="sg-len"><b>Each half</b></label><input id="sg-len" type="range" min="5" max="45" step="1" value="10"><output id="sg-len-v">10</output></div>
+      <div class="sg-diff"><b>Controls</b>
+        <label><input type="radio" name="sg-ctl" value="keys" checked> 🎮 Keys or pad</label>
+        <label><input type="radio" name="sg-ctl" value="coach"> 🖱️ Coach (mouse or touch)</label></div>
       <div class="sg-diff"><b>Level</b>
         <label><input type="radio" name="sg-diff" value="0"> Easy</label>
         <label><input type="radio" name="sg-diff" value="1" checked> Normal</label>
@@ -180,6 +186,7 @@
           <tr><td><kbd>R</kbd></td><td>After a goal: watch the replay (drag to turn the camera, wheel to zoom)</td></tr>
           <tr><td>👥</td><td>Two players: both use these keys, each on their own device</td></tr>
         </table>
+        <p style="margin:8px 0 0;color:#556;font-size:14px"><b>🖱️ Coach:</b> no keys. Drag from one of your players to a spot: he runs there (with the ball, he dribbles there). Drag from the player with the ball to a spot: the pass goes there and the nearest teammate runs to it; drag it into the goal to shoot. Drag a player onto an opponent to go after him. You can also tap a player, then tap where. Your other players play by themselves. (Against the computer only.)</p>
         <p style="margin:8px 0 0;color:#556;font-size:14px">Aim with the arrows while you press: passes go to the teammate in that direction, shots to that side of the goal. Press a button before the ball arrives to play it first time. A gamepad works too.</p>
       </details>
       <div class="sg-row"><button class="sg-btn sg-go">▶ Kick off</button></div>
