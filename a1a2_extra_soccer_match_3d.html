@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Soccer Match ⚽ — 3D</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+  }catch(e){}
+})();
+</script>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0d1b12;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  .sg{position:fixed;inset:0}
+  .sg-stage{position:absolute;inset:0;outline:none}
+  .sg-stage canvas{display:block;width:100%;height:100%}
+  /* the HUD */
+  .sg-hud[hidden]{display:none}
+  .sg-top{position:absolute;top:10px;left:10px;display:flex;gap:6px;align-items:stretch;font-weight:700;letter-spacing:.02em;pointer-events:none}
+  .sg-score{display:flex;align-items:center;gap:10px;background:rgba(10,20,40,.82);border-radius:8px;padding:6px 12px;font-size:17px}
+  .sg-team{display:flex;align-items:center;gap:6px}
+  .sg-team b{display:inline-block;width:10px;height:18px;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+  .sg-n{font-size:20px;background:#fff;color:#111;border-radius:5px;padding:0 9px}
+  .sg-clock{background:#ffd400;color:#111;border-radius:8px;padding:6px 10px;font-size:17px;font-variant-numeric:tabular-nums;display:flex;align-items:center}
+  .sg-tools{position:absolute;top:10px;right:10px;display:flex;gap:6px}
+  .sg-tools button{background:rgba(10,20,40,.82);color:#fff;border:0;border-radius:8px;width:40px;height:36px;font-size:18px;cursor:pointer}
+  .sg-msg{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%) scale(.8);font-size:34px;font-weight:900;letter-spacing:.06em;opacity:0;
+    text-shadow:0 3px 0 #0008,0 0 18px #000a;transition:opacity .2s,transform .2s;pointer-events:none;white-space:nowrap}
+  .sg-msg.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .sg-msg.big{font-size:72px;color:#ffd400}
+  .sg-bottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+  .sg-name{background:rgba(10,20,40,.82);border-radius:6px;padding:3px 12px;font-weight:800;font-size:15px;min-height:24px;letter-spacing:.05em}
+  .sg-name:empty{visibility:hidden}
+  .sg-gauge{width:200px;height:12px;border-radius:6px;background:rgba(0,0,0,.6);box-shadow:0 0 0 2px #fff;overflow:hidden;opacity:0;transition:opacity .1s}
+  .sg-gauge.on{opacity:1}
+  .sg-gauge i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4caf50,#ffeb3b 70%,#ff5722)}
+  .sg-gauge i.over{background:#f44336}
+  .sg-radar{width:210px;height:136px;border-radius:6px}
+  /* the cards: menu, pause, half and full time */
+  .sg-menu,.sg-over,.sg-pause{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,15,8,.55);backdrop-filter:blur(2px);padding:12px;overflow:auto}
+  .sg-menu[hidden],.sg-over[hidden],.sg-pause[hidden],.sg-help[hidden]{display:none}
+  .sg-card{background:#fff;color:#16202a;border-radius:16px;padding:22px 24px;width:min(560px,100%);box-shadow:0 20px 50px #0008;max-height:100%;overflow:auto}
+  .sg-card h1{margin:0 0 4px;font-size:28px}
+  .sg-card h2{margin:0 0 12px;font-size:26px;text-align:center}
+  .sg-card p.sub{margin:0 0 16px;color:#556}
+  .sg-field{display:grid;grid-template-columns:110px 1fr 34px;gap:8px;align-items:center;margin:10px 0}
+  .sg-field label{font-weight:700}
+  .sg-field select{font-size:16px;padding:8px;border-radius:8px;border:1px solid #bcc;width:100%;background:#fff;color:#111}
+  .sg-kit{width:28px;height:30px;border-radius:5px;background:linear-gradient(var(--a) 0 62%,var(--b) 62% 100%);box-shadow:0 0 0 1px #0004}
+  .sg-len{display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;margin:14px 0}
+  .sg-len input{width:100%}
+  .sg-len output{font-weight:800;font-size:18px;text-align:right}
+  .sg-diff{display:flex;gap:6px;margin:10px 0 18px;flex-wrap:wrap;align-items:center}
+  .sg-diff b{width:110px}
+  .sg-diff label{border:1px solid #bcc;border-radius:20px;padding:5px 12px;cursor:pointer}
+  .sg-diff input{accent-color:#2e7d32}
+  .sg-btn{background:#2e7d32;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:18px;font-weight:800;cursor:pointer}
+  .sg-btn.ghost{background:#e8eef0;color:#16202a}
+  .sg-row{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap}
+  .sg-mp{border:1px solid #d6e0e3;border-radius:12px;padding:10px 12px;margin:4px 0 12px;background:#f6fafb}
+  .sg-mp-head{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+  .sg-mp-st{color:#556;font-size:14px}
+  .sg-mp-vs{display:flex;gap:6px;margin:8px 0 0;flex-wrap:wrap;align-items:center}
+  .sg-mp-vs b{margin-right:4px}
+  .sg-mp-vs label{border:1px solid #bcc;border-radius:20px;padding:4px 11px;cursor:pointer;background:#fff}
+  .sg-mp-wait{margin:8px 0 0;font-size:14px;color:#2e7d32}
+  .sg-row.left{justify-content:flex-start;margin-top:8px}
+  .sg-btn.small{font-size:15px;padding:8px 14px}
+  .sg-big{text-align:center;font-size:20px;margin:6px 0 14px}
+  .sg-big b{font-size:30px;margin:0 8px}
+  .sg-card table{margin:0 auto;border-collapse:collapse;font-size:17px}
+  .sg-card td{padding:4px 18px;text-align:center;font-weight:800}
+  .sg-card th{padding:4px 18px;color:#667;font-weight:600}
+  .sg-keys{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:6px}
+  .sg-keys td{padding:4px 6px;border-bottom:1px solid #e4eaec;vertical-align:top}
+  .sg-keys td:first-child{white-space:nowrap;font-weight:700}
+  kbd{display:inline-block;border:1px solid #aab;border-bottom-width:3px;border-radius:5px;padding:0 6px;font:600 13px/1.6 ui-monospace,monospace;background:#f7f9fa;color:#111;margin:1px}
+  .ps{display:inline-block;width:22px;text-align:center;font-weight:900}
+  .ps.x{color:#5b7fd6}.ps.o{color:#e5484d}.ps.s{color:#d463b5}.ps.t{color:#2fae8f}
+  details.sg-how summary{cursor:pointer;font-weight:700;margin-top:4px}
+  .sg-help{position:absolute;right:10px;top:54px;width:min(380px,calc(100% - 20px))}
+  .sg-help .sg-card{padding:14px 16px}
+  /* touch */
+  .sg-pad{display:none}
+  .sg-touch .sg-pad{display:block}
+  .sg-touch .sg-radar{width:160px;height:104px}
+  .sg-stick{position:absolute;left:24px;bottom:26px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);touch-action:none}
+  .sg-stick i{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.55)}
+  .sg-btns{position:absolute;right:16px;bottom:18px;width:170px;height:170px;touch-action:none}
+  .sg-btns button,.sg-sh button{position:absolute;width:62px;height:62px;border-radius:50%;border:0;font-size:26px;font-weight:900;color:#fff;background:rgba(0,0,0,.45);box-shadow:inset 0 0 0 2px rgba(255,255,255,.5);touch-action:none}
+  .sg-btns button.down,.sg-sh button.down{background:rgba(255,255,255,.4)}
+  .sg-btns [data-btn=through]{left:54px;top:0;color:#5fe0bd}
+  .sg-btns [data-btn=lob]{left:0;top:54px;color:#f19ad8}
+  .sg-btns [data-btn=shoot]{right:0;top:54px;color:#ff7b80}
+  .sg-btns [data-btn=pass]{left:54px;bottom:0;color:#9db7ff}
+  .sg-sh{position:absolute;bottom:196px;width:76px;height:50px}
+  .sg-sh.r{right:16px}
+  .sg-sh.l{left:24px;bottom:160px}
+  .sg-sh button{height:44px;width:76px;border-radius:12px;font-size:15px}
+  .sg-sh button{left:0}
+  .sg-offer{position:absolute;left:50%;top:44%;transform:translateX(-50%);font-size:18px;box-shadow:0 6px 20px #0008;z-index:2}
+  .sg-offer kbd{margin-left:4px}
+  .sg-replay[hidden]{display:none}
+  .sg-dim .sg-bottom,.sg-dim .sg-msg,.sg-dim .sg-pad{display:none}
+  .sg-rp-badge{position:absolute;top:60px;left:10px;background:#c62828;color:#fff;font-weight:900;letter-spacing:.06em;border-radius:8px;padding:6px 12px;font-size:15px;pointer-events:none}
+  .sg-rp-bar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;
+    background:rgba(10,20,40,.86);border-radius:12px;padding:8px 10px;width:min(860px,calc(100% - 20px))}
+  .sg-rp-bar button,.sg-rp-bar select{background:#24364a;color:#fff;border:0;border-radius:8px;height:36px;min-width:38px;padding:0 10px;font-size:15px;cursor:pointer}
+  .sg-rp-bar button.on{background:#ffd400;color:#111}
+  .sg-rp-bar button.x{background:#e8eef0;color:#16202a;font-weight:800}
+  .sg-rp-seek{flex:1;min-width:120px;accent-color:#ffd400}
+  .sg-rp-cams{display:flex;gap:4px}
+  .sg-rp-tip{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);font-size:13px;color:#fff;text-shadow:0 1px 3px #000;white-space:nowrap;pointer-events:none;opacity:.85}
+  .sg-replaying .sg-stage{cursor:grab}
+  .sg-list{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 10px;align-items:center}
+  .sg-list b{width:100%;text-align:center;font-size:15px}
+  .sg-chip{border:1px solid #bcc;background:#f4f7f8;color:#16202a;border-radius:16px;padding:5px 12px;font-size:14px;cursor:pointer}
+  @media (max-width:700px){ .sg-rp-tip{display:none} .sg-rp-bar{gap:4px;padding:6px} .sg-rp-bar button{padding:0 7px;font-size:14px} }
+  .sg-err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
+  @media (orientation:portrait){ .sg-msg{top:44%} .sg-tools{top:56px} .sg-touch .sg-bottom{top:104px;bottom:auto;flex-direction:column-reverse} .sg-msg:not(.big){font-size:22px;white-space:normal;text-align:center;width:90%} }
+  @media (max-width:600px){ .sg-score{font-size:14px;gap:6px;padding:5px 8px} .sg-n{font-size:16px} .sg-msg.big{font-size:52px} .sg-field{grid-template-columns:90px 1fr 30px} .sg-len{grid-template-columns:90px 1fr 60px} }
+</style>
+</head>
+<body>
+<div class="sg" id="sg">
+  <div class="sg-stage" tabindex="0" aria-label="Soccer match"></div>
+
+  <div class="sg-hud" hidden>
+    <div class="sg-top"><div class="sg-score"></div><div class="sg-clock">00:00</div></div>
+    <div class="sg-msg"></div>
+    <div class="sg-bottom"><div class="sg-name"></div><div class="sg-gauge"><i></i></div><canvas class="sg-radar" width="210" height="136"></canvas></div>
+    <div class="sg-pad">
+      <div class="sg-stick"><i></i></div>
+      <div class="sg-sh l"><button data-btn="switch">L1 ⇄</button></div>
+      <div class="sg-sh r"><button data-btn="sprint">R1 ⚡</button></div>
+      <div class="sg-btns"><button data-btn="through">△</button><button data-btn="lob">□</button><button data-btn="shoot">○</button><button data-btn="pass">✕</button></div>
+    </div>
+  </div>
+  <div class="sg-tools"><button data-a="help" title="Controls" aria-label="Controls">❔</button><button data-a="sound" title="Sound" aria-label="Sound on or off">🔊</button><button data-a="pause" title="Pause (P)" aria-label="Pause">⏸</button></div>
+
+  <div class="sg-menu">
+    <div class="sg-card">
+      <h1>⚽ Soccer Match</h1>
+      <p class="sub">Choose your country and the other team, how long each half lasts, and kick off. You play against the computer.</p>
+      <div class="sg-field"><label for="sg-home">Your team</label><select id="sg-home"></select><span class="sg-kit h"></span></div>
+      <div class="sg-field"><label for="sg-away">Opponent</label><select id="sg-away"></select><span class="sg-kit a"></span></div>
+      <div class="sg-len"><label for="sg-len"><b>Each half</b></label><input id="sg-len" type="range" min="5" max="45" step="1" value="10"><output id="sg-len-v">10</output></div>
+      <div class="sg-diff"><b>Level</b>
+        <label><input type="radio" name="sg-diff" value="0"> Easy</label>
+        <label><input type="radio" name="sg-diff" value="1" checked> Normal</label>
+        <label><input type="radio" name="sg-diff" value="2"> Hard</label></div>
+      <div class="sg-mp">
+        <div class="sg-mp-head"><b>👥 Two players</b> <span class="sg-mp-st">Play against a friend on another device: connect, then kick off.</span></div>
+        <div class="sg-mp-vs" hidden><b>Play against</b>
+          <label><input type="radio" name="sg-vs" value="friend" checked> <span class="sg-mp-name">my friend</span></label>
+          <label><input type="radio" name="sg-vs" value="cpu"> the computer</label></div>
+        <p class="sg-mp-wait" hidden>You can wait for your friend to kick off, or kick off yourself.</p>
+        <div class="sg-row left"><button class="sg-btn ghost small" data-a="mp">🤝 Connect with a friend</button></div>
+      </div>
+      <details class="sg-how"><summary>🎮 Controls</summary>
+        <table class="sg-keys">
+          <tr><td><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd></td><td>Run</td></tr>
+          <tr><td><kbd>S</kbd> <span class="ps x">✕</span></td><td>Pass (hold for a harder pass) · defending: hold to press the player with the ball</td></tr>
+          <tr><td><kbd>D</kbd> <span class="ps o">○</span></td><td>Shoot (hold to fill the power bar; too much and it goes over) · defending: slide tackle</td></tr>
+          <tr><td><kbd>A</kbd> <span class="ps s">□</span></td><td>Long pass, or a cross from the wing · defending: a teammate presses too</td></tr>
+          <tr><td><kbd>W</kbd> <span class="ps t">△</span></td><td>Through ball (into the space in front of a teammate) · defending: the keeper comes out</td></tr>
+          <tr><td><kbd>Shift</kbd> or <kbd>E</kbd> R1</td><td>Sprint</td></tr>
+          <tr><td><kbd>Q</kbd> L1</td><td>Change player</td></tr>
+          <tr><td><kbd>P</kbd> or <kbd>Esc</kbd></td><td>Pause</td></tr>
+          <tr><td><kbd>R</kbd></td><td>After a goal: watch the replay (drag to turn the camera, wheel to zoom)</td></tr>
+          <tr><td>👥</td><td>Two players: both use these keys, each on their own device</td></tr>
+        </table>
+        <p style="margin:8px 0 0;color:#556;font-size:14px">Aim with the arrows while you press: passes go to the teammate in that direction, shots to that side of the goal. Press a button before the ball arrives to play it first time. A gamepad works too.</p>
+      </details>
+      <div class="sg-row"><button class="sg-btn sg-go">▶ Kick off</button></div>
+    </div>
+  </div>
+
+  <button class="sg-offer sg-btn" data-a="replay" hidden>🎬 Replay <kbd>R</kbd></button>
+  <div class="sg-replay" hidden>
+    <div class="sg-rp-badge">🎬 REPLAY · <span class="sg-rp-label"></span></div>
+    <div class="sg-rp-bar">
+      <button data-r="restart" title="From the start">⏮</button><button data-r="play" title="Play / pause (Space)">⏸</button><button data-r="goalmoment" title="Just before the goal">⚽</button>
+      <input class="sg-rp-seek" type="range" min="0" max="1000" value="0" aria-label="Replay position">
+      <select class="sg-rp-speed" aria-label="Speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+      <span class="sg-rp-cams"><button data-r="cam-free" title="Free camera: drag to turn, wheel or pinch to zoom, Shift+drag or two fingers to move">🎥 Free</button><button data-r="follow" title="The free camera follows the ball">📍 Follow</button><button data-r="cam-tv" title="The TV camera">📺 TV</button><button data-r="cam-goal" title="Behind the goal">🥅 Goal</button></span>
+      <button data-r="exit" class="x">✖ Done</button>
+    </div>
+    <div class="sg-rp-tip">Drag to turn · wheel or pinch to zoom · Shift+drag or two fingers to move · Space pause · , . frame by frame</div>
+  </div>
+  <div class="sg-pause" hidden><div class="sg-card"><h2>⏸ Paused</h2><div class="sg-list"></div><div class="sg-row"><button class="sg-btn" data-a="resume">▶ Resume</button><button class="sg-btn ghost" data-a="menu">🏠 Menu</button></div></div></div>
+  <div class="sg-over" hidden></div>
+  <div class="sg-help" hidden><div class="sg-card">
+    <table class="sg-keys">
+      <tr><td><kbd>←↑→↓</kbd></td><td>Run</td></tr>
+      <tr><td><kbd>S</kbd> <span class="ps x">✕</span></td><td>Pass · <i>defending:</i> press</td></tr>
+      <tr><td><kbd>D</kbd> <span class="ps o">○</span></td><td>Shoot · <i>defending:</i> slide tackle</td></tr>
+      <tr><td><kbd>A</kbd> <span class="ps s">□</span></td><td>Long pass / cross · <i>defending:</i> teammate presses</td></tr>
+      <tr><td><kbd>W</kbd> <span class="ps t">△</span></td><td>Through ball · <i>defending:</i> keeper comes out</td></tr>
+      <tr><td><kbd>Shift</kbd> R1</td><td>Sprint</td></tr>
+      <tr><td><kbd>Q</kbd> L1</td><td>Change player</td></tr>
+    </table></div></div>
+</div>
+
+<script src="soccer-nations.js"></script>
+<script src="house-people-three.js"></script>
+<script src="house-soccer-three.js"></script>
+<script type="module">
+  const root = document.getElementById('sg');
+  const url = document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+  try {
+    const THREE = await import(new URL(url, document.baseURI).href);
+    HouseSoccer.init(THREE, { root, test: !!window.__soccerTest });
+  } catch (e) {
+    console.error(e);
+    root.insertAdjacentHTML('beforeend', '<div class="sg-err"><div class="sg-card"><h2>The 3D view could not start</h2><p>This game needs WebGL and an internet connection (for three.js). ' + String(e && e.message || e).replace(/</g, '&lt;') + '</p></div></div>');
+  }
+</script>
+</body>
+</html>

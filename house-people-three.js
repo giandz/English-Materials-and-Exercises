@@ -18,6 +18,7 @@
    yaw    radians, as the map turns
    run    true: running with long strides (false: walking, whatever the stride); left out: running when the stride is over 1.2: 0 = +x, π/2 = +z
    phase  the walk cycle (radians); stride 0 (standing) … 1 (walking) … 1.8 (running)
+   bank   radians: the whole body tipped over sideways about its forward axis (+: the head goes over to its left), about bankY px up
    pose   null · 'hail' (one arm up) · 'talk' (hands moving) · 'sit' (on a seat: thighs level, hands in the lap; y the floor)
           🏊 swimming (y: the water's surface): 'tread' (upright, treading water: the legs beating round, the hands sculling),
           'breast' (breaststroke: lying in the water, the frog kick and the arms' sweep, by phase), 'crawl' (front crawl:
@@ -164,6 +165,7 @@
     let cu = 0, cuY = 0, cuSkip = false, h2c = 1, h2s = 0, h2y = 0, h2z = 0;      // (h2: the head alone, about the top of the neck, before the nod)
     // (cuFix: the arms, the neck and the head turn as one with the top of the back, all by the same angle, so they keep their lengths)
     let cuFix = null;
+    let bc = 1, bs = 0, bv = 0;                  // (bank: the whole body tipped over sideways about its forward axis, at bv high: a keeper's side dive)
     const cuA = y => cu ? (cuFix != null ? cuFix : cu * Math.max(0, Math.min(1.25, (y - cuY) / 112))) : 0;
     const cuP = v => { const a = cuA(v[1]); if (!a) return v; const c = Math.cos(a), s = Math.sin(a), y = v[1] - cuY, z = v[2]; return [v[0], cuY + y * c - z * s, y * s + z * c]; };      // (tc, ts: the upper body leaning forward about the hips at ty0: running)                // (the head alone, nodded forward (hs > 0) or back about the neck at (hy0, hz0), before the body's tip)
     function put(S, X, Y, Z, at, col) {
@@ -176,6 +178,7 @@
         if (ia) { if (p) y -= cuY; const y1 = y * ic - z * is; z = y * is + z * ic; y = y1 + (p ? cuY : 0); }
         if (ts) { if (p) y -= ty0; const y1 = y * tc - z * ts; z = y * ts + z * tc; y = y1 + (p ? ty0 : 0); }
         if (ps) { if (p) y -= pv; const y2 = y * pc - z * ps; z = y * ps + z * pc; y = y2 + (p ? pv : 0); }      // (tipped forward: the head ahead, the front down)
+        if (bs) { if (p) y -= bv; const x2 = x * bc - y * bs; y = x * bs + y * bc + (p ? bv : 0); x = x2; }      // (banked: + rolls the head over to the left)
         A[j + k] = (z * cy - x * sy) * K; A[j + k + 1] = y * K; A[j + k + 2] = (z * sy + x * cy) * K; A[j + k + 3] = p;
       };
       w([-X[0], -X[1], -X[2]], 0, 0); w(Y, 4, 0); w(Z, 8, 0); w(at, 12, 1);
@@ -456,6 +459,7 @@
       K = U * k; cy = Math.cos(yaw); sy = Math.sin(yaw); ox = p.x; oz = p.z;
       const g = p.rig ? rigBody(L, p.rig) : body(L, p), { D, TH, SH, W, hx, st, ph, run, long, sit, sw, tt, crouch, prone, fast, jump, roll, leap, tuck, rt, u, kick } = g, s = Math.sin(ph), leg = g.leg;
       const R = leg(1), Q = leg(-1), low = Math.min(R[1][1], Q[1][1]) - 19, H = g.H != null ? g.H : -low;      // the hips' height: the lower foot on the floor (or as the pose has it)
+      bs = p.bank ? Math.sin(p.bank) : 0; bc = p.bank ? Math.cos(p.bank) : 1; bv = p.bankY != null ? p.bankY : 0;
       oy = p.y; pc = 1; ps = 0; hc = 1; hs = 0; tc = 1; ts = 0; h2c = 1; h2s = 0; cu = roll ? 0.95 * rt * (1 - (g.rise || 0)) : 0; cuY = H;      // (rolling: the back rounded from the neck to the pelvis)
       if (prone || g.plank || g.throwU != null) { pc = Math.cos(g.tip); ps = Math.sin(g.tip); pv = H; oy = p.y - (H - g.gh) * K; }      // 🐛 lying on the front, or on the hands and knees: tipped about the hips, so high up
       if (roll) {                                        // 🤸 turning over about the middle, the ball of it on the ground: as tucked as it is, its lowest point there
