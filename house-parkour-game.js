@@ -56,7 +56,7 @@
   .pkg-card h2{ margin:0 0 8px; font-size:1.25rem; } .pkg-card p{ margin:0 0 10px; }
   .pkg-card table{ border-collapse:collapse; width:100%; font-size:.95rem; } .pkg-card td{ padding:4px 6px; border-bottom:1px solid var(--color-border-tertiary, #eee); vertical-align:top; } .pkg-card td:first-child{ white-space:nowrap; font-weight:700; }
   .pkg-card .go{ margin-top:14px; font-size:1.05rem; font-weight:700; padding:9px 22px; border-radius:999px; background:#2b8a3e; color:#fff; border:0; cursor:pointer; }
-  .pkg-touch{ display:none; } .pkg.touch .pkg-touch{ display:block; } .pkg.touch .pkg-keys{ display:none; }
+  .pkg-touch{ display:none; } .pkg.touch .pkg-touch{ display:block; } .pkg.touch .pkg-keys{ display:none; } .pkg.touch.pad .pkg-keys{ display:block; } .pkg.pad .pkg-touch{ display:none; }
   .pkg-stick{ position:absolute; left:22px; bottom:26px; width:132px; height:132px; border-radius:50%; background:rgba(20,26,36,.4); border:2px solid rgba(255,255,255,.4); }
   .pkg-knob{ position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px; border-radius:50%; background:rgba(255,255,255,.8); }
   .pkg-tb{ position:absolute; border-radius:50%; border:2px solid rgba(255,255,255,.5); background:rgba(20,26,36,.55); color:#fff; font-size:.78rem; font-weight:700; line-height:1.1; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
@@ -68,8 +68,9 @@
     <tr><td>Mouse</td><td>Click the picture, then move the mouse to look round (Esc frees it), or drag. <b>Q E</b> turn the view.</td></tr>
     <tr><td>Space</td><td>Jump. Near an edge you grab it. Running straight at a wall: run up it. Running beside a wall: run along it. In the air by a wall: bounce off it (tic tac).</td></tr>
     <tr><td>On an edge</td><td><b>A D</b> shimmy, round corners and across to the next edge · <b>W</b> climb up · <b>S</b> climb down to an edge below · <b>S + Space</b> or <b>F</b> back eject: jump to the edge behind you · <b>A</b> or <b>D + Space</b> leap sideways · <b>X</b> let go</td></tr>
-    <tr><td>Bars and ropes</td><td><b>W</b> pull up, or the next bar on monkey bars · <b>Space</b> swing and let go · on top, walk along to balance</td></tr>
-    <tr><td>Hanging ropes</td><td>Walk or jump to one to grab it. <b>W S</b> climb · hold <b>Shift + W</b> to swing higher, <b>Shift + S</b> to slow down · <b>A D</b> turn · <b>Space</b> let go: at the front of the swing you fly furthest</td></tr>
+    <tr><td>Bars and ropes</td><td><b>W</b> pull up, or the next bar on monkey bars · hold <b>Space</b> to swing higher and higher, release it to fly off with the speed you have · on top, walk along to balance</td></tr>
+    <tr><td>Hanging ropes</td><td>Walk or jump to one to grab it. <b>W S</b> climb · hold <b>Space</b> to swing higher, release it to fly off with the speed you have: halfway up, on the way forward, takes you furthest · <b>A D</b> turn · <b>Shift + S</b> slows the swing</td></tr>
+    <tr><td>Gamepad</td><td>Connect one and press any button: these controls then show its buttons</td></tr>
     <tr><td>Under a rope</td><td>Hanging from a tightrope, or standing on it: <b>C</b> to crawl along under it, upside down · <b>Space</b> back on top · <b>C</b> hang by the hands</td></tr>
     <tr><td>Doors and gates</td><td>Walk into one to open it, or press <b>F</b> near it to open or close it. Run at one that opens away from you to burst through.</td></tr>
     <tr><td>Stairs, ladders</td><td>Walk up and down stairs; <b>Shift</b> takes them two at a time. Walk into a ladder to climb it, or off the edge at its top to go down.</td></tr>
@@ -84,7 +85,7 @@
     <tr><td>🏃 Run</td><td>On or off. At a run, vaults and slides happen by themselves.</td></tr>
     <tr><td>🦘 Jump</td><td>Near an edge you grab it. Running at a wall: run up it. Beside a wall: run along it. In the air by a wall: bounce off it.</td></tr>
     <tr><td>On an edge</td><td>Move sideways to shimmy, up to climb up, down to climb down. <b>↩️ Back</b> jumps to the edge behind you. Jump while moving sideways: leap to the next edge.</td></tr>
-    <tr><td>Ropes</td><td>Hanging rope: up and down to climb; with 🏃 Run on, up to swing; Jump to let go. On or under a tightrope: 🧎 Crouch to crawl along it upside down.</td></tr>
+    <tr><td>Ropes</td><td>Hanging rope: up and down to climb; hold 🦘 Jump to swing higher, let go of it to fly off (bars too). On or under a tightrope: 🧎 Crouch to crawl along it upside down.</td></tr>
     <tr><td>🚪 Door</td><td>Walk into a door to open it. Near one, the Back button becomes <b>Door</b>: open or close it.</td></tr>
     <tr><td>🧎 Crouch</td><td>Crouch, or slide while running.</td></tr>
     <tr><td>🌗 Time</td><td>Show or hide the clock. Drag its hands, or press ▶ to let the day go by.</td></tr>
@@ -109,10 +110,10 @@
     let G = null, open = false, seenHelp = false; try { seenHelp = localStorage.getItem('parkour-help') === '1'; } catch (e) { /* private mode */ }
 
     /* ── the controls ── */
-    const held = { up: 0, down: 0, left: 0, right: 0, run: 0, crouch: 0, q: 0, e: 0 }, hit = {}, stick = { x: 0, y: 0 }; let touchRun = false, lookAt = 0;
-    const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run', KeyC: 'crouch', KeyQ: 'q', KeyE: 'e' };
+    const held = { up: 0, down: 0, left: 0, right: 0, run: 0, crouch: 0, jump: 0, q: 0, e: 0 }, hit = {}, stick = { x: 0, y: 0 }; let touchRun = false, lookAt = 0;
+    const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run', KeyC: 'crouch', Space: 'jump', KeyQ: 'q', KeyE: 'e' };
     const PRESS = { Space: 'jump', KeyC: 'crouch', KeyZ: 'prone', KeyX: 'drop', KeyF: 'eject' };
-    addEventListener('keydown', e => {
+    addEventListener('keydown', e => { if (open && !e.metaKey && !e.ctrlKey) padOff();
       if (!open || e.ctrlKey || e.metaKey || e.altKey) return; if (o.time && o.time.el.contains(e.target) && e.code !== 'KeyN' && e.code !== 'Escape') return;      // (the clock's own keys)
       e.stopImmediatePropagation();
       if (e.code === 'Escape') { if (document.pointerLockElement) return; if (!helpEl.hidden) showHelp(false); else close(); return; }
@@ -123,6 +124,40 @@
       if (e.code === 'KeyR') back(); else if (e.code === 'KeyN') time(); else if (e.code === 'KeyH') hit.emote = 'hail'; else if (e.code === 'KeyT') hit.emote = 'talk';
     }, true);
     addEventListener('keyup', e => { if (KEYS[e.code]) held[KEYS[e.code]] = 0; if (open) e.stopImmediatePropagation(); }, true);
+    /* ── a gamepad (the standard layout: Xbox, PlayStation, Switch Pro and most others) ──
+       Read once a frame. Buttons by number: 0 A ✕ · 1 B ○ · 2 X □ · 3 Y △ · 4 5 the shoulders · 6 7 the triggers · 8 9 view, menu · 10 11 the sticks pressed · 12-15 the cross */
+    const pad = { x: 0, y: 0, lx: 0, ly: 0, run: 0, crouch: 0, jump: 0, on: false, id: '' }; let padWas = [], padRun = false, names = null;
+    const PADS = { xbox: { A: 'A', B: 'B', X: 'X', Y: 'Y', LB: 'LB', RT: 'RT', LT: 'LT', Menu: 'Menu ☰', View: 'View ⧉' }, ps: { A: '✕', B: '○', X: '□', Y: '△', LB: 'L1', RT: 'R2', LT: 'L2', Menu: 'Options', View: 'Create' }, sw: { A: 'B', B: 'A', X: 'Y', Y: 'X', LB: 'L', RT: 'ZR', LT: 'ZL', Menu: '+', View: '−' } };
+    const kind = id => /playstation|dualshock|dualsense|054c|sony|^wireless controller/i.test(id) ? 'ps' : /nintendo|pro controller|joy-con|057e/i.test(id) ? 'sw' : 'xbox';
+    const padOff = () => { if (pad.on) { pad.on = false; hint = ''; el.classList.remove('pad'); } };
+    function padRead(dt) {
+      pad.x = pad.y = pad.lx = pad.ly = 0; pad.run = pad.crouch = pad.jump = 0;
+      let g = null; try { g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(q => q && q.connected !== false && q.buttons.length > 9 && q.axes.length > 1).sort((a, b) => (b.mapping === 'standard') - (a.mapping === 'standard') || b.timestamp - a.timestamp)[0]; } catch (e) { /* not allowed here */ }
+      if (!g) { padWas = []; padOff(); return; }
+      const down = i => { const b = g.buttons[i]; return !!b && (b.pressed || b.value > 0.4); }, now = Array.from({ length: 17 }, (_, i) => down(i)), press = i => now[i] && !padWas[i] && padWas.length > 0;
+      const st = (x, y, dead) => { const l = Math.hypot(x || 0, y || 0); if (l < dead) return [0, 0]; const k = Math.min(1, (l - dead) / (0.95 - dead)) / l; return [x * k, y * k]; }, [x, y] = st(g.axes[0], g.axes[1], 0.18), [lx, ly] = st(g.axes[2], g.axes[3], 0.14);
+      if (!pad.on && (x || y || lx || ly || now.some((v, i) => v && !padWas[i] && padWas.length))) { pad.on = true; pad.id = g.id || ''; names = PADS[kind(pad.id)]; hint = ''; el.classList.add('pad'); }
+      if (!helpEl.hidden) { if (press(0) || press(1) || press(9)) showHelp(false); else if (press(8)) { padWas = now; close(); return; } else { $('.pkg-card').scrollTop += (g.axes[1] || 0) * (Math.abs(g.axes[1]) > 0.2 ? 700 : 0) * dt + (now[13] - now[12]) * 700 * dt; } padWas = now; return; }
+      pad.x = x; pad.y = -y; if (press(10)) padRun = !padRun; if (!x && !y) padRun = false; pad.run = now[7] || padRun; pad.crouch = now[1]; pad.jump = now[0];
+      if (lx || ly) { G.cam.yaw = wrap(G.cam.yaw + lx * Math.abs(lx) * 3.4 * dt); G.cam.pitch = clamp(G.cam.pitch + ly * Math.abs(ly) * 2.2 * dt, -0.55, 1.25); lookAt = performance.now(); }
+      [[0, 'jump'], [1, 'crouch'], [2, 'eject'], [3, 'drop'], [4, 'prone']].forEach(([i, k]) => { if (press(i)) hit[k] = true; });
+      if (press(6)) { G.cam.yaw = G.R.S.yaw; G.cam.pitch = 0.28; lookAt = 0; } if (press(14)) hit.emote = 'hail'; if (press(15)) hit.emote = 'talk'; if (press(12)) time(); if (press(5)) G.cam.dist = G.cam.dist < 3.6 ? 4.4 : G.cam.dist < 5.5 ? 6.8 : 2.8;
+      if (press(8)) back(); if (press(9)) showHelp(true); padWas = now;
+    }
+    /* the keys' names in a hint, for the pad in hand */
+    const padHint = t => t.replace(/<b>([^<]*)<\/b>/g, (_, k) => '<b>' + k.replace('W A S D', '🕹️').replace('A D', '🕹️ ↔').replace('W S', '🕹️ ↕').replace(/\bShift \+ W\b/, names.RT + ' + 🕹️ ↑').replace('S + Space', '🕹️ ↓ + ' + names.A).replace(/^W$/, '🕹️ ↑').replace(/^S$/, '🕹️ ↓').replace(/^Space$/, names.A).replace(/^Shift$/, names.RT).replace(/^C$/, names.B).replace(/^X$/, names.Y).replace(/^F$/, names.X) + '</b>');
+    const HELP_PAD = () => { const n = names; return `<h2>🎮 Parkour controls</h2><table>
+      <tr><td>Left stick</td><td>Move. Hold <b>${n.RT}</b> (or press the stick) to run. At a run, vaults and slides happen by themselves.</td></tr>
+      <tr><td>Right stick</td><td>Look round. <b>${n.LT}</b> puts the view behind you, the right shoulder button changes how far away it is.</td></tr>
+      <tr><td>${n.A}</td><td>Jump. Near an edge you grab it. Running at a wall: run up it. Beside a wall: run along it. In the air by a wall: bounce off it.</td></tr>
+      <tr><td>Bars, hanging ropes</td><td>Hold <b>${n.A}</b> to swing higher and higher. Let go of the button to fly off with the speed you have.</td></tr>
+      <tr><td>On an edge</td><td>Left stick: shimmy, climb up, climb down. <b>${n.X}</b>: jump to the edge behind you. Sideways and <b>${n.A}</b>: leap to the next edge.</td></tr>
+      <tr><td>${n.B}</td><td>Crouch, or slide while running. Hold it when you land from high up: a roll. On a tightrope: crawl under it.</td></tr>
+      <tr><td>${n.X}</td><td>Open or close a door. On an edge: back eject.</td></tr>
+      <tr><td>${n.Y}</td><td>Let go, or lower yourself from the edge of a drop.</td></tr>
+      <tr><td>${n.LB}</td><td>Lie down and crawl, or get up.</td></tr>
+      <tr><td>Cross</td><td>↑ the clock · ← wave to a taxi · → talk</td></tr>
+      <tr><td>${n.View} · ${n.Menu}</td><td>Back to the last checkpoint · this help. In this help, <b>${n.View}</b> leaves the game.</td></tr></table><button type="button" class="go">Let’s go! (${n.A})</button>`; };
     const letGo = () => { for (const k in held) held[k] = 0; stick.x = stick.y = 0; }; addEventListener('blur', letGo);
     const turnView = (dx, dy) => { if (!G) return; G.cam.yaw = wrap(G.cam.yaw + dx * 0.0042); G.cam.pitch = clamp(G.cam.pitch + dy * 0.0032, -0.55, 1.25); lookAt = performance.now(); };
     let drag = null;
@@ -134,10 +169,11 @@
     { const st = $('.pkg-stick'), knob = $('.pkg-knob'); let id = null; const mv = e => { const r = st.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1, l = Math.max(1, Math.hypot(x, y)); stick.x = x / l; stick.y = -y / l; knob.style.transform = `translate(${stick.x * 44}px,${-stick.y * 44}px)`; };
       st.addEventListener('pointerdown', e => { id = e.pointerId; st.setPointerCapture(id); mv(e); }); st.addEventListener('pointermove', e => { if (e.pointerId === id) mv(e); });
       const up = e => { if (e.pointerId !== id) return; id = null; stick.x = stick.y = 0; knob.style.transform = ''; }; st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); }
-    el.querySelectorAll('.pkg-tb').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); const k = b.dataset.k; if (k === 'run') { touchRun = !touchRun; b.classList.toggle('on', touchRun); } else hit[k] = true; }));
+    el.querySelectorAll('.pkg-tb').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); const k = b.dataset.k; if (k === 'run') { touchRun = !touchRun; b.classList.toggle('on', touchRun); } else { hit[k] = true; if (k in held) { held[k] = 1; try { b.setPointerCapture(e.pointerId); } catch (_) { /* fine */ } } } }));
+    el.querySelectorAll('.pkg-tb').forEach(b => ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, () => { if (b.dataset.k in held && b.dataset.k !== 'run') held[b.dataset.k] = 0; })));
     $('.pkg-btns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.blur(); const a = b.dataset.a; if (a === 'close') close(); else if (a === 'help') showHelp(true); else if (a === 'time') time(); else if (a === 'again') restart(); else if (a === 'person') { newPerson(); if (G) { const s = Object.assign({}, G.R.S); makeRunner(); G.R.place(s.x, s.y + 0.02, s.z, s.yaw); } } });
     helpEl.addEventListener('click', e => { if (e.target === helpEl || e.target.closest('.go')) showHelp(false); });
-    function showHelp(on) { helpEl.hidden = !on; letGo(); $('.pkg-card').innerHTML = el.classList.contains('touch') ? HELP_TOUCH : HELP; $('.pkg-card').scrollTop = 0; if (on) { if (document.pointerLockElement) document.exitPointerLock(); $('.go').focus(); } else { canvas.focus({ preventScroll: true }); try { localStorage.setItem('parkour-help', '1'); } catch (e) { /* private mode */ } } }
+    function showHelp(on) { helpEl.hidden = !on; letGo(); $('.pkg-card').innerHTML = pad.on && names ? HELP_PAD() : el.classList.contains('touch') ? HELP_TOUCH : HELP; $('.pkg-card').scrollTop = 0; if (on) { if (document.pointerLockElement) document.exitPointerLock(); $('.go').focus({ preventScroll: true }); } else { canvas.focus({ preventScroll: true }); try { localStorage.setItem('parkour-help', '1'); } catch (e) { /* private mode */ } } }
 
     /* ── the time of day: the page's own clock (o.time), shown in the game while it is on ── */
     let clockHome = null;
@@ -185,7 +221,10 @@
       dome.frustumCulled = false; dome.renderOrder = -1000; extra.add(dome);
       const gm = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...U, a: V3(0.66, 0.78, 0.55), b: V3(0.62, 0.74, 0.51), lot: { value: new T.Vector2(S.COLS, S.ROWS) } },
         vertexShader: 'varying vec3 p; void main(){ p = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }',
-        fragmentShader: `${SKY} uniform vec3 a, b; uniform vec2 lot; uniform float uNight, uDusk; uniform vec4 lP[${ML}]; uniform int lN; varying vec3 p; void main(){ float k = mod(floor(p.x) + floor(p.z), 2.0); vec3 c = mix(a, b, k); if (p.x < 0.0 || p.z < 0.0 || p.x > lot.x || p.z > lot.y) c = mix(a, b, 0.5) * 0.95; float g = 0.0; for (int i = 0; i < ${ML}; i++) { if (i >= lN) break; vec3 d = lP[i].xyz - p; float r = length(vec3(d.x, d.y * 0.6, d.z)), f = clamp(1.0 - r / lP[i].w, 0.0, 1.0); g += f * f * (3.0 - 2.0 * f) * (0.6 + 0.4 * max(d.y, 0.0) / max(r, 1e-3)); }
+        fragmentShader: `${SKY} uniform vec3 a, b; uniform vec2 lot; uniform float uNight, uDusk; uniform vec4 lP[${ML}]; uniform int lN; varying vec3 p; float h2(vec2 q){ return fract(sin(dot(q, vec2(12.99, 78.23))) * 43758.5); } float vn(vec2 q){ vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+          float patches(vec2 q){ return clamp((vn(mat2(0.8, 0.6, -0.6, 0.8) * q * 0.7) * 0.65 + vn(mat2(0.6, -0.8, 0.8, 0.6) * q * 2.3) * 0.35 - 0.5) * 2.6, -1.0, 1.0); }
+          void main(){ vec3 c = mix(a, b, 0.5 + 0.5 * patches(p.xz)); // (no squares: soft patches, so that the speed shows)
+           if (p.x < 0.0 || p.z < 0.0 || p.x > lot.x || p.z > lot.y) c = mix(a, b, 0.5) * 0.95; float g = 0.0; for (int i = 0; i < ${ML}; i++) { if (i >= lN) break; vec3 d = lP[i].xyz - p; float r = length(vec3(d.x, d.y * 0.6, d.z)), f = clamp(1.0 - r / lP[i].w, 0.0, 1.0); g += f * f * (3.0 - 2.0 * f) * (0.6 + 0.4 * max(d.y, 0.0) / max(r, 1e-3)); }
           g = min(g, 1.0); c = mix(c, vec3(0.031, 0.082, 0.212), uNight * (1.0 - g)); c = mix(c, vec3(1.0, 0.824, 0.478), uNight * g * 0.55); c = mix(c, vec3(1.0, 0.478, 0.18), uDusk);
           vec3 v = p - cameraPosition; gl_FragColor = vec4(mix(c, skyAt(normalize(vec3(v.x, 0.0, v.z))), smoothstep(25.0, 95.0, length(v))), 1.0); }` });
       const gr = new T.Mesh(new T.ShapeGeometry(sh).rotateX(Math.PI / 2), gm); gr.position.y = -0.012; extra.add(gr);
@@ -226,11 +265,16 @@
           at.forEach((I, k) => { if (!I.length) return; const d = L[k], P0 = world.doorAt(d, d.a0), q = []; I.forEach(i => { const x = A[i * 3] - P0.o[0], z = A[i * 3 + 2] - P0.o[1], nx = n ? n.array[i * 3] : 0, nz = n ? n.array[i * 3 + 2] : 0; q.push(x * P0.u[0] + z * P0.u[1], x * P0.w[0] + z * P0.w[1], nx * P0.u[0] + nz * P0.u[1], nx * P0.w[0] + nz * P0.w[1]); }); leaves.push({ d, p, n, I, q, a: d.a0, lo: I[0], hi: I[I.length - 1] }); }); });
       };
       const setLeaf = (l, a) => { const P = world.doorAt(l.d, a), A = l.p.array, N = l.n && l.n.array, q = l.q; l.I.forEach((i, j) => { const u = q[j * 4], w = q[j * 4 + 1], nu = q[j * 4 + 2], nw = q[j * 4 + 3]; A[i * 3] = P.o[0] + P.u[0] * u + P.w[0] * w; A[i * 3 + 2] = P.o[1] + P.u[1] * u + P.w[1] * w; if (N) { N[i * 3] = P.u[0] * nu + P.w[0] * nw; N[i * 3 + 2] = P.u[1] * nu + P.w[1] * nw; } }); [l.p, l.n].forEach(b => { if (!b) return; if (b.addUpdateRange) b.addUpdateRange(l.lo * 3, (l.hi - l.lo + 1) * 3); b.needsUpdate = true; }); l.a = a; };
+      /* the builder's grid (house-three.js draws it as flat lines from square to square): not while playing. Found again whenever the picture is made anew */
+      let grids = [], gsig = ''; const gridOf = () => {
+        const L = scene.children.filter(m => m !== extra && m.isLineSegments && m.geometry && m.geometry.attributes.position), k = L.map(m => m.geometry.id).join(); if (k === gsig) return grids; gsig = k;
+        return grids = L.filter(m => { const A = m.geometry.attributes.position.array; for (let i = 0; i < A.length; i += 3) if (Math.abs(A[i + 1] - A[1]) > 1e-4 || Math.abs(A[i] - Math.round(A[i])) > 1e-4 || Math.abs(A[i + 2] - Math.round(A[i + 2])) > 1e-4) return false; return A.length > 5; });
+      };
       const doorsBack = () => leaves.forEach(l => { if (l.a !== l.d.a0) setLeaf(l, l.d.a0); });
       const drawDoors = () => { if (!world.doors.length) return; const s = scene.children.filter(own).map(m => m.geometry.id).join(); if (s !== sig) { sig = s; doorsBack(); findLeaves(); } leaves.forEach(l => { if (l.a !== l.d.a) setLeaf(l, l.d.a); }); };
       const crowd = HP().crowd(T, { scene: small, max: 2, height: 7 });
       scene.add(extra);
-      G = { T, view, scene, world, extra, crowd, drawRopes, drawSky, drawDoors, doorsBack, camera: new T.PerspectiveCamera(62, 1, 0.05, 260), cam: { yaw: 0, pitch: 0.3, dist: 4.4, x: 0, y: 0, z: 0, d: 4.4 }, clock: 0, run: 0, state: 'ready', got: new Set(), save: null, last: 0, acc: 0 };
+      G = { T, view, scene, world, extra, crowd, drawRopes, drawSky, drawDoors, doorsBack, gridOf, camera: new T.PerspectiveCamera(62, 1, 0.05, 260), cam: { yaw: 0, pitch: 0.3, dist: 4.4, x: 0, y: 0, z: 0, d: 4.4 }, clock: 0, run: 0, state: 'ready', got: new Set(), save: null, last: 0, acc: 0 };
       G.start = world.pads.find(p => p.kind === 'start') || null; G.checks = world.pads.filter(p => p.kind === 'check'); G.finish = world.pads.some(p => p.kind === 'finish');
       makeRunner(); restart();
     }
@@ -260,27 +304,27 @@
         } else if (!on && p.kind === 'finish') G.told = false;
       }
     }
-    const HINT = { hang: '<b>A D</b> shimmy · <b>W</b> climb up · <b>S</b> climb down · <b>S + Space</b> or <b>F</b> back eject · <b>X</b> let go', bar: '<b>A D</b> shimmy · <b>W</b> pull up / next bar · <b>Space</b> swing and let go · <b>X</b> let go', ropebar: '<b>A D</b> shimmy · <b>C</b> crawl under it · <b>W</b> pull up · <b>Space</b> swing and let go · <b>X</b> let go', rope: '<b>W S</b> climb · <b>Shift + W</b> swing · <b>A D</b> turn · <b>Space</b> let go and jump · <b>X</b> drop', under: '<b>W S</b> crawl along · <b>Space</b> up on top · <b>C</b> hang by the hands · <b>X</b> let go', climb: '<b>W A S D</b> climb · <b>Space</b> jump back · <b>X</b> let go', pole: '<b>W S</b> up, down · <b>A D</b> round it · <b>Space</b> jump off', balance: '<b>W S</b> walk along · <b>Space</b> jump · <b>X</b> hang from it · <b>C</b> crawl under it (ropes)', sidle: '<b>A D</b> along the ledge · <b>S + Space</b> jump back · <b>X</b> hang from it', wallrun: '<b>Space</b> jump off the wall', air: '<b>Space</b> by a wall: bounce off · hold <b>C</b>: land in a roll', swim: '<b>W A S D</b> swim · <b>Shift</b> front crawl · swim at the side to climb out', open: '<b>F</b> open it, or just walk into it', shut: '<b>F</b> close it', stairs: '<b>W A S D</b> up and down the stairs · <b>Shift</b> two at a time', ground: '<b>W A S D</b> move · <b>Shift</b> run · <b>Space</b> jump · <b>C</b> crouch / slide · <b>X</b> lower from an edge' };
+    const HINT = { hang: '<b>A D</b> shimmy · <b>W</b> climb up · <b>S</b> climb down · <b>S + Space</b> or <b>F</b> back eject · <b>X</b> let go', bar: '<b>A D</b> shimmy · <b>W</b> pull up / next bar · hold <b>Space</b> to swing, release to fly off · <b>X</b> let go', ropebar: '<b>A D</b> shimmy · <b>C</b> crawl under it · <b>W</b> pull up · hold <b>Space</b> to swing, release to fly off · <b>X</b> let go', rope: '<b>W S</b> climb · hold <b>Space</b> to swing, release to fly off · <b>A D</b> turn · <b>X</b> drop', barswing: 'hold <b>Space</b> to swing higher · release to fly off · <b>X</b> drop', under: '<b>W S</b> crawl along · <b>Space</b> up on top · <b>C</b> hang by the hands · <b>X</b> let go', climb: '<b>W A S D</b> climb · <b>Space</b> jump back · <b>X</b> let go', pole: '<b>W S</b> up, down · <b>A D</b> round it · <b>Space</b> jump off', balance: '<b>W S</b> walk along · <b>Space</b> jump · <b>X</b> hang from it · <b>C</b> crawl under it (ropes)', sidle: '<b>A D</b> along the ledge · <b>S + Space</b> jump back · <b>X</b> hang from it', wallrun: '<b>Space</b> jump off the wall', air: '<b>Space</b> by a wall: bounce off · hold <b>C</b>: land in a roll', swim: '<b>W A S D</b> swim · <b>Shift</b> front crawl · swim at the side to climb out', open: '<b>F</b> open it, or just walk into it', shut: '<b>F</b> close it', stairs: '<b>W A S D</b> up and down the stairs · <b>Shift</b> two at a time', ground: '<b>W A S D</b> move · <b>Shift</b> run · <b>Space</b> jump · <b>C</b> crouch / slide · <b>X</b> lower from an edge' };
     let hint = '';
     function frame(now) {
       if (!open || !G) return; G.raf = requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (now - (G.last || now)) / 1000); G.last = now; if (helpEl.hidden) advance(dt); render(dt);
+      const dt = Math.min(0.05, (now - (G.last || now)) / 1000); G.last = now; padRead(dt); if (!open || !G) return; if (helpEl.hidden) advance(dt); render(dt);
       if (moveT && now > moveT) { moveEl.classList.remove('on'); moveT = 0; }
     }
     function advance(dt) {
-      const x = clamp(held.right - held.left + stick.x, -1, 1), y = clamp(held.up - held.down + stick.y, -1, 1), inp = { x, y, cam: G.cam.yaw, run: !!held.run || touchRun, crouchHeld: !!held.crouch, jump: !!hit.jump, crouch: !!hit.crouch, prone: !!hit.prone, drop: !!hit.drop, eject: !!hit.eject, emote: hit.emote };
+      const x = clamp(held.right - held.left + stick.x + pad.x, -1, 1), y = clamp(held.up - held.down + stick.y + pad.y, -1, 1), inp = { x, y, cam: G.cam.yaw, run: !!held.run || touchRun || !!pad.run, crouchHeld: !!held.crouch || !!pad.crouch, jumpHeld: !!held.jump || !!pad.jump, jump: !!hit.jump, crouch: !!hit.crouch, prone: !!hit.prone, drop: !!hit.drop, eject: !!hit.eject, emote: hit.emote };
       for (const k in hit) delete hit[k]; G.acc += dt; const h = 1 / 120; let n = 0;
       while (G.acc >= h && n++ < 8) { G.R.step(h, inp); G.acc -= h; inp.jump = inp.crouch = inp.prone = inp.drop = inp.eject = false; inp.emote = null; if (G.state === 'run') G.clock += h; }
       if (!n) Object.assign(hit, Object.fromEntries(['jump', 'crouch', 'prone', 'drop', 'eject'].filter(k => inp[k]).map(k => [k, true])));      // (no step this frame: kept for the next)
       if (G.acc > 0.1) G.acc = 0; pads(); if (G.state === 'run') timeEl.textContent = fmt(G.clock);
       const s = G.R.S; if (s.y < -8 || Math.abs(s.x) > 120 || Math.abs(s.z) > 120) back();
-      const m = s.mode, k = m === 'hang' || m === 'reach' ? (e => e.bar ? e.m === 'pkrope' ? 'ropebar' : 'bar' : 'hang')(G.R.D.e || G.R.D.q.e) : m === 'ground' ? (q => q ? (q.d.to > 0.5 ? 'shut' : 'open') : G.R.S.stair ? 'stairs' : 'ground')(G.R.doorNear()) : HINT[m] ? m : hint || 'ground'; if (k !== hint) { hint = k; keysEl.innerHTML = HINT[k]; const dr = k === 'open' || k === 'shut', b = $('[data-k="eject"]'); if (b.dataset.d !== String(dr)) { b.dataset.d = String(dr); b.innerHTML = dr ? '<span>🚪</span>Door' : '<span>↩️</span>Back'; } }
+      const m = s.mode, k = m === 'hang' || m === 'reach' ? (e => e.bar ? e.m === 'pkrope' ? 'ropebar' : 'bar' : 'hang')(G.R.D.e || G.R.D.q.e) : m === 'ground' ? (q => q ? (q.d.to > 0.5 ? 'shut' : 'open') : G.R.S.stair ? 'stairs' : 'ground')(G.R.doorNear()) : HINT[m] ? m : hint || 'ground'; if (k !== hint) { hint = k; keysEl.innerHTML = pad.on && names ? padHint(HINT[k]) : HINT[k]; const dr = k === 'open' || k === 'shut', b = $('[data-k="eject"]'); if (b.dataset.d !== String(dr)) { b.dataset.d = String(dr); b.innerHTML = dr ? '<span>🚪</span>Door' : '<span>↩️</span>Back'; } }
     }
     function render(dt) {
       const c = G.cam, s = G.R.S, T = G.T, tall = s.mode === 'swim' ? 1.75 : s.mode === 'under' ? 1.0 : s.mode === 'ground' && s.stance === 'prone' ? 0.6 : 1.35, idle = performance.now() - lookAt > 900;
       c.yaw = wrap(c.yaw + (held.e - held.q) * 2.2 * dt);
       // the view swings round behind: to the wall when holding on to something, slowly after the runner otherwise
-      if (idle && !held.q && !held.e) { const fix = /hang|reach|climb|sidle|under|rope/.test(s.mode), d = wrap(s.yaw + (s.mode === 'under' ? Math.PI : 0) - c.yaw), v = fix ? 3.2 : s.speed > 1 && Math.abs(d) < 2.4 && s.mode !== 'vault' ? Math.min(1.5, s.speed * 0.32) : 0; c.yaw = wrap(c.yaw + d * Math.min(1, v * dt)); }
+      if (idle && !held.q && !held.e) { const fix = /hang|reach|climb|sidle|under|rope|barswing/.test(s.mode), d = wrap(s.yaw + (s.mode === 'under' ? Math.PI : 0) - c.yaw), v = fix ? 3.2 : s.speed > 1 && Math.abs(d) < 2.4 && s.mode !== 'vault' ? Math.min(1.5, s.speed * 0.32) : 0; c.yaw = wrap(c.yaw + d * Math.min(1, v * dt)); }
       const e = 1 - Math.exp(-dt * 12), ey = 1 - Math.exp(-dt * 8); c.x += (s.x - c.x) * e; c.z += (s.z - c.z) * e; c.y += (s.y + tall - c.y) * ey;
       const cp = Math.cos(c.pitch), dx = -Math.cos(c.yaw) * cp, dy = Math.sin(c.pitch), dz = -Math.sin(c.yaw) * cp;
       const thin = b => b.x1 - b.x0 < 0.14 && b.z1 - b.z0 < 0.14 || b.y1 - b.y0 < 0.14 && (b.x1 - b.x0 < 0.14 || b.z1 - b.z0 < 0.14), hitB = G.world.ray(c.x, c.y, c.z, dx, dy, dz, c.dist + 0.3, thin);
@@ -289,7 +333,7 @@
       const asp = W / Math.max(1, H); if (W && H && G.camera.aspect !== asp) { G.camera.aspect = asp; G.camera.updateProjectionMatrix(); }      // (each time it is played there is a new camera, the window the same)
       G.camera.position.set(c.x + dx * c.d, Math.max(0.15, c.y + dy * c.d), c.z + dz * c.d); G.camera.lookAt(c.x, c.y, c.z); G.camera.updateMatrixWorld();
       G.crowd.begin(); G.crowd.draw(G.look, G.R.draw()); G.crowd.end(G.camera, renderer); G.drawRopes(); G.drawDoors(); G.drawSky(G.camera, s, dt, H * pr);
-      const hl = G.view.halos; if (hl) hl.visible = false; renderer.render(G.scene, G.camera); if (hl) hl.visible = true;
+      const off = G.gridOf().concat(G.view.halos || []).filter(m => m.visible); off.forEach(m => { m.visible = false; }); renderer.render(G.scene, G.camera); off.forEach(m => { m.visible = true; });      // (the builder's own picture keeps them)
     }
     async function play() {
       const view = o.getView(); if (!view) return false; if (open) return true;
@@ -300,7 +344,7 @@
       if (!open) return; open = false; el.hidden = true; clockOut(); document.documentElement.style.overflow = ''; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(G.raf); helpEl.hidden = true;
       G.doorsBack(); G.scene.remove(G.extra); G.extra.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }); G = null; letGo(); if (o.onClose) o.onClose();
     }
-    return { play, close, el, get open() { return open; }, get game() { return G; }, _: { advance, render, held, hit, showHelp } };
+    return { play, close, el, get open() { return open; }, get game() { return G; }, _: { advance, render, held, hit, showHelp, padRead } };
   }
   global.HouseParkourGame = { create, person };
 })(window);
