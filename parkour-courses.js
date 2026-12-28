@@ -18,7 +18,7 @@
     return { app: 'house-builder', version: 12, cols, rows, floors: L, name };
   };
   const COURSES = [
-    { id: 'training', name: 'Training yard', emoji: '🏋️', text: 'One of everything: vaults, slides, wall runs, a rope, bars, ledges, a back eject and a tic tac.', make: course('Training yard', 40, 17, ({ put, pool, tree, lamps }) => {
+    { id: 'training', name: 'Training yard', emoji: '🏋️', text: 'One of everything: vaults, slides, wall runs, a rope, bars, a double bar to somersault up, ledges, a back eject and a tic tac.', make: course('Training yard', 40, 22, ({ put, pool, tree, lamps }) => {
       // first lane, going right: over and under
       put('pkstart', 1.5, 2.5, E); put('pklow', 6.5, 2.5, E); put('pkvault', 10.5, 2.5, E); put('pkkong', 14.5, 2.5, E); put('pkcrawl', 19.5, 2.5, E); put('pkduck', 24.5, 2.5, E); put('pktunnel', 29.5, 2.5, E); put('pkcheck', 33.5, 2.5, S);
       // second lane, going left: a wall run over the water, a rope, monkey bars
@@ -28,7 +28,9 @@
       put('pkledges', 6.5, 13.5, W); put('pkplat3', 8.5, 13.5, N); put('pkbar3', 12.5, 13.5, E); put('pkplat2', 16.5, 13.5, N); put('pkblock1', 19.5, 12.5, N); put('pkedge', 21.5, 12.5, S); put('pkblock1', 23.5, 12.5, N); put('pkcheck', 26.5, 13.5, E);
       put('pkwall2', 29.5, 13.5, W); put('pkwall2', 31.5, 13.5, W); put('pkwall3', 36, 3, W); put('pkwall3', 38, 3, W); put('pkpole', 34, 14); put('pkplat3', 36.5, 13.5, N); put('pkfinish', 36.5, 9.5, N);
       put('pkclimb', 36.5, 6.5, N); tree('pinetree', 1.5, 6.5); tree('pinetree', 1.5, 11.5); tree('oaktree', 20.5, 5.5); put('pkropeclimb', 15.5, 5.5, E);
-      lamps([3.5, 0.5], [12.5, 0.5], [22.5, 0.5], [31.5, 0.5], [38.5, 1.5], [6.5, 5.5], [24.5, 5.5], [2.5, 10.5], [15, 11], [25, 11], [34, 11], [10.5, 16.5], [21.5, 16.5], [33.5, 16.5]);
+      // along the bottom, by itself: the double bar (swing on the low one, somersault up to the high one), and a platform to fly to from up there
+      put('pkbars', 9.5, 19.5, E); put('pkplat3', 15.5, 19.5, N);
+      lamps([3.5, 0.5], [12.5, 0.5], [22.5, 0.5], [31.5, 0.5], [38.5, 1.5], [6.5, 5.5], [24.5, 5.5], [2.5, 10.5], [15, 11], [25, 11], [34, 11], [10.5, 16.5], [21.5, 16.5], [33.5, 16.5], [5.5, 21.5], [12.5, 21.5], [18.5, 21.5]);
     }) },
     { id: 'rooftops', name: 'Rooftops', emoji: '🏘️', text: 'Up onto the houses and across the roofs: gaps to jump, an alley for back ejects, a rope between two buildings.', make: course('Rooftops', 36, 20, ({ put, house, tree, lamps }) => {
       put('pkstart', 1.5, 4.5, E); put('pkvault', 5.5, 4.5, E);

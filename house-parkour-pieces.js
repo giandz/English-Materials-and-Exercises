@@ -61,6 +61,7 @@
   const barP = h => P => [post(P, -1.05, 0, h + 0.1), post(P, 1.05, 0, h + 0.1), box(P, -1.0, 1.0, -0.025, 0.025, h - 0.05, h, 'pkbar')];
   add('pkbar2', 'hang', 'Bar 2.4 m', '🤸', 2.2, 0.1, 2.4, 'A bar 2.4 m up: hang from it, swing and let go.', barP(2.4), [[-1.05, 0, 1.05, 0]]);
   add('pkbar3', 'hang', 'Bar 3.4 m', '🤸', 2.2, 0.1, 3.4, 'A high bar, 3.4 m up: get to it from a platform or another bar.', barP(3.4), [[-1.05, 0, 1.05, 0]]);
+  add('pkbars', 'hang', 'Double bar', '🎪', 2.2, 0.1, 4.8, 'Two bars, one 2.3 m over the other: swing on the low one, let go on the way up, turn over in the air and catch the high one.', P => [post(P, -1.05, 0, 4.8), post(P, 1.05, 0, 4.8), ...[2.4, 4.7].map(h => box(P, -1.0, 1.0, -0.025, 0.025, h - 0.05, h, 'pkbar'))], [[-1.05, 0, 1.05, 0]]);
   add('pkmonkey', 'hang', 'Monkey bars', '🐒', 1.2, 4.0, 2.5, 'Monkey bars, 4 m long: go along them hand over hand.', P => {
     const out = [[-0.55, -1.95], [0.55, -1.95], [-0.55, 1.95], [0.55, 1.95]].map(([u, v]) => post(P, u, v, 2.5));
     out.push(box(P, -0.58, -0.52, -1.9, 1.9, 2.5, 2.56, 'pkdark'), box(P, 0.52, 0.58, -1.9, 1.9, 2.5, 2.56, 'pkdark'));

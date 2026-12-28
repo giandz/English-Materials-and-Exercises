@@ -658,6 +658,12 @@
     <p class="opt-note">Opening one replaces what is on the map (↩️ undo brings it back).</p>
   </section>
 
+  <section class="opt-section" aria-labelledby="optInputTitle">
+    <h3 class="opt-title" id="optInputTitle">Play with</h3>
+    <div class="opt-row" id="inputPick" role="group" aria-labelledby="optInputTitle"></div>
+    <p class="opt-note" id="inputNote" role="status" aria-live="polite"></p>
+  </section>
+
   <section class="opt-section" aria-labelledby="optClipTitle">
     <h3 class="opt-title" id="optClipTitle">Animations</h3>
     <p class="opt-note">Change a move in Walker Keyframes 3D (the Parkour group), download it, and open the file here.</p>
@@ -4385,6 +4391,13 @@
   playSlot.addEventListener('click', () => { playSlot.blur(); if (!view3d) { document.getElementById('isoCaption').textContent = 'The 3D view is still loading…'; return; } game.play(); });
   document.getElementById('courseList').innerHTML = ParkourCourses.map((c, i) => `<button type="button" class="pk-course" data-i="${i}"><span aria-hidden="true">${c.emoji}</span><b>${c.name}</b><small>${c.text}</small></button>`).join('');
   document.getElementById('courseList').addEventListener('click', e => { const b = e.target.closest('.pk-course'); if (!b) return; const c = ParkourCourses[+b.dataset.i]; openCourse(c.make(), c.name); optionsDialog.close(); });
+  /* keyboard or gamepad: kept by the game, in this browser */
+  const inputPick = document.getElementById('inputPick'), inputNote = document.getElementById('inputNote');
+  const INPUT_NOTE = { auto: 'Whichever you used last: the controls shown change with it.', keys: 'Only the keyboard and mouse. A gamepad is ignored.', pad: 'The gamepad’s buttons are shown all the time. The keyboard still works.' };
+  const drawInput = () => { inputPick.innerHTML = game.inputs.map(([v, t]) => `<button type="button" class="action-btn${v === game.input ? ' primary' : ''}" data-v="${v}" aria-pressed="${v === game.input}">${t}</button>`).join(' '); const n = game.padName; inputNote.textContent = INPUT_NOTE[game.input] + (game.input === 'keys' ? '' : n ? ' Connected: ' + n.replace(/\s*\(.*$/, '') + '.' : ' No gamepad found yet: connect one and press any button on it.'); };
+  inputPick.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; game.input = b.dataset.v; drawInput(); inputPick.querySelector(`[data-v="${game.input}"]`).focus(); });
+  document.getElementById('optionsSlot').addEventListener('click', drawInput); ['gamepadconnected', 'gamepaddisconnected'].forEach(t => addEventListener(t, drawInput)); drawInput();
+  new MutationObserver(() => { if (optionsDialog.open) drawInput(); }).observe(optionsDialog, { attributes: true, attributeFilter: ['open'] });
   /* the moves' own animations, changed in walker-keyframes-3d.html: kept in this browser */
   const CLIP_STORE = 'parkour-clips', clipStatus = document.getElementById('clipStatus'), clipInput = document.getElementById('clipInput');
   let clips = {}; try { clips = JSON.parse(localStorage.getItem(CLIP_STORE) || '{}') || {}; } catch (e) { clips = {}; }

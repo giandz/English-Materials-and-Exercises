@@ -53,7 +53,7 @@
   .pkg-help{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(10,14,22,.55); padding:14px; }
   .pkg-help[hidden]{ display:none; }
   .pkg-card{ background:var(--color-background-primary, #fff); color:var(--color-text-primary, #111); border-radius:16px; padding:18px 20px; max-width:620px; max-height:calc(100vh - 28px); overflow:auto; touch-action:pan-y; }
-  .pkg-card h2{ margin:0 0 8px; font-size:1.25rem; } .pkg-card p{ margin:0 0 10px; }
+  .pkg-card h2{ margin:0 0 8px; font-size:1.25rem; } .pkg-input{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; } .pkg-input button{ font:inherit; font-size:.93rem; padding:6px 12px; border-radius:999px; border:2px solid currentColor; background:none; color:inherit; opacity:.75; cursor:pointer; } .pkg-input button[aria-pressed="true"]{ background:#1f5fa8; border-color:#1f5fa8; color:#fff; opacity:1; } .pkg-card p{ margin:0 0 10px; }
   .pkg-card table{ border-collapse:collapse; width:100%; font-size:.95rem; } .pkg-card td{ padding:4px 6px; border-bottom:1px solid var(--color-border-tertiary, #eee); vertical-align:top; } .pkg-card td:first-child{ white-space:nowrap; font-weight:700; }
   .pkg-card .go{ margin-top:14px; font-size:1.05rem; font-weight:700; padding:9px 22px; border-radius:999px; background:#2b8a3e; color:#fff; border:0; cursor:pointer; }
   .pkg-touch{ display:none; } .pkg.touch .pkg-touch{ display:block; } .pkg.touch .pkg-keys{ display:none; } .pkg.touch.pad .pkg-keys{ display:block; } .pkg.pad .pkg-touch{ display:none; }
@@ -61,15 +61,15 @@
   .pkg-knob{ position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px; border-radius:50%; background:rgba(255,255,255,.8); }
   .pkg-tb{ position:absolute; border-radius:50%; border:2px solid rgba(255,255,255,.5); background:rgba(20,26,36,.55); color:#fff; font-size:.78rem; font-weight:700; line-height:1.1; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
   .pkg-tb span{ font-size:1.4rem; line-height:1.1; } .pkg-tb.on{ background:#1971c2; }
-  @media (max-width:560px){ .pkg-move{ font-size:1.3rem; } .pkg-time{ font-size:1.1rem; } }`;
+  @media (max-width:560px){ .pkg-move{ font-size:1.3rem; } .pkg-time{ font-size:1.1rem; } .pkg-btns{ gap:4px; } .pkg-btns button{ width:36px; height:36px; font-size:16px; flex:none; } .pkg-sub{ white-space:nowrap; } }`;
 
   const HELP = `<h2>🏃 Parkour controls</h2><table>
     <tr><td>W A S D · arrows</td><td>Move. Hold <b>Shift</b> to run. At a run, vaults and slides happen by themselves.</td></tr>
     <tr><td>Mouse</td><td>Click the picture, then move the mouse to look round (Esc frees it), or drag. <b>Q E</b> turn the view.</td></tr>
     <tr><td>Space</td><td>Jump. Near an edge you grab it. Running straight at a wall: run up it. Running beside a wall: run along it. In the air by a wall: bounce off it (tic tac).</td></tr>
     <tr><td>On an edge</td><td><b>A D</b> shimmy, round corners and across to the next edge · <b>W</b> climb up · <b>S</b> climb down to an edge below · <b>S + Space</b> or <b>F</b> back eject: jump to the edge behind you · <b>A</b> or <b>D + Space</b> leap sideways · <b>X</b> let go</td></tr>
-    <tr><td>Bars and ropes</td><td><b>W</b> pull up, or the next bar on monkey bars · hold <b>Space</b> to swing higher and higher, release it to fly off with the speed you have · on top, walk along to balance</td></tr>
-    <tr><td>Hanging ropes</td><td>Walk or jump to one to grab it. <b>W S</b> climb · hold <b>Space</b> to swing higher, release it to fly off with the speed you have: halfway up, on the way forward, takes you furthest · <b>A D</b> turn · <b>Shift + S</b> slows the swing</td></tr>
+    <tr><td>Bars and ropes</td><td>Jump to a bar with some speed and you swing on under it; <b>W</b> pulls you up once you are nearly still, or takes the next of the monkey bars · hold <b>Space</b> to swing higher and higher (on a bar, in the end right round), release it to fly off with the speed you have · with another bar right above, let go as you come up in front: a somersault up to it · on top, walk along to balance</td></tr>
+    <tr><td>Hanging ropes</td><td>Walk or jump to one to grab it. <b>W S</b> climb · hold <b>Space</b> to swing higher, up to level with the top, release it to fly off with the speed you have: halfway up, on the way forward, takes you furthest · <b>A D</b> turn · <b>Shift + S</b> slows the swing</td></tr>
     <tr><td>Gamepad</td><td>Connect one and press any button: these controls then show its buttons</td></tr>
     <tr><td>Under a rope</td><td>Hanging from a tightrope, or standing on it: <b>C</b> to crawl along under it, upside down · <b>Space</b> back on top · <b>C</b> hang by the hands</td></tr>
     <tr><td>Doors and gates</td><td>Walk into one to open it, or press <b>F</b> near it to open or close it. Run at one that opens away from you to burst through.</td></tr>
@@ -78,6 +78,7 @@
     <tr><td>Z</td><td>Lie down and crawl, or get up. Crouching, <b>Space</b> on the move is a dive roll (with Shift) or a dive to the ground.</td></tr>
     <tr><td>X</td><td>At the edge of a drop: lower yourself to hang from it.</td></tr>
     <tr><td>N</td><td>The time of day: show or hide the clock. Drag its hands, or press ▶ to let the day go by.</td></tr>
+    <tr><td>V</td><td>Full screen, and back (or <b>Esc</b>).</td></tr>
     <tr><td>R · H · T</td><td><b>R</b> back to the last checkpoint · <b>H</b> wave to a taxi · <b>T</b> talk</td></tr></table><button type="button" class="go">Let’s go!</button>`;
 
   const HELP_TOUCH = `<h2>🏃 Parkour controls</h2><table>
@@ -96,7 +97,7 @@
     const el = document.createElement('div'); el.className = 'pkg'; el.hidden = true; el.setAttribute('data-dict', 'off');
     el.innerHTML = `<canvas tabindex="0" aria-label="The course"></canvas>
       <div class="pkg-top"><div class="pkg-box"><div class="pkg-time">0.00</div><div class="pkg-sub"></div></div>
-        <div class="pkg-btns"><button type="button" data-a="time" title="Time of day (N)" aria-label="Time of day" hidden>🌗</button><button type="button" data-a="person" title="Someone new" aria-label="Someone new">🎲</button><button type="button" data-a="again" title="From the start" aria-label="From the start">🔄</button><button type="button" data-a="help" title="Controls" aria-label="Controls">❓</button><button type="button" data-a="close" title="Back to building" aria-label="Back to building">✕</button></div></div>
+        <div class="pkg-btns"><button type="button" data-a="time" title="Time of day (N)" aria-label="Time of day" hidden>🌗</button><button type="button" data-a="person" title="Someone new" aria-label="Someone new">🎲</button><button type="button" data-a="again" title="From the start" aria-label="From the start">🔄</button><button type="button" data-a="full" title="Full screen (V)" aria-label="Full screen" aria-pressed="false" hidden></button><button type="button" data-a="help" title="Controls" aria-label="Controls">❓</button><button type="button" data-a="close" title="Back to building" aria-label="Back to building">✕</button></div></div>
       <div class="pkg-move" role="status" aria-live="polite"></div><div class="pkg-keys pkg-box"></div>
       <div class="pkg-touch"><div class="pkg-stick"><div class="pkg-knob"></div></div>
         <button type="button" class="pkg-tb" data-k="jump" style="right:22px;bottom:34px;width:84px;height:84px"><span>🦘</span>Jump</button>
@@ -116,23 +117,29 @@
     addEventListener('keydown', e => { if (open && !e.metaKey && !e.ctrlKey) padOff();
       if (!open || e.ctrlKey || e.metaKey || e.altKey) return; if (o.time && o.time.el.contains(e.target) && e.code !== 'KeyN' && e.code !== 'Escape') return;      // (the clock's own keys)
       e.stopImmediatePropagation();
-      if (e.code === 'Escape') { if (document.pointerLockElement) return; if (!helpEl.hidden) showHelp(false); else close(); return; }
-      if (!helpEl.hidden) { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); showHelp(false); } return; }
+      if (e.code === 'Escape') { if (document.pointerLockElement || fsNow() || performance.now() - fsAt < 400) return;      // (Esc leaves the full screen first, not the game)
+        if (!helpEl.hidden) showHelp(false); else close(); return; }
+      if (!helpEl.hidden) { if (e.target.closest && e.target.closest('[data-in]')) return; if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); showHelp(false); } return; }
       if (KEYS[e.code]) { held[KEYS[e.code]] = 1; e.preventDefault(); }
       if (PRESS[e.code]) { if (!e.repeat) hit[PRESS[e.code]] = true; e.preventDefault(); }
       if (e.repeat) return;
-      if (e.code === 'KeyR') back(); else if (e.code === 'KeyN') time(); else if (e.code === 'KeyH') hit.emote = 'hail'; else if (e.code === 'KeyT') hit.emote = 'talk';
+      if (e.code === 'KeyR') back(); else if (e.code === 'KeyN') time(); else if (e.code === 'KeyV') full(); else if (e.code === 'KeyH') hit.emote = 'hail'; else if (e.code === 'KeyT') hit.emote = 'talk';
     }, true);
     addEventListener('keyup', e => { if (KEYS[e.code]) held[KEYS[e.code]] = 0; if (open) e.stopImmediatePropagation(); }, true);
     /* ── a gamepad (the standard layout: Xbox, PlayStation, Switch Pro and most others) ──
        Read once a frame. Buttons by number: 0 A ✕ · 1 B ○ · 2 X □ · 3 Y △ · 4 5 the shoulders · 6 7 the triggers · 8 9 view, menu · 10 11 the sticks pressed · 12-15 the cross */
     const pad = { x: 0, y: 0, lx: 0, ly: 0, run: 0, crouch: 0, jump: 0, on: false, id: '' }; let padWas = [], padRun = false, names = null;
+    /* which one to play with: auto (whichever was used last), keys (a gamepad is not listened to) or pad (its buttons are the ones shown; the keys go on working) */
+    const INPUTS = [['auto', '✨ Automatic'], ['keys', '⌨️ Keyboard'], ['pad', '🎮 Gamepad']]; let input = 'auto'; try { const v = localStorage.getItem('parkour-input'); if (INPUTS.some(q => q[0] === v)) input = v; } catch (e) { /* private mode */ }
+    const usePad = () => input === 'pad' || input === 'auto' && pad.on && !!names;
+    const padFound = () => { try { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(q => q && q.connected !== false && q.buttons.length > 9 && q.axes.length > 1).sort((a, b) => (b.mapping === 'standard') - (a.mapping === 'standard') || b.timestamp - a.timestamp)[0] || null; } catch (e) { return null; /* not allowed here */ } };
+    function setInput(v) { if (!INPUTS.some(q => q[0] === v)) return; input = v; if (v === 'keys') padOff(); hint = ''; letGo(); try { localStorage.setItem('parkour-input', v); } catch (e) { /* private mode */ } }
     const PADS = { xbox: { A: 'A', B: 'B', X: 'X', Y: 'Y', LB: 'LB', RT: 'RT', LT: 'LT', Menu: 'Menu ☰', View: 'View ⧉' }, ps: { A: '✕', B: '○', X: '□', Y: '△', LB: 'L1', RT: 'R2', LT: 'L2', Menu: 'Options', View: 'Create' }, sw: { A: 'B', B: 'A', X: 'Y', Y: 'X', LB: 'L', RT: 'ZR', LT: 'ZL', Menu: '+', View: '−' } };
     const kind = id => /playstation|dualshock|dualsense|054c|sony|^wireless controller/i.test(id) ? 'ps' : /nintendo|pro controller|joy-con|057e/i.test(id) ? 'sw' : 'xbox';
     const padOff = () => { if (pad.on) { pad.on = false; hint = ''; el.classList.remove('pad'); } };
     function padRead(dt) {
       pad.x = pad.y = pad.lx = pad.ly = 0; pad.run = pad.crouch = pad.jump = 0;
-      let g = null; try { g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(q => q && q.connected !== false && q.buttons.length > 9 && q.axes.length > 1).sort((a, b) => (b.mapping === 'standard') - (a.mapping === 'standard') || b.timestamp - a.timestamp)[0]; } catch (e) { /* not allowed here */ }
+      const g = input === 'keys' ? null : padFound();
       if (!g) { padWas = []; padOff(); return; }
       const down = i => { const b = g.buttons[i]; return !!b && (b.pressed || b.value > 0.4); }, now = Array.from({ length: 17 }, (_, i) => down(i)), press = i => now[i] && !padWas[i] && padWas.length > 0;
       const st = (x, y, dead) => { const l = Math.hypot(x || 0, y || 0); if (l < dead) return [0, 0]; const k = Math.min(1, (l - dead) / (0.95 - dead)) / l; return [x * k, y * k]; }, [x, y] = st(g.axes[0], g.axes[1], 0.18), [lx, ly] = st(g.axes[2], g.axes[3], 0.14);
@@ -144,13 +151,14 @@
       if (press(6)) { G.cam.yaw = G.R.S.yaw; G.cam.pitch = 0.28; lookAt = 0; } if (press(14)) hit.emote = 'hail'; if (press(15)) hit.emote = 'talk'; if (press(12)) time(); if (press(5)) G.cam.dist = G.cam.dist < 3.6 ? 4.4 : G.cam.dist < 5.5 ? 6.8 : 2.8;
       if (press(8)) back(); if (press(9)) showHelp(true); padWas = now;
     }
+    const padNames = () => { const g = input === 'pad' && padFound(); return g ? PADS[kind(g.id || '')] : names || PADS.xbox; };
     /* the keys' names in a hint, for the pad in hand */
-    const padHint = t => t.replace(/<b>([^<]*)<\/b>/g, (_, k) => '<b>' + k.replace('W A S D', '🕹️').replace('A D', '🕹️ ↔').replace('W S', '🕹️ ↕').replace(/\bShift \+ W\b/, names.RT + ' + 🕹️ ↑').replace('S + Space', '🕹️ ↓ + ' + names.A).replace(/^W$/, '🕹️ ↑').replace(/^S$/, '🕹️ ↓').replace(/^Space$/, names.A).replace(/^Shift$/, names.RT).replace(/^C$/, names.B).replace(/^X$/, names.Y).replace(/^F$/, names.X) + '</b>');
-    const HELP_PAD = () => { const n = names; return `<h2>🎮 Parkour controls</h2><table>
+    const padHint = (t, names2 = padNames()) => t.replace(/<b>([^<]*)<\/b>/g, (_, k) => '<b>' + k.replace('W A S D', '🕹️').replace('A D', '🕹️ ↔').replace('W S', '🕹️ ↕').replace(/\bShift \+ W\b/, names2.RT + ' + 🕹️ ↑').replace('S + Space', '🕹️ ↓ + ' + names2.A).replace(/^W$/, '🕹️ ↑').replace(/^S$/, '🕹️ ↓').replace(/^Space$/, names2.A).replace(/^Shift$/, names2.RT).replace(/^C$/, names2.B).replace(/^X$/, names2.Y).replace(/^F$/, names2.X) + '</b>');
+    const HELP_PAD = () => { const n = padNames(); return `<h2>🎮 Parkour controls</h2><table>
       <tr><td>Left stick</td><td>Move. Hold <b>${n.RT}</b> (or press the stick) to run. At a run, vaults and slides happen by themselves.</td></tr>
       <tr><td>Right stick</td><td>Look round. <b>${n.LT}</b> puts the view behind you, the right shoulder button changes how far away it is.</td></tr>
       <tr><td>${n.A}</td><td>Jump. Near an edge you grab it. Running at a wall: run up it. Beside a wall: run along it. In the air by a wall: bounce off it.</td></tr>
-      <tr><td>Bars, hanging ropes</td><td>Hold <b>${n.A}</b> to swing higher and higher. Let go of the button to fly off with the speed you have.</td></tr>
+      <tr><td>Bars, hanging ropes</td><td>Hold <b>${n.A}</b> to swing higher and higher (on a bar, in the end right round). Let go of the button to fly off with the speed you have.</td></tr>
       <tr><td>On an edge</td><td>Left stick: shimmy, climb up, climb down. <b>${n.X}</b>: jump to the edge behind you. Sideways and <b>${n.A}</b>: leap to the next edge.</td></tr>
       <tr><td>${n.B}</td><td>Crouch, or slide while running. Hold it when you land from high up: a roll. On a tightrope: crawl under it.</td></tr>
       <tr><td>${n.X}</td><td>Open or close a door. On an edge: back eject.</td></tr>
@@ -171,9 +179,18 @@
       const up = e => { if (e.pointerId !== id) return; id = null; stick.x = stick.y = 0; knob.style.transform = ''; }; st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); }
     el.querySelectorAll('.pkg-tb').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); const k = b.dataset.k; if (k === 'run') { touchRun = !touchRun; b.classList.toggle('on', touchRun); } else { hit[k] = true; if (k in held) { held[k] = 1; try { b.setPointerCapture(e.pointerId); } catch (_) { /* fine */ } } } }));
     el.querySelectorAll('.pkg-tb').forEach(b => ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, () => { if (b.dataset.k in held && b.dataset.k !== 'run') held[b.dataset.k] = 0; })));
-    $('.pkg-btns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.blur(); const a = b.dataset.a; if (a === 'close') close(); else if (a === 'help') showHelp(true); else if (a === 'time') time(); else if (a === 'again') restart(); else if (a === 'person') { newPerson(); if (G) { const s = Object.assign({}, G.R.S); makeRunner(); G.R.place(s.x, s.y + 0.02, s.z, s.yaw); } } });
-    helpEl.addEventListener('click', e => { if (e.target === helpEl || e.target.closest('.go')) showHelp(false); });
-    function showHelp(on) { helpEl.hidden = !on; letGo(); $('.pkg-card').innerHTML = pad.on && names ? HELP_PAD() : el.classList.contains('touch') ? HELP_TOUCH : HELP; $('.pkg-card').scrollTop = 0; if (on) { if (document.pointerLockElement) document.exitPointerLock(); $('.go').focus({ preventScroll: true }); } else { canvas.focus({ preventScroll: true }); try { localStorage.setItem('parkour-help', '1'); } catch (e) { /* private mode */ } } }
+    $('.pkg-btns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.blur(); const a = b.dataset.a; if (a === 'close') close(); else if (a === 'help') showHelp(true); else if (a === 'time') time(); else if (a === 'full') full(); else if (a === 'again') restart(); else if (a === 'person') { newPerson(); if (G) { const s = Object.assign({}, G.R.S); makeRunner(); G.R.place(s.x, s.y + 0.02, s.z, s.yaw); } } });
+    helpEl.addEventListener('click', e => { const i = e.target.closest('[data-in]'); if (i) { setInput(i.dataset.in); showHelp(true); $(`[data-in="${input}"]`).focus({ preventScroll: true }); return; } if (e.target === helpEl || e.target.closest('.go')) showHelp(false); });
+    function showHelp(on) { helpEl.hidden = !on; letGo(); $('.pkg-card').innerHTML = usePad() ? HELP_PAD() : el.classList.contains('touch') ? HELP_TOUCH : HELP; $('.pkg-card h2').insertAdjacentHTML('afterend', `<div class="pkg-input" role="group" aria-label="Play with">${INPUTS.map(([v, t]) => `<button type="button" data-in="${v}" aria-pressed="${v === input}">${t}</button>`).join('')}</div>`); $('.pkg-card').scrollTop = 0; if (on) { if (document.pointerLockElement) document.exitPointerLock(); $('.go').focus({ preventScroll: true }); } else { canvas.focus({ preventScroll: true }); try { localStorage.setItem('parkour-help', '1'); } catch (e) { /* private mode */ } } }
+
+    /* ── full screen: the game alone. Not offered where the browser has none for pages (Safari on iPhone) ── */
+    let fsAt = -1e9; const fsBtn = $('[data-a="full"]'), fsNow = () => (document.fullscreenElement || document.webkitFullscreenElement) === el, fsIcon = on => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:auto"><path d="${on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}"/></svg>`;
+    function full() {
+      try { const f = fsNow() ? document.exitFullscreen || document.webkitExitFullscreen : el.requestFullscreen || el.webkitRequestFullscreen; if (!f) return; const p = f.call(fsNow() ? document : el, fsNow() ? undefined : { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (e) { /* not allowed here */ }
+      canvas.focus({ preventScroll: true });
+    }
+    const fsShow = () => { const on = fsNow(); fsAt = performance.now(); fsBtn.innerHTML = fsIcon(on); fsBtn.setAttribute('aria-pressed', String(on)); fsBtn.title = (on ? 'Leave full screen' : 'Full screen') + ' (V)'; fsBtn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); };
+    fsShow(); fsAt = -1e9; fsBtn.hidden = !((document.fullscreenEnabled || document.webkitFullscreenEnabled) && (el.requestFullscreen || el.webkitRequestFullscreen)); ['fullscreenchange', 'webkitfullscreenchange'].forEach(t => document.addEventListener(t, fsShow));
 
     /* ── the time of day: the page's own clock (o.time), shown in the game while it is on ── */
     let clockHome = null;
@@ -318,7 +335,7 @@
       if (!n) Object.assign(hit, Object.fromEntries(['jump', 'crouch', 'prone', 'drop', 'eject'].filter(k => inp[k]).map(k => [k, true])));      // (no step this frame: kept for the next)
       if (G.acc > 0.1) G.acc = 0; pads(); if (G.state === 'run') timeEl.textContent = fmt(G.clock);
       const s = G.R.S; if (s.y < -8 || Math.abs(s.x) > 120 || Math.abs(s.z) > 120) back();
-      const m = s.mode, k = m === 'hang' || m === 'reach' ? (e => e.bar ? e.m === 'pkrope' ? 'ropebar' : 'bar' : 'hang')(G.R.D.e || G.R.D.q.e) : m === 'ground' ? (q => q ? (q.d.to > 0.5 ? 'shut' : 'open') : G.R.S.stair ? 'stairs' : 'ground')(G.R.doorNear()) : HINT[m] ? m : hint || 'ground'; if (k !== hint) { hint = k; keysEl.innerHTML = pad.on && names ? padHint(HINT[k]) : HINT[k]; const dr = k === 'open' || k === 'shut', b = $('[data-k="eject"]'); if (b.dataset.d !== String(dr)) { b.dataset.d = String(dr); b.innerHTML = dr ? '<span>🚪</span>Door' : '<span>↩️</span>Back'; } }
+      const m = s.mode, k = m === 'hang' || m === 'reach' ? (e => e.bar ? e.m === 'pkrope' ? 'ropebar' : 'bar' : 'hang')(G.R.D.e || G.R.D.q.e) : m === 'ground' ? (q => q ? (q.d.to > 0.5 ? 'shut' : 'open') : G.R.S.stair ? 'stairs' : 'ground')(G.R.doorNear()) : HINT[m] ? m : hint || 'ground'; if (k !== hint) { hint = k; keysEl.innerHTML = usePad() ? padHint(HINT[k]) : HINT[k]; const dr = k === 'open' || k === 'shut', b = $('[data-k="eject"]'); if (b.dataset.d !== String(dr)) { b.dataset.d = String(dr); b.innerHTML = dr ? '<span>🚪</span>Door' : '<span>↩️</span>Back'; } }
     }
     function render(dt) {
       const c = G.cam, s = G.R.S, T = G.T, tall = s.mode === 'swim' ? 1.75 : s.mode === 'under' ? 1.0 : s.mode === 'ground' && s.stance === 'prone' ? 0.6 : 1.35, idle = performance.now() - lookAt > 900;
@@ -341,10 +358,10 @@
       build(view); if (!seenHelp) { showHelp(true); seenHelp = true; } else canvas.focus({ preventScroll: true }); G.last = 0; G.raf = requestAnimationFrame(frame); return true;
     }
     function close() {
-      if (!open) return; open = false; el.hidden = true; clockOut(); document.documentElement.style.overflow = ''; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(G.raf); helpEl.hidden = true;
+      if (!open) return; if (fsNow()) full(); open = false; el.hidden = true; clockOut(); document.documentElement.style.overflow = ''; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(G.raf); helpEl.hidden = true;
       G.doorsBack(); G.scene.remove(G.extra); G.extra.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }); G = null; letGo(); if (o.onClose) o.onClose();
     }
-    return { play, close, el, get open() { return open; }, get game() { return G; }, _: { advance, render, held, hit, showHelp, padRead } };
+    return { play, close, el, inputs: INPUTS, get input() { return input; }, set input(v) { setInput(v); }, get padName() { const g = padFound(); return g ? g.id || 'Gamepad' : ''; }, get open() { return open; }, get game() { return G; }, _: { advance, render, held, hit, showHelp, padRead } };
   }
   global.HouseParkourGame = { create, person };
 })(window);

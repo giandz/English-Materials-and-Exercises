@@ -1,0 +1,243 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   house-sky-stages.js — a landscape for every kind of climate, to stand in
+   under house-sky-three.js's sky: low-poly, lit by the scene's lights.
+
+     const stage = HouseSkyStages.build(THREE, scene, 'desert');   // or HouseSkyStages.forClimate('BWhl')
+     stage.snow(true);          // snow on the ground and the trees (or not)
+     stage.groundAt(x, z)       // the height of the ground, m
+     stage.dispose();
+
+   The climate codes are the globe's (Köppen–Trewartha, as in world-cities.json and
+   WeatherSim): the first two letters choose the stage.
+     Ar rainforest · Am tropical coast · Aw, As savanna · BW desert · BS steppe
+     Cs mediterranean · Cf humid subtropical · Cw highland (and H) · Do oceanic
+     Dc, Df, Dw continental · E boreal forest · ET, Ft tundra · Fi ice cap
+   Directions as in the sky: y up, −z north, +x east.
+   ══════════════════════════════════════════════════════════════════════════ */
+(function (global) {
+  'use strict';
+
+  const STAGES = {
+    rainforest:    { emoji: '🌳', name: 'Rainforest' },
+    tropicalcoast: { emoji: '🏝️', name: 'Tropical coast' },
+    savanna:       { emoji: '🦒', name: 'Savanna' },
+    desert:        { emoji: '🏜️', name: 'Desert' },
+    steppe:        { emoji: '🌾', name: 'Steppe' },
+    mediterranean: { emoji: '🫒', name: 'Mediterranean coast' },
+    subtropical:   { emoji: '🌿', name: 'Humid subtropical' },
+    highland:      { emoji: '⛰️', name: 'Highlands' },
+    oceanic:       { emoji: '🐑', name: 'Oceanic pasture' },
+    continental:   { emoji: '🌲', name: 'Continental farmland' },
+    boreal:        { emoji: '🫎', name: 'Boreal forest' },
+    tundra:        { emoji: '🪨', name: 'Tundra' },
+    icecap:        { emoji: '🧊', name: 'Ice cap' }
+  };
+  function forClimate(ktc) {
+    const c = String(ktc || 'Cf'), g = c.charAt(0), t = c.charAt(1);
+    if (g === 'A') return t === 'r' ? 'rainforest' : t === 'm' ? 'tropicalcoast' : 'savanna';
+    if (g === 'B') return t === 'W' ? 'desert' : 'steppe';
+    if (g === 'C') return t === 's' ? 'mediterranean' : t === 'w' ? 'highland' : 'subtropical';
+    if (g === 'D') return t === 'o' ? 'oceanic' : 'continental';
+    if (g === 'E') return t === 'T' ? 'tundra' : 'boreal';
+    if (g === 'F') return t === 'i' ? 'icecap' : 'tundra';
+    if (g === 'H') return 'highland';
+    return 'subtropical';
+  }
+
+  /* ── noise for the ground ── */
+  function hash2(x, z) { let h = (x * 374761393 + z * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  function vnoise(x, z) {
+    const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+    const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
+    return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+  }
+  const fbm = (x, z, o) => { let s = 0, a = 0.5; for (let i = 0; i < (o || 4); i++) { s += a * vnoise(x, z); x = x * 2.03 + 17.1; z = z * 2.03 + 9.7; a *= 0.5; } return s; };
+  const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+  /* each stage: the ground's colours and shape, the water, the far mountains, what grows, the house */
+  const LOOK = {
+    rainforest:    { ground: 0x3f7a33, ground2: 0x2f6a2a, hills: 40, hillAt: 120, mount: 0x3d6b3a, mountH: [260, 520], snowcap: false, road: 0x7a5a3a,
+                     plants: [['rainforest', 520, 9, 700], ['palm', 60, 10, 400], ['fern', 360, 4, 200]], house: 'stilt', river: true },
+    tropicalcoast: { ground: 0x7fae4f, ground2: 0x6f9e45, hills: 25, hillAt: 260, mount: 0x4d7a45, mountH: [200, 420], snowcap: false, road: 0xd7c08a, sea: 0x1f9fc2, seaAt: -40,
+                     plants: [['palm', 140, 8, 320], ['shrub', 140, 6, 300], ['broadleaf', 60, 40, 500]], house: 'beach' },
+    savanna:       { ground: 0xc9b065, ground2: 0xa7944e, hills: 18, hillAt: 300, mount: 0x8a7f5a, mountH: [160, 380], snowcap: false, road: 0xa8744a,
+                     plants: [['acacia', 70, 12, 900], ['grass', 500, 4, 300], ['mound', 18, 12, 300], ['shrub', 50, 8, 600]], house: 'hut' },
+    desert:        { ground: 0xe3c58c, ground2: 0xd6ae6e, dunes: 7, hills: 30, hillAt: 300, mount: 0xb98a5a, mountH: [160, 420], snowcap: false, road: 0xc49a62,
+                     plants: [['cactus', 90, 10, 500], ['rock', 110, 8, 800], ['dryshrub', 110, 8, 500]], house: 'adobe' },
+    steppe:        { ground: 0xb7a86a, ground2: 0x9c9a5c, hills: 22, hillAt: 260, mount: 0x8f8a6e, mountH: [200, 520], snowcap: true, road: 0x8c7454,
+                     plants: [['grass', 700, 3, 400], ['dryshrub', 120, 8, 600], ['rock', 40, 10, 700]], house: 'yurt' },
+    mediterranean: { ground: 0xb5a668, ground2: 0x8f9a55, hills: 45, hillAt: 140, mount: 0x8b8563, mountH: [260, 560], snowcap: false, road: 0xb79c74, sea: 0x2a7fb8, seaAt: -340,
+                     plants: [['olive', 220, 8, 500], ['cypress', 90, 10, 500], ['dryshrub', 160, 6, 400]], house: 'med' },
+    subtropical:   { ground: 0x5f9a45, ground2: 0x4e8a3c, hills: 30, hillAt: 200, mount: 0x557a48, mountH: [220, 460], snowcap: false, road: 0x5d6166,
+                     plants: [['broadleaf', 200, 9, 700], ['palm', 18, 10, 300], ['shrub', 120, 6, 400]], house: 'cottage' },
+    highland:      { ground: 0x6f9a4c, ground2: 0x5b8a46, hills: 120, hillAt: 80, mount: 0x6f7d66, mountH: [700, 1300], snowcap: true, road: 0x8b7355,
+                     plants: [['broadleaf', 110, 9, 600], ['conifer', 120, 9, 700], ['rock', 60, 8, 600]], house: 'cottage' },
+    oceanic:       { ground: 0x6fa24f, ground2: 0x5f9446, hills: 35, hillAt: 160, mount: 0x5f7f55, mountH: [220, 480], snowcap: false, road: 0x5d6166,
+                     plants: [['broadleaf', 140, 10, 700], ['hedge', 70, 14, 400], ['sheep', 40, 10, 160]], house: 'stone' },
+    continental:   { ground: 0x6f9a4c, ground2: 0xc8b56a, hills: 25, hillAt: 220, mount: 0x5d7a55, mountH: [200, 460], snowcap: true, road: 0x5d6166,
+                     plants: [['conifer', 160, 10, 800], ['birch', 120, 9, 600], ['shrub', 60, 6, 400]], house: 'barn', fields: true },
+    boreal:        { ground: 0x55784a, ground2: 0x4a6b42, hills: 40, hillAt: 160, mount: 0x55665a, mountH: [300, 650], snowcap: true, road: 0x6e5b45, lake: 0x2f6f8f,
+                     plants: [['conifer', 520, 7, 900], ['birch', 60, 8, 500], ['rock', 40, 8, 500]], house: 'cabin' },
+    tundra:        { ground: 0x8c8c6a, ground2: 0x7a7c5e, hills: 30, hillAt: 120, mount: 0x7d8086, mountH: [300, 700], snowcap: true, road: 0x7a6a55, lake: 0x3a6f86,
+                     plants: [['rock', 160, 6, 700], ['lowshrub', 260, 4, 400], ['grass', 200, 3, 300]], house: 'tent' },
+    icecap:        { ground: 0xf2f5f8, ground2: 0xe4ebf2, hills: 18, hillAt: 120, mount: 0xdfe7ee, mountH: [200, 500], snowcap: true, road: null, snowAlways: true,
+                     plants: [['ice', 60, 10, 600], ['rock', 12, 12, 400]], house: 'station' }
+  };
+
+  function build(THREE, scene, id, opts) {
+    opts = opts || {};
+    const L = LOOK[id] || LOOK.subtropical;
+    const root = new THREE.Group(); root.name = 'HouseSkyStage ' + id;
+    const lam = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+    const mats = [];   // [material, its own colour, its colour under snow]
+    const mat = (c, snowC) => { const m = lam(c); mats.push([m, new THREE.Color(c), snowC != null ? new THREE.Color(snowC) : null]); return m; };
+    let seed = 11; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+
+    /* the shape of the ground: flat where you stand, hills further off; dunes in the desert; the sea and lakes below 0 */
+    const roadX = 9;
+    function groundAt(x, z) {
+      const d = Math.hypot(x, z);
+      let h = (fbm(x / 220, z / 220, 4) - 0.45) * 2 * L.hills * smooth(L.hillAt * 0.25, L.hillAt * 2.5, d);
+      if (L.lake || L.river) h = Math.max(h, 0.2 + h * 0.15);   // (only the lake or the river below the water)
+      if (L.dunes) h += (Math.sin(x / 34 + fbm(x / 90, z / 90, 2) * 6) * 0.5 + 0.5) * L.dunes * smooth(14, 60, d);
+      if (L.sea) h = Math.min(h, (z - L.seaAt) * 0.06 - (z < L.seaAt ? 2 : 0) + 0.6 + (fbm(x / 60, z / 60, 2) - 0.5) * 2);
+      if (L.lake) { const ld = Math.hypot(x - 40, z + 190); h = Math.min(h, (ld - 120) * 0.08); }
+      if (L.river) { const rx = x + 60 - Math.sin(z / 90) * 30; h = Math.min(h, (Math.abs(rx) - 14) * 0.25); }
+      if (Math.abs(x - roadX) < 5 && L.road) h *= smooth(2.5, 5, Math.abs(x - roadX));   // the road runs level
+      return h * smooth(5, 26, d) + 0;
+    }
+    const isWet = (x, z) => groundAt(x, z) < 0.25 && (L.sea || L.lake || L.river);
+
+    /* the ground near (a faceted grid out to 3 km) and far (a flat ring to 40 km, lost in the haze) */
+    const N = 150, S = 6000, g = new THREE.PlaneGeometry(S, S, N, N).rotateX(-Math.PI / 2).toNonIndexed();
+    const P = g.attributes.position, col = new Float32Array(P.count * 3);
+    const c1 = new THREE.Color(L.ground), c2 = new THREE.Color(L.ground2), sand = new THREE.Color(L.sea ? 0xe8d6a0 : L.ground), tmp = new THREE.Color();
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), z = P.getZ(i), h = groundAt(x, z);
+      P.setY(i, h);
+      const n = fbm(x / 140 + 5, z / 140, 3), t = smooth(0.35, 0.65, n);
+      tmp.copy(c1).lerp(c2, L.fields ? (n > 0.55 && Math.hypot(x, z) > 40 ? 1 : 0) : t);
+      if (L.sea && z - L.seaAt < 60) tmp.lerp(sand, smooth(60, 25, z - L.seaAt));      // the beach
+      else if ((L.lake || L.river) && h < 0.6) tmp.lerp(c2, 0.6);
+      col.set([tmp.r, tmp.g, tmp.b], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+    const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const ground = new THREE.Mesh(g, groundMat); root.add(ground);
+    const groundCols = col.slice();
+    const far = new THREE.Mesh(new THREE.RingGeometry(S * 0.48, 45000, 64, 1).rotateX(-Math.PI / 2), mat(L.ground2, 0xf4f7fa)); far.position.y = -0.5; root.add(far);
+    if (L.sea) {   // the sea: a shiny plane at 0
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(90000, 45000).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: L.sea, shininess: 90, specular: 0x9fb8c8, flatShading: true }));
+      sea.position.set(0, 0, L.seaAt - 22500 + 30); root.add(sea);
+    }
+    if (L.lake || L.river) {
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: L.lake || 0x4f7f6a, shininess: 70, specular: 0x8aa0aa, flatShading: true }));
+      w.position.y = -0.25; root.add(w);
+      mats.push([w.material, new THREE.Color(L.lake || 0x4f7f6a), new THREE.Color(0xdfe8ef)]);   // (frozen under snow)
+    }
+    if (L.road) {   // the road (dirt where there is no tar), north to south
+      const tar = L.road === 0x5d6166, road = new THREE.Mesh(new THREE.PlaneGeometry(tar ? 6 : 4, S).rotateX(-Math.PI / 2), mat(L.road, 0xe8edf2));
+      road.position.set(roadX, 0.04, 0); root.add(road);
+      if (tar) { const lines = []; for (let z = -S / 2; z < S / 2; z += 8) lines.push(z); const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.15, 3).rotateX(-Math.PI / 2), mat(0xeeeeee, 0xf4f4f4), lines.length), o = new THREE.Object3D(); lines.forEach((z, i) => { o.position.set(roadX, 0.06, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); root.add(im); }
+    }
+
+    /* the mountains far off: a ring of faceted peaks, snow on the high ones */
+    const mountMat = mat(L.mount, 0xe9eef3), capMat = mat(0xf4f7fa, 0xf4f7fa);
+    for (let i = 0; i < 22; i++) {
+      const a = i / 22 * Math.PI * 2 + rnd() * 0.25, r = 2600 + rnd() * 1600, h = L.mountH[0] + rnd() * (L.mountH[1] - L.mountH[0]);
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (L.sea && z < L.seaAt - 200) continue;   // not out at sea
+      const m = new THREE.Mesh(new THREE.ConeGeometry(h * 2.2, h, 7 + Math.floor(rnd() * 3)), mountMat); m.position.set(x, h / 2 - 6, z); m.rotation.y = rnd() * 6; root.add(m);
+      if (L.snowcap && h > (L.mountH[0] + L.mountH[1]) * 0.45) { const cap = new THREE.Mesh(new THREE.ConeGeometry(h * 2.2 * 0.32, h * 0.32, m.geometry.parameters.radialSegments), capMat); cap.position.set(x, h - h * 0.16 - 5.5, z); cap.rotation.y = m.rotation.y; root.add(cap); }
+    }
+
+    /* what grows: each kind of plant is a few parts, each part one InstancedMesh */
+    const P_ = (geo, c, snowC) => ({ geo, m: mat(c, snowC) });
+    const KINDS = {
+      conifer:   () => [P_(new THREE.CylinderGeometry(0.2, 0.28, 2, 6).translate(0, 1, 0), 0x6b4a2f), P_(cones([[2.2, 3.2, 1.6], [1.7, 2.8, 3.4], [1.1, 2.3, 5.0]]), 0x2f6b3f, 0xe7eef3)],
+      broadleaf: () => [P_(new THREE.CylinderGeometry(0.2, 0.3, 2.4, 6).translate(0, 1.2, 0), 0x6b4a2f), P_(new THREE.IcosahedronGeometry(2, 1).scale(1, 0.85, 1).translate(0, 3.8, 0), 0x3f7a3a, 0xdfe6e3)],
+      rainforest:() => [P_(new THREE.CylinderGeometry(0.35, 0.55, 9, 6).translate(0, 4.5, 0), 0x5b4330), P_(blobs([[0, 10, 0, 3.6], [2.4, 9.2, 1, 2.6], [-2.2, 9.4, -1, 2.8], [0.5, 11.6, -0.6, 2.4]]), 0x2d6b2d)],
+      palm:      () => [P_(palmTrunk(), 0x8a6a48), P_(fronds(), 0x3f9a4a, 0xd8e4dc)],
+      acacia:    () => [P_(new THREE.CylinderGeometry(0.18, 0.3, 3.6, 5).translate(0, 1.8, 0), 0x6b4a2f), P_(new THREE.CylinderGeometry(4, 3.2, 0.9, 9).translate(0, 4.1, 0), 0x6f8a3a)],
+      cactus:    () => [P_(cactus(), 0x4f8a4a)],
+      olive:     () => [P_(new THREE.CylinderGeometry(0.22, 0.32, 1.4, 6).translate(0, 0.7, 0), 0x6b5a45), P_(new THREE.IcosahedronGeometry(1.7, 1).scale(1.1, 0.75, 1.1).translate(0, 2.2, 0), 0x8a9a6a)],
+      cypress:   () => [P_(new THREE.ConeGeometry(0.9, 8, 7).translate(0, 4.2, 0), 0x2f5a35)],
+      birch:     () => [P_(new THREE.CylinderGeometry(0.13, 0.18, 3.4, 6).translate(0, 1.7, 0), 0xe8e4dc), P_(new THREE.IcosahedronGeometry(1.4, 1).scale(0.9, 1.3, 0.9).translate(0, 4.4, 0), 0x8fae4a, 0xe3e9e2)],
+      shrub:     () => [P_(new THREE.IcosahedronGeometry(0.9, 0).scale(1, 0.7, 1).translate(0, 0.5, 0), 0x4f8a3e, 0xe6ece9)],
+      dryshrub:  () => [P_(new THREE.IcosahedronGeometry(0.6, 0).scale(1, 0.6, 1).translate(0, 0.3, 0), 0x8a8a5a, 0xe6ece9)],
+      lowshrub:  () => [P_(new THREE.IcosahedronGeometry(0.45, 0).scale(1.2, 0.45, 1.2).translate(0, 0.15, 0), 0x6f6a45, 0xeef2f4)],
+      fern:      () => [P_(new THREE.ConeGeometry(1.1, 1.2, 5).translate(0, 0.6, 0), 0x3f8a3a)],
+      grass:     () => [P_(new THREE.ConeGeometry(0.22, 0.7, 4).translate(0, 0.35, 0), 0xb9a55a, 0xeef2f4)],
+      hedge:     () => [P_(new THREE.BoxGeometry(10, 1.4, 1.2).translate(0, 0.7, 0), 0x3f6f35, 0xe2e9e4)],
+      mound:     () => [P_(new THREE.ConeGeometry(0.9, 3, 6).translate(0, 1.5, 0), 0xa86a3e)],
+      rock:      () => [P_(new THREE.DodecahedronGeometry(0.9, 0).scale(1.3, 0.7, 1).translate(0, 0.3, 0), 0x8a8580, 0xe9edf0)],
+      ice:       () => [P_(new THREE.OctahedronGeometry(1.6, 0).scale(1.4, 0.9, 1).translate(0, 0.5, 0), 0xcfe3ef)],
+      sheep:     () => [P_(new THREE.IcosahedronGeometry(0.5, 0).scale(1.4, 0.9, 0.9).translate(0, 0.6, 0), 0xf2f0ea), P_(new THREE.BoxGeometry(0.28, 0.3, 0.3).translate(0.75, 0.75, 0), 0x2b2b2b)]
+    };
+    function merge(geos) { const pos = [], nor = []; geos.forEach(g0 => { const g1 = g0.index ? g0.toNonIndexed() : g0; pos.push(...g1.attributes.position.array); g0.dispose(); }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g; }
+    function cones(list) { return merge(list.map(([r, h, y]) => new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0))); }
+    function blobs(list) { return merge(list.map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 0).translate(x, y, z))); }
+    function palmTrunk() { const parts = []; for (let i = 0; i < 6; i++) { const t = i / 6, g0 = new THREE.CylinderGeometry(0.2 - t * 0.05, 0.24 - t * 0.05, 1.3, 6); g0.rotateZ(-0.12 - t * 0.15); g0.translate(t * t * 1.8, 0.65 + i * 1.2, 0); parts.push(g0); } return merge(parts); }
+    function fronds() { const parts = []; for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2, g0 = new THREE.ConeGeometry(0.5, 3.4, 4).rotateZ(Math.PI / 2 + 0.5).translate(1.6, 0, 0).scale(1, 1, 0.35).rotateY(a); g0.translate(1.8, 7.2, 0); parts.push(g0); } return merge(parts); }
+    function cactus() { return merge([new THREE.CylinderGeometry(0.35, 0.4, 4.5, 7).translate(0, 2.25, 0), new THREE.CylinderGeometry(0.22, 0.24, 1.6, 6).translate(0.9, 2.7, 0), new THREE.CylinderGeometry(0.22, 0.24, 0.6, 6).rotateZ(Math.PI / 2).translate(0.6, 2, 0),
+      new THREE.CylinderGeometry(0.2, 0.22, 1.3, 6).translate(-0.85, 3.1, 0), new THREE.CylinderGeometry(0.2, 0.22, 0.6, 6).rotateZ(Math.PI / 2).translate(-0.55, 2.5, 0)]); }
+    const clear = (x, z, r) => Math.hypot(x, z) > r && Math.abs(x - roadX) > 5 && Math.hypot(x - house.x, z - house.z) > 10 && !isWet(x, z);
+    const house = { x: -12, z: -16 };
+    for (let [kind, n, minR, maxR] of L.plants) {
+      const parts = KINDS[kind](), list = [], big = !/grass|fern|shrub|lowshrub|dryshrub|rock|sheep|mound|ice/.test(kind);
+      minR = Math.max(minR, big ? 24 : 7);   // a clearing round where you stand, so the trees don't fill the view
+      for (let k = 0; k < n * 4 && list.length < n; k++) {
+        const a = rnd() * Math.PI * 2, r = minR + Math.pow(rnd(), 1.6) * (maxR - minR), x = Math.cos(a) * r, z = Math.sin(a) * r;   // (more of them near)
+        if (!clear(x, z, minR)) continue;
+        if (kind === 'sheep' && Math.hypot(x, z) > 140) continue;
+        list.push([x, groundAt(x, z), z, (kind === 'hedge' ? 1 : 0.7 + rnd() * 0.7), rnd() * 6.283]);
+      }
+      const o = new THREE.Object3D();
+      parts.forEach(pt => {
+        const im = new THREE.InstancedMesh(pt.geo, pt.m, list.length);
+        list.forEach(([x, y, z, k, ry], i) => { o.position.set(x, y - 0.05, z); o.rotation.set(0, ry, 0); o.scale.setScalar(k); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+        root.add(im);
+      });
+    }
+
+    /* the house: the kind people build there */
+    const H = new THREE.Group(); H.position.set(house.x, groundAt(house.x, house.z), house.z); H.rotation.y = 0.35; root.add(H);
+    const box = (w, h, d, c, x, y, z, snowC) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c, snowC)); m.position.set(x, y + h / 2, z); H.add(m); return m; };
+    const roof = (w, d, h, c, y) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1, 1, 4, 1).rotateY(Math.PI / 4).scale(w * 0.74, h, d * 0.74), mat(c, 0xf2f5f8)); m.position.y = y + h / 2; H.add(m); return m; };
+    const win = (x, y, z, w, h, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(c || 0x9fc4dc)); m.position.set(x, y, z); H.add(m); return m; };
+    ({
+      cottage: () => { box(7, 3, 6, 0xe9dcc4, 0, 0, 0); roof(7.4, 6.4, 2.4, 0xa0453a, 3); win(-2, 1.6, 3.01, 1.2, 1); win(2, 1.6, 3.01, 1.2, 1); win(0, 1, 3.01, 1.1, 2, 0x6b4a2f); },
+      stone:   () => { box(8, 3, 5.5, 0xb8b2a6, 0, 0, 0); roof(8.4, 5.9, 2.6, 0x4a4f57, 3); box(0.8, 1.6, 0.8, 0x9c968a, 2.6, 4.4, 0); win(-2.2, 1.6, 2.76, 1, 1); win(2.2, 1.6, 2.76, 1, 1); win(0, 1, 2.76, 1, 2, 0x3f5a3a); },
+      barn:    () => { box(9, 4.5, 7, 0xa83a2e, 0, 0, 0); roof(9.4, 7.4, 3, 0x5a5f66, 4.5); win(0, 1.6, 3.51, 3, 3.2, 0xf1ece4); },
+      cabin:   () => { box(6, 2.8, 5, 0x7a5232, 0, 0, 0); roof(6.6, 5.6, 2.6, 0x3f3a36, 2.8); win(-1.6, 1.5, 2.51, 1, 0.9, 0xf3d98a); win(1, 1, 2.51, 1, 2, 0x4a3220); box(0.6, 1.4, 0.6, 0x6f6a64, -1.8, 3.6, 0); },
+      med:     () => { box(7, 3.2, 6, 0xf4f1ea, 0, 0, 0); box(7.3, 0.25, 6.3, 0xe9e4da, 0, 3.2, 0); box(3.5, 2.6, 3.5, 0xf4f1ea, 1.6, 3.4, -1); win(-2, 1.7, 3.01, 1, 1.1, 0x2a6fb0); win(0.6, 1.1, 3.01, 1.1, 2.2, 0x2a6fb0); },
+      adobe:   () => { box(7, 3, 6, 0xc99a68, 0, 0, 0); box(7.2, 0.4, 6.2, 0xb98a58, 0, 3, 0); win(-1.8, 1.7, 3.01, 0.9, 0.9, 0x3a2a20); win(1.2, 1.1, 3.01, 1.1, 2.1, 0x5a3a26); },
+      hut:     () => { const w = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 2.4, 10), mat(0xb07a4a)); w.position.y = 1.2; H.add(w); const r = new THREE.Mesh(new THREE.ConeGeometry(3.8, 2.8, 10), mat(0xc9a95a)); r.position.y = 3.8; H.add(r); win(0, 1, 3.02, 1, 1.9, 0x3a2a20); },
+      yurt:    () => { const w = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 2, 12), mat(0xefe8d8, 0xf4f6f8)); w.position.y = 1; H.add(w); const r = new THREE.Mesh(new THREE.ConeGeometry(3.6, 1.4, 12), mat(0xe2d8c2, 0xf4f6f8)); r.position.y = 2.7; H.add(r); win(0, 0.9, 3.42, 1, 1.7, 0xc0392b); },
+      stilt:   () => { [[-2.6, -2], [2.6, -2], [-2.6, 2], [2.6, 2]].forEach(([x, z]) => box(0.25, 2, 0.25, 0x5b4330, x, 0, z)); box(6, 2.6, 5, 0x9a7a4a, 0, 2, 0); const r = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4).rotateY(Math.PI / 4).scale(1.05, 1, 0.9), mat(0xc9a95a)); r.position.y = 5.9; H.add(r); },
+      beach:   () => { box(4.5, 2.6, 4, 0x6fb7c9, 0, 0.4, 0); roof(5, 4.6, 1.6, 0xc9a95a, 3); [[-2, -1.8], [2, -1.8], [-2, 1.8], [2, 1.8]].forEach(([x, z]) => box(0.18, 0.5, 0.18, 0x8a6a48, x, 0, z)); win(0, 1.6, 2.41, 1, 1.8, 0xf3e3b5); },
+      tent:    () => { const t = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.2, 4).rotateY(Math.PI / 4), mat(0xd35a2a, 0xe6a080)); t.position.y = 1.6; H.add(t); },
+      station: () => { box(9, 3, 4, 0xe2561f, 0, 0.9, 0); [[-4, -1.6], [4, -1.6], [-4, 1.6], [4, 1.6]].forEach(([x, z]) => box(0.3, 0.9, 0.3, 0x4a4f57, x, 0, z)); [-3, -1, 1, 3].forEach(x => win(x, 2.6, 2.01, 1, 0.8, 0xbcd8ea)); const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 4, 5), mat(0x9aa0a6)); ant.position.set(3.6, 5.9, 0); H.add(ant); }
+    })[L.house]();
+
+    scene.add(root);
+    let snowy = null;
+    function snow(on) {
+      on = !!(on || L.snowAlways);
+      if (on === snowy) return; snowy = on;
+      mats.forEach(([m, c, sc]) => m.color.copy(on && sc ? sc : c));
+      const ca = g.attributes.color, white = new THREE.Color(0xeef4fb), t2 = new THREE.Color();
+      const wet = L.sea || L.lake || L.river;
+      for (let i = 0; i < ca.count; i++) { t2.setRGB(groundCols[i * 3], groundCols[i * 3 + 1], groundCols[i * 3 + 2]); if (on && !(wet && P.getY(i) < 0.15)) t2.lerp(white, 0.92); ca.setXYZ(i, t2.r, t2.g, t2.b); }
+      ca.needsUpdate = true;
+    }
+    snow(false);
+    function dispose() {
+      scene.remove(root);
+      root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    }
+    return { id, info: STAGES[id], group: root, groundAt, snow, dispose, house };
+  }
+
+  global.HouseSkyStages = { build, forClimate, STAGES };
+})(typeof window !== 'undefined' ? window : globalThis);
