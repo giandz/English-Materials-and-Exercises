@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Sky Anywhere — 3D Weather Sky</title>
+<script>
+(function(){ try{ var s=localStorage.getItem('theme-preference'); document.documentElement.setAttribute('data-theme', s==='light'||s==='dark'?s:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')); }catch(e){} })();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+  .page{ max-width:1180px; }
+  .sk-tools{ display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin:0 0 10px; }
+  .sk-tools label{ font-size:.8667rem; color:var(--text-secondary); display:inline-flex; gap:6px; align-items:center; }
+  .sk-tools select, .sk-tools input{ font:inherit; font-size:.8667rem; padding:4px 8px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); }
+  .sk-tools input[type=number]{ width:6.2em; }
+  .sk-tools input[type=range]{ padding:0; width:min(340px, 60vw); }
+  .sk-tools button[aria-pressed="true"]{ border-color:var(--text-accent); background:var(--color-background-info); color:var(--color-text-info); }
+  .sk-stage{ position:relative; height:clamp(360px, 68vh, 680px); border-radius:var(--border-radius-lg,12px); overflow:hidden; background:#0b1220; border:.5px solid var(--color-border-tertiary); touch-action:none; }
+  .sk-stage canvas{ display:block; width:100%; height:100%; cursor:grab; }
+  .sk-stage canvas:active{ cursor:grabbing; }
+  .sk-msg{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#dfe8f2; font-size:.9333rem; }
+  .sk-card{ position:absolute; left:10px; top:10px; max-width:min(330px, 70%); background:rgba(10,16,26,.62); color:#fff; border-radius:12px; padding:10px 12px; font-size:.8667rem; line-height:1.45; backdrop-filter:blur(6px); pointer-events:none; }
+  .sk-card .big{ font-size:1.25rem; font-weight:600; display:flex; align-items:center; gap:8px; }
+  .sk-card .big .ic{ font-size:1.7rem; line-height:1; }
+  .sk-card .row{ display:flex; gap:12px; flex-wrap:wrap; opacity:.92; }
+  .sk-compass{ position:absolute; left:50%; bottom:10px; transform:translateX(-50%); background:rgba(10,16,26,.55); color:#fff; border-radius:999px; padding:3px 14px; font:600 .8rem/1.4 var(--font-mono, monospace); letter-spacing:.04em; pointer-events:none; }
+  .sk-stats{ position:absolute; right:8px; bottom:8px; font:11px/1.4 var(--font-mono, monospace); background:rgba(0,0,0,.45); color:#fff; padding:3px 7px; border-radius:6px; pointer-events:none; }
+  .sk-look{ position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:6px; }
+  .sk-look button{ background:rgba(10,16,26,.6); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:10px; padding:5px 10px; font:inherit; font-size:.8rem; cursor:pointer; }
+  .sk-look button:hover{ background:rgba(10,16,26,.8); }
+  .sk-note{ font-size:.8rem; color:var(--text-secondary); margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <span class="cefr-tag cefr-a1a2">Extra · Tools</span>
+  <h1>The sky anywhere</h1>
+  <p class="subtitle">The sky over any place in the world at any moment, with the weather the globe’s simulation gives it: sunrise and sunset colours, clouds, rain, fog, the Sun, the Moon and the stars. Drag to look around; wheel or pinch to zoom.</p>
+
+  <div class="sk-tools">
+    <label>📍 Place <select id="skPlace"></select></label>
+    <label>Lat <input type="number" id="skLat" step="0.01" min="-90" max="90"></label>
+    <label>Lon <input type="number" id="skLon" step="0.01" min="-180" max="180"></label>
+    <label>📅 <input type="date" id="skDate"></label>
+    <button type="button" id="skNow">Now</button>
+  </div>
+  <div class="sk-tools">
+    <label>🕒 <input type="range" id="skTime" min="0" max="1439" step="1"> <span id="skTimeTxt"></span></label>
+    <label>⏩ <select id="skSpeed"><option value="0">Paused</option><option value="1">Real time</option><option value="60">1 min / s</option><option value="600" selected>10 min / s</option><option value="3600">1 hour / s</option></select></label>
+    <label>⛅ Weather <select id="skWeather">
+      <option value="auto" selected>From the simulation</option>
+      <option value="clear">☀️ Clear</option><option value="partly">⛅ Partly cloudy</option><option value="cloudy">☁️ Cloudy</option>
+      <option value="light">🌦️ Light rain</option><option value="rain">🌧️ Heavy rain</option><option value="storm">⛈️ Thunderstorm</option>
+      <option value="fog">🌫️ Fog</option><option value="snow">🌨️ Snow</option></select></label>
+    <label>Cloud steps <select id="skQuality"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+    <label>Cloud texture <select id="skTexture"><option value="small">Small (768 × 192)</option><option value="medium" selected>Medium (1024 × 288)</option><option value="large">Large (1536 × 400)</option><option value="xlarge">Extra large (2048 × 576)</option></select></label>
+  </div>
+
+  <div class="sk-stage" id="skStage">
+    <div class="sk-msg" id="skMsg">Loading 3D…</div>
+    <div class="sk-card" id="skCard" hidden></div>
+    <div class="sk-look" id="skLook" hidden>
+      <button type="button" data-look="sun">☀️ Look at the Sun</button>
+      <button type="button" data-look="moon">🌙 Look at the Moon</button>
+      <button type="button" data-look="up">⬆️ Look up</button>
+    </div>
+    <div class="sk-compass" id="skCompass" hidden></div>
+    <div class="sk-stats" id="skStats" hidden></div>
+  </div>
+  <p class="sk-note" id="skNote">The weather comes from the same simulation as the globe: worked out from the place’s climate, the date and the hour, so the same place and time always has the same sky. A place that is not on the list takes the climate of the nearest city that is.</p>
+</div>
+<div id="theme-toggle-wrap"><button id="theme-toggle" aria-label="Toggle light/dark mode"><span id="theme-icon">☀️</span></button></div>
+<script src="house.js"></script>
+<script src="time-weather-kit.js"></script>
+<script src="house-sky-three.js"></script>
+<script>
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+const URL3 = (/[?&]three=([^&#]+)/.exec(location.search) || [])[1];
+const THREE_URL = URL3 ? decodeURIComponent(URL3) : 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+
+/* ── the places: the globe's city list (with each city's climate), or a few if it can't be loaded ── */
+const FALLBACK = [
+  { cit: 'Caracas', cou: 'Venezuela', lat: 10.48, lon: -66.9, ktc: 'Awbb', tz: -4 }, { cit: 'London', cou: 'United Kingdom', lat: 51.51, lon: -0.13, ktc: 'Dobk', tz: 0 },
+  { cit: 'New York City', cou: 'United States', lat: 40.71, lon: -74.01, ktc: 'Doak', tz: -5 }, { cit: 'Tokyo', cou: 'Japan', lat: 35.68, lon: 139.69, ktc: 'Cfak', tz: 9 },
+  { cit: 'Cairo', cou: 'Egypt', lat: 30.04, lon: 31.24, ktc: 'BWhl', tz: 2 }, { cit: 'Moscow', cou: 'Russia', lat: 55.76, lon: 37.62, ktc: 'Dcbo', tz: 3 },
+  { cit: 'Sydney', cou: 'Australia', lat: -33.87, lon: 151.21, ktc: 'Cfal', tz: 10 }, { cit: 'Singapore', cou: 'Singapore', lat: 1.35, lon: 103.82, ktc: 'Arha', tz: 8 },
+  { cit: 'Reykjavík', cou: 'Iceland', lat: 64.15, lon: -21.94, ktc: 'Eolk', tz: 0 }, { cit: 'Seattle', cou: 'United States', lat: 47.61, lon: -122.33, ktc: 'Dobk', tz: -8 },
+  { cit: 'Mumbai', cou: 'India', lat: 19.08, lon: 72.88, ktc: 'Awha', tz: 5.5 }, { cit: 'Lima', cou: 'Peru', lat: -12.05, lon: -77.04, ktc: 'BWal', tz: -5 },
+  { cit: 'Nuuk', cou: 'Greenland', lat: 64.18, lon: -51.72, ktc: 'ETfo', tz: -2 }, { cit: 'Miami', cou: 'United States', lat: 25.76, lon: -80.19, ktc: 'Amhb', tz: -5 }];
+let CITIES = FALLBACK;
+const place = { lat: 10.48, lon: -66.9, city: FALLBACK[0], custom: false };
+let ms = Date.now();
+
+function nearest(lat, lon) {
+  let best = CITIES[0], bd = 1e9;
+  CITIES.forEach(c => { const d = Math.acos(Math.min(1, Math.sin(lat * Math.PI / 180) * Math.sin(c.lat * Math.PI / 180) + Math.cos(lat * Math.PI / 180) * Math.cos(c.lat * Math.PI / 180) * Math.cos((lon - c.lon) * Math.PI / 180))); if (d < bd) { bd = d; best = c; } });
+  return { city: best, km: bd * 6371 };
+}
+function offsetH(c) {
+  if (place.custom) return Math.round(place.lon / 15);
+  try { if (window.TimeZone && c.tz != null) return TimeZone.offsetOf(c, ms); } catch (e) {}
+  return c.tz != null ? c.tz : Math.round(c.lon / 15);
+}
+function fillPlaces() {
+  const sel = $('skPlace'), list = CITIES.slice().sort((a, b) => (a.cit + a.cou).localeCompare(b.cit + b.cou));
+  sel.innerHTML = '<option value="custom">📍 Somewhere else (lat, lon)…</option>' + list.map(c => `<option value="${CITIES.indexOf(c)}">${c.cit}, ${c.cou}</option>`).join('');
+  sel.value = place.custom ? 'custom' : String(CITIES.indexOf(place.city));
+}
+function setCity(c) { place.city = c; place.lat = c.lat; place.lon = c.lon; place.custom = false; $('skLat').value = c.lat; $('skLon').value = c.lon; }
+
+/* ── weather to show instead of the simulation's ── */
+const FIXED = {
+  clear:  { icon: '☀️', label: 'Sunny', cloud: 5, precipMm: 0, windKmh: 8, windFrom: 'NE', humidity: 45 },
+  partly: { icon: '⛅', label: 'Partly cloudy', cloud: 45, precipMm: 0, windKmh: 14, windFrom: 'W', humidity: 55 },
+  cloudy: { icon: '☁️', label: 'Cloudy', cloud: 95, precipMm: 0, windKmh: 16, windFrom: 'W', humidity: 75 },
+  light:  { icon: '🌦️', label: 'Light rain', cloud: 90, precipMm: 1.2, windKmh: 14, windFrom: 'SW', humidity: 90 },
+  rain:   { icon: '🌧️', label: 'Heavy rain', cloud: 100, precipMm: 12, windKmh: 26, windFrom: 'SW', humidity: 97 },
+  storm:  { icon: '⛈️', label: 'Thunderstorm', cloud: 100, precipMm: 18, windKmh: 34, windFrom: 'W', humidity: 98 },
+  fog:    { icon: '🌫️', label: 'Fog', cloud: 100, precipMm: 0, windKmh: 3, windFrom: 'N', humidity: 99 },
+  snow:   { icon: '🌨️', label: 'Snow', cloud: 100, precipMm: 2, windKmh: 12, windFrom: 'N', humidity: 92 }
+};
+const fixedWeather = () => { const k = $('skWeather').value; if (k === 'auto') return null; const w = Object.assign({}, FIXED[k]); w.tempC = k === 'snow' ? -2 : null; return w; };
+
+/* ── the clock ── */
+const pad = n => String(n).padStart(2, '0');
+function localParts() { const off = offsetH(place.city), d = new Date(ms + off * 3600e3); return { d, off, min: d.getUTCHours() * 60 + d.getUTCMinutes() }; }
+function syncInputs() {
+  const { d, off, min } = localParts();
+  $('skDate').value = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  if (document.activeElement !== $('skTime')) $('skTime').value = min;
+  const h = d.getUTCHours(), ap = h < 12 ? 'a.m.' : 'p.m.', h12 = h % 12 || 12;
+  $('skTimeTxt').textContent = `${h12}:${pad(d.getUTCMinutes())} ${ap} (UTC${off >= 0 ? '+' : '−'}${Math.abs(off)})`;
+}
+function fromInputs() {
+  const [y, m, dd] = $('skDate').value.split('-').map(Number), min = +$('skTime').value, off = localParts().off;
+  if (!y) return;
+  ms = Date.UTC(y, m - 1, dd, 0, min) - off * 3600e3;
+}
+
+const compass = az => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(az / 45) % 8];
+
+import(THREE_URL).then(start).catch(e => { $('skMsg').textContent = 'three.js could not load (are you offline?).'; console.error(e); });
+
+function start(THREE) {
+  $('skMsg').remove(); ['skCard', 'skLook', 'skCompass', 'skStats'].forEach(id => { $(id).hidden = false; });
+  const stage = $('skStage');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1));
+  stage.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 6000);
+  const sky = HouseSky.create(THREE, { scene, renderer, quality: $('skQuality').value, texture: $('skTexture').value });
+
+  /* a little landscape, to stand in: a meadow, trees, a house, a road, hills far off */
+  const land = new THREE.Group(); scene.add(land);
+  const lam = c => new THREE.MeshLambertMaterial({ color: c });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(3000, 64), lam(0x6f9a4c)); ground.rotation.x = -Math.PI / 2; land.add(ground);
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(6, 3000), lam(0x5d6166)); road.rotation.x = -Math.PI / 2; road.position.set(9, 0.01, 0); land.add(road);
+  for (let z = -1500; z < 1500; z += 8) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 3), lam(0xeeeeee)); m.rotation.x = -Math.PI / 2; m.position.set(9, 0.02, z); land.add(m); }
+  let sd = 3; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const trunkG = new THREE.CylinderGeometry(0.18, 0.25, 2.2, 7).translate(0, 1.1, 0), crownG = new THREE.IcosahedronGeometry(1.7, 1).translate(0, 3.4, 0);
+  const trees = []; for (let i = 0; i < 140; i++) { const a = rnd() * Math.PI * 2, r = 16 + rnd() * 260; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.abs(x - 9) < 6) continue; trees.push([x, z, 0.7 + rnd() * 0.9]); }
+  [[trunkG, 0x6b4a2f], [crownG, 0x3f7a3a]].forEach(([g, c]) => { const im = new THREE.InstancedMesh(g, lam(c), trees.length), o = new THREE.Object3D(); trees.forEach(([x, z, k], i) => { o.position.set(x, 0, z); o.scale.setScalar(k); o.rotation.y = x; o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); land.add(im); });
+  const house = new THREE.Group(); house.position.set(-9, 0, -14); land.add(house);
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(7, 3, 6).translate(0, 1.5, 0), lam(0xe9dcc4)); house.add(walls);
+  const roofG = new THREE.CylinderGeometry(0.01, 5.2, 2.4, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 0.86).translate(0, 4.2, 0); house.add(new THREE.Mesh(roofG, lam(0xa0453a)));
+  const win = lam(0x9fc4dc); [[-2, 1.6], [2, 1.6]].forEach(([x, y]) => { const w = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1), win); w.position.set(x, y, 3.01); house.add(w); });
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2), lam(0x6b4a2f)); door.position.set(0, 1, 3.01); house.add(door);
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + rnd() * 0.3, r = 1400 + rnd() * 700, h = 120 + rnd() * 260;
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(h * 2.6, h, 9), lam(0x56704a)); hill.position.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r); land.add(hill); }
+
+  /* ── looking around: yaw (0 = north, 90 = east) and pitch, from eye height ── */
+  const view = { yaw: 150, pitch: 12, fov: 70 };
+  camera.position.set(0, 1.7, 6);
+  function aim() {
+    const y = view.yaw * Math.PI / 180, p = view.pitch * Math.PI / 180;
+    camera.fov = view.fov; camera.updateProjectionMatrix();
+    camera.lookAt(camera.position.x + Math.sin(y) * Math.cos(p), camera.position.y + Math.sin(p), camera.position.z - Math.cos(y) * Math.cos(p));
+  }
+  const cv = renderer.domElement, pts = new Map(); let pinch = 0;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); });
+  cv.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) view.fov = Math.max(15, Math.min(100, view.fov * pinch / d)); pinch = d; return; }
+    const k = view.fov / stage.clientHeight;
+    view.yaw = (view.yaw - (e.clientX - prev[0]) * k + 360) % 360; view.pitch = Math.max(-20, Math.min(89, view.pitch + (e.clientY - prev[1]) * k));
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); view.fov = Math.max(15, Math.min(100, view.fov * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+  $('skLook').addEventListener('click', e => {
+    const b = e.target.closest('[data-look]'); if (!b) return;
+    const s = sky.state[b.dataset.look];
+    if (b.dataset.look === 'up') { view.pitch = 89; return; }
+    view.yaw = s.az; view.pitch = Math.max(-5, Math.min(89, s.alt)); view.fov = Math.min(view.fov, 45);
+  });
+
+  /* ── the controls ── */
+  $('skPlace').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === 'custom') { place.custom = true; $('skLat').focus(); }
+    else setCity(CITIES[+v]);
+    refresh(true);
+  });
+  const fromLatLon = () => {
+    const lat = Math.max(-90, Math.min(90, +$('skLat').value)), lon = ((+$('skLon').value + 540) % 360) - 180;
+    if (!isFinite(lat) || !isFinite(lon)) return;
+    const n = nearest(lat, lon);
+    if (n.km < 1) { setCity(n.city); fillPlaces(); refresh(true); return; }
+    place.lat = lat; place.lon = lon; place.custom = true; place.city = n.city; $('skPlace').value = 'custom'; refresh(true);
+  };
+  $('skLat').addEventListener('change', fromLatLon); $('skLon').addEventListener('change', fromLatLon);
+  $('skDate').addEventListener('change', () => { fromInputs(); refresh(true); });
+  $('skTime').addEventListener('input', () => { fromInputs(); refresh(true); });
+  $('skNow').addEventListener('click', () => { ms = Date.now(); refresh(true); });
+  $('skWeather').addEventListener('change', () => refresh(true));
+  $('skQuality').addEventListener('change', e => sky.quality(e.target.value));
+  $('skTexture').addEventListener('change', e => sky.texture(e.target.value));
+
+  function refresh(inputs) {
+    const c = place.city;
+    sky.set({ lat: place.lat, lon: place.lon, ms, ktc: c.ktc, name: place.custom ? place.lat.toFixed(2) + ',' + place.lon.toFixed(2) : c.cit, weather: fixedWeather() });
+    if (inputs !== false) syncInputs();
+    card();
+  }
+  let lastCard = '';
+  function card() {
+    const s = sky.state, where = place.custom ? `${Math.abs(place.lat).toFixed(2)}°${place.lat >= 0 ? 'N' : 'S'}, ${Math.abs(place.lon).toFixed(2)}°${place.lon >= 0 ? 'E' : 'W'}` : `${place.city.cit}, ${place.city.cou}`;
+    // a clear sky after dark is 'Clear', not 'Sunny' (the Sun is down once its top has set: 0.83° below the horizon)
+    let w = s.weather || {};
+    if (s.sun.alt < -0.83 && /^(sunny|clear)$/i.test(w.label || '')) w = Object.assign({}, w, { icon: '🌕', label: 'Clear' });
+    const climate = place.custom ? `<div class="row">Climate of ${place.city.cit} (${place.city.ktc})</div>` : '';
+    const sunTxt = s.sun.alt > 0 ? `☀️ ${Math.round(s.sun.alt)}° up, ${compass(s.sun.az)}` : `☀️ below the horizon (${Math.round(s.sun.alt)}°)`;
+    const moonTxt = `🌙 ${s.moon.alt > 0 ? Math.round(s.moon.alt) + '° up, ' + compass(s.moon.az) : 'down'} · ${s.moon.phase} (${Math.round(s.moon.lit * 100)}%)`;
+    const t = w.tempC != null ? `${Math.round(w.tempC)} °C · ` : '';
+    const html = `<div class="big"><span class="ic">${w.icon || '⛅'}</span>${w.label || ''}</div><div>${where}</div>${climate}` +
+      `<div class="row"><span>${t}💧 ${w.humidity != null ? w.humidity + '%' : '–'}</span><span>🌬️ ${w.windKmh != null ? w.windKmh + ' km/h ' + (w.windFrom || '') : '–'}</span>${w.precipMm ? `<span>☔ ${w.precipMm} mm/h</span>` : ''}</div>` +
+      `<div class="row"><span>${sunTxt}</span></div><div class="row"><span>${moonTxt}</span></div>`;
+    if (html !== lastCard) { $('skCard').innerHTML = html; lastCard = html; }
+  }
+
+  function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  new ResizeObserver(resize).observe(stage); resize();
+
+  fetch('world-cities.json').then(r => r.ok ? r.json() : null).then(list => {
+    if (Array.isArray(list) && list.length) { CITIES = list; const c = CITIES.find(x => x.cit === place.city.cit) || CITIES[0]; if (!place.custom) setCity(c); }
+  }).catch(() => {}).then(() => { fillPlaces(); refresh(true); });
+  setCity(FALLBACK[0]); fillPlaces(); refresh(true);
+
+  let last = performance.now(), fps = 60, acc = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const speed = +$('skSpeed').value;
+    if (speed) { ms += dt * 1000 * speed; acc += dt; if (acc > 0.12 || speed === 1) { acc = 0; refresh(true); } }
+    aim(); sky.update(camera, dt);
+    renderer.render(scene, camera);
+    fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    $('skCompass').textContent = `${compass(view.yaw)} · ${Math.round(view.yaw)}°`;
+    $('skStats').textContent = `${Math.round(fps)} fps`;
+    if (!window.SKY_MANUAL) requestAnimationFrame(frame);
+  }
+  window.SKY = { THREE, sky, scene, camera, renderer, view, frame: n => frame(n), set: (o) => { if (o.ms != null) ms = o.ms; if (o.lat != null) { place.lat = o.lat; place.lon = o.lon; place.custom = o.custom != null ? o.custom : place.custom; } if (o.city) setCity(o.city); refresh(true); }, place, cities: () => CITIES };
+  requestAnimationFrame(frame);
+}
+})();
+</script>
+<script>if(window.HouseGrammar) HouseGrammar.init();</script>
+</body>
+</html>

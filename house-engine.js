@@ -510,7 +510,7 @@ ${pastelCSS()}
     if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
-    style.textContent = CSS;
+    style.textContent = CSS + ((global.HousePieces && global.HousePieces.css) || '');
     document.head.appendChild(style);
   }
 
@@ -572,21 +572,15 @@ ${pastelCSS()}
        stored in half-metre units ("X,Y" with X = 2x, Y = 2y), so a corner
        has even X and Y and a square's middle has odd X and Y. */
     /* (moved to S) */
-    const MIN_SIZE = 3, MAX_SIZE = 24;
+    const MIN_SIZE = 3, MAX_SIZE = Math.max(24, (global.HousePieces && global.HousePieces.maxSize) || 0);
   
-    // up to 8 storeys over the ground (the ground floor and seven more), and a basement
-    const LEVELS = [-1, 0, 1, 2, 3, 4, 5, 6, 7];
-    const MIN_LEVEL = -1, MAX_LEVEL = 7;
+    const LEVELS = [-1, 0, 1, 2];
+    const MIN_LEVEL = -1, MAX_LEVEL = 2;
     const LEVEL_INFO = {
       '-1': { short: 'B', tag: 'B1F', name: 'Basement' },
       '0':  { short: 'G', tag: 'GF',  name: 'Ground floor' },
       '1':  { short: '1', tag: '1F',  name: 'First floor' },
-      '2':  { short: '2', tag: '2F',  name: 'Second floor' },
-      '3':  { short: '3', tag: '3F',  name: 'Third floor' },
-      '4':  { short: '4', tag: '4F',  name: 'Fourth floor' },
-      '5':  { short: '5', tag: '5F',  name: 'Fifth floor' },
-      '6':  { short: '6', tag: '6F',  name: 'Sixth floor' },
-      '7':  { short: '7', tag: '7F',  name: 'Seventh floor' }
+      '2':  { short: '2', tag: '2F',  name: 'Second floor' }
     };
   
     const T = 0.16;          // wall thickness (m)
@@ -963,6 +957,10 @@ ${pastelCSS()}
     };
     const FURN_ORDER = ['table', 'chair', 'officechair', 'singlebed', 'bed', 'bunkbed', 'nightstand', 'sidetable', 'coffeetable', 'dresser', 'wardrobe', 'armchair', 'loveseat', 'couch', 'bookshelf', 'tvstand', 'wallshelf', 'lightswitch', 'curtains', 'blinds', 'countertop', 'countercorner', 'toilet', 'washbasin', 'bathtub', 'shower', 'poolladder', 'mirrorcab', 'walllamp', 'acwindow', 'acsplit', 'accondenser', 'exhaustfan', 'radiator', 'waterheater', 'wallcabinet',
       'shopcounter', 'checkout', 'displaycase', 'storeshelf', 'cooler', 'wallsign', 'standsign', 'aframe', 'parkbench'];
+    /* more pieces, from a page that needs its own (the parkour builder: house-parkour-pieces.js): window.HousePieces =
+       { FURN: { id: { w, d, h, parts(P_, front, f), plan? } }, PIECES: { id: { emoji, word, hint } }, css, maxSize }, set before
+       the engine is created. They are furniture in every way (placed, turned, moved, saved) */
+    if (global.HousePieces) { const X = global.HousePieces; Object.keys(X.FURN || {}).forEach(id => { if (FURN[id]) return; FURN[id] = X.FURN[id]; PIECES[id] = X.PIECES[id]; FURN_ORDER.push(id); }); }
     const hung = o => !!FURN[o.type].wall;          // hangs on a wall (shelf, shower) instead of standing on the floor
     const SHELF_Z = 1.2;   // a wall shelf's board sits this high: anything lower than LOW_ENOUGH can stand under it
     const LOW_ENOUGH = 1.15;
@@ -1032,6 +1030,7 @@ ${pastelCSS()}
     function furnParts(f, L) {
       const fr = furnFrame(f);
       const P_ = (u0, u1, v0, v1, z0, z1, m, x) => ({ rect: frameRect(fr, u0, u1, v0, v1), z0, z1, m, x });
+      if (FURN[f.type].parts) return FURN[f.type].parts(P_, SIDE_OF_DIR[fr.dir], f);      // (a page's own piece: HousePieces)
       if (f.type === 'lightswitch') {
         // a plate, and its rocker up (on) or down (off)
         const on = L != null && roomLit(L, ...switchPt(f));
@@ -2690,20 +2689,6 @@ ${pastelCSS()}
       });
       return new Set([...best.values()].map(o => o.k));
     }
-    /* How high a column reaches, up to whatever is over it: its own storey's roof (up to its underside, where the roof
-       slopes too), or on the storey above (when it's shown) a column at the same spot (up to that storey's floor) or
-       that storey's roof (up under it). null: nothing over it, as high as its own storey's walls. */
-    function colReach(k, st, L) {
-      if (state.wallsDown && L === state.level) return null;
-      const [X, Y] = colXY(k), x = X / 2, y = Y / 2, E = 1e-6;
-      const over = r => { const R_ = roofRect(r.r || r); return x > R_.x0 - E && x < R_.x1 + E && y > R_.y0 - E && y < R_.y1 + E; };
-      const under = r => roofZ(r, WALL_H, x, y) - 0.02;                // (up to the roof's underside: a slope's too)
-      const mine = (st.roofs || []).find(over); if (mine) return under(mine.r || mine);
-      const up = L + 1 <= state.level && state.floors[L + 1]; if (!up) return null;
-      if (up.columns && up.columns.has(k)) return LEVEL_H;
-      const theirs = (up.roofs || []).find(over); if (theirs) return LEVEL_H + under(theirs.r || theirs);
-      return null;
-    }
     function buildDrawables(st, L) {
       const baseH = (state.wallsDown && L === state.level) ? cutH() : WALL_H;   // walls down: every wall at the cut height
       const full = (state.cutout && !state.wallsDown && L === state.level) ? cutoutFull(st) : null;
@@ -2883,7 +2868,7 @@ ${pastelCSS()}
       (st.columns || []).forEach(({ k, cls }) => {
         const fp = colFootprint(k), round = (st.colStyles && st.colStyles.get(k)) === 'round';
         const [CX, CY] = colXY(k), ch = CX % 2 ? (full ? CUT_H : baseH) : vertexH(CX / 2, CY / 2);
-        items.push({ fp, cls, src: 'col:' + k, boxes: [box(fp, 0, Math.max(ch, colReach(k, st, L) || 0), 'col', { cyl: round })] });
+        items.push({ fp, cls, src: 'col:' + k, boxes: [box(fp, 0, ch, 'col', { cyl: round })] });
       });
       // basement: the pool's concrete basin fills the top of the storey under it —
       // but only over squares where a basement room actually exists there, or the
@@ -2942,7 +2927,6 @@ ${pastelCSS()}
        Every shape is a convex solid, so back-face culling is all the depth
        sorting needed inside one roof. */
     const roofRect = r => ({ x0: r.X0 / 2, x1: r.X1 / 2, y0: r.Y0 / 2, y1: r.Y1 / 2 });
-    const GABLE_EAVE = T / 2 + 0.1;   // how far a gable roof reaches past its square (m): past the walls' outer faces
     function roofRise(r) {
       const R_ = roofRect(r);
       if (r.type === 'flat') return 0.25;
@@ -2961,15 +2945,12 @@ ${pastelCSS()}
                  { p: [C, D, Dt, Ct], kind: 'side' }, { p: [D, A, At, Dt], kind: 'side' }, { p: [A, D, C, B], kind: 'bottom' }];
         faces[0].kind = 'top';
       } else if (isGable(r.type)) {
-        // the eaves and the ends reach a little past the roof's square (GABLE_EAVE), so that it covers the walls' full
-        // thickness; the slope carries on down past the walls' tops, so the ridge stays where it was
-        const o = GABLE_EAVE, ez = ze - h * o / ((r.dir ? x1 - x0 : y1 - y0) / 2);
-        const A = [x0 - o, y0 - o, ez], B = [x1 + o, y0 - o, ez], C = [x1 + o, y1 + o, ez], D = [x0 - o, y1 + o, ez];
+        const A = [x0, y0, ze], B = [x1, y0, ze], C = [x1, y1, ze], D = [x0, y1, ze];
         if (!r.dir) {
-          const ym = (y0 + y1) / 2, E = [x0 - o, ym, zr], F = [x1 + o, ym, zr];
+          const ym = (y0 + y1) / 2, E = [x0, ym, zr], F = [x1, ym, zr];
           faces = [slope([A, B, F, E], A, B, E), slope([D, C, F, E], D, C, E), { p: [A, E, D], kind: 'end' }, { p: [B, F, C], kind: 'end' }, { p: [A, B, C, D], kind: 'bottom' }];
         } else {
-          const xm = (x0 + x1) / 2, E = [xm, y0 - o, zr], F = [xm, y1 + o, zr];
+          const xm = (x0 + x1) / 2, E = [xm, y0, zr], F = [xm, y1, zr];
           faces = [slope([A, D, F, E], A, D, E), slope([B, C, F, E], B, C, E), { p: [A, B, E], kind: 'end' }, { p: [D, C, F], kind: 'end' }, { p: [A, B, C, D], kind: 'bottom' }];
         }
       } else {   // shed (box or open)
@@ -3346,12 +3327,8 @@ ${pastelCSS()}
       }
       const below = (rm[L - 1] || EMPTY_ROOMS).inRoom;
       const holes = holeSquares(L);
-      // the lid over the top storey (a square with nothing of this storey on it) is left off where a roof covers it
-      const roofsBelow = (state.floors[L - 1] && state.floors[L - 1].roofs) || [];
-      const roofed = (r, c) => roofsBelow.some(q => { const R_ = roofRect(q.r || q); return c + 0.5 > R_.x0 && c + 0.5 < R_.x1 && r + 0.5 > R_.y0 && r + 0.5 < R_.y1; });
-      const lidOnly = (r, c) => !inRoomL(r, c) && !fencedL(r, c);
       // a fenced area up here is a balcony: it gets a floor too
-      const has = (r, c) => (below(r, c) || inRoomL(r, c) || fencedL(r, c)) && !holes.has(r + ',' + c) && !(lidOnly(r, c) && roofed(r, c));
+      const has = (r, c) => (below(r, c) || inRoomL(r, c) || fencedL(r, c)) && !holes.has(r + ',' + c);
       const z1 = baseZ(L), z0 = z1 - FLOOR_T;
       for (let r = 0; r < state.ROWS; r++) for (let c = 0; c < state.COLS; c++) {
         if (!has(r, c)) continue;
@@ -3862,7 +3839,8 @@ ${pastelCSS()}
       st.furniture.forEach(({ f, cls }) => {
         const R_ = furnRect(f), ln = (u0, v0, u1, v1, c2) => { const a = furnPt(f, u0, v0), b = furnPt(f, u1, v1); return `<path class="${c2}" d="M${f_(a[0])} ${f_(a[1])}L${f_(b[0])} ${f_(b[1])}"/>`; };
         let g = rect(R_, 'bp-furn');
-        if (f.type === 'chair') g += ln(-0.2, -0.205, 0.2, -0.205, 'bp-furnline');
+        if (FURN[f.type].plan) FURN[f.type].plan.forEach(q => { g += ln(q[0], q[1], q[2], q[3], q[4] ? 'bp-furnthin' : 'bp-furnline'); });
+        else if (f.type === 'chair') g += ln(-0.2, -0.205, 0.2, -0.205, 'bp-furnline');
         else if (f.type === 'parkbench') g += ln(-0.8, -0.27, 0.8, -0.27, 'bp-furnline') + [-0.09, 0.1].map(v => ln(-0.69, v, 0.69, v, 'bp-furnthin')).join('') + ln(-0.72, -0.31, -0.72, 0.31, 'bp-furnthin') + ln(0.72, -0.31, 0.72, 0.31, 'bp-furnthin');
         else if (isSofa(f.type)) {
           const { w, d, seats } = FURN[f.type], hw = w / 2, hd = d / 2, a = 0.16, bd = 0.2, cw = (w - 2 * a) / seats;

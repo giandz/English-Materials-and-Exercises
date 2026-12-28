@@ -163,7 +163,22 @@ function ring(cx,cy,rx,ry,a0,a1,n,r){
 /* props stand on the floor. Chair, stool and bicycle are pinned to the pelvis; the rest stand next to the character. */
 const PROPS={chair:{label:'Chair',col:'#CC9966'},stool:{label:'Stool',col:'#CC9966'},desk:{label:'School desk',col:'#CC9966'},
   beachchair:{label:'Beach chair',col:'#FF6600'},stroller:{label:'Stroller',col:'#0066CC'},bmx:{label:'BMX bicycle',col:'#CC0000'},roadbike:{label:'Road bicycle',col:'#0066CC'},
-  mtb:{label:'Mountain bicycle',col:'#00CC66'},piano:{label:'Grand piano and stool',col:'#000000'},skis:{label:'Skis (standing on them)',col:'#CC0000'},snowboard:{label:'Snowboard (standing on it)',col:'#0066CC'},drums:{label:'Drum set',col:'#CC0000'},keyboard:{label:'Electronic keyboard',col:'#333333'},micstand:{label:'Microphone stand (empty)',col:'#333333'},scooter:{label:'Scooter',col:'#CC0000'},skateboard:{label:'Skateboard',col:'#00CC66'},car:{label:'Car',col:'#CC0000'}};
+  mtb:{label:'Mountain bicycle',col:'#00CC66'},skis:{label:'Skis (standing on them)',col:'#CC0000'},snowboard:{label:'Snowboard (standing on it)',col:'#0066CC'},
+  scooter:{label:'Scooter',col:'#CC0000'},skateboard:{label:'Skateboard',col:'#00CC66'},car:{label:'Car',col:'#CC0000'},
+  /* musical instruments in General MIDI order (programme numbers): pianos 1–8, chromatic percussion 9–16, organs 17–21, strings 47–48,
+     ethnic 108, percussive 115 and 117, then the drum kit (the GM percussion channel) and the empty microphone stand */
+  piano:{label:'Grand piano and stool',col:'#000000',gm:1},upright:{label:'Upright piano and stool',col:'#3a2418',gm:2},egrand:{label:'Electric grand piano and stool',col:'#000000',gm:3},
+  rhodes:{label:'Electric piano (Rhodes)',col:'#2b2b2b',gm:5},keyboard:{label:'Electronic keyboard',col:'#333333',gm:6},harpsichord:{label:'Harpsichord and stool',col:'#1b4d3e',gm:7},
+  clavinet:{label:'Clavinet',col:'#5a3d22',gm:8},celesta:{label:'Celesta and stool',col:'#6b3e1f',gm:9},glockenspiel:{label:'Glockenspiel',col:'#333333',gm:10},
+  vibraphone:{label:'Vibraphone',col:'#333333',gm:12},marimba:{label:'Marimba',col:'#5a3d22',gm:13},xylophone:{label:'Xylophone',col:'#5a3d22',gm:14},
+  tubularbells:{label:'Tubular bells',col:'#D4A017',gm:15},dulcimer:{label:'Hammered dulcimer',col:'#5a3d22',gm:16},hammond:{label:'Hammond organ and bench',col:'#6b3e1f',gm:17},
+  churchorgan:{label:'Church organ and bench',col:'#5a3d22',gm:20},harmonium:{label:'Harmonium (reed organ) and stool',col:'#6b3e1f',gm:21},
+  harp:{label:'Harp and stool',col:'#C9955B',gm:47},timpani:{label:'Timpani',col:'#B87333',gm:48},koto:{label:'Koto',col:'#8B5A2B',gm:108},
+  steeldrums:{label:'Steel drums',col:'#b4bcc4',gm:115},taiko:{label:'Taiko drum',col:'#8B4513',gm:117},
+  /* folk instruments (not in General MIDI) */
+  santour:{label:'Santour (Persian) and stool',col:'#8B5A2B'},furruco:{label:'Furruco (Venezuelan friction drum)',col:'#8B4513'},
+  tambora:{label:'Tambora (Venezuelan, sat astride)',col:'#6b3e1f'},djembe:{label:'Djembe (Malian)',col:'#7a4a24'},tabla:{label:'Tabla (Indian) on their cushions',col:'#7a4a24'},
+  drums:{label:'Drum set',col:'#CC0000'},micstand:{label:'Microphone stand (empty)',col:'#333333'}};
 /* Side-view bicycle geometry in stage pixels (about 227 px per metre), saddle at the origin, facing +x.
    G floor · R wheel radius · tw tyre width · A/F rear and front axle · BB bottom bracket · J where seat stays and top tube meet the seat tube ·
    HT/HB head tube top and bottom · bar handlebar point · k drawing scale */
@@ -209,6 +224,198 @@ function propSVG(id,c,o){   /* o = {x,y: hip point, g: floor, side: profile view
             {z:45,svg:at(x,Y,`<path d="M${-bw},${by}H${bw}" stroke="#5f6870" stroke-width="${id==='mtb'?5:4}" stroke-linecap="round" fill="none"/>`
               +(b.drop?`<path d="M${-bw},${by}q-7,2 -5,18q2,10 9,10M${bw},${by}q7,2 5,18q-2,10 -9,10" stroke="#222" stroke-width="5" stroke-linecap="round" fill="none"/>`
                       :`<path d="M${-bw-2},${by}H${-bw+12}M${bw-12},${by}H${bw+2}" stroke="#111" stroke-width="7" stroke-linecap="round" fill="none"/>`),k,false)}];
+  }
+  /* ── the General MIDI props. Keyboards in cabinets are seen from the side (like the grand piano), with a bench pinned to the
+     pelvis; the stage pianos, mallet instruments, drums and the koto stand in front of the player in either view; the harp
+     stands between the seated harpist's knees. Units: stage pixels (about 227 per metre), y up from the floor = negative. ── */
+  const gmBench=(col)=>{ const seat=g-sy, bc=col||'#3a2418', be=edge(bc);
+    return R(x-26,sy,52,9,'fill="#7a1f1f" stroke="#3d0f0f"',3)+R(x-24,sy+8,48,6,`fill="${bc}" stroke="${be}"`)+R(x-21,sy+13,5,seat-13,`fill="${bc}" stroke="${be}"`)+R(x+16,sy+13,5,seat-13,`fill="${bc}" stroke="${be}"`); };
+  const KH=-166;   /* the key tops of a seated player's keyboard */
+  /* a strip of keys seen from the side, from x0 to x1 at height y (white keys and the black ones' line) */
+  const keySide=(x0,x1,yy)=>R(x0,yy,x1-x0,9,'fill="#fff" stroke="#555"')+`<path d="M${x0+8},${yy}v9M${x0+16},${yy}v9M${x0+24},${yy}v9M${x0+32},${yy}v9" stroke="#555" stroke-width=".8" fill="none"/><path d="M${x0+4},${yy-3}H${x1-2}" stroke="#111" stroke-width="3" fill="none"/>`;
+  /* a keyboard seen from behind (front view of the player): the instrument's top edge at -h, its keys just showing along it */
+  const keyTop=(w,hh)=>{ let k=''; for(let i=-w+6;i<w-6;i+=8) k+=`M${i},${-hh-3}v3`; return `<rect x="${-w+4}" y="${-hh-4}" width="${2*w-8}" height="5" fill="#fff" stroke="#555" stroke-width=".7"/><path d="${k}" stroke="#555" stroke-width=".6" fill="none"/>`; };
+  const fl=b=>o.flip?`<g transform="scale(-1 1)">${b}</g>`:b;
+  const GMP={
+    /* [2] upright piano, [9] celesta, [21] harmonium (reed organ): a cabinet in front of the keys. k: {H height, D depth, wood col}. */
+    upright:{H:290,D:62}, celesta:{H:226,D:54,gold:1}, harmonium:{H:250,D:56,treadle:1},
+    hammond:{H:212,D:96,manuals:2}, churchorgan:{H:240,D:110,manuals:3,pipes:1}
+  };
+  if(GMP[id]){
+    const k=GMP[id], H=k.H, X1=92+k.D, man=k.manuals||1;
+    const back=Array.from({length:man},(_,i)=>keySide(44+i*14,92,KH-i*15)).join('')
+      +(k.manuals?`<path d="M60,-8H${X1-20}" stroke="#222" stroke-width="7" stroke-linecap="round" fill="none"/>`+[70,82,94,106].map(xx=>`<path d="M${xx},-12V-2" stroke="#fff" stroke-width="3" fill="none"/>`).join(''):'')   /* the organ's pedalboard */
+      +(k.treadle?`<path d="M52,-6L84,-18" stroke="#222" stroke-width="5" stroke-linecap="round" fill="none"/>`:`<path d="M84,-14H100" stroke="#e2b23a" stroke-width="4" stroke-linecap="round" fill="none"/>`);
+    let front=`<path d="M40,${KH+9}H92V${KH+30}H48Q40,${KH+30} 40,${KH+22}Z" ${F}/>`   /* key bed */
+      +`<path d="M${92-man*14+14},${KH-man*15+6}H${X1}V-6H92V${KH+30}" ${F}/>`
+      +R(92,-H,k.D,H-6,F,3)+R(88,-H-8,k.D+10,10,D,3)   /* the case and its lid */
+      +R(100,KH-60,k.D-22,44,D,2)   /* music desk / front panel */
+      +(k.gold?`<path d="M100,${KH+50}H${X1-8}" stroke="#d7b54a" stroke-width="3" fill="none"/>`:'')
+      +(k.manuals?Array.from({length:8},(_,i)=>R(96+i*((k.D-12)/8),KH-man*15-6,4,10,`fill="${['#fff','#8b4513','#000','#fff','#d32','#fff','#8b4513','#000'][i]}" stroke="#333" stroke-width=".5"`)).join(''):'')   /* drawbars / stops */
+      +R(68,KH+30,10,-KH-36,F,3)   /* the front leg (toe block) under the keys */
+      +R(X1-14,-8,14,8,D);
+    if(k.pipes) front=Array.from({length:9},(_,i)=>{const px=X1-12-i*12, ph=230+[0,40,80,120,150,120,80,40,0][i]; return R(px-5,-H-ph,10,ph-6,'fill="#cfd4d8" stroke="#5f6870"',2)+`<path d="M${px-4},${-H-14}h8" stroke="#333" stroke-width="2" fill="none"/>`;}).join('')+front;
+    return [{z:-1.5,svg:gmBench(k.manuals?'#3a2418':c)},{z:-1,span:X1+40,svg:at(x,g,back)},{z:90,svg:at(x,g,front)}];
+  }
+  /* [1/3] grand pianos: [3] electric grand (a short case), [7] harpsichord (long and slim, two manuals, no pedals) */
+  if(id==='egrand'||id==='harpsichord'){
+    const L=id==='egrand'?300:430, hp=id==='harpsichord', top=hp?-188:-192, bot=hp?-150:-128;
+    const back=(hp?'':`<path d="M108,-128L120,-22M100,-128L88,-22" stroke="${e}" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M84,-16H126" stroke="#e2b23a" stroke-width="5" stroke-linecap="round" fill="none"/>`)
+      +`<path d="M40,-170Q40,-178 48,-178H92V-156H40Z" ${F}/>`+keySide(44,88,-166)+(hp?keySide(56,92,-180):'');
+    const lid=hp?`<path d="M112,${top}L${L-20},${top-120}L${L-12},${top-114}L130,${top+2}Z" fill="#8b3a1e" stroke="#4a1e0e"/>`:`<path d="M112,-192L${L-18},-268L${L-8},-262L130,-190Z" ${F}/>`;
+    const front=lid+`<path d="M86,${top}H${L-30}Q${L},${top} ${L},${top+30}V${bot-14}Q${L},${bot} ${L-18},${bot}H86Z" ${F}/>`
+      +(hp?`<path d="M90,${top+12}H${L-20}" stroke="#d7b54a" stroke-width="2.4" fill="none"/>`:'')
+      +`<path d="M40,-157H92V-128H48Q40,-128 40,-136Z" ${F}/>`;
+    const legs=hp?R(70,bot-2,12,-bot-4,D,2)+R(L-50,bot-2,12,-bot-4,D,2)
+      :R(66,-130,14,124,F,3)+R(L-46,-130,14,124,F,3)+`<circle cx="73" cy="-5" r="5" ${Mt}/><circle cx="${L-39}" cy="-5" r="5" ${Mt}/>`;
+    return [{z:-1.5,svg:gmBench(hp?c:null)},{z:-1,span:L+50,svg:at(x,g,back)},{z:34,svg:at(x,g,legs)},{z:90,svg:at(x,g,front)}];
+  }
+  /* [5] electric piano (a Rhodes stage piano on chrome legs), [8] clavinet (a small keyboard on wooden legs): standing in front of the player */
+  if(id==='rhodes'||id==='clavinet'){
+    const cl=id==='clavinet', h=Math.max(130,Math.min(200,g-y+10)), W2=cl?120:150, dep=cl?40:62, lid=cl?24:34;
+    const leg=(a,b)=>cl?`<path d="M${a},${-h+lid}L${b},0" stroke="#6e4a26" stroke-width="7" stroke-linecap="round" fill="none"/><path d="M${a},${-h+lid}L${b},0" stroke="#b98a55" stroke-width="4.6" stroke-linecap="round" fill="none"/>`
+      :`<path d="M${a},${-h+lid}L${b},0" stroke="#5f6870" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M${a},${-h+lid}L${b},0" stroke="#d7dce0" stroke-width="3.6" stroke-linecap="round" fill="none"/>`;
+    if(side){ const X=x+dir*46;
+      return [{z:28,span:dep*2+40,svg:at(X,g,leg(6,0)+leg(dep-6,dep)+`<path d="M-4,${-h}H${dep}Q${dep+4},${-h} ${dep+4},${-h+6}V${-h+lid}H-4Z" ${F}/>`+R(-8,-h-2,30,6,'fill="#fff" stroke="#555"',1)
+        +(cl?'':`<path d="M-4,${-h+lid-8}H${dep+4}" stroke="#d7dce0" stroke-width="2" fill="none"/>`))}];
+    }
+    const slab=`<rect x="${-W2}" y="${-h}" width="${W2*2}" height="${lid}" rx="${cl?3:8}" ${F}/>`+keyTop(W2,h)+(cl?`<rect x="${-W2+6}" y="${-h+6}" width="${2*W2-12}" height="${lid-12}" fill="#b98a55" stroke="#6e4a26" stroke-width=".8"/>`
+      :`<path d="M${-W2+2},${-h+lid-9}H${W2-2}" stroke="#d7dce0" stroke-width="3" fill="none"/><text x="0" y="${-h+16}" font-size="11" font-family="sans-serif" font-weight="700" fill="#d7dce0" text-anchor="middle">Rhodes</text>`);
+    return [{z:45,span:W2+10,svg:at(x,g,fl(slab),1,false)},{z:90,svg:at(x,g,fl(leg(-W2+14,-W2+2)+leg(W2-14,W2-2)+(cl?'':`<path d="M${-W2+30},-6H${-W2+46}" stroke="#333" stroke-width="5" stroke-linecap="round" fill="none"/>`)),1,false)}];
+  }
+  /* [10] glockenspiel, [12] vibraphone, [13] marimba, [14] xylophone, [16] dulcimer (hammered): bars or strings on a frame in front of the player */
+  const BARS={glockenspiel:{W:90,h:200,bar:'#d7dce0',frame:'#333'},vibraphone:{W:150,h:196,bar:'#c8ced4',res:'#d7b54a',tube:[90,90],frame:'#333'},
+    marimba:{W:190,h:200,bar:'#a0522d',res:'#333',tube:[150,40],frame:'#5a3d22'},xylophone:{W:140,h:194,bar:'#d2a26a',res:'#555',tube:[60,24],frame:'#5a3d22'},
+    dulcimer:{W:112,h:190,frame:'#5a3d22',box:1}};
+  if(BARS[id]){
+    const b=BARS[id], h=b.h, W=b.W, n=id==='glockenspiel'?16:id==='dulcimer'?0:Math.round(W/7);
+    const legs=`<path d="M${-W+16},${-h+20}L${-W+8},-3M${W-16},${-h+20}L${W-8},-3M${-W+12},-40H${W-12}" stroke="${shade(b.frame,-0.4)}" stroke-width="6.4" stroke-linecap="round" fill="none"/><path d="M${-W+16},${-h+20}L${-W+8},-3M${W-16},${-h+20}L${W-8},-3M${-W+12},-40H${W-12}" stroke="${b.frame}" stroke-width="4" stroke-linecap="round" fill="none"/>`;
+    if(side){ const X=x+dir*58, d=id==='glockenspiel'?40:64;
+      const sec=b.box?`<path d="M0,${-h}L${d},${-h-12}V${-h+8}H0Z" fill="#b98a55" stroke="#6e4a26"/>`
+        :R(0,-h,d*0.45,7,`fill="${b.bar}" stroke="${edge(b.bar)}"`,2)+R(d*0.55,-h-8,d*0.45,7,`fill="${b.bar}" stroke="${edge(b.bar)}"`,2)+(b.res?R(d*0.3,-h+8,10,b.tube[0],`fill="${b.res}" stroke="${edge(b.res)}"`,3):'');
+      return [{z:28,span:d+40,svg:at(X,g,`<path d="M6,${-h+8}L2,-3M${d-6},${-h+8}L${d-2},-3" stroke="${b.frame}" stroke-width="5" stroke-linecap="round" fill="none"/>`+R(-2,-h+6,d+4,6,`fill="${b.frame}" stroke="${shade(b.frame,-0.4)}"`)+sec)}];
+    }
+    let top='';
+    if(b.box){   /* the dulcimer: a trapezoid soundbox seen from above at a slant, the strings across it, two bridges */
+      top=`<path d="M${-W},${-h}L${-W+30},${-h-34}H${W-30}L${W},${-h}Z" fill="#b98a55" stroke="#6e4a26"/>`+Array.from({length:12},(_,i)=>`<path d="M${n2(-W+4+i*2.4)},${n2(-h-2-i*2.7)}H${n2(W-4-i*2.4)}" stroke="#e8e2d0" stroke-width=".7" fill="none"/>`).join('')
+        +`<path d="M${-W*0.35},${-h-2}L${-W*0.25},${-h-32}M${W*0.4},${-h-2}L${W*0.3},${-h-32}" stroke="#3a2a1c" stroke-width="2.4" fill="none"/><circle cx="0" cy="${-h-16}" r="5" fill="#2a1a0e" stroke="none"/>`
+        +R(-W,-h,2*W,9,'fill="#8b5a2b" stroke="#4a2e14"');
+    } else {   /* bars: the naturals (the row nearer the player, higher in the picture) and the accidentals, the low notes on the player's left */
+      const bw=(2*W-8)/n;
+      for(let i=0;i<n;i++){ const L=n2(20-10*i/n);
+        top+=R(-W+4+i*bw+0.6,-h-3-L,bw-1.2,L,`fill="${b.bar}" stroke="${edge(b.bar)}" stroke-width=".7"`,1);
+        if([0,1,3,4,5].includes(i%7)&&i<n-1) top+=R(-W+4+(i+0.55)*bw,-h-2-L*0.45,bw*0.9,L*0.45,`fill="${shade(b.bar,-0.12)}" stroke="${edge(b.bar)}" stroke-width=".7"`,1); }
+      top+=R(-W,-h-4,2*W,6,`fill="${b.frame}" stroke="${shade(b.frame,-0.4)}"`,2);
+      if(b.res) for(let i=0;i<n;i+=1){ const L=n2(b.tube[0]-(b.tube[0]-b.tube[1])*i/n); top+=R(-W+4+i*bw+bw*0.15,-h+2,bw*0.7,L,`fill="${b.res}" stroke="${edge(b.res)}" stroke-width=".6"`,2); }
+      if(id==='vibraphone') top+=`<path d="M${-W+6},${-h+14}H${W-6}" stroke="#777" stroke-width="2" fill="none"/><circle cx="${W-8}" cy="${-h+14}" r="4" fill="#333"/><path d="M-20,-4H0" stroke="#333" stroke-width="5" stroke-linecap="round" fill="none"/>`;
+    }
+    return [{z:45,span:W+14,svg:at(x,g,fl(legs+top),1,false)}];
+  }
+  /* [15] tubular bells: a row of chimes hanging from a tall frame in front of the player */
+  if(id==='tubularbells'){
+    const X=side?x+dir*60:x, n=side?2:12, W=side?20:110;
+    let t=''; for(let i=0;i<n;i++){ const L=n2(260-(side?0:i*9)), xx=n2(-W+12+i*(2*W-24)/Math.max(1,n-1)); t+=`<rect x="${xx-4}" y="-330" width="8" height="${L}" rx="2" fill="#e8c66a" stroke="#8c7220" stroke-width=".8"/><rect x="${xx-5}" y="-330" width="10" height="7" rx="2" fill="#d7b54a" stroke="#8c7220"/>`; }
+    const fr=`<path d="M${-W},-3V-346H${W}V-3M${-W-16},-3H${-W+16}M${W-16},-3H${W+16}M${-W},-60H${W}" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round"/><path d="M${-W},-3V-346H${W}V-3M${-W-16},-3H${-W+16}M${W-16},-3H${W+16}M${-W},-60H${W}" fill="none" stroke="#3a3f45" stroke-width="3.6" stroke-linecap="round"/>`;
+    return [{z:side?28:45,span:W+20,svg:at(X,g,fl(fr+t),1,false)}];
+  }
+  /* [47] harp: between the seated harpist's knees, leaning back on the right shoulder; seen face-on from the side, edge-on from the front */
+  if(id==='harp'){
+    const sh=g-y+96;   /* the shoulder's height above the floor */
+    const pillar=`<path d="M150,-6V${-sh-120}" stroke="${e}" stroke-width="12" stroke-linecap="round" fill="none"/><path d="M150,-6V${-sh-120}" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/>`;
+    if(side){
+      let str=''; for(let i=1;i<14;i++){ const t=i/14, bx=n2(40-30*t), by=n2(-24-(sh-20)*t), nx=n2(146-110*t), ny=n2(-sh-120+70*t*t-20*t); str+=`M${bx},${by}L${nx},${ny}`; }
+      return [{z:-1.5,svg:gmBench(c)},{z:28,span:200,svg:at(x,g,pillar+`<path d="M150,${-sh-120}Q120,${-sh-150} 80,${-sh-90}Q50,${-sh-60} 10,${-sh-10}" stroke="${e}" stroke-width="12" stroke-linecap="round" fill="none"/><path d="M150,${-sh-120}Q120,${-sh-150} 80,${-sh-90}Q50,${-sh-60} 10,${-sh-10}" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/>`
+        +`<path d="${str}" stroke="#e8e2d0" stroke-width=".9" fill="none"/><path d="M46,-6L38,-26L4,${-sh-14}L14,${-sh}L58,-26Z" fill="${c}" stroke="${e}"/>`+R(30,-14,140,12,D,4))}];
+    }
+    return [{z:-1.5,svg:gmBench(c)},{z:45,span:30,svg:at(x+18,g,`<path d="M0,-10L-14,${-sh}" stroke="${e}" stroke-width="18" stroke-linecap="round" fill="none"/><path d="M0,-10L-14,${-sh}" stroke="${c}" stroke-width="14" stroke-linecap="round" fill="none"/>`
+      +`<path d="M6,-6V${-sh-120}" stroke="${e}" stroke-width="9" stroke-linecap="round" fill="none"/><path d="M6,-6V${-sh-120}" stroke="${shade(c,0.25)}" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M6,${-sh-120}Q-2,${-sh-90} -14,${-sh}" stroke="${e}" stroke-width="8" fill="none"/><path d="M-2,-12L4,${-sh-110}" stroke="#e8e2d0" stroke-width="2" fill="none"/>`+R(-20,-14,40,12,D,4),1,false)}];
+  }
+  /* [48] timpani: two copper kettledrums in front of the player (one, side-on, in profile) */
+  if(id==='timpani'){
+    const kettle=(X,r)=>`<path d="M${X-r},-168Q${X-r},-80 ${X},-70Q${X+r},-80 ${X+r},-168Z" ${F}/><path d="M${X-r*0.7},-150Q${X-r*0.6},-100 ${X-r*0.2},-86" stroke="#fff" stroke-opacity=".35" stroke-width="5" stroke-linecap="round" fill="none"/>`
+      +`<ellipse cx="${X}" cy="-168" rx="${r+2}" ry="${n2(r*0.2)}" fill="#f3ead8" stroke="#5f6870"/><path d="M${X-r*0.6},-70L${X-r*0.7},-4M${X+r*0.6},-70L${X+r*0.7},-4M${X},-70V-4" stroke="#5f6870" stroke-width="4" stroke-linecap="round" fill="none"/>`
+      +R(X-12,-12,24,8,'fill="#333" stroke="#111"',2);
+    if(side) return [{z:28,span:110,svg:at(x+dir*80,g,kettle(0,56))}];
+    return [{z:45,span:200,svg:at(x,g,fl(kettle(-78,64)+kettle(76,56)),1,false)}];
+  }
+  /* [108] koto: a long zither on low stands in front of the kneeling or seated player */
+  if(id==='koto'){
+    if(side) return [{z:28,span:110,svg:at(x+dir*60,g,R(-4,-60,52,14,F,6)+`<path d="M4,-46V-4M40,-46V-4" stroke="#3a2418" stroke-width="5" fill="none"/>`+`<path d="M8,-66l6,-6l6,6M28,-66l6,-6l6,6" stroke="#f4f0e6" stroke-width="2" fill="none"/>`)}];
+    let br=''; for(let i=0;i<13;i++){const bx=n2(-150+i*22+(i%3)*4); br+=`<path d="M${bx-4},-58l4,-6l4,6" fill="#f4f0e6" stroke="#8a8270" stroke-width=".6"/>`;}
+    return [{z:45,span:220,svg:at(x,g,fl(`<path d="M-210,-46Q-210,-58 -196,-60H196Q210,-58 210,-46V-40H-210Z" ${F}/>`+R(-212,-42,424,6,D,2)+`<path d="M-196,-55H196M-196,-52H196" stroke="#e8e2d0" stroke-width=".7" fill="none"/>`+br
+      +`<path d="M-180,-40V-4M180,-40V-4" stroke="#3a2418" stroke-width="7" stroke-linecap="round" fill="none"/>`),1,false)}];
+  }
+  /* [115] steel drums: a pan on a stand at waist height */
+  if(id==='steeldrums'){
+    const h=Math.max(150,Math.min(200,g-y+6));
+    if(side) return [{z:28,span:80,svg:at(x+dir*52,g,`<path d="M30,${-h+20}V-4M10,-4H50" stroke="#5f6870" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M0,${-h}H64V${-h+26}Q32,${-h+30} 0,${-h+26}Z" ${F}/><path d="M2,${-h+2}Q32,${-h+12} 62,${-h+2}" stroke="#d7dce0" stroke-width="2" fill="none"/>`)}];
+    return [{z:45,span:80,svg:at(x,g,`<path d="M-50,${-h+20}L-60,-4M50,${-h+20}L60,-4" stroke="#5f6870" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M-64,${-h}A64,18 0 0 0 64,${-h}V${-h+26}A64,18 0 0 1 -64,${-h+26}Z" ${F}/>`
+      +`<ellipse cx="0" cy="${-h}" rx="64" ry="18" fill="#d7dce0" stroke="#5f6870"/>`+[[-30,-2,14],[0,-8,12],[28,-2,13],[-12,8,10],[16,8,10],[0,0,7]].map(([a,b,r])=>`<ellipse cx="${a}" cy="${n2(-h+b*0.9)}" rx="${r}" ry="${n2(r*0.28)}" fill="none" stroke="#8a929a" stroke-width="1.2"/>`).join(''),1,false)}];
+  }
+  /* [117] taiko: a big barrel drum on a slanted stand, its head toward the player */
+  if(id==='taiko'){
+    const tacks=(r,cy)=>Array.from({length:18},(_,i)=>{const a=i*Math.PI/9; return `<circle cx="${n2(r*Math.cos(a))}" cy="${n2(cy+r*Math.sin(a))}" r="1.8" fill="#222" stroke="none"/>`;}).join('');
+    if(side) return [{z:28,span:110,svg:at(x+dir*70,g,`<path d="M-6,-4L20,-110M80,-4L54,-110" stroke="#3a2418" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M0,-200Q36,-212 72,-200V-60Q36,-48 0,-60Z" ${F}/>`
+      +R(-6,-206,8,152,'fill="#f3ead8" stroke="#8a8270"',3)+R(70,-206,8,152,'fill="#f3ead8" stroke="#8a8270"',3)+`<circle cx="36" cy="-130" r="6" fill="#d7b54a" stroke="#8c7220"/>`)}];
+    return [{z:45,span:90,svg:at(x,g,`<path d="M-50,-60L-80,-4M50,-60L80,-4M-60,-40H60" stroke="#3a2418" stroke-width="9" stroke-linecap="round" fill="none"/><circle cx="0" cy="-130" r="80" ${F}/><circle cx="0" cy="-130" r="72" fill="#f3ead8" stroke="#8a8270"/>`
+      +`<g transform="translate(0 -130)">${tacks(76,0)}</g><circle cx="0" cy="-130" r="18" fill="none" stroke="#c9bfa6" stroke-width="1.4"/>`,1,false)}];
+  }
+  /* ── folk props: the Persian santour (on a low stand before the seated player), the Venezuelan furruco (an upright
+     friction drum, its cane rubbed), the Venezuelan tambora (a horizontal drum the player sits astride, with the square
+     wooden pad on its top, before the player's knees, for the second stick) and the Malian djembe (a goblet drum standing on the floor) ── */
+  if(id==='santour'){
+    const h=Math.max(70,g-y+14), W=86;
+    if(side) return [{z:-1.5,svg:gmBench(c)},{z:28,span:80,svg:at(x+dir*36,g,`<path d="M6,${-h+8}L2,-3M44,${-h+8}L48,-3" stroke="#3a2418" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M0,${-h}L50,${-h-10}V${-h+8}H0Z" ${F}/>`)}];
+    let st=''; for(let i=0;i<9;i++){ const y0=-h-2-i*3.2, hw=W-4-i*2.6; st+=`<path d="M${n2(-hw)},${n2(y0)}H${n2(hw)}" stroke="#e8e2d0" stroke-width=".8" fill="none"/>`; }
+    let br=''; for(let i=0;i<9;i++){ const y0=n2(-h-2-i*3.2); br+=`<path d="M${n2(-W*0.42+(i%2)*6)},${y0}l1.6,-2.4l1.6,2.4M${n2(W*0.3+(i%2)*-6)},${y0}l1.6,-2.4l1.6,2.4" fill="#f4f0e6" stroke="#5a4a30" stroke-width=".5"/>`; }
+    return [{z:-1.5,svg:gmBench(c)},{z:45,span:W+10,svg:at(x,g,fl(`<path d="M${-W+20},${-h+6}L${-W+24},-3M${W-20},${-h+6}L${W-24},-3" stroke="#3a2418" stroke-width="5" stroke-linecap="round" fill="none"/>`
+      +`<path d="M${-W},${-h}L${-W+26},${-h-30}H${W-26}L${W},${-h}Z" fill="#8b5a2b" stroke="#4a2e14"/>`+st+br
+      +`<circle cx="${-W*0.12}" cy="${-h-16}" r="3.4" fill="#2a1a0e" stroke="#d7b54a" stroke-width=".8"/><circle cx="${W*0.12}" cy="${-h-16}" r="3.4" fill="#2a1a0e" stroke="#d7b54a" stroke-width=".8"/>`
+      +R(-W,-h,2*W,10,'fill="#6b3e1f" stroke="#3a1e0e"')+`<path d="M${-W+8},${-h+5}H${W-8}" stroke="#d7b54a" stroke-width="1.2" stroke-dasharray="3 3" fill="none"/>`),1,false)}];
+  }
+  if(id==='furruco'){   /* the drum 25% wider and 15% taller than at first; the rod, a plain wooden stick, 322 px (two heads longer) */
+    const H=138, r=42.5, L=322, cane=`<path d="M0,${-H-2}V${-H-L}" stroke="#3e2512" stroke-width="5.6" stroke-linecap="round" fill="none"/><path d="M0,${-H-2}V${-H-L}" stroke="#8b5a2b" stroke-width="3.8" stroke-linecap="round" fill="none"/><path d="M-.8,${-H-6}V${-H-L+4}" stroke="#b07a45" stroke-width="1" fill="none"/>`;
+    const body=`<path d="M${-r},${-H}Q${-r-7.5},${-H/2} ${-r},-4H${r}Q${r+7.5},${-H/2} ${r},${-H}Z" ${F}/>`
+      +[-H+14,-14].map(yy=>`<path d="M${-r-3},${yy}H${r+3}" stroke="#3a2418" stroke-width="3" fill="none"/>`).join('')
+      +Array.from({length:7},(_,i)=>{ const xx=-r+4+i*(2*r-8)/6; return `<path d="M${n2(xx)},${-H+16}L${n2(xx+(2*r-8)/12)},-16" stroke="#e8dcc0" stroke-width="1.4" fill="none"/>`; }).join('')
+      +`<ellipse cx="0" cy="${-H}" rx="${r+1}" ry="7" fill="#e9dcc0" stroke="#8a7a5a"/>`;
+    if(side) return [{z:28,span:60,svg:at(x+dir*44,g,body+cane)}];
+    return [{z:45,span:r+6,svg:at(x,g,body+cane,1,false)}];
+  }
+  if(id==='tambora'){
+    const seat=g-sy, rr=Math.min(44,Math.max(26,seat/2)), cy=-rr;   /* a drum on its side under the hips, its top the seat */
+    if(side){ const L=150, X0=-30;
+      let lace=''; for(let i=0;i<8;i++){ const xx=X0+8+i*(L-16)/8; lace+=`M${n2(xx)},${n2(cy-rr+3)}L${n2(xx+(L-16)/16)},${n2(cy+rr-3)}L${n2(xx+(L-16)/8)},${n2(cy-rr+3)}`; }
+      return [{z:-1,span:L,svg:at(x,g,`<path d="M${X0},${n2(cy-rr)}H${X0+L}V${n2(cy+rr)}H${X0}Z" ${F}/><path d="${lace}" stroke="#e8dcc0" stroke-width="1.2" fill="none"/>`
+        +`<ellipse cx="${X0+L}" cy="${n2(cy)}" rx="6" ry="${n2(rr)}" fill="#e9dcc0" stroke="#8a7a5a"/><ellipse cx="${X0}" cy="${n2(cy)}" rx="5" ry="${n2(rr)}" fill="#e9dcc0" stroke="#8a7a5a"/>`
+        +[X0+6,X0+L-6].map(xx=>`<path d="M${xx},${n2(cy-rr)}V${n2(cy+rr)}" stroke="#3a2418" stroke-width="3" fill="none"/>`).join(''))},
+        {z:28,svg:at(x,g,R(X0+L-52,n2(cy-rr-5),42,6,'fill="#b98a55" stroke="#6e4a26"',1.5))}];
+    }
+    return [{z:45,span:rr+30,svg:at(x,g,fl(`<circle cx="0" cy="${n2(cy)}" r="${n2(rr)}" ${F}/><circle cx="0" cy="${n2(cy)}" r="${n2(rr-5)}" fill="#e9dcc0" stroke="#8a7a5a"/>`
+      +Array.from({length:12},(_,i)=>{const t=i*Math.PI/6; return `<circle cx="${n2((rr-2.5)*Math.cos(t))}" cy="${n2(cy+(rr-2.5)*Math.sin(t))}" r="1.3" fill="#3a2418" stroke="none"/>`;}).join('')
+      +`<rect x="-21" y="${n2(cy-rr-6)}" width="42" height="7" rx="1.5" fill="#b98a55" stroke="#6e4a26"/>`),1,false)}];
+  }
+  /* Indian tabla: the dayan (the small wooden drum, the player's right) and the bayan (the larger metal bowl, the left), each on
+     its ring cushion on the floor before the seated player, the black syahi patch on their heads */
+  if(id==='tabla'){
+    const cush=(X,r)=>`<ellipse cx="${X}" cy="-7" rx="${r+5}" ry="7" fill="#8e1b1b" stroke="#4a0d0d"/><path d="M${X-r-3},-8Q${X},-2 ${X+r+3},-8" stroke="#d7b54a" stroke-width="1" fill="none"/>`;
+    const dayan=X=>{ let st=''; for(let i=0;i<7;i++){ const xx=X-13+i*26/6; st+=`M${n2(xx)},-62L${n2(X-15+i*5)},-14`; }
+      return cush(X,16)+`<path d="M${X-14},-64Q${X-18},-38 ${X-16},-12H${X+16}Q${X+18},-38 ${X+14},-64Z" fill="#7a4a24" stroke="#3a2418"/><path d="${st}" stroke="#3a2418" stroke-width="1.2" fill="none"/>`
+        +[-11,-4,4,11].map(dx=>`<rect x="${X+dx-2.4}" y="-34" width="4.8" height="9" rx="2" fill="#5a3d22" stroke="#2a1a0e" stroke-width=".6"/>`).join('')
+        +`<ellipse cx="${X}" cy="-64" rx="15" ry="4" fill="#e9dcc0" stroke="#8a7a5a"/><ellipse cx="${X}" cy="-64" rx="6.5" ry="1.7" fill="#111" stroke="none"/>`; };
+    const bayan=X=>cush(X,24)+`<path d="M${X-24},-50Q${X-30},-22 ${X-14},-10H${X+14}Q${X+30},-22 ${X+24},-50Z" fill="#b87333" stroke="#6a3d18"/><path d="M${X-20},-40Q${X},-34 ${X+20},-40" stroke="#e0a868" stroke-width="1.6" fill="none"/>`
+      +`<ellipse cx="${X}" cy="-50" rx="24" ry="5.6" fill="#e9dcc0" stroke="#8a7a5a"/><ellipse cx="${X+7}" cy="-50" rx="8" ry="2" fill="#111" stroke="none"/>`;
+    if(side) return [{z:28,span:70,svg:at(x+dir*56,g,bayan(14)+dayan(-6))}];
+    return [{z:45,span:70,svg:at(x,g,fl(dayan(-30)+bayan(34)),1,false)}];
+  }
+  if(id==='djembe'){
+    const H=136, r=34;
+    let rope=''; for(let i=0;i<10;i++){ const xx=-r+2+i*(2*r-4)/9; rope+=`M${n2(xx)},${-H+8}L${n2(xx*0.45)},${-H+62}`; }
+    const d=`<path d="M${-r},${-H}Q${-r+2},${-H+46} -13,${-H+66}Q-11,-40 -24,-4H24Q11,-40 13,${-H+66}Q${r-2},${-H+46} ${r},${-H}Z" ${F}/>`
+      +`<path d="${rope}" stroke="#e8dcc0" stroke-width="1.2" fill="none"/><path d="M${-r-1},${-H+8}H${r+1}M-15,${-H+62}H15" stroke="#1d1d1d" stroke-width="2.4" fill="none"/>`
+      +`<path d="M-18,-26H18" stroke="${shade(c,-0.35)}" stroke-width="2" fill="none"/><ellipse cx="0" cy="${-H}" rx="${r+1}" ry="7" fill="#e9dcc0" stroke="#8a7a5a"/>`;
+    if(side) return [{z:28,span:60,svg:at(x+dir*50,g,d)}];
+    return [{z:45,span:r+6,svg:at(x,g,d,1,false)}];
   }
   switch(id){
     case 'chair': return side
@@ -336,7 +543,16 @@ const ITEM_CATS=[['Hand shapes',['hand_closed','hand_open','hand_point','hand_po
   ['Sports',['beachball','soccerball','basketball','volleyball','football','tennisball','baseball','tennisracket','baseballbat','mitt','skateboard','skis','snowboard','skipole']],
   ['Cleaning',['broom','mop','duster']],
   ['Bags and luggage',['box','bag','purse','briefcase','suitcase']],['Umbrellas and canes',['cane','parasol','umbrella','parasolclosed','umbrellaclosed']],
-  ['Music',['boombox','microphone','micstand','guitar','electricguitar','bass','violin','viola','cello','doublebass','violinbow','mandolin','bongos','accordion','concertina','trumpet','flute','tambourine','maraca','drumstick']],
+  /* music: the General MIDI families in GM order (the synths, sound effects, ensembles and the drum kit's own percussion left out;
+     the keyboards, mallet instruments, harp, timpani, koto, steel drums and taiko are props), then the rest */
+  ['Music · chromatic percussion',['musicbox']],['Music · organ',['accordion','harmonica','bandoneon']],
+  ['Music · guitar',['classicalguitar','guitar','jazzguitar','electricguitar']],['Music · bass',['bass']],
+  ['Music · strings',['violin','viola','cello','doublebass']],['Music · brass',['trumpet','trombone','tuba','frenchhorn']],
+  ['Music · reed',['sopranosax','altosax','tenorsax','barisax','oboe','englishhorn','bassoon','clarinet']],
+  ['Music · pipe',['piccolo','flute','recorder','panflute','bottle','shakuhachi','whistle','ocarina']],
+  ['Music · ethnic',['sitar','banjo','shamisen','kalimba','bagpipe','shehnai']],['Music · percussive',['handbell','agogo']],
+  ['Music · folk',['bouzouki','charango','cuatro','guitarron','erhu','erhubow','guiro','guirostick','kotsuzumi','tamborastick']],
+  ['Music · other',['mandolin','concertina','bongos','tambourine','maraca','drumstick','mallet','violinbow','microphone','micstand','boombox']],
   ['Hats',['hat_cap','hat_beanie','hat_sunhat','hat_hardhat','hat_fedora','hat_motohelmet']]];
 /* Grip: items that turn with the hand (everything not marked upright or cane) can be held at an angle.
    0° = the item runs along the fingers; positive angles swing its far end away from the body's centre (arm hanging), in 45° steps.
@@ -389,7 +605,225 @@ const ITEMS = (()=>{
   const furled=(k,c,s)=>{const L=n2(96*k); return `<path d="M0,${L}V${n2(L+9)}" stroke="#5b4636" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M0,12V-8Q0,-17 ${-s*7},-17Q${-s*13},-17 ${-s*13},-10" fill="none" stroke="#5b4636" stroke-width="3.4" stroke-linecap="round"/><path d="M0,10Q${n2(5+2*k)},22 ${n2(4+k)},${n2(L-12)}L0,${L}L${n2(-4-k)},${n2(L-12)}Q${n2(-5-2*k)},22 0,10Z" ${F(c)}/><path d="M0,12V${n2(L-2)}M${n2(2+k)},24L${n2(1.5+k*0.5)},${n2(L-10)}M${n2(-2-k)},24L${n2(-1.5-k*0.5)},${n2(L-10)}" stroke="${edge(c)}" stroke-width=".8" fill="none"/><path d="M${n2(-5-2*k)},30H${n2(5+2*k)}" stroke="${edge(c)}" stroke-width="2.2" fill="none"/>`;};
   /* open: the canopy top sits 96k above the grip (the furled length), with the same bare tip above it and the same hooked handle below */
   const canopy=(k,c)=>`<path d="M0,${n2(-96*k-9)}V${n2(-96*k)}" stroke="#5b4636" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M0,${n2(-96*k)}V8Q0,17 7,17Q13,17 13,10" fill="none" stroke="#5b4636" stroke-width="3" stroke-linecap="round"/><path transform="translate(0 ${n2(40*k)}) scale(${k})" d="M-64,-92Q-60,-132 0,-136Q60,-132 64,-92Q48,-101 32,-92Q16,-101 0,-92Q-16,-101 -32,-92Q-48,-101 -64,-92Z" ${F(c)} stroke-width="${n2(1.3/k)}"/>`;
-  return {
+  /* ── the General MIDI instruments held in the hand (GM programme numbers in brackets), with what plays the props
+     (mallets). Origin = the grip point, +y down the fingers, as every item. Woodwinds and brass lie along the hand
+     (the mouth end up), the plucked ones lie across it like the guitar (grip 90), the bagpipes and the tuba sit
+     across the body like the accordion. ── */
+  const art=n=>/^[aeiou]/.test(n)?'an':'a';
+  const mi=(label,noun,col,o,draw)=>Object.assign({label,noun,phrase:`${art(noun)} ${noun}`,verb:'holding',col,draw},o||{});
+  const sk=(d,w,c,cap)=>`<path d="${d}" fill="none" stroke="${edge(c)}" stroke-width="${n2(w+1.8)}" stroke-linecap="${cap||'round'}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="${cap||'round'}" stroke-linejoin="round"/>`;
+  const dot=(x,y,r,f)=>`<circle cx="${n2(x)}" cy="${n2(y)}" r="${r}" ${f}/>`;
+  /* the open mouth of a bell (an ellipse cx, cy, rx, ry, turned by rot): the rim, the dark hollow inside it, and its shine */
+  const mouth=(c,cx,cy,rx,ry,rot)=>`<g transform="translate(${n2(cx)} ${n2(cy)})${rot?` rotate(${rot})`:''}"><ellipse rx="${n2(rx)}" ry="${n2(ry)}" fill="${shade(c,0.25)}" stroke="${edge(c)}" stroke-width=".8"/><ellipse cy="${n2(ry*0.12)}" rx="${n2(rx*0.8)}" ry="${n2(ry*0.62)}" fill="${shade(c,-0.55)}" stroke="none"/><ellipse cy="${n2(ry*0.3)}" rx="${n2(rx*0.3)}" ry="${n2(ry*0.25)}" fill="#000" fill-opacity=".5" stroke="none"/></g>`;
+  const KEY=`fill="${M}" stroke="${MS}" stroke-width=".5"`, HOLE='fill="#161616" stroke="none"';
+  /* a woodwind: y0 (mouth end) to y1 (bell end), half-width r (r2 at the bell end: a cone); top: reed · mouthpiece · beak ·
+     cap · cut (the shakuhachi's slanted lip); bell: flare · bulb · root; keys / holes: y positions; rings: joints */
+  const ww=(c,o)=>{ const {y0,y1,r}=o, r2=o.r2||r, b=o.bellCol||c; let s='';
+    if(o.top==='reed') s+=`<path d="M-.8,${y0-o.reed}H.8L1.4,${y0}H-1.4Z" fill="#d8b878" stroke="#8a6a34" stroke-width=".6"/><rect x="${n2(-r*0.7)}" y="${y0-1.6}" width="${n2(r*1.4)}" height="2" ${KEY}/>`;
+    if(o.top==='mouthpiece') s+=`<path d="M${n2(-r*0.9)},${y0}L${n2(-r*0.55)},${y0-11}H${n2(r*0.35)}L${n2(r*0.9)},${y0}Z" fill="#161616" stroke="#000" stroke-width=".7"/><rect x="${n2(-r-0.4)}" y="${y0-5}" width="${n2(2*r+0.8)}" height="2.4" ${KEY}/>`;
+    if(o.top==='beak') s+=`<path d="M${-r},${y0}V${y0-8}Q${-r},${y0-11} ${n2(-r+2)},${y0-11}H${n2(r-2)}Q${r},${y0-11} ${r},${y0-8}V${y0}Z" ${F(o.beakCol||c)}/><rect x="${n2(-r*0.5)}" y="${y0-4}" width="${r}" height="2" fill="#2a1a0e" stroke="none"/>`;
+    if(o.top==='cap') s+=`<rect x="${n2(-r-0.4)}" y="${y0-3}" width="${n2(2*r+0.8)}" height="3" rx="1" ${F(c)}/>`;
+    s+=`<path d="M${-r},${y0}H${r}L${r2},${y1}H${-r2}Z" ${F(c)} stroke-width=".9"/>`;
+    if(o.top==='cut') s+=`<path d="M${-r},${y0}L${r},${y0+3}" stroke="#2a1a0e" stroke-width="1.2" fill="none"/>`;
+    if(o.bell==='flare'){ const R2=r2*(o.fl||2.3); s+=`<path d="M${-r2},${y1-6}Q${-r2},${y1+3} ${n2(-R2)},${y1+5}H${n2(R2)}Q${r2},${y1+3} ${r2},${y1-6}Z" ${F(b)}/>`+mouth(b,0,y1+5,R2,Math.max(1.2,R2*0.28)); }
+    if(o.bell==='bulb') s+=`<ellipse cx="0" cy="${n2(y1+r2*2)}" rx="${n2(r2*1.9)}" ry="${n2(r2*2.6)}" ${F(b)}/>`;
+    if(o.bell==='root') s+=`<path d="M${-r2},${y1-4}Q${n2(-r2*1.5)},${y1+3} 0,${y1+4}Q${n2(r2*1.5)},${y1+3} ${r2},${y1-4}Z" ${F(c)}/>`;
+    for(const y of o.rings||[]) s+=`<rect x="${n2(-r-0.6)}" y="${y-1.2}" width="${n2(2*r+1.2)}" height="2.4" fill="${o.ringCol||M}" stroke="${o.ringCol?edge(o.ringCol):MS}" stroke-width=".5"/>`;
+    for(const y of o.keys||[]) s+=dot(0,y,Math.min(1.6,r*0.75),KEY);
+    for(const y of o.holes||[]) s+=dot(0,y,Math.min(1.4,r*0.6),HOLE);
+    if(o.emb!=null) s+=`<ellipse cx="0" cy="${o.emb}" rx="1" ry="1.6" ${HOLE}/>`;
+    return s; };
+  /* a saxophone: the neck from the mouthpiece to the body, the body (a cone) down to the bow, the bow, and the bell
+     going back up; k its size (alto 1), loop: the baritone's loop in the neck */
+  /* the saxophones' necks (2D units at k = 1, y down): from the body's top (0, −32) to the mouthpiece; *end: [x, y, and the
+     direction the neck leaves it]. The baritone's goes up, round its loop and on to the mouth. */
+  const SAX={neck:'M0,-32Q-3,-42 -14,-44',end:[-14,-44,-0.984,-0.179],loop:'M0,-32V-40Q0,-50 -9,-50Q-17,-50 -17,-43Q-17,-37 -11,-37Q-6,-37 -6,-43',
+    bneck:'M-6,-43Q-6,-52 -14,-58',bend:[-14,-58,-0.8,-0.6]};
+  const sax=(c,k,o)=>{ o=o||{}; const dk=edge(c), w=v=>n2(v/k);
+    const keys=[-22,-14,-6,2,10,18,26].map((y,i)=>dot(i%2?-1.3:1.3,y,1.7,`fill="#f4f0e6" stroke="${dk}" stroke-width="${w(0.5)}"`)).join('');
+    return `<g transform="scale(${k})" stroke-width="${w(1)}" stroke-linejoin="round">`
+      +(o.loop?sk(SAX.loop,3.2,c):'')+sk(o.loop?SAX.bneck:SAX.neck,2.4,c)
+      +(()=>{ const [x,y,ux,uy]=o.loop?SAX.bend:SAX.end, nx=-uy, ny=ux, q=(L,w)=>[n2(x+ux*L+nx*w),n2(y+uy*L+ny*w)].join(',');
+        return `<path d="M${q(-1,1.3)}L${q(8,0.8)}L${q(8,-0.8)}L${q(-1,-1.3)}Z" fill="#161616" stroke="#000" stroke-width="${w(0.6)}"/><path d="M${q(1,1.5)}L${q(3,1.5)}L${q(3,-1.5)}L${q(1,-1.5)}Z" fill="${M}" stroke="${MS}" stroke-width="${w(0.4)}"/>`; })()
+      +`<path d="M-2.2,-32H2.2L4.6,38H-4.6Z" fill="${c}" stroke="${dk}"/>`
+      +sk('M0,36Q0,52 8,52Q16,52 16,38',9,c)
+      +`<path d="M11,40L11.5,12H20.5L21,40Z" fill="${c}" stroke="${dk}"/>`
+      +`<path d="M11.5,13Q11,5 3,2H29Q21,5 20.5,13Z" fill="${c}" stroke="${dk}"/>`+mouth(c,16,2.2,13,2.6)
+      +keys+`<path d="M5,4V30" stroke="${dk}" stroke-width="${w(0.7)}" fill="none"/></g>`; };
+  /* the plucked lutes, lying across the hand as the guitar does: o: neck from nut to joint, head, body (a path, or a
+     circle: pot), strings, extras */
+  const pegRow=(n,x,y0,y1,f)=>Array.from({length:n},(_,i)=>`<rect x="${x-2.2}" y="${n2(y0+(y1-y0)*i/Math.max(1,n-1)-0.9)}" width="4.4" height="1.8" rx=".9" ${f}/>`).join('');
+  const GM={
+    /* [11] music box: a small wooden box with a brass crank on its side */
+    musicbox:mi('Music box','music box','#993300',{plural:'music boxes'},(s,c)=>
+      `<rect x="-13" y="1" width="26" height="19" rx="2" ${F(c)}/><path d="M-13,6H13" stroke="${edge(c)}" stroke-width=".9" fill="none"/><rect x="-3" y="2.5" width="6" height="2" rx=".6" fill="#d7b54a" stroke="#8c7220" stroke-width=".5"/>`
+      +`<path d="M13,13H17V20" fill="none" stroke="#8c7220" stroke-width="2.6" stroke-linecap="round"/><path d="M13,13H17V20" fill="none" stroke="#d7b54a" stroke-width="1.4" stroke-linecap="round"/>`),
+    /* [23] harmonica: across the fingers, the metal covers over the comb's holes */
+    harmonica:mi('Harmonica','harmonica','#b4bcc4',{},(s,c)=>
+      `<rect x="-15" y="3" width="30" height="10" rx="1.6" ${F(c)}/><rect x="-14" y="6.6" width="28" height="2.8" fill="#3a2a1c" stroke="none"/>`
+      +Array.from({length:10},(_,i)=>`<rect x="${n2(-13.2+i*2.75)}" y="7.1" width="1.6" height="1.8" fill="#0e0e0e" stroke="none"/>`).join('')),
+    /* [24] bandoneon (the tango accordion): square ends with rows of buttons, bellows between */
+    bandoneon:mi('Bandoneon (tango accordion)','bandoneon','#1d1d1d',{upright:true},(s,c)=>{   /* square ends; the buttons on the end caps, facing out to the sides */
+      const end=k=>{ const x0=k*13, x1=k*29, xc=k*35;
+        let b=''; for(const dy of [-15,-9,-3,3,9,15]) for(const t of [0.2,0.5,0.8]) b+=`<ellipse cx="${n2(x1+k*(0.8+t*4.6))}" cy="${n2(dy*(0.9+0.1*t))}" rx="1.2" ry="1.8" fill="#fff" stroke="#333" stroke-width=".5"/>`;
+        return `<path d="M${x0},-22H${x1}V22H${x0}Z" ${F(c)}/><path d="M${x0+k*3},-19H${x1-k*3}V19H${x0+k*3}Z" fill="none" stroke="#c9a04a" stroke-width=".7"/><path d="M${x1},-22L${xc},-19V19L${x1},22Z" fill="${shade(c,0.22)}" stroke="#000"/>${b}`; };
+      return `<g transform="translate(${-s*30},-6)"><path d="M-13,-19H13V19H-13Z" fill="#e9e4d6" stroke="#6b6557"/><path d="M-8.7,-19V19M-4.3,-19V19M0,-19V19M4.3,-19V19M8.7,-19V19" stroke="#6b6557" fill="none"/>${end(-1)}${end(1)}</g>`;}),
+    /* [25] classical guitar: nylon strings, a wide neck, the slotted headstock and the rosette */
+    classicalguitar:mi('Classical guitar (nylon strings)','classical guitar','#E0B070',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<g transform="scale(1.3)" stroke-width="1"><path d="M-5,-50H5L4,-34H-4Z" fill="#5a3d22" stroke="#1d140c"/><rect x="-3" y="-47" width="1.6" height="11" fill="#1d140c" stroke="none"/><rect x="1.4" y="-47" width="1.6" height="11" fill="#1d140c" stroke="none"/>`
+      +`<rect x="-3.5" y="-35" width="7" height="84" fill="#3a2a1c" stroke="#1d140c"/><g transform="translate(0 44) scale(1.25) translate(0 -44)"><path d="M0,44C-18,42 -19,58 -15,66C-26,72 -26,106 0,107C26,106 26,72 15,66C19,58 18,42 0,44Z" ${F(c)}/>`
+      +`<circle cx="0" cy="68" r="8.5" fill="none" stroke="#2e7d32" stroke-width="2"/><circle cx="0" cy="68" r="6.5" fill="#2a1a0e" stroke="none"/><rect x="-9" y="88" width="18" height="4" fill="#3a2a1c" stroke="none"/></g>`
+      +`<path d="M-2,-34V101M-1.2,-34V101M-.4,-34V101M.4,-34V101M1.2,-34V101M2,-34V101" stroke="#f4f0e6" stroke-width=".45" fill="none"/></g>`),
+    /* [27] jazz guitar: a big archtop, f-holes, a floating pickguard and a trapeze tailpiece */
+    jazzguitar:mi('Jazz guitar (archtop)','jazz guitar','#993300',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<g transform="scale(1.3)" stroke-width="1"><path d="M-5,-50H5L4,-34H-4Z" fill="#161616" stroke="#000"/><rect x="-3" y="-35" width="6" height="84" fill="#3a2a1c" stroke="#1d140c"/>`
+      +`<g transform="translate(0 44) scale(1.42) translate(0 -44)"><path d="M0,44C-18,42 -19,58 -15,66C-26,72 -26,106 0,107C26,106 26,72 15,66C19,58 13,48 9,51C6,47 4,44 0,44Z" ${F(c)}/>`
+      +`<path d="M0,46C-16,45 -17,58 -13,66C-23,72 -23,103 0,104" fill="none" stroke="${shade(c,0.25)}" stroke-width=".7"/>`
+      +`<path d="M-9,72Q-12,78 -9,84Q-6,90 -9,95M9,72Q12,78 9,84Q6,90 9,95" fill="none" stroke="#1d140c" stroke-width="1.3" stroke-linecap="round"/>`
+      +`<path d="M5,60L13,62Q16,78 9,86L6,80Z" fill="#2b1a10" stroke="#000" stroke-width=".6"/><rect x="-5" y="68" width="10" height="4" rx="1" fill="#161616" stroke="none"/><rect x="-6" y="86" width="12" height="2" fill="#3a2a1c" stroke="none"/><path d="M-4,96L-2,104H2L4,96Z" fill="#d7b54a" stroke="#8c7220" stroke-width=".6"/></g>`
+      +`<path d="M-1.6,-34V100M1.6,-34V100" stroke="#e8e2d0" stroke-width=".6" fill="none"/></g>`),
+    /* [58] trombone: the slide along the hand, the bell section beside it, its bell facing the slide's way */
+    trombone:mi('Trombone','trombone','#FFCC00',{behindArms:true},(s,c)=>
+      sk('M2,-34V-6',2.2,c)+`<rect x="0" y="-38" width="4" height="5" rx="1.4" ${F(c)}/>`
+      +sk('M-1,-6V104Q-1,110 3,110Q7,110 7,104V-6',2.2,c)+sk('M-1,-6H7',1.6,c)
+      +sk('M2,-6V-30Q2,-40 -6,-40Q-13,-40 -13,-30V22',2.6,c)
+      +`<path d="M-15.5,20L-14.5,26Q-14,32 -24,40H-2Q-12,32 -11.5,26L-10.5,20Z" ${F(c)}/>`+mouth(c,-13,40,11,2.6)),
+    /* [59] tuba: held upright in front of the body, the bell up, the valves on its side */
+    tuba:mi('Tuba','tuba','#FFCC00',{upright:true,plural:'tubas'},(s,c)=>
+      `<g transform="translate(${-s*22},-20)">`+sk('M0,40Q0,56 -14,56Q-28,56 -28,40V-30',8,c)+sk('M0,40V-20Q0,-34 12,-34',5,c)
+      +`<path d="M-33,-28L-31,-46Q-31,-62 -48,-70H-8Q-25,-62 -25,-46L-23,-28Z" ${F(c)}/>`+mouth(c,-28,-70,20,4.4)
+      +[-6,2,10,18].map(y=>`<rect x="2" y="${y}" width="7" height="7" rx="1.6" ${F(c)}/><circle cx="9.5" cy="${y+3.5}" r="1.6" fill="#f4f0e6" stroke="${edge(c)}" stroke-width=".5"/>`).join('')
+      +`<rect x="10" y="-37" width="3" height="5" rx="1" fill="#d7d7d7" stroke="#777"/></g>`),
+    /* [61] French horn: the coiled tubing round, the bell out to one side, the rotary valves by the hand */
+    frenchhorn:mi('French horn','French horn','#E8B84A',{behindArms:true},(s,c)=>
+      `<circle cx="0" cy="18" r="20" fill="none" stroke="${edge(c)}" stroke-width="4.6"/><circle cx="0" cy="18" r="20" fill="none" stroke="${c}" stroke-width="2.8"/>`
+      +`<circle cx="0" cy="18" r="15" fill="none" stroke="${edge(c)}" stroke-width="3.8"/><circle cx="0" cy="18" r="15" fill="none" stroke="${c}" stroke-width="2.2"/>`
+      +sk(`M${s*14},30Q${s*22},40 ${s*30},44`,3,c)+`<path d="M${s*26},38Q${s*31},37 ${s*36},30L${s*48},56Q${s*37},49 ${s*30},50Z" ${F(c)}/>`+mouth(c,s*42,43,4.6,14,s*-25)+``
+      +[-4,2,8].map(x=>`<circle cx="${x}" cy="2" r="2.6" ${F(c)}/>`).join('')+sk(`M${-s*12},4L${-s*22},-12`,1.6,c)+`<rect x="${-s*22-2}" y="-17" width="4" height="5" rx="1.2" fill="#d7d7d7" stroke="#777"/>`),
+    /* [65–68] the saxophones: soprano straight, the others with their bow and bell */
+    sopranosax:mi('Soprano saxophone','soprano saxophone','#D4A017',{behindArms:true},(s,c)=>
+      ww(c,{y0:-26,y1:56,r:1.8,r2:4,top:'mouthpiece',bell:'flare',fl:2.2})+[-16,-8,0,8,16,24,32].map((y,i)=>dot(i%2?-1.1:1.1,y,1.5,`fill="#f4f0e6" stroke="${edge(c)}" stroke-width=".5"`)).join('')),
+    altosax:mi('Alto saxophone','alto saxophone','#D4A017',{behindArms:true},(s,c)=>sax(c,1)),
+    tenorsax:mi('Tenor saxophone','tenor saxophone','#D4A017',{behindArms:true},(s,c)=>sax(c,1.22)),
+    barisax:mi('Baritone saxophone','baritone saxophone','#D4A017',{behindArms:true},(s,c)=>sax(c,1.5,{loop:1})),
+    /* [69–72] the double reeds and the clarinet */
+    oboe:mi('Oboe','oboe','#1d1d1d',{behindArms:true},(s,c)=>ww(c,{y0:-30,y1:64,r:1.9,r2:2.6,top:'reed',reed:9,bell:'flare',fl:1.8,rings:[-14,22],keys:[-24,-8,0,8,16,30,38,46,54]})),
+    englishhorn:mi('English horn','English horn','#3a2418',{behindArms:true},(s,c)=>
+      `<path d="M0,-34Q0,-40 -5,-44" fill="none" stroke="#777" stroke-width="1.6"/>`+ww(c,{y0:-34,y1:74,r:2.2,r2:2.8,top:'none',bell:'bulb',rings:[-16,26],keys:[-26,-10,-2,6,14,34,42,50,58]})
+      +`<g transform="translate(-5 -44) rotate(-35)"><path d="M-.8,-8H.8L1.3,0H-1.3Z" fill="#d8b878" stroke="#8a6a34" stroke-width=".6"/></g>`),
+    bassoon:mi('Bassoon','bassoon','#6b2e1f',{behindArms:true},(s,c)=>
+      `<path d="M4,-80H10V118H4Z" ${F(c)}/><path d="M-6,-22H1V118H-6Z" ${F(c)}/><rect x="-7" y="96" width="18" height="28" rx="5" ${F(c)}/>`
+      +`<rect x="3.4" y="-84" width="7.2" height="5" rx="1" fill="#f4f0e6" stroke="#8a8270"/>`+[-58,-30,0,30].map(y=>`<rect x="3.6" y="${y}" width="6.8" height="2" ${KEY}/>`).join('')
+      +[-10,10,30,50].map(y=>dot(-2.5,y,1.3,HOLE)).join('')+[64,74,84].map(y=>dot(7,y,1.5,KEY)).join('')
+      +`<path d="M-2.5,-22Q-3,-34 -12,-40Q-18,-44 -20,-50" fill="none" stroke="#777" stroke-width="2" stroke-linecap="round"/><g transform="translate(-20 -50) rotate(-30)"><path d="M-.9,-8H.9L1.4,0H-1.4Z" fill="#d8b878" stroke="#8a6a34" stroke-width=".6"/></g>`),
+    clarinet:mi('Clarinet','clarinet','#1d1d1d',{behindArms:true},(s,c)=>ww(c,{y0:-26,y1:68,r:2.4,r2:2.6,top:'mouthpiece',bell:'flare',fl:2.4,rings:[-20,-14,24],keys:[-6,2,10,18,32,40,48,56],holes:[-2,6,14]})),
+    /* [73–80] the flutes and pipes */
+    piccolo:mi('Piccolo','piccolo','#CCCCCC',{behindArms:true},(s,c)=>ww(c,{y0:-18,y1:38,r:1.5,top:'cap',emb:-12,keys:[0,6,12,20,26,32]})),
+    recorder:mi('Recorder','recorder','#C9955B',{behindArms:true},(s,c)=>ww(c,{y0:-26,y1:54,r:2.8,r2:2.2,top:'beak',bell:'flare',fl:1.7,rings:[-14,36],holes:[-6,2,10,18,26,32,42]})),
+    panflute:mi('Pan flute','pan flute','#C9A96A',{behindArms:true},(s,c)=>
+      Array.from({length:8},(_,i)=>`<rect x="${-16+i*4}" y="0" width="4" height="${36-i*3}" rx="1.6" ${F(c)}/><ellipse cx="${-14+i*4}" cy="1.2" rx="1.2" ry=".8" ${HOLE}/>`).join('')
+      +`<rect x="-17" y="8" width="34" height="3" fill="#6b2e1f" stroke="#3a160e" stroke-width=".6"/>`),
+    bottle:mi('Bottle (blown across)','bottle','#2E8B57',{},(s,c)=>
+      `<path d="M-2.6,-8H2.6V4Q2.6,8 7,11Q10,13 10,18V46Q10,49 7,49H-7Q-10,49 -10,46V18Q-10,13 -7,11Q-2.6,8 -2.6,4Z" fill="${c}" fill-opacity=".85" stroke="${edge(c)}"/><rect x="-3.2" y="-9" width="6.4" height="2.6" rx="1" ${F(c)}/><path d="M-6,18V42" stroke="#fff" stroke-opacity=".45" stroke-width="1.8" stroke-linecap="round" fill="none"/>`),
+    shakuhachi:mi('Shakuhachi','shakuhachi','#C8A96A',{behindArms:true},(s,c)=>ww(c,{y0:-34,y1:58,r:3.6,r2:4.2,top:'cut',bell:'root',rings:[-8,16,40],ringCol:shade(c,-0.25),holes:[6,14,22,30]})),
+    whistle:mi('Tin whistle','tin whistle','#CCCCCC',{behindArms:true},(s,c)=>ww(c,{y0:-18,y1:38,r:1.8,top:'beak',beakCol:'#1b6b3a',holes:[-6,0,6,14,20,26]})),
+    ocarina:mi('Ocarina','ocarina','#CC9966',{},(s,c)=>
+      `<path d="M-16,8Q-20,6 -20,10Q-20,14 -14,14Z" ${F(c)}/><ellipse cx="0" cy="13" rx="15" ry="9" ${F(c)}/><ellipse cx="-11" cy="10" rx="1.6" ry="1" ${HOLE}/>`+[[-4,9],[1,8],[6,9],[10,12],[-2,16],[4,16]].map(([x,y])=>dot(x,y,1.3,HOLE)).join('')),
+    /* [105–112] from around the world */
+    sitar:mi('Sitar','sitar','#8B4513',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<g transform="translate(0 66)">`+`<circle cx="0" cy="-104" r="9" ${F(shade(c,-0.15))}/><rect x="-4.5" y="-100" width="9" height="134" fill="#5a3d22" stroke="#2e1e0f"/>`
+      +Array.from({length:14},(_,i)=>`<path d="M-4.5,${n2(-92+i*8)}Q0,${n2(-94+i*8)} 4.5,${n2(-92+i*8)}" stroke="#cfd4d8" stroke-width=".7" fill="none"/>`).join('')
+      +pegRow(4,-6.5,-96,-60,KEY)+pegRow(3,6.5,-80,-56,KEY)+`<ellipse cx="0" cy="62" rx="28" ry="30" ${F(c)}/><ellipse cx="0" cy="54" rx="20" ry="16" fill="${shade(c,0.25)}" stroke="${edge(c)}" stroke-width=".7"/>`
+      +`<rect x="-6" y="70" width="12" height="3" fill="#f4f0e6" stroke="#8a8270" stroke-width=".5"/><path d="M-1.6,-96V72M0,-96V72M1.6,-96V72" stroke="#e8e2d0" stroke-width=".45" fill="none"/>`+'</g>'),
+    banjo:mi('Banjo','banjo','#5a3d22',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<g transform="translate(0 14)">`+`<path d="M-5,-62H5L4,-48H-4Z" ${F(c)}/><rect x="-3" y="-49" width="6" height="80" fill="#3a2a1c" stroke="#1d140c"/>`+pegRow(2,-6.5,-60,-52,KEY)+pegRow(2,6.5,-60,-52,KEY)+`<rect x="3" y="-14" width="4.4" height="1.8" rx=".9" ${KEY}/>`
+      +`<circle cx="0" cy="58" r="30" ${metal}/><circle cx="0" cy="58" r="27" fill="#f3ead8" stroke="#b9b29c"/>`+Array.from({length:16},(_,i)=>{const a=i*Math.PI/8; return dot(28.5*Math.cos(a),58+28.5*Math.sin(a),0.9,`fill="#5f6870" stroke="none"`);}).join('')
+      +`<rect x="-6" y="62" width="12" height="2.4" fill="#5a3d22" stroke="none"/><path d="M-4,80L-2.6,88H2.6L4,80Z" ${metal}/><path d="M-1.6,-48V82M-.5,-48V82M.5,-48V82M1.6,-48V82M2.6,-12V82" stroke="#e8e2d0" stroke-width=".45" fill="none"/>`+'</g>'),
+    shamisen:mi('Shamisen','shamisen','#3a2418',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<g transform="translate(0 84)">`+`<path d="M-2.6,-124L2.6,-124L3,-108L-2.4,-108Z" ${F(c)}/>`+pegRow(2,-5.5,-120,-112,'fill="#f4f0e6" stroke="#8a8270" stroke-width=".5"')+pegRow(1,5.5,-116,-116,'fill="#f4f0e6" stroke="#8a8270" stroke-width=".5"')
+      +`<rect x="-2.2" y="-108" width="4.4" height="138" fill="${c}" stroke="${edge(c)}"/><path d="M-14,30Q-15,30 -15,32V54Q-15,58 -11,58H11Q15,58 15,54V32Q15,30 14,30Z" ${F(c)}/><path d="M-12,32H12V55H-12Z" fill="#f3ead8" stroke="#b9b29c" stroke-width=".7"/>`
+      +`<rect x="-4" y="47" width="8" height="2" fill="#8a6a34" stroke="none"/><path d="M-1,-110V56M0,-110V56M1,-110V56" stroke="#e8e2d0" stroke-width=".4" fill="none"/>`+'</g>'),
+    kalimba:mi('Kalimba','kalimba','#CC9966',{},(s,c)=>
+      `<rect x="-15" y="1" width="30" height="30" rx="3" ${F(c)}/><circle cx="0" cy="24" r="3.5" fill="#2a1a0e" stroke="none"/><rect x="-12" y="5" width="24" height="2" ${KEY}/>`
+      +[20,16,13,10,10,13,16,20].map((l,i)=>`<rect x="${-11+i*2.9}" y="3" width="1.8" height="${l}" rx=".7" ${KEY}/>`).join('')),
+    bagpipe:mi('Bagpipes','bagpipes','#B71C1C',{upright:true,phrase:'bagpipes',plural:'sets of bagpipes'},(s,c)=>
+      `<g transform="translate(${-s*14},-34)">`+[[-6,-70],[2,-82],[10,-92]].map(([x,y])=>sk(`M${x},-10L${x+8},${y}`,3.4,'#1d1d1d')+`<rect x="${x+5}" y="${y-5}" width="7" height="5" rx="1" fill="#f4f0e6" stroke="#8a8270" transform="rotate(${n2(Math.atan2(8,-y)*-57.3)} ${x+8} ${y})"/>`).join('')
+      +`<path d="M-8,-12L6,-82M2,-14L14,-90" stroke="#CC0000" stroke-width="1" fill="none"/>`
+      +`<ellipse cx="0" cy="0" rx="22" ry="16" ${F(c)}/><path d="M-20,-6H20M-21,4H21M-10,-15V15M8,-15V15" stroke="#1b5e20" stroke-width="2.4" fill="none" stroke-opacity=".8"/>`
+      +sk('M-14,-10L-26,-28',2,'#1d1d1d')+sk('M-4,14V60',2.8,'#1d1d1d')+`<path d="M-6.5,56L-8,64H0L-1.5,56Z" fill="#1d1d1d" stroke="#000"/></g>`),
+    shehnai:mi('Shehnai','shehnai','#2a1a0e',{behindArms:true},(s,c)=>ww(c,{y0:-22,y1:34,r:1.8,r2:3.2,top:'reed',reed:6,bell:'flare',fl:2.8,bellCol:'#D4A017',holes:[-12,-6,0,6,12,18,24]})),
+    /* [113] tinkle bell: a handbell */
+    handbell:mi('Handbell','handbell','#D4A017',{},(s,c)=>
+      `<rect x="-2.6" y="-10" width="5.2" height="14" rx="2" fill="#1d1d1d" stroke="#000"/><path d="M-4,4H4Q5,16 13,26Q15,29 12,30H-12Q-15,29 -13,26Q-5,16 -4,4Z" ${F(c)}/><path d="M-11,26H11" stroke="${shade(c,0.3)}" stroke-width="1.2" fill="none"/>`),
+    /* mallets, for the vibraphone, marimba, xylophone, glockenspiel, tubular bells and timpani */
+    mallet:mi('Mallet','mallet','#663399',{},(s,c)=>
+      `<path d="M0,-10V50" stroke="#6e4a26" stroke-width="3.4" stroke-linecap="round" fill="none"/><path d="M0,-10V50" stroke="#b98a55" stroke-width="2" stroke-linecap="round" fill="none"/><circle cx="0" cy="54" r="5.6" ${F(c)}/>`),
+    /* ── folk instruments from around the world (not in General MIDI, except the agogô [114]) ── */
+    /* [114] agogô: two cone bells on a bent rod, held by the rod; struck with a drumstick */
+    agogo:mi('Agogô (double bell)','agogô','#B4BCC4',{},(s,c)=>
+      sk('M-7,16V6Q-7,-2 0,-2Q7,-2 7,6V16',1.8,'#8a929a')
+      +`<path d="M-9,14H-5L-1,40H-13Z" ${F(c)}/>`+mouth(c,-7,40,6,1.8)+`<path d="M4,14H10L15,46H-1Z" ${F(c)}/>`+mouth(c,7,46,8,2.2)),
+    /* Greek bouzouki: a long neck, a deep round-backed pear body, a pickguard and four double courses */
+    bouzouki:mi('Bouzouki (Greek)','bouzouki','#8B4513',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<path d="M-5,-50H5L4,-36H-4Z" fill="#1d1d1d" stroke="#000"/>`+pegRow(4,-6.5,-48,-38,KEY)+pegRow(4,6.5,-48,-38,KEY)
+      +`<rect x="-3" y="-37" width="6" height="96" fill="#2a1a0e" stroke="#000"/>`+Array.from({length:12},(_,i)=>`<path d="M-3,${n2(-30+i*7.2)}H3" stroke="#cfd4d8" stroke-width=".5" fill="none"/>`).join('')
+      +`<path d="M0,52C-14,54 -27,70 -27,92C-27,112 -14,124 0,124C14,124 27,112 27,92C27,70 14,54 0,52Z" ${F(c)}/>`
+      +`<path d="M0,56C-11,58 -23,72 -23,92" fill="none" stroke="#f4f0e6" stroke-width="1.2" stroke-dasharray="1.6 1.6"/><circle cx="0" cy="80" r="7" fill="#2a1a0e" stroke="#f4f0e6" stroke-width="1.4"/>`
+      +`<path d="M6,86Q16,90 18,104L8,108Z" fill="#1d1d1d" stroke="#000" stroke-width=".6"/><rect x="-6" y="104" width="12" height="2.6" fill="#f4f0e6" stroke="none"/><path d="M-4,116H4L3,122H-3Z" ${KEY}/>`
+      +`<path d="M-1.8,-36V118M-.6,-36V118M.6,-36V118M1.8,-36V118" stroke="#e8e2d0" stroke-width=".4" fill="none"/>`),
+    /* Andean charango: a small guitar shape (often armadillo-backed), five double courses */
+    charango:mi('Charango (Andean)','charango','#C9955B',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<path d="M-5,-42H5L4,-28H-4Z" fill="#5a3d22" stroke="#1d140c"/>`+pegRow(5,-6.5,-40,-30,KEY)+pegRow(5,6.5,-40,-30,KEY)
+      +`<rect x="-3" y="-29" width="6" height="54" fill="#3a2a1c" stroke="#1d140c"/><path d="M0,20C-13,19 -14,30 -11,36C-19,40 -19,62 0,63C19,62 19,40 11,36C14,30 13,19 0,20Z" ${F(c)}/>`
+      +`<circle cx="0" cy="36" r="5" fill="#2a1a0e" stroke="#7a1f1f" stroke-width="1.4"/><rect x="-6" y="51" width="12" height="2.6" fill="#3a2a1c" stroke="none"/>`
+      +`<path d="M-2,-28V52M-1,-28V52M0,-28V52M1,-28V52M2,-28V52" stroke="#e8e2d0" stroke-width=".35" fill="none"/>`),
+    /* Venezuelan cuatro: a small guitar with four nylon strings */
+    cuatro:mi('Cuatro (Venezuelan)','cuatro','#D2A26A',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<path d="M-5,-46H5L4,-31H-4Z" fill="#5a3d22" stroke="#1d140c"/>`+pegRow(2,-6.5,-43,-35,KEY)+pegRow(2,6.5,-43,-35,KEY)
+      +`<rect x="-3" y="-32" width="6" height="62" fill="#3a2a1c" stroke="#1d140c"/>`+Array.from({length:10},(_,i)=>`<path d="M-3,${n2(-26+i*5.6)}H3" stroke="#cfd4d8" stroke-width=".5" fill="none"/>`).join('')
+      +`<path d="M0,24C-15,23 -16,36 -13,43C-22,47 -22,73 0,74C22,73 22,47 13,43C16,36 15,23 0,24Z" ${F(c)}/>`
+      +`<circle cx="0" cy="44" r="6" fill="#2a1a0e" stroke="#7a4a24" stroke-width="1.6"/><rect x="-7" y="61" width="14" height="3" fill="#3a2a1c" stroke="none"/>`
+      +`<path d="M-1.6,-31V62M-.55,-31V62M.55,-31V62M1.6,-31V62" stroke="#f4f0e6" stroke-width=".4" fill="none"/>`),
+    /* Mexican guitarrón: a big, deep-bodied bass guitar with a short neck, from the mariachi band */
+    guitarron:mi('Guitarrón (Mexican)','guitarrón','#C9955B',{handed:true,grip:90,behindArms:true},(s,c)=>
+      `<g transform="scale(1.3)" stroke-width=".9"><path d="M-5,-48H5L4,-34H-4Z" fill="#3a2418" stroke="#1d140c"/>`+pegRow(3,-6.5,-46,-38,KEY)+pegRow(3,6.5,-46,-38,KEY)
+      +`<rect x="-3.4" y="-35" width="6.8" height="64" fill="#3a2a1c" stroke="#1d140c"/>`
+      +`<path d="M0,24C-20,22 -30,34 -30,46L-36,56C-40,90 -30,112 0,112C30,112 40,90 36,56L30,46C30,34 20,22 0,24Z" ${F(c)}/>`
+      +`<circle cx="0" cy="58" r="10" fill="#2a1a0e" stroke="#3a2418" stroke-width="2.4"/>`
+      +`<path d="M-12,86H12V90H-12Z" fill="#3a2a1c" stroke="none"/><path d="M-6,84Q0,80 6,84" stroke="#f4f0e6" stroke-width="1.2" fill="none"/>`
+      +`<path d="M-2.4,-34V88M-1.4,-34V88M-.5,-34V88M.5,-34V88M1.4,-34V88M2.4,-34V88" stroke="#e8e2d0" stroke-width=".5" fill="none"/></g>`),
+    /* Chinese erhu: two strings on a long rod, the small hexagonal box (python skin) at its foot; held upright, bowed */
+    erhu:mi('Erhu (Chinese fiddle)','erhu','#5a2e1a',{behindArms:true},(s,c)=>
+      `<path d="M-1.4,-92Q-1.4,-104 4,-104Q8,-104 8,-98" fill="none" stroke="${edge(c)}" stroke-width="3.4" stroke-linecap="round"/><path d="M-1.4,-92Q-1.4,-104 4,-104Q8,-104 8,-98" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`
+      +`<path d="M-1.6,-94H1.6V34H-1.6Z" ${F(c)}/>`+[-86,-76].map(y=>`<path d="M-7,${y}H7" stroke="${edge(c)}" stroke-width="2.8" stroke-linecap="round" fill="none"/><path d="M-7,${y}H7" stroke="${shade(c,0.2)}" stroke-width="1.6" stroke-linecap="round" fill="none"/>`).join('')
+      +`<path d="M-2.4,-42H2.4" stroke="#e8e2d0" stroke-width="1.6" fill="none"/>`
+      +`<path d="M-9,34L-4.5,30H4.5L9,34V46L4.5,50H-4.5L-9,46Z" ${F(c)}/><path d="M-6.5,35L-3,32.4H3L6.5,35V45L3,47.6H-3L-6.5,45Z" fill="#e8e0c8" stroke="#5a4a30" stroke-width=".5"/>`
+      +Array.from({length:12},(_,i)=>`<circle cx="${n2(-4.5+(i%4)*3+(Math.floor(i/4)%2)*1.5)}" cy="${n2(35.5+Math.floor(i/4)*4)}" r="1.1" fill="none" stroke="#5a4a30" stroke-width=".45"/>`).join('')
+      +`<rect x="-3" y="39" width="6" height="2" fill="#3a2a1c" stroke="none"/><path d="M-.7,-84V40M.7,-76V40" stroke="#e8e2d0" stroke-width=".45" fill="none"/>`),
+    /* the erhu's bow: a bamboo stick, slightly bent, its hair passing between the two strings */
+    erhubow:mi('Erhu bow','erhu bow','#C8A96A',{},(s,c)=>
+      `<path d="M${s*3},-4Q${s*4},54 ${s*3},112" stroke="#f1ede0" stroke-width="1.4" fill="none"/>`
+      +`<path d="M0,-8Q${-s*3},54 0,116" stroke="${edge(c)}" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M0,-8Q${-s*3},54 0,116" stroke="${c}" stroke-width="1.8" stroke-linecap="round" fill="none"/>`
+      +[10,40,70,100].map(y=>`<path d="M-1.2,${y}H1.2" stroke="${edge(c)}" stroke-width=".8" fill="none"/>`).join('')+`<path d="M0,-4H${s*3}M0,112H${s*3}" stroke="#3a2a1c" stroke-width="1.4" fill="none"/>`),
+    /* Caribbean güiro: a long gourd cut with ridges, held by the finger holes on its back, scraped with its stick */
+    guiro:mi('Güiro (Caribbean)','güiro','#C9955B',{},(s,c)=>
+      `<path d="M0,-6C-10,-6 -12,6 -11,24C-10,44 -6,58 0,58C6,58 10,44 11,24C12,6 10,-6 0,-6Z" ${F(c)}/>`
+      +Array.from({length:14},(_,i)=>{const y=14+i*2.8, w=n2(10.6-Math.pow(i/13,2)*4.5); return `<path d="M${-w},${y}Q0,${y+1.4} ${w},${y}" stroke="${edge(c)}" stroke-width=".7" fill="none"/>`;}).join('')
+      +`<ellipse cx="0" cy="2" rx="3" ry="4" fill="#2a1a0e" stroke="none"/><path d="M-6,-2Q0,-6 6,-2" stroke="${shade(c,0.3)}" stroke-width="1.2" fill="none"/>`),
+    guirostick:mi('Güiro scraper','güiro scraper','#B98A55',{},(s,c)=>
+      `<path d="M0,-6V44" stroke="${edge(c)}" stroke-width="2.6" stroke-linecap="round" fill="none"/><path d="M0,-6V44" stroke="${c}" stroke-width="1.4" stroke-linecap="round" fill="none"/>`),
+    /* Japanese kotsuzumi: an hourglass drum, its two heads laced with orange cords; held by the cords, played on the right shoulder */
+    kotsuzumi:mi('Kotsuzumi (Japanese shoulder drum)','kotsuzumi','#1d1d1d',{},(s,c)=>{
+      let lace=''; for(let i=0;i<6;i++){const y=-14+i*28/6, y2=y+28/6; lace+=`M-14,${n2(y)}L14,${n2(y2)}M-14,${n2(y2)}L14,${n2(y)}`;}
+      return `<g transform="translate(0 20)"><path d="M-14,-14Q-3,-6 -3,0Q-3,6 -14,14H14Q3,6 3,0Q3,-6 14,-14Z" fill="${c}" stroke="#000"/><path d="M-3,-4Q0,-2 3,-4" stroke="#d7b54a" stroke-width=".8" fill="none"/>`
+        +`<path d="${lace}" stroke="#E65100" stroke-width="1" fill="none"/><path d="M-6,0H6" stroke="#E65100" stroke-width="3" fill="none"/>`
+        +`<ellipse cx="-15" cy="0" rx="3.4" ry="18" fill="#f3ead8" stroke="#8a8270"/><ellipse cx="15" cy="0" rx="3.4" ry="18" fill="#f3ead8" stroke="#8a8270"/><path d="M-15,-18V18M15,-18V18" stroke="#1d1d1d" stroke-width="1.6" fill="none"/></g>`
+        +`<path d="M-3,0V8M3,0V8" stroke="#E65100" stroke-width="1.6" fill="none"/>`; }),
+    /* the Venezuelan tambora's stick: one strikes the head, the other the wooden pad on its side */
+    tamborastick:mi('Tambora stick','tambora stick','#B98A55',{},(s,c)=>
+      `<path d="M0,-10V56" stroke="${edge(c)}" stroke-width="4.2" stroke-linecap="round" fill="none"/><path d="M0,-10V56" stroke="${c}" stroke-width="2.8" stroke-linecap="round" fill="none"/>`)
+  };
+  return Object.assign({
   /* tools */
   wrench:{label:'Wrench',noun:'wrench',plural:'wrenches',phrase:'a wrench',verb:'holding',col:'#999999',draw:(s,c)=>
     `<path d="M-3,-8L3,-8L3,33C9,35 10,42 8,48L4,47L4,40L-4,40L-4,47L-8,48C-10,42 -9,35 -3,33Z" ${F(c)}/>`},
@@ -574,12 +1008,14 @@ const ITEMS = (()=>{
   accordion:{label:'Piano accordion',noun:'accordion',phrase:'an accordion',verb:'holding',upright:true,col:'#CC0000',draw:(s,c)=>   /* sits across the body, like the box */
     `<g transform="translate(${-s*34},-8)"><path d="M-14,-24H14V24H-14Z" fill="#e9e4d6" stroke="#6b6557"/><path d="M-9,-24V24M-4.5,-24V24M0,-24V24M4.5,-24V24M9,-24V24" stroke="#6b6557" fill="none"/><rect x="-36" y="-27" width="22" height="54" rx="3" ${F(c)}/><rect x="14" y="-27" width="22" height="54" rx="3" ${F(c)}/><rect x="-32" y="-22" width="7" height="44" fill="#fff" stroke="#333" stroke-width=".8"/><path d="M-32,-15H-25M-32,-8H-25M-32,-1H-25M-32,6H-25M-32,13H-25" stroke="#333" stroke-width=".8" fill="none"/>`
     +[-14,-4,6,16].map(y=>[20,26,32].map(x=>`<circle cx="${x}" cy="${y}" r="1.6" fill="#fff" stroke="#333" stroke-width=".6"/>`).join('')).join('')+'</g>'},
-  concertina:{label:'Concertina',noun:'concertina',phrase:'a concertina',verb:'holding',upright:true,col:'#663300',draw:(s,c)=>{   /* two six-sided ends, bellows between, buttons in a 2-3-2 honeycomb */
-    const end=x=>`<path d="M${x-13},-12L${x-7},-24H${x+7}L${x+13},-12V12L${x+7},24H${x-7}L${x-13},12Z" ${F(c)}/>`
-      +[[-4,-9],[4,-9],[-8,0],[0,0],[8,0],[-4,9],[4,9]].map(([dx,dy])=>`<circle cx="${x+dx}" cy="${dy}" r="2.5" fill="#fff" stroke="#333" stroke-width=".6"/>`).join('');
-    return `<g transform="translate(${-s*30},-6)"><path d="M-13,-20H13V20H-13Z" fill="#e9e4d6" stroke="#6b6557"/><path d="M-8.7,-20V20M-4.3,-20V20M0,-20V20M4.3,-20V20M8.7,-20V20" stroke="#6b6557" fill="none"/>${end(-26)}${end(26)}</g>`;}},
+  concertina:{label:'Concertina',noun:'concertina',phrase:'a concertina',verb:'holding',upright:true,col:'#663300',draw:(s,c)=>{   /* two six-sided ends, bellows between; the buttons (2-3-2) on the end caps, which face out to the sides */
+    const end=k=>{ const x0=k*13, x1=k*23, xc=k*30;   /* the end box from the bellows to the cap, then the cap, foreshortened */
+      return `<path d="M${x0},-22H${x1}V22H${x0}Z" ${F(c)}/><path d="M${x0},-11H${x1}M${x0},11H${x1}" stroke="${edge(c)}" stroke-width=".7" fill="none"/>`
+        +`<path d="M${x1},-22L${xc},-11V11L${x1},22Z" fill="${shade(c,0.18)}" stroke="${edge(c)}"/>`
+        +[[-8,0],[0,-4],[0,4],[-8,8],[8,0],[8,-8],[-8,-8],[8,8]].slice(0,7).map(([dy,dz])=>{ const t=(dz+8)/16; return `<ellipse cx="${n2(x1+k*(1+t*5))}" cy="${n2(dy*(1-0.3*Math.abs(dz-0)/8))}" rx="1.5" ry="2.2" fill="#fff" stroke="#333" stroke-width=".5"/>`; }).join(''); };
+    return `<g transform="translate(${-s*30},-6)"><path d="M-13,-20H13V20H-13Z" fill="#e9e4d6" stroke="#6b6557"/><path d="M-8.7,-20V20M-4.3,-20V20M0,-20V20M4.3,-20V20M8.7,-20V20" stroke="#6b6557" fill="none"/>${end(-1)}${end(1)}</g>`;}},
   trumpet:{label:'Trumpet',behindArms:true,noun:'trumpet',phrase:'a trumpet',verb:'holding',col:'#FFCC00',draw:(s,c)=>
-    `<path d="M-2,-24H2V38L11,54H-11L-2,38Z" ${F(c)}/><ellipse cx="0" cy="54" rx="11" ry="2.6" ${F(shade(c,-0.2))}/>`+[2,9,16].map(y=>`<rect x="${s>0?-9:3}" y="${y}" width="6" height="5" rx="1.2" ${F(c)}/>`).join('')+`<rect x="-2.6" y="-28" width="5.2" height="5" rx="1.5" ${F(c)}/>`},
+    `<path d="M-2,-24H2V36Q2,50 11,54H-11Q-2,50 -2,36Z" ${F(c)}/>`+mouth(c,0,54,11,2.8)+[2,9,16].map(y=>`<rect x="${s>0?-9:3}" y="${y}" width="6" height="5" rx="1.2" ${F(c)}/>`).join('')+`<rect x="-2.6" y="-28" width="5.2" height="5" rx="1.5" ${F(c)}/>`},
   flute:{label:'Flute',behindArms:true,noun:'flute',phrase:'a flute',verb:'holding',col:'#CCCCCC',draw:(s,c)=>
     `<rect x="-2" y="-34" width="4" height="88" rx="2" ${F(c)}/>`+[-18,2,12,22,32,42].map(y=>`<circle cx="0" cy="${y}" r="1.3" fill="${edge(c)}" stroke="none"/>`).join('')},
   tambourine:{label:'Tambourine',noun:'tambourine',phrase:'a tambourine',verb:'holding',col:'#CC6600',draw:(s,c)=>
@@ -599,7 +1035,7 @@ const ITEMS = (()=>{
   hat_hardhat:hat('hardhat','Hard hat','hard hat'), hat_fedora:hat('fedora','Fedora','fedora'),
   /* a full-face helmet carried by the side of its shell: the dark inside shows through the window */
   hat_motohelmet:Object.assign(hat('motohelmet','Motorcycle helmet','motorcycle helmet'),{draw:(s,c)=>`<g transform="translate(${s*12} 44)"><path d="M-25,-16Q0,-22 25,-16Q28,-3 24,10Q0,15 -24,10Q-28,-3 -25,-16Z" fill="#141414"/>${headwearSVG('motohelmet',false,c)}</g>`})
-  };
+  }, GM);
 })();
 
 /* ── hair. Head-centre coordinates, skull spans x ±29, y −36…35.

@@ -4,7 +4,8 @@
    a kit (shirt, shorts, a second shirt for when the colours clash), the skin
    tones its players are drawn from, and 25 of its most common last names.
 
-     SoccerNations.list      [{ name, code (FIFA's three letters), iso, flag, shirt, shorts, alt, tones: ['#…'], names: […25] }], A → Z
+     SoccerNations.list      [{ name, code (FIFA's three letters), iso, flag, shirt, shorts, alt, tones: ['#…'], names: […25],
+                               endo (the country's own name, in its own script), chant (how its fans shout it, in Latin letters) }], A → Z
      SoccerNations.byName(n) one of them
      SoccerNations.TONES     the 10 skin tones (0 lightest … 9 darkest) the tones are picked from
 
@@ -225,6 +226,69 @@
   const flag = iso => iso.toUpperCase().replace(/./g, c => String.fromCodePoint(127397 + c.charCodeAt(0)));
   const list = RAW.map(([name, code, iso, shirt, shorts, alt, t, names]) => ({ name, code, iso, flag: flag(iso), shirt, shorts, alt,
     tones: t.split('').map(d => TONES[+d]), names: names.split(',') }));
+  /* the name each country calls itself (endo: as written there) and how its fans shout it (chant: in Latin letters,
+     syllables split with "-" where the spelling would mislead) */
+  const ENDO = {
+    'Afghanistan': ['افغانستان', 'Af-gha-nis-tan'], 'Albania': ['Shqipëria', 'Shqi-pë-ri-a'], 'Algeria': ['الجزائر', 'Dja-za-ir'],
+    'Andorra': ['Andorra', 'An-do-rra'], 'Angola': ['Angola', 'An-go-la'], 'Antigua and Barbuda': ['Antigua and Barbuda', 'An-ti-gua'],
+    'Argentina': ['Argentina', 'Ar-gen-ti-na'], 'Armenia': ['Հայաստան', 'Ha-yas-tan'], 'Aruba': ['Aruba', 'A-ru-ba'],
+    'Australia': ['Australia', 'Au-ssie'], 'Austria': ['Österreich', 'Ö-ster-reich'], 'Azerbaijan': ['Azərbaycan', 'A-zer-bay-can'],
+    'Bahamas': ['Bahamas', 'Ba-ha-mas'], 'Bahrain': ['البحرين', 'Bah-rain'], 'Bangladesh': ['বাংলাদেশ', 'Ban-gla-desh'],
+    'Barbados': ['Barbados', 'Bar-ba-dos'], 'Belarus': ['Беларусь', 'Bie-la-ruś'], 'Belgium': ['België · Belgique', 'Bel-gië'],
+    'Belize': ['Belize', 'Be-lize'], 'Benin': ['Bénin', 'Bé-nin'], 'Bermuda': ['Bermuda', 'Ber-mu-da'], 'Bhutan': ['འབྲུག་ཡུལ་', 'Druk-Yul'],
+    'Bolivia': ['Bolivia', 'Bo-li-vi-a'], 'Bosnia and Herzegovina': ['Bosna i Hercegovina', 'Bos-na'], 'Botswana': ['Botswana', 'Bo-tswa-na'],
+    'Brazil': ['Brasil', 'Bra-sil'], 'Brunei': ['Brunei', 'Bru-nei'], 'Bulgaria': ['България', 'Bal-ga-ri-ya'],
+    'Burkina Faso': ['Burkina Faso', 'Bur-ki-na'], 'Burundi': ['Uburundi', 'U-bu-run-di'], 'Cabo Verde': ['Cabo Verde', 'Ca-bo Ver-de'],
+    'Cambodia': ['កម្ពុជា', 'Kam-pu-chea'], 'Cameroon': ['Cameroun', 'Ca-me-roun'], 'Canada': ['Canada', 'Ca-na-da'],
+    'Central African Republic': ['Centrafrique · Bêafrîka', 'Bê-a-frî-ka'], 'Chad': ['Tchad · تشاد', 'Tchad'], 'Chile': ['Chile', 'Chi-le'],
+    'China': ['中国', 'Zhong-guo'], 'Colombia': ['Colombia', 'Co-lom-bi-a'], 'Comoros': ['Komori', 'Ko-mo-ri'],
+    'Costa Rica': ['Costa Rica', 'Cos-ta Ri-ca'], 'Croatia': ['Hrvatska', 'Hr-vat-ska'], 'Cuba': ['Cuba', 'Cu-ba'], 'Curaçao': ['Kòrsou', 'Kòr-sou'],
+    'Cyprus': ['Κύπρος · Kıbrıs', 'Ky-pros'], 'Czechia': ['Česko', 'Čes-ko'], "Côte d'Ivoire": ["Côte d'Ivoire", 'I-voi-re'],
+    'DR Congo': ['RD Congo', 'Kon-go'], 'Denmark': ['Danmark', 'Dan-mark'], 'Djibouti': ['Djibouti · جيبوتي', 'Dji-bou-ti'],
+    'Dominica': ['Dominica', 'Do-mi-ni-ca'], 'Dominican Republic': ['República Dominicana', 'Do-mi-ni-ca-na'], 'Ecuador': ['Ecuador', 'E-cua-dor'],
+    'Egypt': ['مصر', 'Masr'], 'El Salvador': ['El Salvador', 'Sal-va-dor'], 'Equatorial Guinea': ['Guinea Ecuatorial', 'Gui-ne-a'],
+    'Eritrea': ['ኤርትራ', 'Er-tra'], 'Estonia': ['Eesti', 'Ees-ti'], 'Eswatini': ['eSwatini', 'E-swa-ti-ni'], 'Ethiopia': ['ኢትዮጵያ', 'I-tyo-pya'],
+    'Fiji': ['Viti', 'Vi-ti'], 'Finland': ['Suomi', 'Suo-mi'], 'France': ['France', 'Fran-ce'], 'French Polynesia': ['Pōrīnetia Farāni', 'Pō-rī-ne-ti-a'],
+    'Gabon': ['Gabon', 'Ga-bon'], 'Gambia': ['Gambia', 'Gam-bi-a'], 'Georgia': ['საქართველო', 'Sa-kar-tve-lo'], 'Germany': ['Deutschland', 'Deutsch-land'],
+    'Ghana': ['Ghana', 'Gha-na'], 'Greece': ['Ελλάδα', 'El-la-da'], 'Greenland': ['Kalaallit Nunaat', 'Ka-laal-lit'], 'Grenada': ['Grenada', 'Gre-na-da'],
+    'Guam': ['Guåhån', 'Guå-hån'], 'Guatemala': ['Guatemala', 'Gua-te-ma-la'], 'Guinea': ['Guinée', 'Gui-née'], 'Guinea-Bissau': ['Guiné-Bissau', 'Gui-né Bi-ssau'],
+    'Guyana': ['Guyana', 'Guy-a-na'], 'Haiti': ['Ayiti', 'A-yi-ti'], 'Honduras': ['Honduras', 'Hon-du-ras'], 'Hungary': ['Magyarország', 'Ma-gyar-or-szág'],
+    'Iceland': ['Ísland', 'Ís-land'], 'India': ['भारत', 'Bhā-rat'], 'Indonesia': ['Indonesia', 'In-do-ne-sia'], 'Iran': ['ایران', 'I-ran'],
+    'Iraq': ['العراق', 'Al-I-raq'], 'Ireland': ['Éire', 'É-i-re'], 'Israel': ['ישראל', 'Yis-ra-el'], 'Italy': ['Italia', 'I-ta-li-a'],
+    'Jamaica': ['Jamaica', 'Ja-mai-ca'], 'Japan': ['日本', 'Ni-ppon'], 'Jordan': ['الأردن', 'Al-Ur-dun'], 'Kazakhstan': ['Қазақстан', 'Qa-zaq-stan'],
+    'Kenya': ['Kenya', 'Ke-nya'], 'Kiribati': ['Kiribati', 'Ki-ri-ba-ti'], 'Kosovo': ['Kosova · Kosovo', 'Ko-so-va'], 'Kuwait': ['الكويت', 'Al-Ku-wayt'],
+    'Kyrgyzstan': ['Кыргызстан', 'Kyr-gyz-stan'], 'Laos': ['ລາວ', 'La-o'], 'Latvia': ['Latvija', 'Lat-vi-ja'], 'Lebanon': ['لبنان', 'Lub-nan'],
+    'Lesotho': ['Lesotho', 'Le-so-tho'], 'Liberia': ['Liberia', 'Li-be-ri-a'], 'Libya': ['ليبيا', 'Lī-by-a'], 'Liechtenstein': ['Liechtenstein', 'Liech-ten-stein'],
+    'Lithuania': ['Lietuva', 'Lie-tu-va'], 'Luxembourg': ['Lëtzebuerg', 'Lët-ze-buerg'], 'Macau': ['澳門', 'Ou-Mun'], 'Madagascar': ['Madagasikara', 'Ma-da-ga-si-ka-ra'],
+    'Malawi': ['Malaŵi', 'Ma-la-ŵi'], 'Malaysia': ['Malaysia', 'Ma-lay-si-a'], 'Maldives': ['ދިވެހިރާއްޖެ', 'Dhi-ve-hi Raa-jje'], 'Mali': ['Mali', 'Ma-li'],
+    'Malta': ['Malta', 'Mal-ta'], 'Marshall Islands': ['Aelōñ in M̧ajeļ', 'Ma-jeļ'], 'Mauritania': ['موريتانيا', 'Mū-rī-tā-ni-ya'], 'Mauritius': ['Moris · Maurice', 'Mo-ris'],
+    'Mexico': ['México', 'Mé-xi-co'], 'Micronesia': ['Micronesia', 'Mi-cro-ne-sia'], 'Moldova': ['Moldova', 'Mol-do-va'], 'Monaco': ['Monaco · Mónegue', 'Mo-na-co'],
+    'Mongolia': ['Монгол Улс', 'Mon-gol Uls'], 'Montenegro': ['Црна Гора', 'Cr-na Go-ra'], 'Morocco': ['المغرب', 'Al-Magh-rib'], 'Mozambique': ['Moçambique', 'Mo-çam-bi-que'],
+    'Myanmar': ['မြန်မာ', 'Mya-ma'], 'Namibia': ['Namibia', 'Na-mi-bi-a'], 'Nauru': ['Naoero', 'Na-o-e-ro'], 'Nepal': ['नेपाल', 'Ne-pāl'],
+    'Netherlands': ['Nederland', 'Ne-der-land'], 'New Zealand': ['Aotearoa', 'A-o-te-a-ro-a'], 'Nicaragua': ['Nicaragua', 'Ni-ca-ra-gua'], 'Niger': ['Niger', 'Ni-ger'],
+    'Nigeria': ['Nigeria', 'Ni-ge-ri-a'], 'North Korea': ['조선', 'Cho-sŏn'], 'North Macedonia': ['Северна Македонија', 'Ma-ke-do-ni-ja'], 'Norway': ['Norge', 'Nor-ge'],
+    'Oman': ['عُمان', 'U-mān'], 'Pakistan': ['پاکستان', 'Pā-kis-tān'], 'Palau': ['Belau', 'Be-lau'], 'Palestine': ['فلسطين', 'Fi-las-ṭīn'],
+    'Panama': ['Panamá', 'Pa-na-má'], 'Papua New Guinea': ['Papua Niugini', 'Pa-pu-a Niu-gi-ni'], 'Paraguay': ['Paraguay · Paraguái', 'Pa-ra-guay'],
+    'Peru': ['Perú', 'Pe-rú'], 'Philippines': ['Pilipinas', 'Pi-li-pi-nas'], 'Poland': ['Polska', 'Pol-ska'], 'Portugal': ['Portugal', 'Por-tu-gal'],
+    'Puerto Rico': ['Puerto Rico · Borikén', 'Bo-ri-kén'], 'Qatar': ['قطر', 'Qa-ṭar'], 'Republic of the Congo': ['Congo', 'Kon-go'], 'Romania': ['România', 'Ro-mâ-ni-a'],
+    'Russia': ['Россия', 'Ro-ssi-ya'], 'Rwanda': ['Rwanda', 'Rwan-da'], 'Saint Kitts and Nevis': ['Saint Kitts and Nevis', 'St Kitts'],
+    'Saint Lucia': ['Saint Lucia · Sent Lisi', 'Sent Li-si'], 'Saint Vincent and the Grenadines': ['Saint Vincent and the Grenadines', 'Vin-cy'],
+    'Samoa': ['Sāmoa', 'Sā-mo-a'], 'San Marino': ['San Marino', 'San Ma-ri-no'], 'Saudi Arabia': ['السعودية', 'Sa-ʿū-diy-ya'], 'Senegal': ['Sénégal', 'Sé-né-gal'],
+    'Serbia': ['Србија', 'Sr-bi-ja'], 'Seychelles': ['Sesel', 'Se-sel'], 'Sierra Leone': ['Sierra Leone · Salone', 'Sa-lo-ne'], 'Singapore': ['Singapura', 'Si-nga-pu-ra'],
+    'Slovakia': ['Slovensko', 'Slo-ven-sko'], 'Slovenia': ['Slovenija', 'Slo-ve-ni-ja'], 'Solomon Islands': ['Solomon Aelan', 'So-lo-mon'], 'Somalia': ['Soomaaliya', 'Soo-maa-li-ya'],
+    'South Africa': ['Mzansi', 'Mzan-si'], 'South Korea': ['대한민국', 'Dae-han Min-guk'], 'South Sudan': ['South Sudan', 'Su-dan'], 'Spain': ['España', 'Es-pa-ña'],
+    'Sri Lanka': ['ශ්‍රී ලංකා', 'Śrī Lan-kā'], 'Sudan': ['السودان', 'As-Sū-dān'], 'Suriname': ['Suriname', 'Su-ri-na-me'], 'Sweden': ['Sverige', 'Sve-ri-ge'],
+    'Switzerland': ['Schweiz · Suisse · Svizzera', 'Hopp Schwiiz'], 'Syria': ['سوريا', 'Sū-ri-ya'], 'São Tomé and Príncipe': ['São Tomé e Príncipe', 'São To-mé'],
+    'Taiwan': ['臺灣', 'Tai-wan'], 'Tajikistan': ['Тоҷикистон', 'To-ji-kis-ton'], 'Tanzania': ['Tanzania', 'Tan-za-ni-a'], 'Thailand': ['ประเทศไทย', 'Pra-thet Thai'],
+    'Timor-Leste': ["Timór Lorosa'e", 'Ti-mór'], 'Togo': ['Togo', 'To-go'], 'Tonga': ['Tonga', 'To-nga'], 'Trinidad and Tobago': ['Trinidad and Tobago', 'Tri-ni-dad'],
+    'Tunisia': ['تونس', 'Tū-nis'], 'Turkmenistan': ['Türkmenistan', 'Türk-me-nis-tan'], 'Tuvalu': ['Tuvalu', 'Tu-va-lu'], 'Türkiye': ['Türkiye', 'Tür-ki-ye'],
+    'Uganda': ['Uganda', 'U-gan-da'], 'Ukraine': ['Україна', 'U-kra-yi-na'], 'United Arab Emirates': ['الإمارات', 'Al-I-mā-rāt'],
+    'United Kingdom': ['United Kingdom', 'Bri-tain'], 'United States': ['United States', 'yu-es-ei'], 'Uruguay': ['Uruguay', 'U-ru-guay'],
+    'Uzbekistan': ['Oʻzbekiston', 'Oʻz-be-kis-ton'], 'Vanuatu': ['Vanuatu', 'Va-nu-a-tu'], 'Vatican City': ['Città del Vaticano', 'Va-ti-ca-no'],
+    'Venezuela': ['Venezuela', 'Ve-ne-zue-la'], 'Vietnam': ['Việt Nam', 'Việt Nam'], 'Yemen': ['اليمن', 'Al-Ya-man'], 'Zambia': ['Zambia', 'Zam-bi-a'],
+    'Zimbabwe': ['Zimbabwe', 'Zim-ba-bwe']
+  };
+  for (const n of list) { const e = ENDO[n.name]; n.endo = e ? e[0] : n.name; n.chant = e ? e[1] : n.name; }
   const byName = n => list.find(x => x.name === n) || null;
   global.SoccerNations = { list, byName, TONES };
 })(typeof window !== 'undefined' ? window : globalThis);

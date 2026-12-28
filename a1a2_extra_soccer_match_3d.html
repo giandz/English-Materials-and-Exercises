@@ -29,6 +29,12 @@
   .sg-team{display:flex;align-items:center;gap:6px}
   .sg-team b{display:inline-block;width:10px;height:18px;border-radius:2px;box-shadow:0 0 0 1px rgba(255,255,255,.5)}
   .sg-n{font-size:20px;background:#fff;color:#111;border-radius:5px;padding:0 9px}
+  .sg-col{display:flex;flex-direction:column;gap:4px}
+  .sg-poss{display:flex;align-items:center;gap:7px;background:rgba(10,20,40,.82);border-radius:6px;padding:3px 9px;font-size:12px;color:#fff;font-variant-numeric:tabular-nums}
+  .sg-poss span{min-width:30px}
+  .sg-poss span.b{text-align:right}
+  .sg-poss i{flex:1;height:8px;display:flex;border-radius:4px;overflow:hidden;background:#555;box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+  .sg-poss b{display:block;height:100%;width:50%;transition:width .4s linear}
   .sg-clock{background:#ffd400;color:#111;border-radius:8px;padding:6px 10px;font-size:17px;font-variant-numeric:tabular-nums;display:flex;align-items:center}
   .sg-tools{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:4}
   .sg-tools .sg-full[hidden]{display:none}
@@ -90,6 +96,7 @@
   details.sg-how summary{cursor:pointer;font-weight:700;margin-top:4px}
   .sg-help{position:absolute;z-index:4;right:10px;top:54px;width:min(380px,calc(100% - 20px))}
   .sg-help .sg-card{padding:14px 16px}
+  .sg-rules{margin:10px 0 0;font-size:13px;line-height:1.45;color:#445}
   /* touch */
   .sg-pad{display:none}
   .sg-touch .sg-pad{display:block}
@@ -128,6 +135,53 @@
   @media (max-width:700px){ .sg-rp-tip{display:none} .sg-rp-bar{gap:4px;padding:6px} .sg-rp-bar button{padding:0 7px;font-size:14px} }
   .sg-coach .sg-pad{display:none!important}
   .sg-coach .sg-stage{cursor:crosshair}
+  .sg-lineup{position:absolute;inset:0;display:flex;align-items:safe center;justify-content:center;background:rgba(5,15,8,.55);backdrop-filter:blur(2px);padding:12px;overflow:auto;z-index:3}
+  .sg-lineup[hidden]{display:none}
+  .sg-card.sg-wide{width:min(820px,100%)}
+  .sg-lu-meta{text-align:center;color:#556;margin:-6px 0 12px}
+  .sg-lu-crowd{text-align:center;margin:-8px 0 10px;font-size:13px;color:#8a6d00;min-height:1em}
+  .sg-lu-crowd.done{color:#2e7d32}
+  .sg-lu-teams{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .sg-lu-team h3{margin:0;font-size:19px}
+  .sg-lu-who{font-size:13px;font-weight:600;color:#fff;background:#2e7d32;border-radius:10px;padding:2px 8px;vertical-align:middle;margin-left:4px}
+  .sg-lu-team:last-child .sg-lu-who{background:#607d8b}
+  .sg-lu-form{margin:2px 0 6px;color:#667;font-size:13px}
+  .sg-lu-pitch{width:100%;max-width:240px;height:auto;margin:0 auto;border-radius:8px;display:block}
+  .sg-lu-team ol{list-style:none;margin:8px 0 0;padding:0;columns:2;column-gap:14px}
+  .sg-lu-team li{break-inside:avoid}
+  .sg-lu-team li{display:flex;gap:8px;align-items:center;padding:2px 0;border-bottom:1px solid #eef2f3;font-size:15px}
+  .sg-lu-num{display:inline-block;min-width:26px;text-align:center;border-radius:6px;padding:1px 4px;box-shadow:0 0 0 1px #0003;font-size:13px}
+  .sg-lu-pos{font-size:11px;font-weight:700;color:#667;width:22px}
+  .sg-lu-name{font-weight:600}
+  .sg-menu .sg-resume{display:block;width:100%;margin:0 0 12px;background:#1565c0}
+  .sg-menu .sg-resume[hidden]{display:none}
+  .sg-resume span{font-weight:600;font-size:14px;opacity:.85;margin-left:4px}
+  @media (max-width:640px){ .sg-lu-teams{grid-template-columns:1fr} }
+  .sg-rc{display:inline-block;width:8px;height:11px;background:#e53935;border-radius:1.5px;margin:0 3px;vertical-align:-1px;box-shadow:0 0 0 1px #0006}
+  .sg-tour p{margin:4px 0 6px;display:flex;align-items:center;gap:10px}
+  .sg-tour-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-bottom:10px}
+  .sg-tour-grid select{font:inherit;font-size:15px;padding:5px 6px;border-radius:8px;border:1px solid #c9d3d8;min-width:0}
+  .sg-tour[hidden],.sg-field[hidden],.sg-diff[hidden]{display:none}
+  .sg-bracket{position:absolute;inset:0;display:flex;align-items:safe center;justify-content:center;background:rgba(5,15,8,.55);backdrop-filter:blur(2px);padding:12px;overflow:auto;z-index:3}
+  .sg-bracket[hidden]{display:none}
+  .sg-tr-note{text-align:center;color:#334;margin:-6px 0 12px;min-height:1.2em;font-weight:600}
+  .sg-tr{display:flex;gap:14px;align-items:stretch;justify-content:center;overflow-x:auto}
+  .sg-tcol{display:flex;flex-direction:column;min-width:150px}
+  .sg-tcol-b{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
+  .sg-tcol h4{margin:0 0 2px;text-align:center;font-size:13px;color:#667;text-transform:uppercase;letter-spacing:.04em}
+  .sg-tc{border:1px solid #dde4e8;border-radius:10px;padding:5px 8px;background:#f8fafb}
+  .sg-tc.next{border-color:#2e7d32;box-shadow:0 0 0 2px #2e7d3233;background:#f1f8f1}
+  .sg-tc-row{display:flex;justify-content:space-between;gap:8px;padding:2px 0;font-size:15px;color:#667}
+  .sg-tc-row.win{color:#16202a;font-weight:800}
+  .sg-tc-row.fav span{text-decoration:underline;text-decoration-color:#2e7d32;text-underline-offset:3px}
+  .sg-tc-row.tbd{color:#aab;justify-content:center}
+  .sg-tc-row small{font-weight:600;color:#889}
+  .sg-tc-pens{font-size:10px;line-height:1.3;margin-top:2px;letter-spacing:1px}
+  .sg-tcol.champ{justify-content:center}
+  .sg-champ{text-align:center;font-size:40px;line-height:1.2}
+  .sg-champ b{font-size:18px;display:block;margin-top:4px}
+  .sg-watch .sg-pad{display:none!important}
+  .sg-menu,.sg-lineup,.sg-bracket{background:rgba(5,15,8,.16);backdrop-filter:none}      /* (the players warming up show behind them) */
   .sg-err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
   @media (orientation:portrait){ .sg-msg{top:44%} .sg-tools{top:56px} .sg-touch .sg-bottom{top:104px;bottom:auto;flex-direction:column-reverse} .sg-msg:not(.big){font-size:22px;white-space:normal;text-align:center;width:90%} }
   @media (max-width:600px){ .sg-score{font-size:14px;gap:6px;padding:5px 8px} .sg-n{font-size:16px} .sg-msg.big{font-size:52px} .sg-field{grid-template-columns:90px 1fr 30px} .sg-len{grid-template-columns:90px 1fr 60px} }
@@ -138,7 +192,7 @@
   <div class="sg-stage" tabindex="0" aria-label="Soccer match"></div>
 
   <div class="sg-hud" hidden>
-    <div class="sg-top"><div class="sg-score"></div><div class="sg-clock">00:00</div></div>
+    <div class="sg-top"><div class="sg-col"><div class="sg-score"></div><div class="sg-poss" title="Ball possession"><span class="a">50%</span><i><b class="pa"></b><b class="pb"></b></i><span class="b">50%</span></div></div><div class="sg-clock">00:00</div></div>
     <div class="sg-msg"></div>
     <div class="sg-bottom"><div class="sg-name"></div><div class="sg-gauge"><i></i></div><canvas class="sg-radar" width="210" height="136"></canvas></div>
     <div class="sg-pad">
@@ -154,10 +208,18 @@
     <div class="sg-card">
       <h1>⚽ Soccer Match</h1>
       <p class="sub">Choose your country and the other team, how long each half lasts, and kick off. You play against the computer.</p>
+      <button class="sg-btn sg-resume" data-a="resume-match" hidden>↩ Back to the match <span></span></button>
       <div class="sg-field"><label for="sg-home">Your team</label><select id="sg-home"></select><span class="sg-kit h"></span></div>
-      <div class="sg-field"><label for="sg-away">Opponent</label><select id="sg-away"></select><span class="sg-kit a"></span></div>
+      <div class="sg-diff"><b>Mode</b>
+        <label><input type="radio" name="sg-mode" value="match" checked> ⚽ One match</label>
+        <label><input type="radio" name="sg-mode" value="tour"> 🏆 Tournament</label></div>
+      <div class="sg-diff"><b>Who plays</b>
+        <label><input type="radio" name="sg-who" value="me" checked> 🎮 Me vs the computer</label>
+        <label><input type="radio" name="sg-who" value="cpu"> 👀 Computer vs computer</label></div>
+      <div class="sg-tour" hidden><p><b>The other seven teams</b> <button type="button" class="sg-btn ghost small" data-a="tour-shuffle">🎲 Draw them</button></p><div class="sg-tour-grid"><select aria-label="Team 2"></select><select aria-label="Team 3"></select><select aria-label="Team 4"></select><select aria-label="Team 5"></select><select aria-label="Team 6"></select><select aria-label="Team 7"></select><select aria-label="Team 8"></select></div></div>
+      <div class="sg-field opp"><label for="sg-away">Opponent</label><select id="sg-away"></select><span class="sg-kit a"></span></div>
       <div class="sg-len"><label for="sg-len"><b>Each half</b></label><input id="sg-len" type="range" min="5" max="45" step="1" value="10"><output id="sg-len-v">10</output></div>
-      <div class="sg-diff"><b>Controls</b>
+      <div class="sg-diff sg-ctl-row"><b>Controls</b>
         <label><input type="radio" name="sg-ctl" value="keys" checked> 🎮 Keys or pad</label>
         <label><input type="radio" name="sg-ctl" value="coach"> 🖱️ Coach (mouse or touch)</label></div>
       <div class="sg-diff"><b>Level</b>
@@ -205,6 +267,16 @@
     </div>
     <div class="sg-rp-tip">Drag to turn · wheel or pinch to zoom · Shift+drag or two fingers to move · Space pause · , . frame by frame</div>
   </div>
+  <div class="sg-lineup" hidden><div class="sg-card sg-wide">
+    <h2>📋 Line-ups</h2><p class="sg-lu-meta"></p><p class="sg-lu-crowd" aria-live="polite"></p>
+    <div class="sg-lu-teams"></div>
+    <div class="sg-row"><button class="sg-btn ghost" data-a="lu-back">← Back</button><button class="sg-btn" data-a="lu-ok">✔ Confirm and kick off</button></div>
+  </div></div>
+  <div class="sg-bracket" hidden><div class="sg-card sg-wide">
+    <h2>🏆 Tournament</h2><p class="sg-tr-note"></p>
+    <div class="sg-tr"></div>
+    <div class="sg-row"><button class="sg-btn ghost" data-a="tour-menu">🏠 Leave the tournament</button><button class="sg-btn" data-a="tour-play">▶ Play</button></div>
+  </div></div>
   <div class="sg-pause" hidden><div class="sg-card"><h2>⏸ Paused</h2><div class="sg-list"></div><div class="sg-row"><button class="sg-btn" data-a="resume">▶ Resume</button><button class="sg-btn ghost" data-a="menu">🏠 Menu</button></div></div></div>
   <div class="sg-over" hidden></div>
   <div class="sg-help" hidden><div class="sg-card">
@@ -216,7 +288,8 @@
       <tr><td><kbd>W</kbd> <span class="ps t">△</span></td><td>Through ball · <i>defending:</i> keeper comes out</td></tr>
       <tr><td><kbd>Shift</kbd> R1</td><td>Sprint</td></tr>
       <tr><td><kbd>Q</kbd> L1</td><td>Change player</td></tr>
-    </table></div></div>
+    </table>
+    <p class="sg-rules">🚩 <b>Offside:</b> don't be past the last defender when the ball is played to you. ⚽ <b>Penalty:</b> a foul in the box; any kick button shoots (aim with the arrows). 🟨🟥 <b>Cards:</b> reckless tackles get a yellow; two yellows, or bringing down the last man, is a red.</p></div></div>
 </div>
 
 <script src="soccer-nations.js"></script>

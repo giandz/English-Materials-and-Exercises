@@ -97,6 +97,7 @@ window.LESSON_DICT = {
   'crawl':    { pos:'verb', def:'to move on your hands and knees, or flat on your front, near the ground', ex:'Babies crawl before they walk.', es:'gatear, arrastrarse' },
   'crouch':   { pos:'verb', def:'to bend your knees a lot and go down low, on your feet', ex:'The goalkeeper is crouching. He’s ready.', es:'agacharse, ponerse en cuclillas' },
   'squat':    { pos:'verb', def:'to bend your knees and go down, with your back straight, then go up again — an exercise', ex:'I do twenty squats every morning.', es:'hacer sentadillas' },
+  'jog':      { pos:'verb', def:'to run slowly and steadily, not as fast as you can', ex:'The players jog back to their places.', es:'trotar' },
   'kneel':    { pos:'verb', def:'to go down so one knee or both knees are on the ground', ex:'He kneels on the grass.', es:'arrodillarse' },
   'stretch':  { pos:'verb', def:'to make your arms, legs or body long, to get ready for sport', ex:'Always stretch before you run.', es:'estirarse' },
   'lie down': { pos:'verb', def:'to put your body flat on the ground or on a bed', ex:'He’s lying on the grass.', es:'acostarse, tumbarse' },
@@ -113,7 +114,8 @@ function sayIt(text){ if (window.HouseDict && HouseDict.say) HouseDict.say(Strin
 const CARDS = [
   ['run', 'run', 11], ['kick', 'kick', 12, 'red'], ['jump', 'jump', 13], ['dive', 'dive', 14, 'yellow'], ['slip', 'slip', 15],
   ['trip', 'trip', 16, 'blue'], ['fall', 'fall', 17], ['roll', 'roll', 18], ['crawl', 'crawl', 19], ['crouch', 'crouch', 20],
-  ['squat', 'squat', 21], ['kneel', 'kneel', 22], ['stretch', 'stretch', 23, 'black'], ['lie down', 'lieDown', 24], ['get up', 'getUp', 25]
+  ['squat', 'squat', 21], ['kneel', 'kneel', 22], ['stretch', 'stretch', 23, 'black'], ['lie down', 'lieDown', 24], ['get up', 'getUp', 25],
+  ['jog', 'jog', 26, 'green']
 ];
 (function wordCards(){
   const grid = document.getElementById('mvGrid'), tray = document.getElementById('mvTray'), fb = document.getElementById('mvFeedback');

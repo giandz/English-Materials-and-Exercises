@@ -270,6 +270,7 @@ button[aria-pressed="true"]{ background:var(--color-background-info); color:var(
 </div>
 <script src="house.js"></script>
 <script src="house-people-three.js"></script>
+<script src="house-parkour-three.js"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    Walker Keyframes 3D — the keyframe editor (timeline, transport, joint sliders) for the playground's pedestrian
@@ -664,6 +665,7 @@ const ANIMS = [
     ['sit', '🪑 Sitting', () => [crowd.sample(sampleLook, { pose: 'sit' })]]]],
   ['Loops', [
     ['walk', '🚶 Walking', () => gaitLoop({ stride: 1, run: false }, V, FPS), true, V, 'alt'],
+    ['jog', '🏃‍♂️ Jogging', () => gaitLoop({ stride: 1.35 }, V * RUN * 0.55, FPS), true, V * RUN * 0.55, 'alt'],
     ['run', '🏃 Running', () => gaitLoop({ stride: 1.7, run: true }, V * RUN, FPS), true, V * RUN, 'alt'],
     ['crouchSlow', '🧎 Crouch-walking, slow', () => gaitLoop({ pose: 'crouch', stride: 1 }, V * SPEED.crouch[0], FPS), true, V * SPEED.crouch[0], 'alt'],
     ['crouchFast', '🧎 Crouch-walking, fast', () => gaitLoop({ pose: 'crouch', stride: 1, fast: true }, V * SPEED.crouch[1], FPS), true, V * SPEED.crouch[1], 'alt'],
@@ -682,6 +684,9 @@ const ANIMS = [
     ['diveFlop', '🤿 Dive to the ground (from a slow crouch-walk)', () => diveMove(FPS, true)],
     ['getDown', '⬇️ Getting down (standing → lying)', () => getDown(FPS)],
     ['getUp', '⬆️ Getting up (lying → standing)', () => getUp(FPS)]]]];
+/* 🏃 the parkour moves (house-parkour-three.js, if it is there): its clips, opened as they are. Saved from here, a clip goes back
+   into the game with HouseParkour.setClip(name, json) */
+if (window.HouseParkour) ANIMS.push(['Parkour', Object.keys(HouseParkour.CLIPS).map(id => [id, HouseParkour.NAMES[id] || id, null])]);
 const frames1 = id => ANIMS[0][1].every(a => a[0] !== id);
 const ANIM = Object.fromEntries(ANIMS.flatMap(g => g[1].map(a => [a[0], a])));
 /* the frames as keyframes: each setting thinned to the keyframes that shape it (Ramer–Douglas–Peucker) */
@@ -696,7 +701,7 @@ function toAnim(id){
   /* the default clips (house-people-three.js HousePeople3D.CLIPS): opened as they are */
   const C = HP.CLIPS && HP.CLIPS[id];
   if (C) return sanitize({ name: id, fps: C.fps, length: C.length, loop: C.loop, alternate: C.alternate || null, travel: C.travel || 0, gameTravel: C.travel || 0,
-    tracks: Object.fromEntries(Object.entries(C.tracks).map(([k, K]) => [k, K.map(([f, v]) => ({ frame: f, value: v, easeIn: 'linear', easeOut: 'linear' }))])) });
+    tracks: Object.fromEntries(Object.entries(C.tracks).map(([k, K]) => [k, K.map(([f, v, out, inn]) => ({ frame: f, value: v, easeIn: inn || C.ease || 'linear', easeOut: out || C.ease || 'linear' }))])) });
   const a = ANIM[id], loop = !!a[3], tracks = {};
   let frames = a[2]();
   /* a gait whose second half is its first with left and right swapped: only that first half is kept, and it alternates

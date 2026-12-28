@@ -165,17 +165,16 @@
       for (let i = -2; i <= 2; i++) box(D, [x0 + i * 4.5, Y(-8), 13.2], [0.8, 48, 0.6], '#6b6557');   // the bellows' folds
       for (const y of [-14, -4, 6, 16]) for (const x of [20, 26, 32]) cyl(D, [x0 + x, Y(y - 8), 15], [x0 + x, Y(y - 8), 16], 1.6, 1.6, '#ffffff', 8);   // the bass buttons
       return [P, D]; },
-    concertina(TH, o) { const s = o.side, c = o.col, P = mk(), x0 = -s * 30;
-      box(P, [x0, Y(-6), 0], [26, 40, 26], '#e9e4d6');
-      const D = mk(1);
-      for (const k of [-1, 1]) { const x = x0 + k * 26; extrude(TH, P, up(path(`M${x - 13},-12L${x - 7},-24H${x + 7}L${x + 13},-12V12L${x + 7},24H${x - 7}L${x - 13},12Z`), 1, 0, -6), -14, 14, c);
-        for (const [dx, dy] of [[-4, -9], [4, -9], [-8, 0], [0, 0], [8, 0], [-4, 9], [4, 9]]) cyl(D, [x + dx, Y(dy - 6), 14], [x + dx, Y(dy - 6), 15.2], 2.5, 2.5, '#ffffff', 10); }
-      for (let i = -2; i <= 2; i++) box(D, [x0 + i * 4.3, Y(-6), 13.2], [0.8, 40, 0.6], '#6b6557');
+    concertina(TH, o) { const s = o.side, c = o.col, P = mk(), D = mk(1), x0 = -s * 30;   // six-sided ends along the bellows' axis (across the body), the buttons on their outer caps
+      cyl(P, [x0 - 13, Y(-6), 0], [x0 + 13, Y(-6), 0], 21, 21, '#e9e4d6', 6);
+      for (let i = -2; i <= 2; i++) torus(D, [x0 + i * 4.3, Y(-6), 0], [1, 0, 0], 21.3, 0.5, '#6b6557', 6);
+      for (const k of [-1, 1]) { const xa = x0 + k * 13, xb = x0 + k * 25; cyl(P, [xa, Y(-6), 0], [xb, Y(-6), 0], 25, 25, c, 6, shade(c, 0.15));
+        for (const [dy, dz] of [[-9, -4], [-9, 4], [0, -8], [0, 0], [0, 8], [9, -4], [9, 4]]) cyl(D, [xb, Y(-6 + dy), dz], [xb + k * 1.6, Y(-6 + dy), dz], 2.4, 2.4, '#ffffff', 10); }
       return [P, D]; },
     trumpet(TH, o) { const s = o.side, c = o.col, P = mk();
       cyl(P, [0, Y(-28), 0], [0, Y(-23), 0], 2.6, 2.6, c, 10);               // the mouthpiece
       cyl(P, [0, Y(-23), 0], [0, Y(38), 0], 2, 2, c, 10);
-      cyl(P, [0, Y(38), 0], [0, Y(54), 0], 2, 11, c, 18, shade(c, -0.3));     // the bell
+      bell3(P, [0, Y(36), 0], [0, Y(54), 0], 2, 11, c, 20);     // the bell
       for (const y of [4.5, 11.5, 18.5]) { const sd = s > 0 ? -1 : 1; cyl(P, [sd * 1.5, Y(y), 0], [sd * 9, Y(y), 0], 2.5, 2.5, c, 10); cyl(P, [sd * 9, Y(y), 0], [sd * 10.4, Y(y), 0], 1.4, 1.4, shade(c, -0.2), 8); }   // the valves and their buttons
       return [P]; },
     flute(TH, o) { const P = mk(), D = mk(1); cyl(P, [0, Y(-34), 0], [0, Y(54), 0], 2, 2, o.col, 12);
@@ -994,6 +993,368 @@
     b.steer(4.5, 5.35, -1.9, 0.8, 0.95);
     b.wheels([-3.4, 3.7], 1.75, W, 1.5).lamps(11.6, W, 2.9, 1.1, true);
   }
+  /* ══ the General MIDI instruments (house-character.js GM items and props), as their 2D drawings ══ */
+  /* a bell: from its throat a (radius r0) flaring, concave, to its mouth b (radius r1); open, its hollow inside darker,
+     a thin rolled rim between (the wide end of the brass and the saxophones, the woodwinds' flares) */
+  function bell3(P, a, b, r0, r1, col, seg, p) { seg = seg || 20; p = p || 2.6; const n = 10, ax = norm(sub(b, a)), C = LIN(col), Ci = LIN(shade(col, -0.5)), Cr = LIN(shade(col, 0.2));
+    const u = norm(Math.abs(ax[1]) < 0.9 ? cross(ax, [0, 1, 0]) : cross(ax, [1, 0, 0])), w = cross(ax, u), L = Math.hypot(...sub(b, a));
+    const ring = (t, r, cc) => { const c0 = [a[0] + ax[0] * L * t, a[1] + ax[1] * L * t, a[2] + ax[2] * L * t], o = [];
+      for (let i = 0; i < seg; i++) { const q = i / seg * Math.PI * 2, cs = Math.cos(q) * r, sn = Math.sin(q) * r; o.push(V(P, [c0[0] + u[0] * cs + w[0] * sn, c0[1] + u[1] * cs + w[1] * sn, c0[2] + u[2] * cs + w[2] * sn], cc)); } return { o, c0 }; };
+    const face = (A, B, inward) => { for (let i = 0; i < seg; i++) { const j = (i + 1) % seg;
+      for (const [x, y, z] of [[A.o[i], A.o[j], B.o[j]], [A.o[i], B.o[j], B.o[i]]]) { const pa = at(P, x), nn = cross(sub(at(P, y), pa), sub(at(P, z), pa)), rad = sub(pa, A.c0);
+        const out = dot(nn, rad) > 0; if (out !== !inward) P.idx.push(x, z, y); else P.idx.push(x, y, z); } } };
+    const R = t => r0 + (r1 - r0) * Math.pow(t, p), th = Math.max(0.25, r1 * 0.04);
+    let po = ring(0, R(0), C), pi = ring(0, Math.max(0.1, R(0) - th), Ci);
+    { const cc = V(P, [a[0], a[1], a[2]], Ci); for (let i = 0; i < seg; i++) P.idx.push(cc, pi.o[i], pi.o[(i + 1) % seg]); }   // (the throat, dark)
+    for (let k = 1; k <= n; k++) { const t = k / n, no = ring(t, R(t), C), ni = ring(t, Math.max(0.1, R(t) - th), Ci); face(po, no, false); face(pi, ni, true); po = no; pi = ni; }
+    const ro = ring(1, R(1), Cr), ri = ring(1, R(1) - th, Cr), rl = ring(1.004, R(1) - th / 2, Cr);
+    for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; P.idx.push(ro.o[i], ro.o[j], rl.o[j], ro.o[i], rl.o[j], rl.o[i], ri.o[i], rl.o[j], ri.o[j], ri.o[i], rl.o[i], rl.o[j]); } }
+  /* a tube along a 2D path (y down), scaled by k, at depth z, radius r (or [r0, r1] along it) */
+  function tube3(P, d, r, col, k, z, seg) { k = k || 1; const pts = path(d, 8).map(([x, y]) => [x * k, Y(y, k), z || 0]), n = pts.length - 1;
+    const R = t => Array.isArray(r) ? r[0] + (r[1] - r[0]) * t : r;
+    for (let i = 0; i < n; i++) { cyl(P, pts[i], pts[i + 1], R(i / n), R((i + 1) / n), col, seg || 10); if (i < n - 1) ellipsoid(P, pts[i + 1], [R((i + 1) / n), R((i + 1) / n), R((i + 1) / n)], col, 8); } }
+  const KEYC = METAL, HOLEC = '#161616';
+  /* a woodwind along the hand: y0 (mouth end) to y1 (bell), as house-character.js ww() */
+  function ww3(o, g) { const c = o.col, P = mk(), D = mk(1), r = g.r, r2 = g.r2 || r, b = g.bellCol || c;
+    cyl(P, [0, Y(g.y0), 0], [0, Y(g.y1), 0], r, r2, c, 12);
+    if (g.top === 'reed') { cyl(P, [0, Y(g.y0 - g.reed), 0], [0, Y(g.y0), 0], 0.8, 1.4, '#d8b878', 6); cyl(P, [0, Y(g.y0 - 0.6), 0], [0, Y(g.y0 + 1), 0], r * 0.8, r * 0.8, KEYC, 10); }
+    if (g.top === 'mouthpiece') { cyl(P, [0, Y(g.y0 - 11), 0], [0, Y(g.y0), 0], r * 0.5, r * 0.9, DARK, 10); cyl(P, [0, Y(g.y0 - 5), 0], [0, Y(g.y0 - 2.6), 0], r + 0.4, r + 0.4, KEYC, 10); }
+    if (g.top === 'beak') { cyl(P, [0, Y(g.y0 - 11), 0], [0, Y(g.y0), 0], r * 0.8, r, g.beakCol || c, 12); box(D, [0, Y(g.y0 - 3), r * 0.95], [r, 2, 0.6], '#2a1a0e'); }
+    if (g.top === 'cap') cyl(P, [0, Y(g.y0 - 3), 0], [0, Y(g.y0), 0], r + 0.4, r + 0.4, c, 12);
+    if (g.bell === 'flare') bell3(P, [0, Y(g.y1 - 6), 0], [0, Y(g.y1 + 5), 0], r2, r2 * (g.fl || 2.3), b, 16);
+    if (g.bell === 'bulb') ellipsoid(P, [0, Y(g.y1 + r2 * 2), 0], [r2 * 1.9, r2 * 2.6, r2 * 1.9], b, 12);
+    if (g.bell === 'root') ellipsoid(P, [0, Y(g.y1), 0], [r2 * 1.3, 4, r2 * 1.3], c, 10);
+    const rad = y => r + (r2 - r) * (y - g.y0) / (g.y1 - g.y0);
+    for (const y of g.rings || []) cyl(P, [0, Y(y - 1.2), 0], [0, Y(y + 1.2), 0], rad(y) + 0.6, rad(y) + 0.6, g.ringCol || METAL, 12);
+    for (const y of g.keys || []) cyl(D, [0, Y(y), rad(y) - 0.2], [0, Y(y), rad(y) + 0.7], Math.min(1.6, r * 0.75), Math.min(1.6, r * 0.75), KEYC, 8);
+    for (const y of g.holes || []) cyl(D, [0, Y(y), rad(y) - 0.3], [0, Y(y), rad(y) + 0.15], Math.min(1.4, r * 0.6), Math.min(1.4, r * 0.6), HOLEC, 8);
+    if (g.emb != null) box(D, [0, Y(g.emb), r], [1.8, 3, 0.5], HOLEC);
+    return [P, D]; }
+  /* a saxophone, as sax() in 2D (k: alto 1) */
+  function sax3(o, k, loop) { const c = o.col, P = mk(), D = mk(1);
+    /* the neck, from the body's top to the mouthpiece (as house-character.js SAX); the baritone's round its loop */
+    if (loop) tube3(P, 'M0,-32V-40Q0,-50 -9,-50Q-17,-50 -17,-43Q-17,-37 -11,-37Q-6,-37 -6,-43', 1.6 * k, c, k);
+    tube3(P, loop ? 'M-6,-43Q-6,-52 -14,-58' : 'M0,-32Q-3,-42 -14,-44', 1.2 * k, c, k);
+    const [ex, ey, ux, uy] = loop ? [-14, -58, -0.8, -0.6] : [-14, -44, -0.984, -0.179], E = L => [(ex + ux * L) * k, Y(ey + uy * L, k), 0];
+    cyl(P, E(-1), E(8), 1.3 * k, 0.8 * k, DARK, 10); cyl(P, E(1), E(3), 1.5 * k, 1.5 * k, METAL, 10);
+    cyl(P, [0, Y(-32, k), 0], [0, Y(38, k), 0], 2.2 * k, 4.6 * k, c, 14);
+    tube3(P, 'M0,36Q0,52 8,52Q16,52 16,38', 4.6 * k, c, k, 0, 14);
+    cyl(P, [16 * k, Y(40, k), 0], [16 * k, Y(12, k), 0], 4.6 * k, 4.6 * k, c, 14);
+    bell3(P, [16 * k, Y(14, k), 0], [16 * k, Y(2, k), 0], 4.6 * k, 13 * k, c, 22, 2.2);
+    [-22, -14, -6, 2, 10, 18, 26].forEach((y, i) => { const rr = (2.2 + 2.4 * (y + 32) / 70) * k; cyl(D, [(i % 2 ? -1.3 : 1.3) * k, Y(y, k), rr - 0.4], [(i % 2 ? -1.3 : 1.3) * k, Y(y, k), rr + 1], 1.7 * k, 1.7 * k, '#f4f0e6', 8); });
+    return [P, D]; }
+  /* a plucked lute lying across the hand like the guitar: body outline (2D path, k), neck from y0 to y1, head box, strings */
+  function lute3(TH, o, g) { const c = o.col, P = mk(), D = mk(1), k = g.k || 1, z = g.z || 6;
+    if (g.body) extrude(TH, P, up(path(g.body), k * (g.bk || 1), 0, 0).map(([x, y]) => [x, y + (g.by || 0)]), -g.depth, g.depth * 0.6, c, 'xy', shade(c, -0.25));
+    box(P, [0, Y((g.y0 + g.y1) / 2, k), z], [g.nw * k, (g.y1 - g.y0) * k, 2.6], g.neckCol || '#5a3d22');
+    if (g.head) box(P, [0, Y(g.head[0], k), z - 0.4], [g.head[1] * k, g.head[2] * k, 2.4], g.headCol || ROSE);
+    const n = g.strings || 6;
+    for (let i = 0; i < n; i++) { const x = (-g.sw / 2 + g.sw * i / Math.max(1, n - 1)) * k; wire(D, [x, Y(g.y0, k), z + 1.6], [x * 1.3, Y(g.bridge, k), g.depth * 0.6 + 0.8], 0.3); }
+    return [P, D]; }
+  Object.assign(ITEMS, {
+    musicbox(TH, o) { const c = o.col, P = mk(); box(P, [0, Y(10.5), 0], [26, 19, 18], c); box(P, [0, Y(5.6), 0], [26.4, 0.8, 18.4], shade(c, -0.35));
+      box(P, [0, Y(3.5), 9.2], [6, 2, 0.6], GOLD); cyl(P, [13, Y(13), 0], [17, Y(13), 0], 0.8, 0.8, GOLD, 6); cyl(P, [17, Y(13), 0], [17, Y(20), 0], 0.8, 0.8, GOLD, 6); ellipsoid(P, [17, Y(20), 0], [1.4, 1.4, 1.4], GOLD, 8); return [P]; },
+    harmonica(TH, o) { const P = mk(), D = mk(1); box(P, [0, Y(8), 0], [30, 10, 5], o.col); box(P, [0, Y(8), 0], [28, 2.8, 5.6], ROSE);
+      for (let i = 0; i < 10; i++) box(D, [-12.4 + i * 2.75, Y(8), 2.9], [1.6, 1.8, 0.3], '#0e0e0e'); return [P, D]; },
+    bandoneon(TH, o) { const s = o.side, c = o.col, P = mk(), D = mk(1), x0 = -s * 30;   // square ends; the buttons on their outer caps, facing out to the sides
+      box(P, [x0, Y(-6), 0], [26, 38, 26], '#e9e4d6'); for (let i = -2; i <= 2; i++) box(D, [x0 + i * 4.3, Y(-6), 13.2], [0.8, 38, 0.6], '#6b6557');
+      for (const k of [-1, 1]) { const xc = x0 + k * 22; box(P, [xc, Y(-6), 0], [18, 44, 30], c); box(D, [xc, Y(-6), 15.1], [14, 38, 0.3], '#c9a04a'); box(D, [xc, Y(-6), 15.3], [13, 37, 0.3], c);
+        for (const dy of [-15, -9, -3, 3, 9, 15]) for (const dz of [-9, -3, 3, 9]) cyl(D, [xc + k * 9, Y(-6 + dy), dz + ((dy + 15) / 6 % 2 ? 1.5 : 0)], [xc + k * 10.6, Y(-6 + dy), dz + ((dy + 15) / 6 % 2 ? 1.5 : 0)], 1.6, 1.6, '#ffffff', 8); }
+      return [P, D]; },
+    classicalguitar(TH, o) { const k = 1.3, c = o.col, P = mk(), D = mk(1);
+      const body = path('M0,44C-18,42 -19,58 -15,66C-26,72 -26,106 0,107C26,106 26,72 15,66C19,58 18,42 0,44Z').map(p => [p[0] * 1.25, 44 + (p[1] - 44) * 1.25]);
+      extrude(TH, P, up(body, k), -11, 11, c, 'xy', shade(c, -0.25));
+      box(P, [0, Y(7, k), 13], [7 * k, 84 * k, 4], '#3a2a1c'); box(P, [0, Y(-42, k), 12.6], [10 * k, 16 * k, 3], '#5a3d22');
+      for (const x of [-2.2, 2.2]) box(D, [x * k, Y(-41.5, k), 14.2], [1.6 * k, 11 * k, 0.4], '#1d140c');   // the slots
+      const hy = 44 + 24 * 1.25; torus(D, [0, Y(hy, k), 11.2], [0, 0, 1], 9.4 * k, 1.1, '#2e7d32', 24); cyl(D, [0, Y(hy, k), 11], [0, Y(hy, k), 11.6], 8 * k, 8 * k, '#2a1a0e', 20);
+      box(P, [0, Y(44 + 46 * 1.25, k), 12], [22 * k, 5 * k, 2.4], ROSE);
+      for (let i = 0; i < 6; i++) { const x = (-2 + 4 * i / 5) * k; wire(D, [x, Y(-34, k), 15.2], [x * 1.3, Y(44 + 46 * 1.25, k), 13.3], 0.38, '#f4f0e6'); }
+      return [P, D]; },
+    jazzguitar(TH, o) { const k = 1.3, c = o.col, P = mk(), D = mk(1), q = 1.42;
+      const body = path('M0,44C-18,42 -19,58 -15,66C-26,72 -26,106 0,107C26,106 26,72 15,66C19,58 13,48 9,51C6,47 4,44 0,44Z').map(p => [p[0] * q, 44 + (p[1] - 44) * q]);
+      extrude(TH, P, up(body, k), -13, 13, c, 'xy', shade(c, -0.25));
+      box(P, [0, Y(7, k), 15], [6 * k, 84 * k, 4], ROSE); box(P, [0, Y(-42, k), 14.6], [10 * k, 16 * k, 3], DARK);
+      for (const sd of [-1, 1]) box(D, [sd * 9 * q * k, Y(44 + 40 * q, k), 13.1], [1.6 * k, 22 * q * k, 0.4], '#1d140c');   // the f-holes
+      box(D, [9 * q * k, Y(44 + 28 * q, k), 15], [8 * q * k, 22 * q * k, 1], '#2b1a10');   // the floating pickguard
+      box(D, [0, Y(44 + 26 * q, k), 13.6], [10 * q * k, 4 * q * k, 1.2], DARK);
+      box(D, [0, Y(44 + 56 * q, k), 13.6], [7 * q * k, 8 * q * k, 1], GOLD);   // the trapeze tailpiece
+      for (let i = 0; i < 6; i++) { const x = (-1.6 + 3.2 * i / 5) * k; wire(D, [x, Y(-34, k), 17.2], [x * 1.4, Y(44 + 52 * q, k), 14.4], 0.32); }
+      return [P, D]; },
+    trombone(TH, o) { const c = o.col, P = mk();
+      cyl(P, [2, Y(-38), 0], [2, Y(-33), 0], 2, 1.4, c, 10); tube3(P, 'M2,-34V-6', 1.1, c);
+      tube3(P, 'M-1,-6V104Q-1,110 3,110Q7,110 7,104V-6', 1.2, c); tube3(P, 'M-1,-6H7', 0.8, c);
+      tube3(P, 'M2,-6V-30Q2,-40 -6,-40Q-13,-40 -13,-30V22', 1.4, c);
+      bell3(P, [-13, Y(18), 0], [-13, Y(40), 0], 1.4, 11, c, 22); return [P]; },
+    tuba(TH, o) { const s = o.side, c = o.col, P = mk(), D = mk(1), x0 = -s * 22, y0 = -20, T3 = (d, r) => tube3(P, d, r, c, 1, 0, 14);
+      const sh = d => d.replace(/(-?\d+\.?\d*),(-?\d+\.?\d*)/g, (m, a, b) => `${+a + x0},${+b + y0}`).replace(/V(-?\d+)/g, (m, v) => `V${+v + y0}`);
+      T3(sh('M0,40Q0,56 -14,56Q-28,56 -28,40V-30'), 5); T3(sh('M0,40V-20Q0,-34 12,-34'), 3);
+      bell3(P, [x0 - 28, Y(y0 - 28), 0], [x0 - 28, Y(y0 - 70), 0], 5, 20, c, 26, 2.2);
+      for (const y of [-6, 2, 10, 18]) { cyl(P, [x0 + 5.5, Y(y0 + y), -3.5], [x0 + 5.5, Y(y0 + y), 3.5], 3.6, 3.6, c, 10); cyl(D, [x0 + 5.5, Y(y0 + y), 3.5], [x0 + 5.5, Y(y0 + y), 5], 1.6, 1.6, '#f4f0e6', 8); }
+      cyl(P, [x0 + 11.5, Y(y0 - 37), 0], [x0 + 11.5, Y(y0 - 32), 0], 1.6, 1.6, '#d7d7d7', 8); return [P, D]; },
+    frenchhorn(TH, o) { const s = o.side, c = o.col, P = mk();
+      torus(P, [0, Y(18), 0], [0, 0, 1], 20, 1.6, c, 32); torus(P, [0, Y(18), 0], [0, 0, 1], 15, 1.3, c, 28);
+      tube3(P, `M${s * 14},30Q${s * 22},40 ${s * 30},44`, 1.6, c);
+      bell3(P, [s * 28, Y(43), 0], [s * 44, Y(48), 0], 1.6, 14, c, 22);
+      for (const x of [-4, 2, 8]) cyl(P, [x, Y(2), -2.6], [x, Y(2), 2.6], 2.6, 2.6, c, 10);
+      tube3(P, `M${-s * 12},4L${-s * 22},-12`, 0.9, c); cyl(P, [-s * 22, Y(-12), 0], [-s * 22, Y(-17), 0], 1.4, 2, '#d7d7d7', 8); return [P]; },
+    sopranosax(TH, o) { const r = ww3(o, { y0: -26, y1: 56, r: 1.8, r2: 4, top: 'mouthpiece', bell: 'flare', fl: 2.2 });
+      [-16, -8, 0, 8, 16, 24, 32].forEach((y, i) => { const rr = 1.8 + 2.2 * (y + 26) / 82; cyl(r[1], [i % 2 ? -1.1 : 1.1, Y(y), rr - 0.3], [i % 2 ? -1.1 : 1.1, Y(y), rr + 0.8], 1.5, 1.5, '#f4f0e6', 8); }); return r; },
+    altosax: (TH, o) => sax3(o, 1), tenorsax: (TH, o) => sax3(o, 1.22), barisax: (TH, o) => sax3(o, 1.5, 1),
+    oboe: (TH, o) => ww3(o, { y0: -30, y1: 64, r: 1.9, r2: 2.6, top: 'reed', reed: 9, bell: 'flare', fl: 1.8, rings: [-14, 22], keys: [-24, -8, 0, 8, 16, 30, 38, 46, 54] }),
+    englishhorn(TH, o) { const r = ww3(o, { y0: -34, y1: 74, r: 2.2, r2: 2.8, bell: 'bulb', rings: [-16, 26], keys: [-26, -10, -2, 6, 14, 34, 42, 50, 58] });
+      tube3(r[0], 'M0,-34Q0,-40 -5,-44', 0.8, '#777777'); cyl(r[0], [-5, Y(-44), 0], [-9.6, Y(-50.5), 0], 1.3, 0.8, '#d8b878', 6); return r; },
+    bassoon(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      cyl(P, [7, Y(-80), 0], [7, Y(118), 0], 3, 3, c, 12); cyl(P, [-2.5, Y(-22), 0], [-2.5, Y(118), 0], 3.5, 3.5, c, 12); box(P, [2, Y(110), 0], [18, 28, 10], c);
+      cyl(P, [7, Y(-84), 0], [7, Y(-79), 0], 3.6, 3.6, '#f4f0e6', 12); for (const y of [-58, -30, 0, 30]) cyl(P, [7, Y(y), 0], [7, Y(y + 2), 0], 3.4, 3.4, METAL, 12);
+      for (const y of [-10, 10, 30, 50]) cyl(D, [-2.5, Y(y), 3.2], [-2.5, Y(y), 3.7], 1.3, 1.3, HOLEC, 8); for (const y of [64, 74, 84]) cyl(D, [7, Y(y), 2.8], [7, Y(y), 3.6], 1.5, 1.5, METAL, 8);
+      tube3(P, 'M-2.5,-22Q-3,-34 -12,-40Q-18,-44 -20,-50', 1, '#777777'); cyl(P, [-20, Y(-50), 0], [-24, Y(-57), 0], 1.4, 0.9, '#d8b878', 6); return [P, D]; },
+    clarinet: (TH, o) => ww3(o, { y0: -26, y1: 68, r: 2.4, r2: 2.6, top: 'mouthpiece', bell: 'flare', fl: 2.4, rings: [-20, -14, 24], keys: [-6, 2, 10, 18, 32, 40, 48, 56], holes: [-2, 6, 14] }),
+    piccolo: (TH, o) => ww3(o, { y0: -18, y1: 38, r: 1.5, top: 'cap', emb: -12, keys: [0, 6, 12, 20, 26, 32] }),
+    recorder: (TH, o) => ww3(o, { y0: -26, y1: 54, r: 2.8, r2: 2.2, top: 'beak', bell: 'flare', fl: 1.7, rings: [-14, 36], holes: [-6, 2, 10, 18, 26, 32, 42] }),
+    panflute(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      for (let i = 0; i < 8; i++) { const x = -14 + i * 4; cyl(P, [x, Y(0), 0], [x, Y(36 - i * 3), 0], 2, 2, c, 10); cyl(D, [x, Y(-0.1), 0], [x, Y(0.4), 0], 1.2, 1.2, HOLEC, 8); }
+      box(P, [0, Y(9.5), 0], [34, 3, 4.8], '#6b2e1f'); return [P, D]; },
+    bottle(TH, o) { const c = o.col, P = mk();
+      lathe(P, [[0.3, Y(-9)], [3.2, Y(-9)], [3.2, Y(-6.4)], [2.6, Y(-6)], [2.6, Y(4)], [7, Y(11)], [10, Y(18)], [10, Y(46)], [7, Y(49)], [0.3, Y(49)]], 16, c, 0, 0, [0, Y(20), 0]); return [P]; },
+    shakuhachi: (TH, o) => ww3(o, { y0: -34, y1: 58, r: 3.6, r2: 4.2, top: 'cut', bell: 'root', rings: [-8, 16, 40], ringCol: shade(o.col, -0.25), holes: [6, 14, 22, 30] }),
+    whistle: (TH, o) => ww3(o, { y0: -18, y1: 38, r: 1.8, top: 'beak', beakCol: '#1b6b3a', holes: [-6, 0, 6, 14, 20, 26] }),
+    ocarina(TH, o) { const c = o.col, P = mk(), D = mk(1); ellipsoid(P, [0, Y(13), 0], [15, 9, 8], c, 16); cyl(P, [-14, Y(11), 0], [-20, Y(10), 0], 3, 2.4, c, 10);
+      for (const [x, y] of [[-4, 9], [1, 8], [6, 9], [10, 12], [-2, 16], [4, 16]]) cyl(D, [x, Y(y), 6.6], [x, Y(y), 7.9], 1.3, 1.3, HOLEC, 8); return [P, D]; },
+    sitar(TH, o) { const c = o.col, P = mk(), D = mk(1), dy = 66;
+      ellipsoid(P, [0, Y(62 + dy), -6], [28, 30, 22], c, 18); ellipsoid(P, [0, Y(-104 + dy), -4], [9, 9, 9], shade(c, -0.15), 12);
+      box(P, [0, Y(-33 + dy), 6], [9, 134, 4], '#5a3d22');
+      for (let i = 0; i < 14; i++) torus(D, [0, Y(-92 + i * 8 + dy), 8], [0, 1, 0], 3.2, 0.35, '#cfd4d8', 10, 180, 0);
+      for (let i = 0; i < 4; i++) box(D, [-6.5, Y(-96 + i * 12 + dy), 6], [4.4, 1.8, 1.8], METAL); for (let i = 0; i < 3; i++) box(D, [6.5, Y(-80 + i * 12 + dy), 6], [4.4, 1.8, 1.8], METAL);
+      box(D, [0, Y(71.5 + dy), 15.5], [12, 3, 2], '#f4f0e6');
+      for (const x of [-1.6, 0, 1.6]) wire(D, [x, Y(-96 + dy), 8.6], [x * 1.4, Y(72 + dy), 16.6], 0.25); return [P, D]; },
+    banjo(TH, o) { const P = mk(), D = mk(1), dy = 14;
+      cyl(P, [0, Y(58 + dy), -6], [0, Y(58 + dy), 4], 30, 30, METAL, 28, HEAD);
+      box(P, [0, Y(-9 + dy), 6], [6, 80, 3], ROSE); box(P, [0, Y(-55 + dy), 5.6], [10, 14, 2.6], o.col);
+      for (const [x, y] of [[-6.5, -60], [-6.5, -52], [6.5, -60], [6.5, -52], [5, -14]]) box(D, [x, Y(y + dy), 5.6], [4.4, 1.8, 1.8], METAL);
+      box(D, [0, Y(63 + dy), 5], [12, 2.4, 1.6], '#5a3d22'); box(D, [0, Y(84 + dy), 4.6], [8, 8, 1], METAL);
+      for (const x of [-1.6, -0.5, 0.5, 1.6]) wire(D, [x, Y(-48 + dy), 8], [x * 1.3, Y(82 + dy), 5.4], 0.25); return [P, D]; },
+    shamisen(TH, o) { const c = o.col, P = mk(), D = mk(1), dy = 84;
+      box(P, [0, Y(44 + dy), 0], [30, 28, 9], c); box(D, [0, Y(43.5 + dy), 4.6], [24, 23, 0.4], '#f3ead8');
+      box(P, [0, Y(-39 + dy), 5], [4.4, 138, 3], c); box(P, [0, Y(-116 + dy), 4], [5.2, 16, 3], c);
+      for (const [x, y] of [[-5.5, -120], [-5.5, -112], [5.5, -116]]) box(D, [x, Y(y + dy), 4], [4.4, 1.8, 1.8], '#f4f0e6');
+      box(D, [0, Y(48 + dy), 5.8], [8, 2, 1.6], '#8a6a34');
+      for (const x of [-1, 0, 1]) wire(D, [x, Y(-110 + dy), 6.8], [x * 1.3, Y(56 + dy), 5], 0.22); return [P, D]; },
+    kalimba(TH, o) { const P = mk(), D = mk(1); box(P, [0, Y(16), 0], [30, 30, 7], o.col); cyl(D, [0, Y(24), 3.4], [0, Y(24), 3.7], 3.5, 3.5, '#2a1a0e', 14);
+      box(D, [0, Y(6), 4], [24, 2, 1.6], METAL); [20, 16, 13, 10, 10, 13, 16, 20].forEach((l, i) => box(D, [-10.1 + i * 2.9, Y(3 + l / 2), 4.6], [1.8, l, 0.6], METAL)); return [P, D]; },
+    bagpipe(TH, o) { const s = o.side, c = o.col, P = mk(), D = mk(1), x0 = -s * 14, y0 = -34;
+      ellipsoid(P, [x0, Y(y0), 0], [22, 16, 12], c, 16);
+      for (const [x, y] of [[-6, -70], [2, -82], [10, -92]]) { cyl(P, [x0 + x, Y(y0 - 10), -4], [x0 + x + 8, Y(y0 + y), -6], 1.7, 1.7, '#1d1d1d', 8); cyl(P, [x0 + x + 8, Y(y0 + y), -6], [x0 + x + 8.4, Y(y0 + y - 5), -6], 3, 3, '#f4f0e6', 10); }
+      cyl(P, [x0 - 14, Y(y0 - 10), 4], [x0 - 26, Y(y0 - 28), 6], 1, 1, '#1d1d1d', 6);
+      cyl(P, [x0 - 4, Y(y0 + 14), 4], [x0 - 4, Y(y0 + 56), 4], 1.4, 1.6, '#1d1d1d', 8); cyl(P, [x0 - 4, Y(y0 + 56), 4], [x0 - 4, Y(y0 + 64), 4], 1.6, 4, '#1d1d1d', 10);
+      for (const y of [-6, 4]) torus(D, [x0, Y(y0 + y), 0], [0, 1, 0], 21.4 * Math.sqrt(1 - y * y / 256), 0.9, '#1b5e20', 24); return [P, D]; },
+    shehnai: (TH, o) => ww3(o, { y0: -22, y1: 34, r: 1.8, r2: 3.2, top: 'reed', reed: 6, bell: 'flare', fl: 2.8, bellCol: '#D4A017', holes: [-12, -6, 0, 6, 12, 18, 24] }),
+    handbell(TH, o) { const P = mk(); cyl(P, [0, Y(-10), 0], [0, Y(4), 0], 2.6, 2.6, '#1d1d1d', 10);
+      lathe(P, [[0.3, Y(4)], [4, Y(4)], [5.4, Y(12)], [8, Y(20)], [13, Y(27)], [12.6, Y(30)], [0.3, Y(28)]], 20, o.col, 0, 0, [0, Y(18), 0]); return [P]; },
+    mallet(TH, o) { const P = mk(); cyl(P, [0, Y(-10), 0], [0, Y(50), 0], 1.2, 1.2, WOOD, 8); ellipsoid(P, [0, Y(54), 0], [5.6, 5.6, 5.6], o.col, 12); return [P]; }
+  });
+
+  /* the GM props, as their 2D drawings (house-character.js propSVG): the keyboards' keys toward the player (40–92 px in front
+     of the hips, their tops 166 px up), the mallet instruments, drums and koto in front of a standing player (+z) */
+  const bench3 = (P, seat, col) => { box(P, [0, seat - 4.5, 0], [100, 9, 36], '#7a1f1f'); for (const [x, z] of [[-44, -14], [44, -14], [-44, 14], [44, 14]]) box(P, [x, (seat - 9) / 2, z], [5, seat - 9, 5], col); };
+  const keys3 = (D, w, y, z0, z1, n) => { box(D, [0, y + 4.5, (z0 + z1) / 2], [w, 9, z1 - z0], '#ffffff'); const m = n || Math.round(w / 8);
+    for (let i = 0; i < m; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [-w / 2 + (i + 1) * w / m, y + 10.5, z0 + (z1 - z0) * 0.62], [w / m * 0.55, 3, (z1 - z0) * 0.5], DARK); };
+  const KH3 = 157;   /* the keys' bottom (their tops 166 px up, as the piano's) */
+  function cabinet3(TH, o, g) { const c = o.col, P = mk(), D = mk(1), seat = Math.max(40, o.hipH - 13), W = g.W || 300, man = g.manuals || 1, Z1 = 92 + g.D;
+    bench3(P, seat, g.manuals ? '#3a2418' : c);
+    for (let i = 0; i < man; i++) { keys3(D, W - 20, KH3 + i * 15, 44 + i * 14, 92, Math.round((W - 20) / 8)); box(P, [0, KH3 + i * 15 - 4, 68 + i * 7], [W - 20, 8, 48 - i * 14], c); }
+    box(P, [0, KH3 - 14, 66], [W, 29, 52], c);   // the key bed
+    for (const sx of [-1, 1]) box(P, [sx * (W / 2 - 5), KH3 + 10 + man * 7, 66], [10, 20 + man * 14, 52], c);   // the key blocks
+    box(P, [0, g.H / 2, 92 + g.D / 2], [W, g.H - 6, g.D], c); box(P, [0, g.H - 3, 92 + g.D / 2], [W + 10, 8, g.D + 10], shade(c, -0.25));
+    box(P, [0, KH3 + 52, 92.5], [W - 60, 44, 1], shade(c, -0.25));   // the front panel / music desk
+    for (const sx of [-1, 1]) box(P, [sx * (W / 2 - 22), (KH3 - 28) / 2, 73], [10, KH3 - 28, 10], c);   // the toe blocks / front legs
+    if (g.manuals) { box(D, [0, 3, 40], [W * 0.6, 4, 70], '#222222'); for (let i = 0; i < 8; i++) box(D, [-W * 0.32 + i * W * 0.09, KH3 + man * 15 + 6, 88], [4, 10, 3], ['#ffffff', '#8b4513', '#000000', '#ffffff', '#dd3322', '#ffffff', '#8b4513', '#000000'][i]); }
+    else if (g.treadle) for (const sx of [-1, 1]) box(D, [sx * 20, 10, 70], [26, 3, 34], '#222222', [[1, 0, 0], [0, Math.cos(-0.35), Math.sin(-0.35)], [0, -Math.sin(-0.35), Math.cos(-0.35)]]);
+    else for (const sx of [-1, 0, 1]) box(D, [sx * 12, 10, 92], [6, 3, 16], '#e2b23a');
+    if (g.gold) box(D, [0, KH3 - 50, 92.5], [W - 40, 3, 1], GOLD);
+    if (g.pipes) for (let i = 0; i < 15; i++) { const x = -W / 2 + 20 + i * (W - 40) / 14, ph = 230 + 150 * Math.sin(Math.PI * i / 14); cyl(P, [x, g.H, Z1 - 20], [x, g.H + ph, Z1 - 20], 5, 5, '#cfd4d8', 10, '#5f6870'); box(D, [x, g.H + 12, Z1 - 14.6], [7, 2, 0.6], '#333333'); }
+    return [P, D]; }
+  function grand3(TH, o, L, hp) { const c = o.col, P = mk(), D = mk(1), Lid = mk(), seat = Math.max(40, o.hipH - 13), W = hp ? 210 : 260, top = hp ? 188 : 192, bot = hp ? 150 : 128;
+    bench3(P, seat, hp ? c : '#000000');
+    const outline = hp ? [[W / 2, 86], [-W / 2, 86], [-W / 2, 150], [-W * 0.2, L * 0.75], [W * 0.05, L], [W / 2, L]] : [[W / 2, 86], [-W / 2, 86], [-W / 2, 170], [-W * 0.3, L * 0.7], [W * 0.1, L - 20], [W / 2, L]];
+    extrude(TH, P, outline, bot, top, c, 'xz');
+    extrude(TH, D, outline.map(([x, z]) => [x * 0.88, 92 + (z - 92) * 0.92]), top, top + 0.8, hp ? '#c9a04a' : '#c9a04a', 'xz');
+    const ang = (hp ? 28 : 18) * Math.PI / 180; extrude(TH, Lid, outline, 0, 2.5, hp ? '#8b3a1e' : c, 'xz');
+    for (let i = 0; i < Lid.pos.length; i += 3) { const x = Lid.pos[i] - W / 2, y = Lid.pos[i + 1]; Lid.pos[i] = W / 2 + x * Math.cos(ang); Lid.pos[i + 1] = top + y - x * Math.sin(ang); }
+    box(P, [0, 142.5, 66], [W, 29, 52], c); keys3(D, W - 20, KH3, 44, 92); if (hp) { box(P, [0, KH3 + 8, 78], [W - 20, 6, 28], c); keys3(D, W - 20, KH3 + 14, 56, 92); }
+    for (const sx of [-1, 1]) box(P, [sx * (W / 2 - 5), 172, 66], [10, 20 + (hp ? 14 : 0), 52], c);
+    for (const [x, z] of [[W / 2 - 20, 100], [-W / 2 + 20, 100], [W / 2 - 30, L - 40]]) cyl(P, [x, 0, z], [x, bot, z], hp ? 5 : 7, hp ? 5 : 7, hp ? shade(c, -0.25) : c, 10);
+    if (!hp) { cyl(P, [0, 20, 104], [0, 128, 104], 4, 4, c, 8); box(P, [0, 16, 104], [42, 4, 12], '#e2b23a'); }
+    if (hp) box(D, [0, top - 10, 86.5], [W - 10, 2.4, 1], GOLD);
+    return [P, D, Lid]; }
+  function stage3(TH, o, cl) { const c = o.col, P = mk(), D = mk(1), h = Math.max(130, Math.min(200, o.hipH + 10)), W = cl ? 240 : 300, dep = cl ? 40 : 62, lid = cl ? 24 : 34, z = 64;
+    box(P, [0, h - lid / 2, z], [W, lid, dep], c, null); if (cl) box(D, [0, h - lid / 2, z + dep / 2 + 0.2], [W - 12, lid - 12, 0.6], WOOD);
+    else box(D, [0, h - lid + 9, z + dep / 2 + 0.2], [W - 4, 3, 0.6], '#d7dce0');
+    keys3(D, W - 16, h - 9, z - dep / 2 + 2, z - dep / 2 + 26);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(P, [sx * (W / 2 - 14), h - lid, z + sz * (dep / 2 - 6)], [sx * (W / 2 - 2), 0, z + sz * (dep / 2)], cl ? 2.4 : 1.8, cl ? 2.4 : 1.4, cl ? WOOD : '#d7dce0', 8);
+    if (!cl) box(D, [-W / 2 + 38, 3, z - 20], [16, 4, 10], '#333333');
+    return [P, D]; }
+  const BARS3 = { glockenspiel: { W: 90, h: 200, bar: '#d7dce0', frame: '#333333', n: 16, d: 40 }, vibraphone: { W: 150, h: 196, bar: '#c8ced4', res: '#d7b54a', tube: [90, 90], frame: '#333333', d: 64 },
+    marimba: { W: 190, h: 200, bar: '#a0522d', res: '#333333', tube: [150, 40], frame: '#5a3d22', d: 64 }, xylophone: { W: 140, h: 194, bar: '#d2a26a', res: '#555555', tube: [60, 24], frame: '#5a3d22', d: 56 } };
+  function bars3(TH, o, b) { const P = mk(), D = mk(1), W = b.W, h = b.h, n = b.n || Math.round(W / 7), bw = (2 * W - 8) / n, z = 62, d = b.d;
+    for (const sz of [-1, 1]) { box(P, [0, h - 3, z + sz * d * 0.32], [2 * W, 4, 4], b.frame); for (const sx of [-1, 1]) cyl(P, [sx * (W - 16), h - 6, z + sz * d * 0.32], [sx * (W - 8), 2, z + sz * d * 0.4], 2, 2, b.frame, 8); }
+    box(P, [0, 40, z], [2 * W - 24, 4, 4], b.frame);
+    for (let i = 0; i < n; i++) { const x = -W + 4 + (i + 0.5) * bw, L = d * 0.45 * (1 - 0.4 * i / n);
+      box(D, [x, h + 1, z - d * 0.25], [bw - 1.2, 2.6, L], b.bar);   // the naturals, nearer the player
+      if ([0, 1, 3, 4, 5].includes(i % 7) && i < n - 1) box(D, [x + bw / 2, h + 3, z + d * 0.25], [bw * 0.9, 2.6, L * 0.8], shade(b.bar, -0.12));
+      if (b.res) { const tl = b.tube[0] - (b.tube[0] - b.tube[1]) * i / n; cyl(P, [x, h - 4, z - d * 0.25], [x, h - 4 - tl, z - d * 0.25], bw * 0.36, bw * 0.36, b.res, 8); } }
+    return [P, D]; }
+  Object.assign(PROPS, {
+    upright: (TH, o) => cabinet3(TH, o, { H: 290, D: 62 }), celesta: (TH, o) => cabinet3(TH, o, { H: 226, D: 54, W: 230, gold: 1 }),
+    harmonium: (TH, o) => cabinet3(TH, o, { H: 250, D: 56, W: 240, treadle: 1 }), hammond: (TH, o) => cabinet3(TH, o, { H: 212, D: 96, W: 280, manuals: 2 }),
+    churchorgan: (TH, o) => cabinet3(TH, o, { H: 240, D: 110, W: 320, manuals: 3, pipes: 1 }),
+    egrand: (TH, o) => grand3(TH, o, 300), harpsichord: (TH, o) => grand3(TH, o, 430, 1),
+    rhodes: (TH, o) => stage3(TH, o), clavinet: (TH, o) => stage3(TH, o, 1),
+    glockenspiel: (TH, o) => bars3(TH, o, BARS3.glockenspiel), vibraphone: (TH, o) => bars3(TH, o, BARS3.vibraphone),
+    marimba: (TH, o) => bars3(TH, o, BARS3.marimba), xylophone: (TH, o) => bars3(TH, o, BARS3.xylophone),
+    dulcimer(TH, o) { const c = o.col, P = mk(), D = mk(1), W = 112, h = 190, z = 62;
+      extrude(TH, P, [[-W, z - 30], [W, z - 30], [W - 36, z + 30], [-W + 36, z + 30]], h, h + 10, WOOD, 'xz');
+      for (let i = 0; i < 12; i++) { const zz = z - 26 + i * 4.8, hw = W - 4 - i * 2.9; wire(D, [-hw, h + 11, zz], [hw, h + 11, zz], 0.25); }
+      for (const x of [-0.3, 0.35]) box(D, [x * W, h + 11, z], [2.4, 2, 56], ROSE);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(P, [sx * (W - 20), h, z + sz * 20], [sx * (W - 10), 0, z + sz * 24], 2, 2, c, 8);
+      box(P, [0, 40, z], [2 * W - 20, 4, 4], c); return [P, D]; },
+    tubularbells(TH, o) { const P = mk(), z = 60, W = 110;
+      for (const sx of [-1, 1]) { cyl(P, [sx * W, 0, z], [sx * W, 346, z], 2, 2, '#3a3f45', 8); box(P, [sx * W, 2, z], [6, 4, 40], '#3a3f45'); }
+      cyl(P, [-W, 346, z], [W, 346, z], 2, 2, '#3a3f45', 8); cyl(P, [-W, 60, z], [W, 60, z], 2, 2, '#3a3f45', 8);
+      for (let i = 0; i < 12; i++) { const x = -W + 12 + i * (2 * W - 24) / 11, L = 260 - i * 9; cyl(P, [x, 330, z], [x, 330 - L, z], 4, 4, '#e8c66a', 10); cyl(P, [x, 330, z], [x, 337, z], 5, 5, o.col, 10); }
+      return [P]; },
+    harp(TH, o) { const c = o.col, P = mk(), D = mk(1), seat = Math.max(40, o.hipH - 13), sh = o.hipH + 96, x = -18;
+      bench3(P, seat, c);
+      // in its own plane (x = −18, beside the harpist's right knee): the soundbox from the floor up to the shoulder, the pillar in front, the neck over them
+      box(P, [x, 6, 100], [40, 12, 140], shade(c, -0.25));
+      cyl(P, [x, 20, 52], [x, sh - 6, 8], 9, 4, c, 12);
+      cyl(P, [x, 6, 150], [x, sh + 120, 150], 4, 4, c, 10);
+      { const pts = path(`M150,${-sh - 120}Q120,${-sh - 150} 80,${-sh - 90}Q50,${-sh - 60} 10,${-sh - 10}`, 8).map(([zz, yy]) => [x, -yy, zz]);
+        for (let i = 0; i < pts.length - 1; i++) cyl(P, pts[i], pts[i + 1], 4, 4, c, 10); }
+      for (let i = 1; i < 14; i++) { const t = i / 14, bz = 40 - 30 * t, by = 24 + (sh - 20) * t, nz = 146 - 110 * t, ny = sh + 120 - 70 * t * t + 20 * t; wire(D, [x, by, bz], [x, ny, nz], 0.35); }
+      return [P, D]; },
+    timpani(TH, o) { const c = o.col, P = mk(), z = 70;
+      for (const [x, r] of [[-78, 64], [76, 56]]) { lathe(P, [[0.3, 70], [r * 0.5, 74], [r * 0.85, 100], [r, 140], [r, 168], [0.3, 168]], 24, c, x, z, [x, 120, z]);
+        cyl(P, [x, 167, z], [x, 169, z], r + 2, r + 2, HEAD, 24); torus(P, [x, 168, z], [0, 1, 0], r + 2, 1.4, METAL, 24);
+        for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; cyl(P, [x + Math.cos(a) * r * 0.6, 74, z + Math.sin(a) * r * 0.6], [x + Math.cos(a) * r * 0.7, 2, z + Math.sin(a) * r * 0.7], 2, 2, '#5f6870', 6); }
+        box(P, [x, 4, z - r * 0.7], [24, 4, 12], '#333333'); }
+      return [P]; },
+    koto(TH, o) { const c = o.col, P = mk(), D = mk(1), z = 50;
+      box(P, [0, 50, z], [420, 14, 52], c); box(P, [0, 40, z], [424, 6, 50], shade(c, -0.25));
+      for (const sx of [-1, 1]) box(P, [sx * 180, 20, z], [8, 40, 40], '#3a2418');
+      for (let i = 0; i < 13; i++) { const zz = z - 22 + i * 44 / 12; wire(D, [-196, 58, zz], [196, 58, zz], 0.25); box(D, [-150 + i * 22 + (i % 3) * 4, 60, zz], [5, 6, 2], '#f4f0e6'); }
+      return [P, D]; },
+    steeldrums(TH, o) { const c = o.col, P = mk(), D = mk(1), h = Math.max(150, Math.min(200, o.hipH + 6)), z = 62;
+      cyl(P, [0, h - 26, z], [0, h, z], 64, 64, c, 28, '#d7dce0');
+      for (const [a, b, r] of [[-30, -2, 14], [0, -14, 12], [28, -2, 13], [-12, 14, 10], [16, 14, 10], [0, 0, 7]]) torus(D, [a, h + 0.3, z + b], [0, 1, 0], r, 0.7, '#8a929a', 18);
+      for (const sx of [-1, 1]) cyl(P, [sx * 50, h - 20, z], [sx * 60, 2, z], 2, 2, '#5f6870', 8);
+      return [P, D]; },
+    taiko(TH, o) { const c = o.col, P = mk(), D = mk(1), z = 76, cy = 130;
+      lathe(P, [[78, -36], [82, -18], [84, 0], [82, 18], [78, 36]].map(([r, y]) => [r, y]), 28, c, 0, 0, [0, 0, 0]);
+      for (let i = 0; i < P.pos.length; i += 3) { const y = P.pos[i + 1]; P.pos[i + 1] = cy - P.pos[i + 2]; P.pos[i + 2] = z + y; }
+      for (const zz of [z - 37, z + 37]) { cyl(P, [0, cy, zz], [0, cy, zz + (zz > z ? 1 : -1)], 74, 74, HEAD, 28); for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; ellipsoid(D, [76 * Math.cos(a), cy + 76 * Math.sin(a), zz + (zz > z ? 1 : -1) * 1.5], [1.8, 1.8, 1], '#222222', 6); } }
+      for (const sx of [-1, 1]) { cyl(P, [sx * 50, 70, z], [sx * 80, 2, z], 4, 4, '#3a2418', 8); }
+      cyl(P, [-60, 40, z], [60, 40, z], 4, 4, '#3a2418', 8);
+      return [P, D]; }
+  });
+  /* ══ folk instruments (house-character.js 'Music · folk', the agogô and the folk props), as their 2D drawings ══ */
+  const pegs3 = (D, n, x, y0, y1, z, col) => { for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / Math.max(1, n - 1); cyl(D, [x - 2.2 * Math.sign(x), Y(y), z], [x + 2.2 * Math.sign(x), Y(y), z], 0.9, 0.9, col || METAL, 6); } };
+  Object.assign(ITEMS, {
+    agogo(TH, o) { const c = o.col, P = mk();
+      tube3(P, 'M-7,16V6Q-7,-2 0,-2Q7,-2 7,6V16', 0.9, '#8a929a');
+      bell3(P, [-7, Y(14), 0], [-7, Y(40), 0], 2, 6, c, 18, 1.4); bell3(P, [7, Y(14), 0], [7, Y(46), 0], 3, 8, c, 18, 1.4); return [P]; },
+    bouzouki(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      const body = path('M0,52C-14,54 -27,70 -27,92C-27,112 -14,124 0,124C14,124 27,112 27,92C27,70 14,54 0,52Z');
+      extrude(TH, P, up(body, 1), -1, 2, c); ellipsoid(P, [0, Y(89), -1], [26.5, 35, 16], shade(c, -0.15), 18, true);   // the deep round back
+      box(P, [0, Y(11), 4], [6, 96, 2.6], ROSE); box(P, [0, Y(-43), 3.6], [10, 14, 2.4], DARK);
+      pegs3(D, 4, -6.5, -48, -38, 3.6); pegs3(D, 4, 6.5, -48, -38, 3.6);
+      torus(D, [0, Y(80), 2.2], [0, 0, 1], 7.4, 0.7, '#f4f0e6', 20); cyl(D, [0, Y(80), 2], [0, Y(80), 2.5], 7, 7, '#2a1a0e', 18);
+      extrude(TH, D, up(path('M6,86Q16,90 18,104L8,108Z'), 1), 2, 2.6, DARK);
+      box(D, [0, Y(105.3), 2.8], [12, 2.6, 1.4], '#f4f0e6');
+      for (const x of [-1.8, -0.6, 0.6, 1.8]) wire(D, [x, Y(-36), 5.6], [x * 1.5, Y(118), 3], 0.25); return [P, D]; },
+    charango(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      extrude(TH, P, up(path('M0,20C-13,19 -14,30 -11,36C-19,40 -19,62 0,63C19,62 19,40 11,36C14,30 13,19 0,20Z'), 1), -6, 2, c, 'xy', shade(c, -0.25));
+      box(P, [0, Y(-2), 3.6], [6, 54, 2.4], ROSE); box(P, [0, Y(-35), 3.2], [10, 14, 2.2], '#5a3d22'); pegs3(D, 5, -6.5, -40, -30, 3.2); pegs3(D, 5, 6.5, -40, -30, 3.2);
+      cyl(D, [0, Y(36), 2], [0, Y(36), 2.5], 5, 5, '#2a1a0e', 16); torus(D, [0, Y(36), 2.3], [0, 0, 1], 5.6, 0.7, '#7a1f1f', 18); box(D, [0, Y(52.3), 2.8], [12, 2.6, 1.4], ROSE);
+      for (let i = 0; i < 5; i++) { const x = -2 + i; wire(D, [x, Y(-28), 5], [x * 1.3, Y(52), 3.6], 0.22); } return [P, D]; },
+    guitarron(TH, o) { const k = 1.3, c = o.col, P = mk(), D = mk(1);
+      const body = path('M0,24C-18,22 -28,32 -30,44C-40,56 -40,88 -30,102C-22,112 22,112 30,102C40,88 40,56 30,44C28,32 18,22 0,24Z');
+      extrude(TH, P, up(body, k), -6, 6, c, 'xy', shade(c, -0.25));
+      { const back = up(body, k).map(([x, y]) => [x * 0.55, y]); extrude(TH, P, back, -22, -6, shade(c, -0.2)); }   // the V-shaped back, deep behind the top
+      box(P, [0, Y(-3, k), 8], [6.8 * k, 64 * k, 3.4], ROSE); box(P, [0, Y(-41, k), 7.6], [10 * k, 14 * k, 2.6], '#3a2418');
+      pegs3(D, 3, -6.5 * k, -46 * k, -38 * k, 7.6); pegs3(D, 3, 6.5 * k, -46 * k, -38 * k, 7.6);
+      cyl(D, [0, Y(58, k), 6], [0, Y(58, k), 6.6], 10 * k, 10 * k, '#2a1a0e', 22); torus(D, [0, Y(58, k), 6.4], [0, 0, 1], 11 * k, 1.3, '#3a2418', 22);
+      box(D, [0, Y(88, k), 6.8], [24 * k, 4 * k, 1.6], ROSE);
+      for (let i = 0; i < 6; i++) { const x = (-2.4 + 4.8 * i / 5) * k; wire(D, [x, Y(-34, k), 9.8], [x * 1.4, Y(88, k), 7.8], 0.35); } return [P, D]; },
+    erhu(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      cyl(P, [0, Y(-94), 0], [0, Y(34), 0], 1.6, 1.6, c, 8); tube3(P, 'M-1.4,-92Q-1.4,-104 4,-104Q8,-104 8,-98', 1, c);
+      for (const y of [-86, -76]) cyl(P, [-7, Y(y), 0], [7, Y(y), 0], 1, 1.2, shade(c, 0.2), 8);
+      box(D, [0, Y(-42), 1.6], [4.8, 1.6, 1.4], '#e8e2d0');   // the qianjin (the loop that sets the strings' length)
+      cyl(P, [0, Y(40), -10], [0, Y(40), 10], 9.5, 9.5, c, 6, shade(c, 0.1));   // the hexagonal box, its skin toward the front
+      cyl(D, [0, Y(40), 10], [0, Y(40), 10.4], 8, 8, '#e8e0c8', 6);
+      for (let i = 0; i < 12; i++) torus(D, [-4.5 + (i % 4) * 3 + (Math.floor(i / 4) % 2) * 1.5, Y(35.5 + Math.floor(i / 4) * 4), 10.5], [0, 0, 1], 1.1, 0.2, '#5a4a30', 8);
+      box(D, [0, Y(40), 11], [6, 2, 1.2], '#3a2a1c');
+      wire(D, [-0.7, Y(-84), 1.4], [-0.7, Y(40), 11.4], 0.22); wire(D, [0.7, Y(-76), 1.4], [0.7, Y(40), 11.4], 0.22); return [P, D]; },
+    erhubow(TH, o) { const s = o.side, P = mk(), H = mk(1);
+      tube3(P, `M0,-8Q${-s * 3},54 0,116`, 0.9, o.col); tube3(H, `M${s * 3},-4Q${s * 4},54 ${s * 3},112`, 0.6, '#f1ede0');
+      box(P, [s * 1.5, Y(-4), 0], [3, 1.4, 1.4], ROSE); box(P, [s * 1.5, Y(112), 0], [3, 1.4, 1.4], ROSE); return [P, H]; },
+    guiro(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      lathe(P, [[0.3, Y(-6)], [6, Y(-4)], [10.4, Y(6)], [11, Y(24)], [9.6, Y(44)], [6, Y(55)], [0.3, Y(58)]], 18, c, 0, 0, [0, Y(24), 0]);
+      for (let i = 0; i < 14; i++) { const y = 14 + i * 2.8, r = 11 - Math.pow(i / 13, 2) * 4.2; torus(D, [0, Y(y), 0], [0, 1, 0], r, 0.35, shade(c, -0.4), 18, 180, 0); }
+      cyl(D, [0, Y(2), 5.6], [0, Y(2), 6.2], 2.6, 2.6, '#2a1a0e', 10); return [P, D]; },
+    guirostick(TH, o) { const P = mk(); cyl(P, [0, Y(-6), 0], [0, Y(44), 0], 0.8, 0.6, o.col, 8); return [P]; },
+    kotsuzumi(TH, o) { const c = o.col, P = mk(), D = mk(1), cy = Y(20);
+      lathe(P, [[9, -12], [4, -4], [3, 0], [4, 4], [9, 12]], 18, c, 0, 0, [0, 0, 0]);   // the hourglass body, built round y and laid along x
+      for (let i = 0; i < P.pos.length; i += 3) { const x = P.pos[i], y = P.pos[i + 1]; P.pos[i] = y * (14 / 12); P.pos[i + 1] = cy - x; }
+      for (const sx of [-1, 1]) { cyl(P, [sx * 13.5, cy, 0], [sx * 16.5, cy, 0], 18, 18, '#f3ead8', 20); torus(P, [sx * 15, cy, 0], [1, 0, 0], 18, 1, '#1d1d1d', 20); }
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, b = (i + 0.5) / 6 * Math.PI * 2; wire(D, [-14, cy + 16 * Math.cos(a), 16 * Math.sin(a)], [14, cy + 16 * Math.cos(b), 16 * Math.sin(b)], 0.5, '#E65100'); wire(D, [-14, cy + 16 * Math.cos(b), 16 * Math.sin(b)], [14, cy + 16 * Math.cos(a), 16 * Math.sin(a)], 0.5, '#E65100'); }
+      cyl(D, [-6, cy, 0], [6, cy, 0], 4.6, 4.6, '#E65100', 10); cyl(D, [0, cy, 0], [0, Y(0), 0], 1.4, 1.4, '#E65100', 6); return [P, D]; },
+    cuatro(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      extrude(TH, P, up(path('M0,24C-15,23 -16,36 -13,43C-22,47 -22,73 0,74C22,73 22,47 13,43C16,36 15,23 0,24Z'), 1), -8, 2, c, 'xy', shade(c, -0.25));
+      box(P, [0, Y(-1), 3.6], [6, 62, 2.4], ROSE); box(P, [0, Y(-38.5), 3.2], [10, 15, 2.2], '#5a3d22'); pegs3(D, 2, -6.5, -43, -35, 3.2); pegs3(D, 2, 6.5, -43, -35, 3.2);
+      cyl(D, [0, Y(44), 2], [0, Y(44), 2.5], 6, 6, '#2a1a0e', 16); torus(D, [0, Y(44), 2.3], [0, 0, 1], 6.8, 0.8, '#7a4a24', 18); box(D, [0, Y(62.5), 2.8], [14, 3, 1.4], ROSE);
+      for (const x of [-1.6, -0.55, 0.55, 1.6]) wire(D, [x, Y(-31), 5], [x * 1.4, Y(62), 3.6], 0.24, '#f4f0e6'); return [P, D]; },
+    tamborastick(TH, o) { const P = mk(); cyl(P, [0, Y(-10), 0], [0, Y(56), 0], 1.5, 1.3, o.col, 10); return [P]; }
+  });
+  Object.assign(PROPS, {
+    santour(TH, o) { const c = o.col, P = mk(), D = mk(1), seat = Math.max(40, o.hipH - 13), h = Math.max(70, o.hipH + 14), W = 86, z = 46;
+      bench3(P, seat, c);
+      extrude(TH, P, [[-W, z - 26], [W, z - 26], [W - 26, z + 26], [-W + 26, z + 26]], h, h + 10, '#8b5a2b', 'xz', '#6b3e1f');
+      for (let i = 0; i < 9; i++) { const zz = z - 22 + i * 5.4, hw = W - 4 - i * 2.6; wire(D, [-hw, h + 11, zz], [hw, h + 11, zz], 0.25);
+        box(D, [-W * 0.42 + (i % 2) * 6, h + 11.5, zz], [2.6, 2.4, 1.4], '#f4f0e6'); box(D, [W * 0.3 - (i % 2) * 6, h + 11.5, zz], [2.6, 2.4, 1.4], '#f4f0e6'); }
+      for (const x of [-W * 0.12, W * 0.12]) { cyl(D, [x, h + 10, z], [x, h + 10.4, z], 3.4, 3.4, '#2a1a0e', 12); torus(D, [x, h + 10.3, z], [0, 1, 0], 3.6, 0.4, GOLD, 12); }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(P, [sx * (W - 28), h, z + sz * 14], [sx * (W - 24), 0, z + sz * 16], 2.4, 2.4, '#3a2418', 8);
+      return [P, D]; },
+    furruco(TH, o) { const c = o.col, P = mk(), D = mk(1), H = 138, r = 42.5, z = 60;
+      lathe(P, [[0.3, 4], [r, 4], [r + 6, H / 2], [r, H], [0.3, H]], 22, c, 0, z, [0, H / 2, z]);
+      cyl(P, [0, H - 0.5, z], [0, H + 1, z], r + 1, r + 1, '#e9dcc0', 22);
+      for (const y of [14, H - 14]) torus(P, [0, y, z], [0, 1, 0], r + (y > 60 ? 2 : 2), 1.6, '#3a2418', 22);
+      for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, b = a + Math.PI / 14; wire(D, [Math.cos(a) * (r + 3), H - 16, z + Math.sin(a) * (r + 3)], [Math.cos(b) * (r + 3), 16, z + Math.sin(b) * (r + 3)], 0.6, '#e8dcc0'); }
+      cyl(P, [0, H, z], [0, H + 322, z], 2.4, 2.2, '#8b5a2b', 8);   // the plain wooden rod, rubbed with wet hands
+      return [P, D]; },
+    tambora(TH, o) { const c = o.col, P = mk(), D = mk(1), seat = Math.max(40, o.hipH - 13), rr = Math.min(44, Math.max(26, seat / 2)), L = 150, z0 = -30, X = 0;
+      cyl(P, [X, rr, z0], [X, rr, z0 + L], rr, rr, c, 22);
+      for (const zz of [z0 - 0.5, z0 + L + 0.5]) cyl(P, [X, rr, zz], [X, rr, zz + (zz > 0 ? 0.6 : -0.6)], rr - 1, rr - 1, '#e9dcc0', 22);
+      for (const zz of [z0 + 6, z0 + L - 6]) torus(P, [X, rr, zz], [0, 0, 1], rr + 1, 1.6, '#3a2418', 22);
+      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, b = a + Math.PI / 16; wire(D, [X + Math.cos(a) * (rr + 1.4), rr + Math.sin(a) * (rr + 1.4), z0 + 8], [X + Math.cos(b) * (rr + 1.4), rr + Math.sin(b) * (rr + 1.4), z0 + L - 8], 0.6, '#e8dcc0'); }
+      box(P, [X, 2 * rr + 2.5, z0 + L - 31], [42, 5, 42], WOOD);   // the square wooden pad on its top, before the player's knees, struck with the second stick
+      return [P, D]; },
+    tabla(TH, o) { const P = mk(), D = mk(1), z = 50;
+      const cush = (x, r) => torus(P, [x, 6, z], [0, 1, 0], r, 6, '#8e1b1b', 20);
+      const dx = 30, bx = -34;   // the dayan on the player's right (−x), the bayan on the left
+      cush(-dx, 14); lathe(P, [[0.3, 10], [16, 10], [18, 36], [14, 64], [0.3, 64]], 18, '#7a4a24', -dx, z, [-dx, 36, z]);
+      cyl(P, [-dx, 63.6, z], [-dx, 64.6, z], 14.6, 14.6, '#e9dcc0', 18); cyl(D, [-dx, 64.6, z], [-dx, 65, z], 6.5, 6.5, '#111111', 14);
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; wire(D, [-dx + Math.cos(a) * 14.4, 62, z + Math.sin(a) * 14.4], [-dx + Math.cos(a) * 16.4, 13, z + Math.sin(a) * 16.4], 0.6, '#3a2418');
+        if (i % 3 === 0) cyl(D, [-dx + Math.cos(a) * 18.2, 25, z + Math.sin(a) * 18.2], [-dx + Math.cos(a) * 18.2, 34, z + Math.sin(a) * 18.2], 2.4, 2.4, '#5a3d22', 8); }
+      cush(-bx, 22); lathe(P, [[0.3, 10], [14, 10], [26, 22], [26, 36], [24, 50], [0.3, 50]], 20, '#b87333', -bx, z, [-bx, 30, z]);
+      cyl(P, [-bx, 49.6, z], [-bx, 50.6, z], 24, 24, '#e9dcc0', 20); cyl(D, [-bx + 7, 50.6, z - 2], [-bx + 7, 51, z - 2], 8, 8, '#111111', 14);
+      P.shine = 1; return [P, D]; },
+    djembe(TH, o) { const c = o.col, P = mk(), D = mk(1), H = 136, r = 34, z = 52;
+      lathe(P, [[0.3, 0], [24, 0], [18, 12], [13, 40], [13, H - 66], [22, H - 46], [30, H - 20], [r, H], [0.3, H]], 22, c, 0, z, [0, H - 30, z]);
+      cyl(P, [0, H - 0.4, z], [0, H + 1, z], r + 1, r + 1, '#e9dcc0', 22);
+      torus(P, [0, H - 8, z], [0, 1, 0], r - 0.5, 1.2, '#1d1d1d', 22); torus(P, [0, H - 62, z], [0, 1, 0], 15.5, 1.2, '#1d1d1d', 18);
+      for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, b = a + Math.PI / 18; wire(D, [Math.cos(a) * (r - 0.3), H - 8, z + Math.sin(a) * (r - 0.3)], [Math.cos(b) * 15.8, H - 62, z + Math.sin(b) * 15.8], 0.5, '#e8dcc0'); }
+      return [P, D]; }
+  });
   for (const id in VEHICLES) PROPS[id] = (TH, o) => vehicle(TH, id, o);
   function prop(THREE, id, o) { const f = PROPS[id]; if (!f) return null; o = Object.assign({}, o); o.col = lit(o.col || '#888888'); return f(THREE, o); }
   /* the 2D items' settings, for when house-character.js's own aren't to hand (its ITEMS win: house-character-three.js) */
@@ -1009,7 +1370,26 @@
     doublebass: { handed: 1, grip: 180, col: '#663300', neck: 36.8 }, violinbow: { col: '#663300' }, mandolin: { handed: 1, grip: 90, col: '#CC9966', neck: 5 },
     bongos: { upright: 1, col: '#CC6600' }, accordion: { upright: 1, col: '#CC0000' }, concertina: { upright: 1, col: '#663300' },
     trumpet: { col: '#FFCC00' }, flute: { col: '#CCCCCC' }, tambourine: { col: '#CC6600' }, maraca: { col: '#CC0000' }, drumstick: { col: '#CC9966' },
-    piano: { col: '#000000' }, drums: { col: '#CC0000' }, keyboard: { col: '#333333' }
+    piano: { col: '#000000' }, drums: { col: '#CC0000' }, keyboard: { col: '#333333' },
+    /* the General MIDI instruments (house-character.js 'Music · …' items and the GM props) */
+    musicbox: { col: '#993300' }, harmonica: { col: '#b4bcc4' }, bandoneon: { upright: 1, col: '#1d1d1d' },
+    classicalguitar: { handed: 1, grip: 90, col: '#E0B070', neck: 13 }, jazzguitar: { handed: 1, grip: 90, col: '#993300', neck: 15 },
+    trombone: { col: '#FFCC00' }, tuba: { upright: 1, col: '#FFCC00' }, frenchhorn: { col: '#E8B84A' },
+    sopranosax: { col: '#D4A017' }, altosax: { col: '#D4A017' }, tenorsax: { col: '#D4A017' }, barisax: { col: '#D4A017' },
+    oboe: { col: '#1d1d1d' }, englishhorn: { col: '#3a2418' }, bassoon: { col: '#6b2e1f' }, clarinet: { col: '#1d1d1d' },
+    piccolo: { col: '#CCCCCC' }, recorder: { col: '#C9955B' }, panflute: { col: '#C9A96A' }, bottle: { col: '#2E8B57' }, shakuhachi: { col: '#C8A96A' },
+    whistle: { col: '#CCCCCC' }, ocarina: { col: '#CC9966' },
+    sitar: { handed: 1, grip: 90, col: '#8B4513', neck: 6 }, banjo: { handed: 1, grip: 90, col: '#5a3d22', neck: 6 }, shamisen: { handed: 1, grip: 90, col: '#3a2418', neck: 5 },
+    kalimba: { col: '#CC9966' }, bagpipe: { upright: 1, col: '#B71C1C' }, shehnai: { col: '#2a1a0e' }, handbell: { col: '#D4A017' }, mallet: { col: '#663399' },
+    upright: { col: '#3a2418' }, egrand: { col: '#000000' }, rhodes: { col: '#2b2b2b' }, harpsichord: { col: '#1b4d3e' }, clavinet: { col: '#5a3d22' },
+    celesta: { col: '#6b3e1f' }, glockenspiel: { col: '#333333' }, vibraphone: { col: '#333333' }, marimba: { col: '#5a3d22' }, xylophone: { col: '#5a3d22' },
+    tubularbells: { col: '#D4A017' }, dulcimer: { col: '#5a3d22' }, hammond: { col: '#6b3e1f' }, churchorgan: { col: '#5a3d22' }, harmonium: { col: '#6b3e1f' },
+    harp: { col: '#C9955B' }, timpani: { col: '#B87333' }, koto: { col: '#8B5A2B' }, steeldrums: { col: '#b4bcc4' }, taiko: { col: '#8B4513' },
+    /* folk instruments */
+    agogo: { col: '#B4BCC4' }, bouzouki: { handed: 1, grip: 90, col: '#8B4513', neck: 4 }, charango: { handed: 1, grip: 90, col: '#C9955B', neck: 3.6 },
+    guitarron: { handed: 1, grip: 90, col: '#C9955B', neck: 8 }, erhu: { col: '#5a2e1a' }, erhubow: { col: '#C8A96A' }, guiro: { col: '#C9955B' }, guirostick: { col: '#B98A55' },
+    kotsuzumi: { col: '#1d1d1d' }, tamborastick: { col: '#B98A55' },
+    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
   };
   /* the vehicles: their colour, label and seat height (px over the road: the sitter is lifted to it) */
   for (const id in VEHICLES) META[id] = Object.assign({ col: VEHICLES[id].col || '#CC0000', seat: VEHICLES[id].seat * U, vehicle: 1,
