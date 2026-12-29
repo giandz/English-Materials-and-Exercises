@@ -681,16 +681,28 @@
     let layoutKey = '', offX = 0, offZ = 0;
     /* the clouds come and go gradually: each species' amount eases towards what the weather says (over a second or
        two as you watch, or over about half an hour of the sky's own time when the clock runs fast) */
-    const shown = {}, layerFade = {}; let shownKey = '', easeMs = null, snapClouds = true;
+    /* Each change of a species' amount is a transition that takes 10–30 minutes (a random length each time) of the
+       sky's own time: so it goes as fast as the clock runs, and stands still when the clock is paused. A change made
+       by hand (the weather or the cloud type picked) fades in a second and a half of real time instead; a new place
+       or a jump in time shows its clouds at once. */
+    const shown = {}, trans = {}, layerFade = {}; let shownKey = '', snapClouds = true, byHand = false, realT = 0;
+    let trRnd = rng(97);
     function easeClouds(dt) {
+      realT += dt;
       const target = {}; cloudSky.forEach(c => { target[c.id] = c.amt; });
-      const simDt = easeMs == null ? 0 : Math.abs(st.ms - easeMs); easeMs = st.ms;
-      const k = snapClouds ? 1 : 1 - Math.exp(-(dt / 1.4 + simDt / (25 * 60e3)));
-      snapClouds = false;
-      new Set([...Object.keys(target), ...Object.keys(shown)]).forEach(id => {
-        const t = target[id] || 0, v = (shown[id] || 0) + (t - (shown[id] || 0)) * k;
-        if (Math.abs(v - t) < 0.002) { if (t) shown[id] = t; else delete shown[id]; } else shown[id] = v;
+      new Set([...Object.keys(target), ...Object.keys(shown), ...Object.keys(trans)]).forEach(id => {
+        const to = target[id] || 0, now = shown[id] || 0;
+        if (snapClouds) { delete trans[id]; if (to) shown[id] = to; else delete shown[id]; return; }
+        let tr = trans[id];
+        if ((!tr && Math.abs(to - now) > 0.002) || (tr && Math.abs(tr.to - to) > 0.002)) {   // a new target: start a transition from where it is now
+          tr = trans[id] = byHand ? { from: now, to, real: true, t0: realT, dur: 1.5 } : { from: now, to, real: false, t0: st.ms, dur: (10 + 20 * trRnd()) * 60e3 };
+        }
+        if (!tr) return;
+        const p = Math.max(0, Math.min(1, ((tr.real ? realT : st.ms) - tr.t0) / tr.dur)), e = p * p * (3 - 2 * p);
+        const v = tr.from + (tr.to - tr.from) * e;
+        if (p >= 1) { delete trans[id]; if (tr.to) shown[id] = tr.to; else delete shown[id]; } else if (v > 0) shown[id] = v; else delete shown[id];
       });
+      snapClouds = false; byHand = false;
       shownKey = Object.keys(shown).sort().map(id => id + ':' + Math.round(shown[id] * 400)).join();
     }
     const tmpO = new THREE.Object3D();
@@ -925,6 +937,7 @@
       const wind = [wx.wind[0] / 3.6, wx.wind[1] / 3.6];    // m/s
       if (wx.rain > 0) { PU.uVel.value.set(wind[0], -9, wind[1]); PU.uLen.value = 0.55; PU.uSnow.value = 0; PU.uCount.value = wx.rain; PU.uAlpha.value = 0.28 + 0.2 * wx.rain; }
       else if (wx.snow > 0) { PU.uVel.value.set(wind[0] * 0.5, -1.1, wind[1] * 0.5); PU.uLen.value = 0; PU.uSnow.value = 1; PU.uCount.value = wx.snow; PU.uAlpha.value = 0.85; }
+      else PU.uCount.value = 0;   // (dry: none — the blend between keyframes goes by this, so it must come back to 0)
       rain.visible = wx.rain > 0; snowPts.visible = wx.snow > 0;
       const pc = new THREE.Color().setRGB(...amb.map(v => 0.35 + 0.65 * aces(v * exposure)), THREE.LinearSRGBColorSpace);
       PU.uCol.value.set(pc.r, pc.g, pc.b);
@@ -961,7 +974,8 @@
 
     function set(o) {
       o = o || {};
-      if ((o.lat != null && o.lat !== st.lat) || (o.lon != null && o.lon !== st.lon)) snapClouds = true;   // (a new place: its clouds are just there)
+      if ((o.lat != null && o.lat !== st.lat) || (o.lon != null && o.lon !== st.lon) || (o.ms != null && Math.abs(o.ms - st.ms) > 60e3)) snapClouds = true;   // (a new place or a jump in time: its clouds are just there)
+      else if (('weather' in o && JSON.stringify(o.weather) !== JSON.stringify(st.weather)) || (o.clouds != null && o.clouds !== pick) || (o.alt != null && o.alt !== st.alt)) byHand = true;   // (picked by hand: a quick fade)
       ['lat', 'lon', 'alt', 'climateAlt', 'ms', 'ktc', 'name'].forEach(k => { if (o[k] != null) st[k] = o[k]; });
       if ('weather' in o) st.weather = o.weather;
       if (o.clouds != null) pick = o.clouds;
@@ -1045,7 +1059,7 @@
     buildClouds();
     compute();
     easeClouds(0); layoutClouds(null, true);
-    return { set, advance, update, quality, flash: () => { flash = 1; }, dispose, stars, state, group, dome, sunLight, hemiLight, fog, uniforms: U };
+    return { set, advance, update, quality, cloudAmounts: () => Object.assign({}, shown), flash: () => { flash = 1; }, dispose, stars, state, group, dome, sunLight, hemiLight, fog, uniforms: U };
   }
 
   const CLOUDS = [
