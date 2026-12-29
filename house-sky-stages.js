@@ -231,11 +231,19 @@
     function merge(geos) { const pos = [], nor = []; geos.forEach(g0 => { const g1 = g0.index ? g0.toNonIndexed() : g0; pos.push(...g1.attributes.position.array); g0.dispose(); }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g; }
     function cones(list) { return merge(list.map(([r, h, y]) => new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0))); }
     function blobs(list) { return merge(list.map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 0).translate(x, y, z))); }
+    const palmTop = (() => { const t = 5 / 6, a = -0.12 - t * 0.15; return [t * t * 1.8 - Math.sin(a) * 0.65, 0.65 + 5 * 1.2 + Math.cos(a) * 0.65]; })();   // where the bent trunk ends: the crown goes there
     function palmTrunk() { const parts = []; for (let i = 0; i < 6; i++) { const t = i / 6, g0 = new THREE.CylinderGeometry(0.2 - t * 0.05, 0.24 - t * 0.05, 1.3, 6); g0.rotateZ(-0.12 - t * 0.15); g0.translate(t * t * 1.8, 0.65 + i * 1.2, 0); parts.push(g0); } return merge(parts); }
-    function fronds() { const parts = []; for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2, g0 = new THREE.ConeGeometry(0.5, 3.4, 4).rotateZ(Math.PI / 2 + 0.5).translate(1.6, 0, 0).scale(1, 1, 0.35).rotateY(a); g0.translate(1.8, 7.2, 0); parts.push(g0); } return merge(parts); }
+    function fronds() { const parts = []; for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2, g0 = new THREE.ConeGeometry(0.5, 3.4, 4).rotateZ(Math.PI / 2 + 0.5).translate(1.6, 0, 0).scale(1, 1, 0.35).rotateY(a); g0.translate(palmTop[0], palmTop[1] - 0.1, 0); parts.push(g0); } return merge(parts); }
     function cactus() { return merge([new THREE.CylinderGeometry(0.35, 0.4, 4.5, 7).translate(0, 2.25, 0), new THREE.CylinderGeometry(0.22, 0.24, 1.6, 6).translate(0.9, 2.7, 0), new THREE.CylinderGeometry(0.22, 0.24, 0.6, 6).rotateZ(Math.PI / 2).translate(0.6, 2, 0),
       new THREE.CylinderGeometry(0.2, 0.22, 1.3, 6).translate(-0.85, 3.1, 0), new THREE.CylinderGeometry(0.2, 0.22, 0.6, 6).rotateZ(Math.PI / 2).translate(-0.55, 2.5, 0)]); }
-    const clear = (x, z, r) => Math.hypot(x, z) > r && Math.abs(x - roadX) > 5 && Math.hypot(x - house.x, z - house.z) > 10 && !isWet(x, z);
+    const clear = (x, z, r) => Math.hypot(x, z) > r && Math.abs(x - roadX) > 5 && Math.hypot(x - house.x, z - house.z) > 10 && !isWet(x, z)
+      && !underWater(x, z, 0.15);   // (the drawn ground slopes under the water between its 40 m grid points near a shore: nothing grows where it is drawn under)
+    function underWater(x, z, m) {   // is the ground as drawn here under (or within m of) a water surface?
+      const h = surfaceAt(x, z);
+      if (L.sea && z < L.seaAt + 30 && h < (L.seaY || 0) + m) return true;   // (the sea's plane only reaches to just past the shore)
+      if ((L.lake || L.river) && h < -0.25 + m) return true;
+      return false;
+    }
     const house = { x: -12, z: -16 };
     for (let [kind, n, minR, maxR] of L.plants) {
       const parts = KINDS[kind](), list = [], big = !/grass|fern|shrub|lowshrub|dryshrub|rock|sheep|mound|ice/.test(kind);

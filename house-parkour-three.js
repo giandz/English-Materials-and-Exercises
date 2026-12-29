@@ -89,22 +89,24 @@
     const pool = (x, z) => pools.find(p => x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) || null;
     const slopeY = (s, x, z) => { for (let i = 0; i < s.p.length; i++) { const a = s.p[i], b = s.p[(i + 1) % s.p.length]; if (((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) * s.w < -1e-6) return null; } return s.a * x + s.b * z + s.c; };
     /* the highest thing to stand on under (x, z), no higher than top: { y, b } */
-    function ground(x, z, r, top) {
+    /* (furniture counts only from above: under the feet (foot.y), or all: whatever can be got onto) */
+    const foot = { y: 0 };
+    function ground(x, z, r, top, all) {
       const w = pool(x, z), out = { y: w ? w.y0 : 0, b: null, soft: false };
       if (out.y > top) out.y = -99;
-      near(x - r, x + r, z - r, z + r, b => { if (b.y1 <= top && b.y1 > out.y && b.m !== 'pkpole' && b.m !== 'pkrung') { out.y = b.y1; out.b = b; } });
+      near(x - r, x + r, z - r, z + r, b => { if (b.soft && !all && b.y1 > foot.y + 0.06) return; if (b.y1 <= top && b.y1 > out.y && b.m !== 'pkpole' && b.m !== 'pkrung') { out.y = b.y1; out.b = b; } });
       for (const s of slopes) { if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue; const y = slopeY(s, x, z); if (y != null && y <= top + 0.15 && y > out.y) { out.y = y; out.b = null; out.slope = s; } }
       out.soft = !!(out.b && out.b.m === 'pkmat');
       return out;
     }
     /* is there room for a body r wide from y0 to y1? → the box in the way, or null */
-    const block = (x, z, r, y0, y1, skip) => near(x - r, x + r, z - r, z + r, b => b.y1 > y0 && b.y0 < y1 && b !== skip && !(skip && skip.has && skip.has(b)));
-    const room = (x, z, r, y) => { let t = 99; near(x - r, x + r, z - r, z + r, b => { if (b.y0 >= y - 0.02 && b.y0 < t) t = b.y0; }); for (const s of slopes) { const q = slopeY(s, x, z); if (q != null && q - 0.12 > y + 0.3 && q - 0.12 < t) t = q - 0.12; } return t - y; };      // (how high it is over y)
+    const block = (x, z, r, y0, y1, skip) => near(x - r, x + r, z - r, z + r, b => !b.soft && b.y1 > y0 && b.y0 < y1 && b !== skip && !(skip && skip.has && skip.has(b)));
+    const room = (x, z, r, y) => { let t = 99; near(x - r, x + r, z - r, z + r, b => { if (!b.soft && b.y0 >= y - 0.02 && b.y0 < t) t = b.y0; }); for (const s of slopes) { const q = slopeY(s, x, z); if (q != null && q - 0.12 > y + 0.3 && q - 0.12 < t) t = q - 0.12; } return t - y; };      // (how high it is over y)
     /* the first box a straight line meets: { t (how far), nx, ny, nz, b } */
-    function ray(x, y, z, dx, dy, dz, max, pass) {
+    function ray(x, y, z, dx, dy, dz, max, pass, soft) {
       let best = null; const ex = x + dx * max, ez = z + dz * max;
       near(Math.min(x, ex) - 0.01, Math.max(x, ex) + 0.01, Math.min(z, ez) - 0.01, Math.max(z, ez) + 0.01, b => {
-        if (pass && pass(b)) return;
+        if (b.soft && !soft || pass && pass(b)) return;
         let t0 = -1e9, t1 = 1e9, ax = -1, sg = 0;
         for (const [p, d, lo, hi, a] of [[x, dx, b.x0, b.x1, 0], [y, dy, b.y0, b.y1, 1], [z, dz, b.z0, b.z1, 2]]) {
           if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return; continue; }
@@ -120,7 +122,7 @@
     /* ── the edges: along x or z (ax), at c across, facing n (±1), y up, from a to b ── */
     const raw = [];
     boxes.forEach(b => {
-      if (b.m === 'pkrung' || b.m === 'pkpole' || b.m === 'pkmat' || b.m === 'stair' || b.m === 'door' || b.y1 < 0.85) return;
+      if (b.m === 'pkrung' || b.m === 'pkpole' || b.m === 'pkmat' || b.m === 'stair' || b.m === 'door' || b.soft || b.y1 < 0.85) return;
       const h = b.y1 - b.y0;
       for (const ax of ['x', 'z']) {
         const a0 = ax === 'x' ? b.x0 : b.z0, a1 = ax === 'x' ? b.x1 : b.z1, c0 = ax === 'x' ? b.z0 : b.x0, c1 = ax === 'x' ? b.z1 : b.x1, thick = c1 - c0;
@@ -133,7 +135,7 @@
         for (const n of [-1, 1]) {
           const c = n > 0 ? c1 : c0, cuts = [];
           const q = (o0, o1) => [Math.min(c + n * o0, c + n * o1), Math.max(c + n * o0, c + n * o1)];
-          const look = (o0, o1, y0, y1) => { const [p0, p1] = q(o0, o1); near(ax === 'x' ? a0 : p0, ax === 'x' ? a1 : p1, ax === 'x' ? p0 : a0, ax === 'x' ? p1 : a1, k => { if (k !== b && k.y1 > y0 && k.y0 < y1) cuts.push(ax === 'x' ? [k.x0, k.x1] : [k.z0, k.z1]); }); };
+          const look = (o0, o1, y0, y1) => { const [p0, p1] = q(o0, o1); near(ax === 'x' ? a0 : p0, ax === 'x' ? a1 : p1, ax === 'x' ? p0 : a0, ax === 'x' ? p1 : a1, k => { if (k !== b && !k.soft && !(k.door && k.door.win) && k.y1 > y0 && k.y0 < y1) cuts.push(ax === 'x' ? [k.x0, k.x1] : [k.z0, k.z1]); }); };
           look(-0.07, 0, b.y1 + 0.015, b.y1 + 0.12);          // no room for the hands on top
           look(0.005, 0.16, b.y1 - 0.12, b.y1 + 0.1);         // or something against its face
           let iv = [[a0, a1]];
@@ -170,7 +172,7 @@
     // the ladders: rungs over one another. { ax, c (across), u (along), y0, top, rungs, skip }
     const ladders = []; boxes.forEach(b => { if (b.m !== 'pkrung') return; const ax = b.x1 - b.x0 > b.z1 - b.z0 ? 'x' : 'z', u = ax === 'x' ? (b.x0 + b.x1) / 2 : (b.z0 + b.z1) / 2, c = ax === 'x' ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2; const l = ladders.find(q => q.ax === ax && Math.abs(q.u - u) < 0.05 && Math.abs(q.c - c) < 0.05 && b.y0 < q.top + 0.6 && b.y1 > q.y0 - 0.6); if (l) { l.y0 = Math.min(l.y0, b.y0); l.top = Math.max(l.top, b.y1); l.rungs.push(b); } else ladders.push({ ax, u, c, y0: b.y0, top: b.y1, rungs: [b] }); });
     ladders.forEach(l => { l.skip = new Set(l.rungs); const x = l.ax === 'x' ? l.u : l.c, z = l.ax === 'x' ? l.c : l.u; near(x - 0.45, x + 0.45, z - 0.45, z + 0.45, q => { if (q.m === 'pkdark' && (q.x1 - q.x0) < 0.12 && (q.z1 - q.z0) < 0.12) l.skip.add(q); }); });
-    return { doors, doorAt, doorStep, ladders, ropes, ropeAt, ropeStep, ropeEnergy, boxes, pads, slopes, pools, edges: good, near, ground, block, room, ray, pool, slopeY };
+    return { foot, doors, doorAt, doorStep, ladders, ropes, ropeAt, ropeStep, ropeEnergy, boxes, pads, slopes, pools, edges: good, near, ground, block, room, ray, pool, slopeY };
   }
   /* an edge's point at s, its way out (normal), and the way along it */
   const eP = (e, s) => e.ax === 'x' ? [s, e.y, e.c] : [e.c, e.y, s], eN = e => e.ax === 'x' ? [0, e.n] : [e.n, 0], eT = e => e.ax === 'x' ? [1, 0] : [0, 1], eS = (e, x, z) => e.ax === 'x' ? x : z;
@@ -178,11 +180,25 @@
   /* from the House Builder: its scene in the engine's own axes (x, y across the floor, z up) */
   function fromScene(engine, pieces) {
     const list = [], slopes = [], eaves = [], doors = [];
+    /* the furniture (the house's own list; the parkour pieces are not): it is in nobody's way, only something to stand on or to vault.
+       Trees and lamp posts stay solid. By floor and place, as the scene's pieces have no name */
+    const things = new Map(), cloths = [], at4 = (L, r) => r ? L + ':' + [r.x0, r.x1, r.y0, r.y1].map(v => Math.round(v * 200)).join() : '';
+    if (engine.furnRect && engine.state) (engine.LEVELS || []).forEach(L => { const F = engine.state.floors[L]; if (!F) return;
+      (F.furniture || []).forEach(f => { if ((engine.FURN[f.type] || {}).parkour) return; const cloth = engine.isDressing && engine.isDressing(f.type); things.set(at4(L, engine.furnRect(f)), cloth ? 'cloth' : 'soft'); if (cloth && f.closed) cloths.push({ key: L + f.ek, L, kind: f.type, r: engine.furnRect(f) }); });
+      (F.appliances || []).forEach(a => { if (!/tree|lamppost|cactus|statue|fountain/.test(a.type)) things.set(at4(L, engine.applRect(a)), 'soft'); }); });
     /* a door or a gate among the pieces: the leaf as it is drawn, and which way it opens (from the house's own list). → true when it is one */
     const doorOf = pc => {
       const v = typeof pc.src === 'string' && engine.state && engine.state.floors[pc.L] && engine.state.floors[pc.L].edges && engine.state.floors[pc.L].edges.get(pc.src); if (!v) return false; const B = pc.boxes || [], e = engine.parseKey(pc.src), h = e.o === 'h', gate = v.type === 'fence' && v.gate, leaf = gate ? B : B.filter(b => b.m === 'door');
       if (v.type === 'door' && B.some(b => b.m === 'rdwing')) {
         const g = B.find(b => b.m === 'rdglass') || B.find(b => b.m === 'rdwing'); doors.push({ rev: true, key: pc.L + pc.src, c: [(g.x0 + g.x1) / 2, (g.y0 + g.y1) / 2], y: Math.min(...B.map(b => b.z0)), h: 2.04 }); B.forEach(b => { if (b.z0 > (g.z1 - 0.01) || b.m === 'wall') solid(b, pc); }); return true;
+      }
+      // a casement, or a window down to the floor: one leaf, hinged at the side, opening outwards. (A round, a high or a shop window stays shut)
+      if (v.type === 'window') {
+        const g = B.find(b => /^glass/.test(b.m || '') && (b.deco === 'mullion' || b.deco === 'transom')); if (!g || g.z1 - g.z0 < 1) return false;
+        const line = h ? e.r : e.c, m = h ? (g.x0 + g.x1) / 2 : (g.y0 + g.y1) / 2, in_ = q => engine.roomCellsAt ? engine.roomCellsAt(pc.L, h ? m : line + q * 0.4, h ? line + q * 0.4 : m) : null, cg = in_(1) && !in_(-1) ? -1 : 1, at = (s, c) => h ? [s, c] : [c, s], s = h ? g.x0 : g.y0;
+        doors.push({ win: true, low: g.deco === 'transom', key: pc.L + pc.src, ds: h ? [1, 0] : [0, 1], dn: h ? [0, cg] : [cg, 0], room: !!(in_(1) || in_(-1)), fy: Math.min(...B.map(b => b.z0)), y: g.z0, h: g.z1 - g.z0, th: 0.05, a: 0, W: h ? g.x1 - g.x0 : g.y1 - g.y0, O0: at(s, line), O1: at(s + 0.035, line + cg * 0.1),
+          drawn: { x0: g.x0 - 0.012, x1: g.x1 + 0.012, z0: g.y0 - 0.012, z1: g.y1 + 0.012, y0: g.z0 - 0.004, y1: g.z1 + 0.006 } });
+        B.forEach(b => { if (b !== g) solid(b, pc); }); return true;
       }
       if (!(v.type === 'door' || gate) || !leaf.length) return false;
       const x0 = Math.min(...leaf.map(b => b.x0)), x1 = Math.max(...leaf.map(b => b.x1)), y0 = Math.min(...leaf.map(b => b.y0)), y1 = Math.max(...leaf.map(b => b.y1)), z0 = Math.min(...leaf.map(b => b.z0)), z1 = Math.max(...leaf.map(b => b.z1));
@@ -217,15 +233,17 @@
       }
       if (doorOf(pc)) return;
       // a pad faces the way its flag's corner says (its post stands at the back left)
+      const what = things.get(at4(pc.L, pc.fp)); if (what === 'cloth') return;      // (curtains and blinds: the game moves them out of the way)
       let dir = 0; const pad = (pc.boxes || []).find(b => PAD[b.m]), post = pad && pc.boxes.find(b => b.m === 'pkflag');
       if (post) { const e = post.x0 + post.x1 > pad.x0 + pad.x1, s = post.y0 + post.y1 > pad.y0 + pad.y1; dir = e ? (s ? Math.PI : Math.PI / 2) : s ? -Math.PI / 2 : 0; }
       (pc.boxes || []).forEach(b => {
         if (!b.m && !b.fm) return; if (b.ball || b.fronds || b.topOnly) return;
         const k = b.cyl ? 0.12 * (b.x1 - b.x0) : 0;
-        list.push({ x0: b.x0 + k, x1: b.x1 - k, z0: b.y0 + k, z1: b.y1 - k, y0: b.z0, y1: b.z1, m: b.m === 'stair' && !flight(pc) ? 'handrail' : b.m || 'wall', dir, k: pc.kind });
+        list.push({ x0: b.x0 + k, x1: b.x1 - k, z0: b.y0 + k, z1: b.y1 - k, y0: b.z0, y1: b.z1, m: b.m === 'stair' && !flight(pc) ? 'handrail' : b.m || 'wall', dir, k: pc.kind, soft: what === 'soft' });
       });
       (pc.rails || []).forEach(([x1, y1, z1, x2, y2, z2]) => { if (Math.abs(z1 - z2) < 0.01) list.push({ x0: Math.min(x1, x2) - 0.02, x1: Math.max(x1, x2) + 0.02, z0: Math.min(y1, y2) - 0.02, z1: Math.max(y1, y2) + 0.02, y0: z1 - 0.02, y1: z1 + 0.02, m: 'rail' }); });
     });
+    cloths.forEach(c => { const d = doors.find(q => q.key === c.key); if (!d) return; const h = !!d.ds[0], z = engine.baseZ ? engine.baseZ(c.L) : d.fy; (d.cloth = d.cloth || []).push({ kind: c.kind, x0: c.r.x0 - 0.02, x1: c.r.x1 + 0.02, z0: c.r.y0 - 0.03, z1: c.r.y1 + 0.03, y0: z + 0.03, y1: z + 2.5, mid: h ? (c.r.x0 + c.r.x1) / 2 : (c.r.y0 + c.r.y1) / 2, h }); });
     const F0 = engine.state && engine.state.floors && engine.state.floors[0];
     const pools = (F0 && F0.pools || []).map(q => ({ x0: q.c0, x1: q.c1, z0: q.r0, z1: q.r1, y0: -1.45, top: -0.12 }));
     return world(list.filter(b => !(b.k === 'slab' && b.y1 <= 0.03) && !/^water/.test(b.m) && b.k !== 'pool'), { slopes, eaves, pools, doors });
@@ -383,7 +401,7 @@
   const TALL = { stand: 1.68, crouch: 1.02, prone: 0.5, slide: 0.62 }, STEP = 0.34, RAD0 = 0.2;
   const HANG = { braced: 0.62, free: 0.875 };                // the hips under the edge held, m (for size 1)
   const SWIM = 1.3;                                          // swimming: the surface over where the feet would be, standing
-  const OUT = 62;                                            // the hips from the wall when the feet are on it, px
+  const OUT = 62, FLAT = 0.175;                                            // the hips from the wall when the feet are on it, px
   const REACH = 1.68;                                        // how high the hands reach over the feet
   function runner(W, o) {
     o = o || {};
@@ -480,7 +498,7 @@
     function onTop(e, s) {
       const p = eP(e, s), n = eN(e), thin = e.bar;
       for (const d of thin ? [0.02] : [0.26, 0.18, 0.1]) {
-        const x = p[0] - n[0] * d, z = p[2] - n[1] * d, g = W.ground(x, z, 0.06, e.y + 0.12); if (Math.abs(g.y - e.y) > 0.13) continue;
+        const x = p[0] - n[0] * d, z = p[2] - n[1] * d, g = W.ground(x, z, 0.06, e.y + 0.12, true); if (Math.abs(g.y - e.y) > 0.13) continue;
         const h = W.room(x, z, 0.1, g.y + 0.03);
         for (const st of ['stand', 'crouch', 'prone']) if (h > TALL[st] * size + 0.02 && free(x, z, g.y + 0.04, TALL[st] * size, thin || d < 0.2 ? 0.06 : 0.12)) { if (st === 'prone' && d < 0.26) continue; return { x, z, y: g.y, stance: st, thin: d < 0.2 }; }
       }
@@ -540,9 +558,9 @@
     function jumpUp(v, name) { S.vy = v; go('air', { leap: Math.hypot(S.vx, S.vz) > 1, v0: v, name }); S.air = 0; peak = S.y; noGrab = 0; if (name) say(name); }
     /* something ahead to get over: { d (how far), h (how high), deep, land } */
     function ahead(f, max) {
-      const hit = [0.42, 0.75, 0.97, 1.15].map(y => W.ray(S.x, S.y + y, S.z, f[0], 0, f[1], max + RAD0)).filter(Boolean).sort((a, b) => a.t - b.t)[0];
+      const hit = [0.42, 0.75, 0.97, 1.15].map(y => W.ray(S.x, S.y + y, S.z, f[0], 0, f[1], max + RAD0, null, true)).filter(Boolean).sort((a, b) => a.t - b.t)[0];
       if (!hit || -(hit.nx * f[0] + hit.nz * f[1]) < 0.55) return null;
-      const at = d => W.ground(S.x + f[0] * d, S.z + f[1] * d, 0.05, S.y + 6).y - S.y, d = hit.t, h = Math.max(at(d + 0.03), at(d + 0.08));
+      const at = d => W.ground(S.x + f[0] * d, S.z + f[1] * d, 0.05, S.y + 6, true).y - S.y, d = hit.t, h = Math.max(at(d + 0.03), at(d + 0.08));
       let deep = 0.05; while (deep < 2.2 && at(d + deep) > h - 0.3) deep += 0.05;
       return { d, h, deep, n: [hit.nx, hit.nz], b: hit.b, land: at(d + deep + 0.42) };
     }
@@ -625,7 +643,9 @@ D.len = len; D.n = n;
         // on something narrow: balancing; on a narrow ledge against a wall: the wall shimmy
         const nar = cur === 'stand' && !S.stair ? narrow() : null;
         if (nar && nar.kind === 'balance') { go('balance', { ax: nar.ax, c: nar.c }); say('Balance'); return; }
-        if (nar && nar.kind === 'sidle' && S.speed < 3) { go('sidle', { n: nar.n }); drop4(); say('Wall shimmy'); return; }
+        if (nar && nar.kind === 'sidle' && S.speed < 3) { if (nar.wide > 0.27) flatTo('ledge', nar.n); else { go('sidle', { n: nar.n }); drop4(); say('Wall shimmy'); } return; }
+        if (cur === 'stand' && !S.stair && IN.eject && !doorNear() && toWall()) return;
+        if (cur === 'stand' && !S.stair && push > 0.3 && gapAhead(fwd())) return;
         const v = S.stair && cur !== 'prone' ? (cur === 'stand' ? (S.run ? 1.75 : 0.78) : 0.5) : cur === 'stand' ? (S.run ? RUN : WALK) : cur === 'crouch' ? CROUCH[+S.run] : PRONE[+S.run], want = push * v;
         if (push > 0.1) { face(Math.atan2(dir[1], dir[0]), dt, cur === 'prone' ? 3 : S.speed > 4 ? 8 : 13); emote = null; }
         const turned = push > 0.1 ? Math.max(0, Math.cos(wrap(Math.atan2(dir[1], dir[0]) - S.yaw))) : 1;
@@ -635,6 +655,7 @@ D.len = len; D.n = n;
         if (push > 0.3 && cur === 'stand' && (holdFace(0.36) || holdPole(0.34) || holdRope(0.36))) return;
         // a door
         if (cur === 'stand' && doorAhead(q)) return;
+        if (cur === 'stand' && !S.stair && S.cool <= 0) { const w = windowAhead(q); if (w && windowThrough(w, S.speed > 3)) return; }
         // what is ahead
         if (push > 0.3 && cur !== 'prone' && !S.stair) {
           const a = ahead(q, S.speed > 3 ? 0.55 + S.speed * 0.07 : IN.jump ? 0.7 : 0.32);
@@ -694,9 +715,9 @@ D.len = len; D.n = n;
       door(dt) {                                           // a hand to the handle; the door is pulled (a step back out of its way) or pushed
         const d = D.d, A = W.doorAt(d, d.a), hx = A.o[0] + A.u[0] * (d.W - 0.09), hz = A.o[1] + A.u[1] * (d.W - 0.09); let v = 0;
         const go2 = (x, z, k) => { const dx = x - S.x, dz = z - S.z, l = Math.hypot(dx, dz); if (l < 0.02) return; const m = Math.min(l, k * dt); shift(dx / l * m, dz / l * m, TALL.stand * size); v = m / dt; };
-        if (S.t < 0.3) { if (D.at) go2(D.at[0], D.at[1], 1.7); } else { if (!D.on) { D.on = true; d.to = D.to; d.rate = 1.7; say(D.to ? (d.gate ? 'Open the gate' : 'Open the door') : (d.gate ? 'Close the gate' : 'Close the door')); } if (D.back) go2(D.back[0], D.back[1], 2.3); }
+        if (S.t < 0.3) { if (D.at) go2(D.at[0], D.at[1], 1.7); } else { if (!D.on) { D.on = true; d.to = D.to; d.rate = 1.7; say(d.win ? D.to ? 'Open the window' : 'Close the window' : D.to ? (d.gate ? 'Open the gate' : 'Open the door') : (d.gate ? 'Close the gate' : 'Close the door')); } if (D.back) go2(D.back[0], D.back[1], 2.3); }
         S.speed += (v - S.speed) * Math.min(1, dt * 12); S.phase += gait(D.back && D.on ? -v * dt : v * dt);
-        const s = (S.x - A.o[0]) * A.w[0] + (S.z - A.o[1]) * A.w[1] > 0 ? 1 : -1; D.h = [hx + A.w[0] * s * 0.07, d.y + Math.min(1.0, d.h * 0.8), hz + A.w[1] * s * 0.07]; face(Math.atan2(hz - S.z, hx - S.x), dt, 7);
+        const s = (S.x - A.o[0]) * A.w[0] + (S.z - A.o[1]) * A.w[1] > 0 ? 1 : -1; D.h = [hx + A.w[0] * s * 0.07, d.y + (d.win && !d.low ? 0.32 : Math.min(1.0, d.h * 0.8)), hz + A.w[1] * s * 0.07]; face(Math.atan2(hz - S.z, hx - S.x), dt, 7);
         if (S.t > (D.back ? 0.72 : 0.62)) { S.cool = 0.15; go('ground'); }
       },
       revolve(dt) {                                        // round with a revolving door: half a turn, between two of its wings
@@ -728,6 +749,10 @@ D.len = len; D.n = n;
         if (S.vy <= 0 && y1 <= g.y) { const h = peak - g.y; S.y = g.y; land(h, g); return; }
         S.y = y1;
         if (IN.drop) noGrab = 0.5;
+        if (v > 1.5 && !flip) for (const d of W.doors) {      // straight in (or out) through an open one
+          if (!d.win || d.low || d.a < 0.8 || S.y < d.y - 0.85 || S.y > d.y + 0.2) continue; const rx = S.x - d.mid[0], rz = S.z - d.mid[1], c = rx * d.dn[0] + rz * d.dn[1], s = rx * d.ds[0] + rz * d.ds[1], to = -(S.vx * d.dn[0] + S.vz * d.dn[1]) * Math.sign(c);
+          if (Math.abs(s) < d.W / 2 && to > 1.2 && Math.abs(c) < 0.36 + to * 0.08 && Math.abs(c) > 0.1 && windowThrough(d, true)) return;
+        }
         if (noGrab <= 0 && !IN.crouchHeld) {
           const c = catchable(0.62, 1.12, S.vy > 1.5 ? 1.7 : 1.86, v > 0.8 && !D.tic ? [S.vx / v, S.vz / v] : D.tic ? [S.vx / v, S.vz / v] : null);
           if (c && (S.vy < 2.2 || c.e.y - S.y < 1.5)) { grab(c); return; }
@@ -762,6 +787,7 @@ D.len = len; D.n = n;
         if (IN.jump && Math.abs(side) > 0.5) { const w = [t[0] * Math.sign(side), t[1] * Math.sign(side)], q = leapTo(w, 2.7, false, true); if (q && Math.hypot(q.h.x - S.x, q.h.z - S.z) > 0.5) { fly(q, 'fall', 'Side leap'); return; } }
         if (IN.jump && e.bar) { go('barswing', { e, s: D.s, h, rs: D.rs, th: clamp(-sway * RAD, -0.4, 0.4), w: 0, c: 0, n }); return; }
         if (IN.jump && into > -0.45) {
+          { const w = !e.bar && sillOf(e, D.s); if (w && w.a > 0.8 && windowThrough(w, false)) return; }
           const top = onTop(e, D.s); if (top && into <= 0.45) { mantle(e, D.s, top, true); return; }
           const q = nextEdge(e, D.s, 0, 1, 1.35); if (q) { reachTo(q, 'Climb: reach up'); return; }
           if (top) { mantle(e, D.s, top, true); return; }
@@ -784,7 +810,8 @@ D.len = len; D.n = n;
           if (push < 0.3) D.wait = false; D.hold = Math.abs(into) > 0.5 && !D.wait ? (D.hold || 0) + dt : 0;      // (wait: the key still held from the jump there doesn't count as climbing up)
           if (into > 0.5 && D.hold > 0.12) {
             const ne = e.bar && barAhead(e); if (ne) { reachTo(ne, 'Monkey bars'); return; }
-            const top = onTop(e, D.s), q = nextEdge(e, D.s, 0, 1, 1.3);
+            const sill = !e.bar && sillOf(e, D.s), q = nextEdge(e, D.s, 0, 1, 1.3), top = onTop(e, D.s);
+            if (sill && (sill.a > 0.8 || !q)) { if (sill.a > 0.8) { if (windowThrough(sill, false)) return; } else { if (sill.to < 0.5) { sill.to = 1; sill.rate = 1.7; say('Open the window'); } return; } }      // (hanging from a window sill: open it, and in)
             if (top && !(q && top.stance !== 'stand')) { if (D.hold > 0.2) { mantle(e, D.s, top, true); return; } } else if (q) { reachTo(q, 'Climb: reach up'); return; }
           } else if (into < -0.5 && D.hold > 0.12) { if (e.bar) { if (D.hold > 0.35 && turnBar(e)) return; } else { const q = nextEdge(e, D.s, 0, -1, 1.3); if (q) { reachTo(q, 'Climb down'); return; } } }
         }
@@ -792,6 +819,14 @@ D.len = len; D.n = n;
       },
       /* swinging on a bar while jump is held: the belly and the legs drawn in on the way forward, stretched out on the way back, a little
          higher every time, in the end right over the top and round and round; let go of the key, and off with the speed there is. D.th: how far forward (radians), D.w: how fast, D.c: drawn in (1) or stretched (-1) */
+      thru(dt) {                                           // through an open window
+        const t = S.t, { n, L, T1, T2, T3, a } = D, top = D.d.y + (0.43 - 187 * K) * size, put = (c, y) => { D.c = c; S.x = L[0] + n[0] * c; S.z = L[1] + n[1] * c; S.y = y; };
+        S.yaw = wrap(a[3] + wrap(D.yaw - a[3]) * smooth(t / Math.min(0.25, T1)));
+        if (t < T1) { const u = t / T1, k = smooth(D.fast ? u : u * 1.3), e = D.fast ? -0.34 : u < 0.6 ? Math.min(-0.54, D.c0) : mix(Math.min(-0.54, D.c0), -0.34, smooth((u - 0.6) / 0.4)), x = L[0] + n[0] * e, z = L[1] + n[1] * e, w = D.fast ? u : smooth(u * 1.8); D.c = mix(D.c0, e, w); S.x = mix(a[0], x, w); S.z = mix(a[2], z, w); S.y = mix(a[1], top, k); D.k = smooth((u - 0.15) / 0.8); return; }
+        if (t < T1 + T2) { const u = (t - T1) / T2; D.k = 1; put(mix(-0.34, 0.36, u), top); return; }
+        if (D.floor) { const u = Math.min(1, (t - T1 - T2) / T3), k = smooth(u); put(mix(0.36, 0.56, u), mix(top, D.gy, k)); D.k = 1 - smooth((u - 0.1) / 0.8); if (u < 1) return; drop4(); S.speed = 0.8; S.cool = 0.3; go('ground'); return; }
+        drop4(); S.vx = n[0] * D.v; S.vz = n[1] * D.v; S.vy = D.fast ? 0.9 : 0; S.speed = D.v; peak = S.y; go('air', { leap: true }); noGrab = 0.45;
+      },
       barswing(dt) {
         // (over the top it goes forwards: on the way back it is not pushed that high)
         const n = D.n, f = [-n[0], -n[1]], h = D.h, R = HANG.free * size, L = 1.0 * size;
@@ -854,7 +889,7 @@ D.len = len; D.n = n;
         if (y > D.top - REACH * 0.62 * size) {              // at the top: over it
           const e = W.edges.find(q => Math.abs(q.y - D.top) < 0.06 && q.ax === D.ax && Math.abs(q.c - D.c) < 0.35 && (q.ax === 'x' ? n[1] : n[0]) === q.n && nu > q.a - 0.1 && nu < q.b + 0.1);
           if (e && up > 0.3) { const s = clamp(nu, e.a + 0.1, e.b - 0.1), top = onTop(e, s); if (top) { mantle(e, s, top, false); return; } }
-          if (D.ladder && !e && up > 0.3) { const x = S.x - n[0] * 0.55, z = S.z - n[1] * 0.55, q = W.ground(x, z, 0.1, D.top + 0.1); if (q.y > D.top - 0.9 && free(x, z, q.y, 1.6)) { const E2 = { ax: D.ax, c: D.c, n: D.ax === 'x' ? n[1] : n[0], y: q.y, a: nu - 0.4, b: nu + 0.4 }; mantle(E2, nu, { x, z, y: q.y, stance: 'stand' }, false); return; } }
+          if (D.ladder && !e && up > 0.3) for (const d of [0.55, 0.72, 0.88]) { const x = S.x - n[0] * d, z = S.z - n[1] * d, q = W.ground(x, z, 0.1, D.top + 0.1); if (q.y > D.top - 0.9 && free(x, z, q.y, 1.6)) { const E2 = { ax: D.ax, c: D.c, n: D.ax === 'x' ? n[1] : n[0], y: q.y, a: nu - 0.4, b: nu + 0.4 }; mantle(E2, nu, { x, z, y: q.y, stance: 'stand' }, false); return; } }
           y = Math.max(Math.min(y, D.top - REACH * 0.62 * size), S.y - 3 * dt);
         }
         const nx = D.ax === 'x' ? nu : D.px, nz = D.ax === 'x' ? D.px : nu; if (W.block(nx, nz, 0.1, y + 0.4, y + 1.5, D.skip)) { y = S.y; nu = u; D.cu = D.cs = 0; }
@@ -935,6 +970,7 @@ D.len = len; D.n = n;
         const n = D.n, r = [n[1], -n[0]], a = (dir[0] * r[0] + dir[1] * r[1]) * push, back = (dir[0] * n[0] + dir[1] * n[1]) * push; face(Math.atan2(-n[1], -n[0]), dt, 10);
         if (D.to) { const u = Math.min(1, S.t / 0.4), k = smooth(u); S.x = mix(D.from[0], D.to[0], k); S.z = mix(D.from[1], D.to[1], k); if (u < 1) return; D.to = null; }
         const h = W.ray(S.x, S.y + 0.9, S.z, -n[0], 0, -n[1], 0.8);
+        if (IN.eject && h) { flatTo('ledge', n, [S.x - n[0] * (h.t - FLAT), S.z - n[1] * (h.t - FLAT)], 0.55); return; }
         if (IN.jump) { if (back > 0.4) { eject(n); return; } const c = catchable(0.7, 1.5, 2.5, [-n[0], -n[1]]); jumpUp(4.75, 'Jump'); return; }
         if (IN.drop || IN.crouch || back > 0.6 && (D.b = (D.b || 0) + dt) > 0.3) { if (lower(n)) return; }
         else if (back <= 0.6) D.b = 0;
@@ -945,6 +981,41 @@ D.len = len; D.n = n;
         const q = narrow(); if (!h || !q || q.kind !== 'sidle') { S.speed = 0; drop4(); S.cool = 0.3; go('ground'); return; }
         const ld = [r[0] * S.speed * 0.2, 0, r[1] * S.speed * 0.2], wx = S.x - n[0] * (h.t - 0.03), wz = S.z - n[1] * (h.t - 0.03), R = -1, put = (sd, w, y) => [wx + r[0] * sd * R * w * K, y, wz + r[1] * sd * R * w * K], foot = (sd, w) => [S.x + r[0] * sd * R * w * K, S.y + 20 * K, S.z + r[1] * sd * R * w * K];
         follow('hR', put(-1, 56, S.y + 262 * K), 0.16, 0.2, ld, 0.03); follow('hL', put(1, 56, S.y + 262 * K), 0.16, 0.2, ld, 0.03); follow('fR', foot(-1, 26), 0.13, 0.2, ld, 0); follow('fL', foot(1, 26), 0.13, 0.2, ld, 0); limbStep(dt);
+      },
+      /* sidling: along a wall with the back to it. kind: 'wall' (put there with F), 'gap' (a narrow opening) or 'ledge'; n: out from the wall */
+      flat(dt) {
+        const n = D.n, r = [-n[1], n[0]], a = (dir[0] * r[0] + dir[1] * r[1]) * push, out = (dir[0] * n[0] + dir[1] * n[1]) * push, gap = D.kind === 'gap', ledge = D.kind === 'ledge';
+        if (D.to) {      // getting there, or round a corner
+          const u = Math.min(1, S.t / D.T), k = smooth(u), m = D.mid, A = D.from, B = D.to; if (m) { const p = (1 - k) * (1 - k), q = 2 * k * (1 - k), w = k * k; S.x = p * A[0] + q * m[0] + w * B[0]; S.z = p * A[1] + q * m[1] + w * B[1]; } else { S.x = mix(A[0], B[0], k); S.z = mix(A[1], B[1], k); }
+          S.yaw = wrap(A[2] + D.dy * smooth(Math.min(1, u * (gap ? 1.7 : 1.15)))); S.y = W.ground(S.x, S.z, 0.05, S.y + 0.2).y > S.y - 0.25 ? W.ground(S.x, S.z, 0.05, S.y + 0.2).y : S.y;
+          if (D.corner || u > 0.6) flatLimbs(n, [n[0] * -FLAT, n[1] * -FLAT], 0, dt); if (u < 1) return; D.to = D.mid = D.corner = null; S.speed = 0;
+        }
+        face(Math.atan2(n[1], n[0]), dt, 8);
+        const h = flatRay(S.x, S.z, n), leave = (yaw, v) => { drop4(); S.speed = v || 0; if (yaw != null) S.yaw = yaw; S.cool = 0.35; go('ground'); };
+        if (IN.eject && ledge && h) { go('sidle', { n, to: [S.x - n[0] * (h.t - 0.2), S.z - n[1] * (h.t - 0.2)], from: [S.x, S.z] }); S.speed = 0; drop4(); say('Wall shimmy'); return; }
+        if (IN.jump && !gap) { drop4(); S.speed = 0; if (ledge && out > 0.4) { const t = leapTo(n, 4.3, true, false, true); if (t) { fly(t, 'fall', t.e.bar ? 'Jump to the bar' : 'Jump to the edge'); return; } } const v = out > 0.4 ? 3 : 0; S.vx = n[0] * v; S.vz = n[1] * v; jumpUp(4.6, v ? 'Leap' : 'Jump'); return; }
+        if (ledge) { if (IN.drop || IN.crouch || out > 0.6 && (D.b = (D.b || 0) + dt) > 0.3) { if (lower(n)) return; } else if (out <= 0.6) D.b = 0; }
+        else if (!gap && (IN.eject || IN.crouch || IN.drop || out > 0.5 && (D.b = (D.b || 0) + dt) > 0.12)) { leave(); return; } else if (out <= 0.5 && !ledge) D.b = 0;
+        const way = Math.abs(a) > 0.3 ? Math.sign(a) : 0, v = way * (gap ? 0.75 : 0.85) * (S.run ? 1.5 : 1); S.speed += clamp(v - S.speed, -5 * dt, 4 * dt); if (way) D.way = way;
+        if (h) { const m = clamp(h.t - D.d, -1.2 * dt, 1.2 * dt); S.x -= n[0] * m; S.z -= n[1] * m; }
+        const mv = S.speed * dt, sg = Math.sign(S.speed), nx = S.x + r[0] * mv, nz = S.z + r[1] * mv, g = W.ground(nx, nz, 0.05, S.y + 0.2), side = [r[0] * sg, r[1] * sg];
+        let stop = Math.abs(g.y - S.y) > 0.2;
+        if (sg && !stop) {
+          const b = W.ray(S.x, S.y + 0.9, S.z, side[0], 0, side[1], 0.32) || W.ray(S.x, S.y + 0.42, S.z, side[0], 0, side[1], 0.32);
+          if (b) { stop = true; if (way && !gap && !b.ny && (D.p = (D.p || 0) + dt) > 0.12 && corner([-side[0], -side[1]], [S.x + side[0] * (b.t - FLAT) + n[0] * 0.16, S.z + side[1] * (b.t - FLAT) + n[1] * 0.16])) return; }
+          else if (!gap && h && !flatRay(nx + side[0] * 0.12, nz + side[1] * 0.12, n)) {      // the end of the wall: round the corner, if the key is held on (at once on a ledge)
+            stop = true; if (way && (D.p = (D.p || 0) + dt) > (ledge ? 0.05 : 0.35)) {
+              let e = 0; while (e < 0.3 && flatRay(S.x + side[0] * e, S.z + side[1] * e, n)) e += 0.01; const cx = S.x + side[0] * e - n[0] * h.t, cz = S.z + side[1] * e - n[1] * h.t;
+              if (corner(side, [cx + side[0] * FLAT - n[0] * 0.2, cz + side[1] * FLAT - n[1] * 0.2], [cx + (side[0] + n[0]) * FLAT * 1.15, cz + (side[1] + n[1]) * FLAT * 1.15])) return;
+              if (ledge && Math.abs(W.ground(S.x + side[0] * 0.3, S.z + side[1] * 0.3, 0.05, S.y + 0.2).y - S.y) < 0.2) stop = false; else if (!ledge) { leave(Math.atan2(side[1], side[0]), 0.8); return; }
+            }
+          }
+        }
+        if (stop) S.speed = 0; else { S.x = nx; S.z = nz; S.y = g.y; } if (!way || !stop) D.p = 0;
+        if (gap) { const w = narrowAt(S.x, S.z, r); if (!w && D.in && !narrowAt(S.x - r[0] * (D.way || 1) * 0.02, S.z - r[1] * (D.way || 1) * 0.02, r)) { const s = D.way || 1; leave(Math.atan2(r[1] * s, r[0] * s), 0.9); return; } if (w) D.in = true; }
+        else if (ledge) { const q = narrow(); if (!h || !q || q.kind !== 'sidle') { const s = D.way || 1; leave(way ? Math.atan2(r[1] * s, r[0] * s) : null, way ? 0.8 : 0); return; } }
+        else if (!h) { leave(); return; }
+        flatLimbs(n, [-n[0] * (h ? h.t : D.d), -n[1] * (h ? h.t : D.d)], S.speed, dt);
       },
       slide(dt) {
         const f = fwd(); S.speed -= 3.4 * dt; const hit = shift(f[0] * S.speed * dt, f[1] * S.speed * dt, TALL.slide * size, 0.2), g = W.ground(S.x, S.z, 0.13, S.y + 0.2);
@@ -1104,7 +1175,7 @@ D.len = len; D.n = n;
         let p = 0, m = 0; while (p < 0.5 && on(u[0] * (p + 0.02), u[1] * (p + 0.02))) p += 0.02; while (m < 0.5 && on(-u[0] * (m + 0.02), -u[1] * (m + 0.02))) m += 0.02;
         const wide = p + m, wallAt = sg => W.block(S.x + u[0] * sg * ((sg > 0 ? p : m) + 0.08), S.z + u[1] * sg * ((sg > 0 ? p : m) + 0.08), 0.03, y + 0.4, y + 1.4);
         if (wide > 0.46 || wide < 0.03) continue;
-        if (!a && wallAt(-1) && !wallAt(1)) return { kind: 'sidle', n: u }; if (!b && wallAt(1) && !wallAt(-1)) return { kind: 'sidle', n: [-u[0], -u[1]] };
+        if (!a && wallAt(-1) && !wallAt(1)) return { kind: 'sidle', n: u, wide }; if (!b && wallAt(1) && !wallAt(-1)) return { kind: 'sidle', n: [-u[0], -u[1]], wide };
         if (wide < 0.34 && !wallAt(1) && !wallAt(-1)) return { kind: 'balance', ax, c: (ax === 'x' ? S.z : S.x) + (p - m) / 2 };
       }
       return null;
@@ -1118,10 +1189,52 @@ D.len = len; D.n = n;
           const x = S.x + q[0] * 0.5 + n[0] * off, z = S.z + q[1] * 0.5 + n[1] * off, w = W.ray(x + n[0] * 0.02, S.y + 0.9, z + n[1] * 0.02, -n[0], 0, -n[1], 0.7); if (!w || w.ny) continue;
           const wx = x + n[0] * (0.02 - w.t), wz = z + n[1] * (0.02 - w.t), at = d => W.ground(wx + n[0] * d, wz + n[1] * d, 0.02, S.y + 0.12).y - S.y;
           if (Math.abs(at(0.12)) > 0.1 || at(0.46) > -0.5 || W.block(wx + n[0] * 0.17, wz + n[1] * 0.17, 0.1, S.y + 0.2, S.y + 1.5)) continue;
+          if (Math.abs(at(0.29)) < 0.1) { flatTo('ledge', n, [wx + n[0] * FLAT, wz + n[1] * FLAT], 0.5); return true; }      // (deep enough for the feet: back to the wall)
           go('sidle', { n, to: [wx + n[0] * 0.17, wz + n[1] * 0.17], from: [S.x, S.z] }); S.speed = 0; drop4(); say('Wall shimmy'); return true;
         }
       }
       return false;
+    }
+    /* ── sidling ── */
+    /* the wall right behind, at the height of the hips and of the head: a post or a door is not one */
+    function flatRay(x, z, n) { const no = b => b.m === 'door' && !(b.door && b.door.win) || b.m === 'pkpole' || b.m === 'pkrung' || b.x1 - b.x0 < 0.14 && b.z1 - b.z0 < 0.14, h = W.ray(x + n[0] * 0.05, S.y + 0.8, z + n[1] * 0.05, -n[0], 0, -n[1], 0.45, no), q = h && W.ray(x + n[0] * 0.05, S.y + 1.4, z + n[1] * 0.05, -n[0], 0, -n[1], 0.45, no); if (h && !h.ny && !(q && !q.ny && Math.abs(h.t - q.t) < 0.06) && W.doors.some(d => d.win && !d.low && Math.abs((x - d.mid[0]) * d.ds[0] + (z - d.mid[1]) * d.ds[1]) < d.W / 2 + 0.02 && Math.abs((x - d.mid[0]) * d.dn[0] + (z - d.mid[1]) * d.dn[1]) < 0.7 && S.y < d.y && S.y > d.y - 1.4)) return Object.assign(h, { t: h.t - 0.05 });      // (an open window at the back: the wall under it will do)
+      return h && q && !h.ny && !q.ny && Math.abs(h.t - q.t) < 0.06 ? Object.assign(h, { t: h.t - 0.05 }) : null; }
+    /* an opening too narrow to walk through at (x, z), going along r: { w (how wide), c (its middle, from x, z), u (across it) } */
+    function narrowAt(x, z, r) {
+      const u = [-r[1], r[0]], no = b => b.m === 'door' || b.m === 'pkpole' || b.m === 'pkrung' || b.y1 < S.y + 1.3 || b.x1 - b.x0 < 0.14 && b.z1 - b.z0 < 0.14; let w = 9, c = 0;
+      for (const y of [0.45, 1.0, 1.45]) { const a = W.ray(x, S.y + y, z, u[0], 0, u[1], 0.55, no), b = W.ray(x, S.y + y, z, -u[0], 0, -u[1], 0.55, no); if (!a || !b) return null; if (a.t + b.t < w) { w = a.t + b.t; c = (a.t - b.t) / 2; } }
+      return w >= 0.3 && w <= 0.52 ? { w, c, u } : null;
+    }
+    function gapAhead(q) {
+      if (S.cool > 0) return false; const m = Math.abs(q[0]) > Math.abs(q[1]) ? [Math.sign(q[0]), 0] : [0, Math.sign(q[1])]; if (q[0] * m[0] + q[1] * m[1] < 0.8) return false;
+      const u = [-m[1], m[0]], l = 0.36 + S.speed * 0.05;
+      for (const o of [0, 0.12, -0.12, 0.24, -0.24, 0.34, -0.34]) {
+        const x = S.x + m[0] * l + u[0] * o, z = S.z + m[1] * l + u[1] * o; if (W.block(x, z, 0.02, S.y + 0.35, S.y + 1.5)) continue;
+        const g = narrowAt(x, z, m); if (!g || !narrowAt(x + m[0] * 0.2 + u[0] * g.c, z + m[1] * 0.2 + u[1] * g.c, m) || Math.abs(W.ground(x, z, 0.05, S.y + 0.2).y - S.y) > 0.2) continue;
+        const cx = x + u[0] * g.c, cz = z + u[1] * g.c, s = wrap(Math.atan2(u[1], u[0]) - S.yaw) * wrap(Math.atan2(dir[1], dir[0]) - S.yaw) < 0 ? -1 : 1, n = [u[0] * s, u[1] * s], d = Math.min(FLAT, g.w / 2);      // (the back to one side of it, a little nearer than the middle)
+        flatTo('gap', n, [cx + m[0] * 0.04 - n[0] * (g.w / 2 - d), cz + m[1] * 0.04 - n[1] * (g.w / 2 - d)], 0.42, d); D.way = m[0] * -n[1] + m[1] * n[0]; return true;
+      }
+      return false;
+    }
+    /* F by a wall: turn round, back to it */
+    function toWall() {
+      let b = null; for (const n of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const back of [0, 0.35]) { const h = flatRay(S.x - n[0] * back, S.z - n[1] * back, n); if (h && (!b || h.t + back < b.t)) { b = { t: h.t + back, n }; break; } if (h) break; }
+      if (!b || !flatRay(S.x - b.n[0] * (b.t - 0.25), S.z - b.n[1] * (b.t - 0.25), b.n)) return false; const n = b.n, x = S.x - n[0] * (b.t - FLAT), z = S.z - n[1] * (b.t - FLAT); if (Math.abs(W.ground(x, z, 0.05, S.y + 0.2).y - S.y) > 0.2) return false;
+      flatTo('wall', n, [x, z], 0.45); return true;
+    }
+    function flatTo(kind, n, to, T, d) {
+      const yaw = Math.atan2(n[1], n[0]), h = to ? null : flatRay(S.x, S.z, n), t = to || (h ? [S.x - n[0] * (h.t - FLAT), S.z - n[1] * (h.t - FLAT)] : [S.x, S.z]); S.vx = S.vz = 0; S.speed = 0; emote = null; drop4(); const al = dir[0] * -n[1] + dir[1] * n[0], l = Math.hypot(IN.x || 0, IN.y || 0), carry = kind === 'ledge' && S.mode === 'ground' && push > 0.3 && Math.abs(al) > 0.5 ? [IN.x / l, IN.y / l, Math.sign(al)] : null;
+      go('flat', { carry, kind, n, d: d || FLAT, from: [S.x, S.z, S.yaw], to: t, T: T || 0.45, dy: wrap(yaw - S.yaw) }); say('Sidle');
+    }
+    /* on to the next side of the wall: m the way out from it, at p (mid: round the outside of the corner) */
+    function corner(m, p, mid) {
+      const h = flatRay(p[0], p[1], m); if (!h || h.t > FLAT + 0.1 || Math.abs(W.ground(p[0], p[1], 0.05, S.y + 0.2).y - S.y) > 0.2 || W.block(p[0], p[1], 0.08, S.y + 0.3, S.y + 1.5)) return false;
+      const k = D.kind; go('flat', { carry: D.carry, kind: k, n: m, d: FLAT, from: [S.x, S.z, S.yaw], to: p, mid, corner: true, T: mid ? 0.95 : 0.6, dy: wrap(Math.atan2(m[1], m[0]) - S.yaw), way: D.way }); S.speed = 0; say('Round the corner'); return true;
+    }
+    /* the palms flat on the wall, the feet side by side, one step after the other. b: from the body to the wall */
+    function flatLimbs(n, b, v, dt) {
+      const c = Math.cos(S.yaw), s = Math.sin(S.yaw), rt = [-s, c], ld = [rt[0] * v * 0.2, 0, rt[1] * v * 0.2], at = (w, y, o) => [S.x + rt[0] * w * K + b[0] * o, y, S.z + rt[1] * w * K + b[1] * o], q = 1 - 9 * K / Math.max(0.06, Math.hypot(b[0], b[1]));
+      follow('hR', at(86, S.y + 196 * K, q), 0.14, 0.2, ld, 0.02); follow('hL', at(-86, S.y + 196 * K, q), 0.14, 0.2, ld, 0.02); follow('fR', at(19, S.y + 20 * K, 0.2), 0.12, 0.2, ld, 0.05); follow('fL', at(-19, S.y + 20 * K, 0.2), 0.12, 0.2, ld, 0.05); limbStep(dt);
     }
     /* down from the edge stood on, to hang from it */
     function lower(want) {
@@ -1143,7 +1256,7 @@ D.len = len; D.n = n;
       });
       limbStep(dt);
     }
-    const doorGap = d => Math.abs(S.y - d.y) < 0.6;
+    const doorGap = d => Math.abs(S.y - (d.fy == null ? d.y : d.fy)) < 0.6;
     /* the door near enough to put a hand to, in front of us: { d, n (the side we are on: 1 the side it opens to), s (how far along the opening), c (from its line) } */
     function doorNear() {
       const f = fwd(); let best = null, bd = 1.35; for (const d of W.doors) { if (d.rev || !doorGap(d)) continue; const A = W.doorAt(d, d.a), rx = S.x - d.mid[0], rz = S.z - d.mid[1], lx = A.o[0] + A.u[0] * d.W * 0.7 - S.x, lz = A.o[1] + A.u[1] * d.W * 0.7 - S.z, l = Math.hypot(lx, lz), q = Math.min(l, Math.hypot(rx, rz)); if (q > bd || l > 0.35 && (lx * f[0] + lz * f[1]) / l < 0.1 && (-rx * f[0] - rz * f[1]) < 0.1) continue; bd = q; best = { d, c: rx * d.dn[0] + rz * d.dn[1], s: rx * d.ds[0] + rz * d.ds[1] }; }
@@ -1158,18 +1271,39 @@ D.len = len; D.n = n;
       if (IN.eject || IN.door) { const q = doorNear(); if (q) return useDoor(q, q.d.to > 0.5 ? 0 : 1); }
       if (push < 0.3 || S.cool > 0) return false;
       for (const d of W.doors) {
-        if (!doorGap(d)) continue; const rx = S.x - d.mid[0], rz = S.z - d.mid[1];
+        if (!doorGap(d) || d.win && !d.low) continue; const rx = S.x - d.mid[0], rz = S.z - d.mid[1];
         if (d.rev) { const l = Math.hypot(rx, rz); if (l < 0.86 && l > 0.3 && -(rx * f[0] + rz * f[1]) / l > 0.7) { const a = Math.atan2(rz, rx), w1 = d.a + wrap4(a + Math.PI / 4 - d.a); go('revolve', { d, a, r: l, u: 0, w0: d.a, w1 }); d.v = 0; say('Revolving door'); return true; } continue; }
         if (d.a > 0.12 || d.to > 0.5) continue; const c = rx * d.dn[0] + rz * d.dn[1], s = rx * d.ds[0] + rz * d.ds[1], into = -(f[0] * d.dn[0] + f[1] * d.dn[1]) * Math.sign(c); if (Math.abs(s) > d.W / 2 - 0.02 || into < 0.6) continue;
-        if (S.speed > 3 && c < 0 && Math.abs(c) < 0.5 + S.speed * 0.1) { d.to = 1; d.rate = 7; d.v = 5; say('Burst through'); continue; }      // (away from us, at a run)
+        if (!d.win && S.speed > 3 && c < 0 && Math.abs(c) < 0.5 + S.speed * 0.1) { d.to = 1; d.rate = 7; d.v = 5; say('Burst through'); continue; }      // (away from us, at a run)
         if (Math.abs(c) < 0.52 + (S.speed > 3 ? 0.35 : 0)) return useDoor({ d, c, s }, 1);
       }
       return false;
     }
     /* going through a doorway a little to one side: nudged towards its middle, not caught on the frame */
     function doorway(f, dt) {
-      for (const d of W.doors) { if (d.rev || d.a < 0.5 || !doorGap(d)) continue; const rx = S.x - d.mid[0], rz = S.z - d.mid[1], c = rx * d.dn[0] + rz * d.dn[1], s = rx * d.ds[0] + rz * d.ds[1], over = Math.abs(s) - (d.W / 2 - 0.23); if (Math.abs(c) > 0.7 || over < 0 || Math.abs(s) > d.W / 2 + 0.2 || Math.abs(c) > 0.1 && -(f[0] * d.dn[0] + f[1] * d.dn[1]) * Math.sign(c) < 0.6) continue; const m = -Math.sign(s) * Math.min(over, 1.5 * dt); shift(d.ds[0] * m, d.ds[1] * m, TALL.stand * size); return; }
+      for (const d of W.doors) { if (d.rev || d.a < 0.5 || d.win && !d.low || !doorGap(d)) continue; const rx = S.x - d.mid[0], rz = S.z - d.mid[1], c = rx * d.dn[0] + rz * d.dn[1], s = rx * d.ds[0] + rz * d.ds[1], over = Math.abs(s) - (d.W / 2 - 0.23); if (Math.abs(c) > 0.7 || over < 0 || Math.abs(s) > d.W / 2 + 0.2 || Math.abs(c) > 0.1 && -(f[0] * d.dn[0] + f[1] * d.dn[1]) * Math.sign(c) < 0.6) continue; const m = -Math.sign(s) * Math.min(over, 1.5 * dt); shift(d.ds[0] * m, d.ds[1] * m, TALL.stand * size); return; }
     }
+    /* ── through a window that stands open ── */
+    /* the one ahead, near enough to go through it now: with Space, or at a run */
+    function windowAhead(f) {
+      if (!IN.jump && !(S.run && S.speed > 3 && push > 0.3)) return null;
+      for (const d of W.doors) {
+        if (!d.win || d.low || d.a < 0.8 || !doorGap(d)) continue; const rx = S.x - d.mid[0], rz = S.z - d.mid[1], c = rx * d.dn[0] + rz * d.dn[1], s = rx * d.ds[0] + rz * d.ds[1];
+        if (-(f[0] * d.dn[0] + f[1] * d.dn[1]) * Math.sign(c) < 0.7 || Math.abs(s) > d.W / 2 || Math.abs(c) > (S.speed > 3 ? 0.5 + S.speed * 0.1 : 0.85)) continue; return d;
+      }
+      return null;
+    }
+    /* over the sill: the hips up, the knees drawn in, the head down; at a run on out into the air, otherwise down on the other side if there is a floor */
+    function windowThrough(d, fast) {
+      const rx = S.x - d.mid[0], rz = S.z - d.mid[1], c = rx * d.dn[0] + rz * d.dn[1], sd = c >= 0 ? 1 : -1, n = [-d.dn[0] * sd, -d.dn[1] * sd], most = Math.max(0, d.W / 2 - 0.34), s = clamp(rx * d.ds[0] + rz * d.ds[1], -most, most), L = [d.mid[0] + d.ds[0] * s, d.mid[1] + d.ds[1] * s], at = q => [L[0] + n[0] * q, L[1] + n[1] * q];
+      const b = at(0.5), gy = W.ground(b[0], b[1], 0.14, d.y + 0.1).y; if (d.a < 0.8 || W.block(b[0], b[1], 0.15, d.y + 0.05, d.y + 0.9)) return false;
+      const v = fast ? clamp(S.speed, 3.4, 5.4) : 1.5, floor = !fast && d.y - gy < 1.35 && !W.block(b[0], b[1], 0.15, gy + STEP, gy + TALL.stand * size), hang = S.mode === 'hang', c0 = -Math.max(0.36, Math.abs(c)), T1 = fast ? Math.max(0.24, (-c0 - 0.34) / v) : hang ? 0.75 : 0.5;
+      drop4(); if (!fast) { const h = q => [L[0] + d.ds[0] * q, d.y + 0.02, L[1] + d.ds[1] * q], r = -Math.sign(n[1] * d.ds[0] - n[0] * d.ds[1]) || 1; plant('hR', h(0.24 * r)); plant('hL', h(-0.24 * r)); }
+      const out = d.room ? sd < 0 : null; S.vx = S.vy = S.vz = 0; S.speed = v; S.low = null; S.stance = 'stand'; emote = null;
+      go('thru', { d, n, L, c0, a: [S.x, S.y, S.z, S.yaw], v, fast, gy, floor, T1, T2: fast ? 0.7 / v : 0.55, T3: 0.42, c: c0, yaw: Math.atan2(n[1], n[0]) }); say(fast ? out === false ? 'Jump in through the window' : 'Jump out of the window' : out === false ? 'Climb in through the window' : 'Climb out of the window'); return true;
+    }
+    /* the window whose sill is this edge */
+    function sillOf(e, s) { return W.doors.find(d => d.win && !d.low && Math.abs(d.y - e.y) < 0.05 && (e.ax === 'x') === !!d.ds[0] && Math.abs((e.ax === 'x' ? d.O0[1] : d.O0[0]) - e.c) < 0.13 && Math.abs(s - (e.ax === 'x' ? d.mid[0] : d.mid[1])) < d.W / 2 + 0.05); }
     const wrap4 = a => { const q = Math.PI / 2; a = ((a % q) + q) % q; return a > q / 2 ? a - q : a; };
     /* doors on the move: whoever is in the way of the leaf is moved out of it */
     function doorsMove(dt) {
@@ -1216,12 +1350,15 @@ D.len = len; D.n = n;
       drop4(); S.vx = S.vy = S.vz = 0; go('pole', { x, z, a: Math.atan2(-dz, -dx), top: p.y1, in: 0, vy: 0 }); say('Pole climb'); return true;
     }
 
-    const HOLD = { barswing: 1, hang: 1, reach: 1, climb: 1, sidle: 1, under: 1 };
+    const HOLD = { barswing: 1, hang: 1, reach: 1, climb: 1, sidle: 1, flat: 1, under: 1 };
     /* ═══ one step ═══ */
     function step(dt, input) {
-      IN = input || {}; S.t += dt; S.clock += dt; if (S.cool > 0) S.cool -= dt; S.run = !!IN.run;
-      const l = Math.hypot(IN.x || 0, IN.y || 0); push = Math.min(1, l); if (l > 0.05) { const held = HOLD[S.mode], hy = held ? (S.mode === 'under' ? Math.atan2(D.way[1], D.way[0]) : D.h ? D.h.yaw : D.q && D.q.h ? D.q.h.yaw : D.n ? Math.atan2(-D.n[1], -D.n[0]) : S.yaw) : 0, flip = held && Math.cos((IN.cam || 0) - hy) < -0.35 ? -1 : 1;      // (seen from in front: left and right the other way round)
-        const cam = held ? hy : IN.cam || 0, c = Math.cos(cam), s = Math.sin(cam), x = IN.x / l * flip, y = IN.y / l; dir = [c * y - s * x, s * y + c * x]; } else dir = [0, 0];
+      W.foot.y = S.y; IN = input || {}; S.t += dt; S.clock += dt; if (S.cool > 0) S.cool -= dt; S.run = !!IN.run;
+      const l = Math.hypot(IN.x || 0, IN.y || 0); push = Math.min(1, l); if (l > 0.05) { const held = HOLD[S.mode] && !(S.mode === 'flat' && D.kind === 'gap'), hy = held ? (S.mode === 'under' ? Math.atan2(D.way[1], D.way[0]) : D.h ? D.h.yaw : D.q && D.q.h ? D.q.h.yaw : D.n ? Math.atan2(-D.n[1], -D.n[0]) : S.yaw) : 0, flip = held && Math.cos((IN.cam || 0) - hy) < -0.35 ? -1 : 1;      // (seen from in front: left and right the other way round)
+        const cam = held ? hy : IN.cam || 0, c = Math.cos(cam), s = Math.sin(cam), x = IN.x / l * flip, y = IN.y / l; dir = [c * y - s * x, s * y + c * x];
+        // (walked onto a ledge: the key still held from before goes on along it, until another one is pressed)
+        if (S.mode === 'flat' && D.carry) { if ((IN.x * D.carry[0] + IN.y * D.carry[1]) / l > 0.92) dir = [-D.n[1] * D.carry[2], D.n[0] * D.carry[2]]; else D.carry = null; }
+      } else { dir = [0, 0]; if (S.mode === 'flat') D.carry = null; }
       if (IN.emote) emote = emote === IN.emote ? null : IN.emote;
       if (S.mode !== 'ground') S.stair = false; M[S.mode](dt); if (flip) { flip.t += dt; const u = Math.min(1, flip.t / flip.T); flip.a = flip.from * (1 - (u * 0.75 + smooth(u) * 0.25)); if (u >= 1 || S.mode !== 'air' && S.mode !== 'fly') flip = null; } momentum(dt); doorsMove(dt); for (const r of W.ropes) if (r.held || r.vx || r.vz || r.tx || r.tz) W.ropeStep(r, dt);
       fk = Math.min(1, fk + dt / ft);
@@ -1260,6 +1397,11 @@ D.len = len; D.n = n;
         case 'door': {
           const P2 = { stride: clamp(S.speed / WALK, 0, 1), phase: S.phase }, r = crowd && crowd.sample(look, P2); if (!r || !D.h) return [P2, 'door', 0.16];
           const q = local(D.h, r.y, r.z), T = D.back ? 0.72 : 0.62, far = Math.hypot(q[0], q[1] - 98, q[2]), w = smooth(S.t / 0.22) * (1 - smooth((S.t - T + 0.16) / 0.16)) * (1 - smooth((far - 126) / 40)); r.torso += 5 * w; if (w > 0) handTo(r, look, q[0] < -10 ? 'L' : 'R', local(D.h, r.y, r.z), [q[0] < -10 ? -0.7 : 0.7, -0.7, -0.2], w); return [{ rig: r }, 'door', 0.16];
+        }
+        case 'thru': {
+          const k = D.k || 0, r = mixRig(pose({ y: 187, torso: 14, neck: -8, aR: [40, 12, 0, 50], aL: [D.fast ? 20 : 40, 12, 0, 50], lR: D.fast && S.t < D.T1 ? [58, 4, 0, 70, 10] : [6, 2, 0, 12, 0], lL: [D.fast && S.t < D.T1 ? -18 : 4, 2, 0, 14, 10] }), pose({ y: 187, torso: 42, curl: 26, neck: 4, aR: [74, 14, 0, 70], aL: [74, 14, 0, 70], lR: [120, 5, 0, 134, 0], lL: [114, 5, 0, 130, 0] }), k);
+          if (!D.fast) { const w = smooth(S.t / 0.16) * (1 - smooth((D.c - 0.02) / 0.2)); if (w > 0) ['R', 'L'].forEach(q => { const l = limbs['h' + q]; if (l) handTo(r, look, q, local(l.p, r.y, r.z), [q === 'R' ? 0.9 : -0.9, 0.3, -0.4], w); }); }
+          return [{ rig: r }, 'thru', 0.18];
         }
         case 'revolve': return [{ stride: clamp(S.speed / WALK, 0, 1), phase: S.phase }, 'gstand', 0.2];
         case 'mount': {
@@ -1318,6 +1460,7 @@ D.len = len; D.n = n;
           const st = clamp(S.speed / 1.6, 0, 0.85), P2 = { stride: st, phase: S.phase, run: false }; if (!crowd) return [P2, 'bal', 0.2];
           const r = crowd.sample(look, P2); if (!r) return [P2, 'bal', 0.2]; ['R', 'L'].forEach(k => { const sd = k === 'R' ? 1 : -1; r['shAbd' + k] = 80 + sd * sway * 1.8; r['shFlex' + k] = 8; r['armRot' + k] = 0; r['elbow' + k] = 14; r['hipAbd' + k] = -9; }); r.x = sway * 0.7; r.torso += 3; r.neck += 10; return [{ rig: r, bank: -sway * 0.007, bankY: 0 }, 'bal', 0.24];
         }
+        case 'flat': { const r = pose({ y: 183, torso: 2, neck: 12, pitch: 0 }); hold(r, L4, { elbow: sd => [sd, -0.3, 0.25], foot: [0, 0, 1] }, sd => [sd * 0.7, 0, 1]); ['R', 'L'].forEach(k => { r['footOut' + k] = 58; r['ankle' + k] = 0; }); return [{ rig: r }, 'flat', 0.26]; }
         case 'sidle': { const r = pose({ y: 180, torso: 0, neck: 0, pitch: 0 }); hold(r, L4, { elbow: sd => [sd * 1, -0.6, 0.1], foot: [0, 0, 1] }, sd => [sd * 0.5, 0, 1]); r.turn = 0; ['R', 'L'].forEach(k => { r['footOut' + k] = 34; }); return [{ rig: r }, 'sidle', 0.24]; }
         case 'slide': return [{ rig: clip('slide', 0) }, 'slide', 0.14];
         case 'roll': { const c = global.HousePeople3D; if (!c || !c.clipPose) return [{}, 'roll', 0.1]; 
