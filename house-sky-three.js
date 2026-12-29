@@ -590,7 +590,7 @@
     Object.keys(LAYER).forEach((k, i) => {
       const mat = fogK(new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }), LAYER[k].fog);
       const m = new THREE.Mesh(layerGeo(31 + i, k === 'cbbase' ? 'ns' : k), mat);
-      m.visible = false; m.frustumCulled = false; m.renderOrder = -10 + i; clouds.add(m); layers[k] = m;
+      m.visible = false; m.frustumCulled = false; m.renderOrder = -10 + i; clouds.add(m); layers[k] = m; m.userData.op = LAYER[k].op;
     });
 
     let pools = {};   // species id → { meshes: [InstancedMesh], seeds: [] }
@@ -679,14 +679,28 @@
     }
 
     let layoutKey = '', offX = 0, offZ = 0;
+    /* the clouds come and go gradually: each species' amount eases towards what the weather says (over a second or
+       two as you watch, or over about half an hour of the sky's own time when the clock runs fast) */
+    const shown = {}, layerFade = {}; let shownKey = '', easeMs = null, snapClouds = true;
+    function easeClouds(dt) {
+      const target = {}; cloudSky.forEach(c => { target[c.id] = c.amt; });
+      const simDt = easeMs == null ? 0 : Math.abs(st.ms - easeMs); easeMs = st.ms;
+      const k = snapClouds ? 1 : 1 - Math.exp(-(dt / 1.4 + simDt / (25 * 60e3)));
+      snapClouds = false;
+      new Set([...Object.keys(target), ...Object.keys(shown)]).forEach(id => {
+        const t = target[id] || 0, v = (shown[id] || 0) + (t - (shown[id] || 0)) * k;
+        if (Math.abs(v - t) < 0.002) { if (t) shown[id] = t; else delete shown[id]; } else shown[id] = v;
+      });
+      shownKey = Object.keys(shown).sort().map(id => id + ':' + Math.round(shown[id] * 400)).join();
+    }
     const tmpO = new THREE.Object3D();
     function layoutClouds(camPos, force) {
       const ox = Math.round(offX), oz = Math.round(offZ), cx = camPos ? Math.round(camPos.x / 50) : 0, cz = camPos ? Math.round(camPos.z / 50) : 0;
-      const key = skyKey + '|' + ox + ',' + oz + '|' + cx + ',' + cz;
+      const key = shownKey + '|' + Object.keys(heightsOf).map(k => Math.round(heightsOf[k] / 10)).join() + '|' + ox + ',' + oz + '|' + cx + ',' + cz;
       if (!force && key === layoutKey) return;
       layoutKey = key;
       const P0 = camPos ? camPos.x : 0, Q0 = camPos ? camPos.z : 0;
-      const amt = {}; cloudSky.forEach(c => { amt[c.id] = c.amt; });
+      const amt = shown;   // (the amounts as they are shown: easing towards the weather's)
       const wl = Math.hypot(wx.wind[0], wx.wind[1]) || 1, wAng = Math.atan2(-wx.wind[1] / wl, wx.wind[0] / wl);   // the wind's way, as a turn about y
       Object.entries(pools).forEach(([id, pool]) => {
         const sp = SPECIES[id], a = amt[id] || 0, counts = pool.meshes.map(() => 0);
@@ -696,7 +710,8 @@
           for (const sd of pool.seeds) {
             let gate = a;
             if (sp.pat === 'rows' && id !== 'sc') gate *= 0.6 + 0.9 * (0.5 + 0.5 * Math.sin(sd.x * 3.3 + 1.1) * Math.sin(sd.z * 2.7 + 0.4));   // in patches
-            if (sd.on > gate) continue;
+            if (sd.on >= gate) continue;
+            const grow = Math.min(1, (gate - sd.on) / 0.12), gs = grow * grow * (3 - 2 * grow);   // a cloud near the edge of the amount is still forming (or dissolving): smaller
             let x = sd.x, z = sd.z;
             if (fx) { const x2 = x * ca - z * sa, z2 = x * sa + z * ca; x = x2; z = z2; }   // the rows and streaks lie along the wind
             x = x * cr + offX * (sp.level === 'high' ? 1.6 : 1); z = z * cr + offZ * (sp.level === 'high' ? 1.6 : 1);   // (the wind is stronger up high)
@@ -710,7 +725,7 @@
             if (sp.geo === 'tower') sz = W * (0.8 + 0.2 * sd.h);
             if (sp.geo === 'acpatch' || sp.geo === 'ccpatch') { sy = W; sz = W * (0.7 + 0.5 * sd.h); rotY = wAng + Math.PI / 2 + (sd.a - Math.PI) * 0.15; }   // rows across the wind
             tmpO.position.set(P0 + x, H + (sd.h - 0.5) * (sp.level === 'low' ? 120 : 300), Q0 + z);
-            tmpO.rotation.set(0, rotY, 0); tmpO.scale.set(W, sy, sz); tmpO.updateMatrix();
+            tmpO.rotation.set(0, rotY, 0); tmpO.scale.set(W * gs, sy * gs, sz * gs); tmpO.updateMatrix();
             const m = pool.meshes[sd.v]; if (counts[sd.v] < m.instanceMatrix.count) m.setMatrixAt(counts[sd.v]++, tmpO.matrix);
           }
         }
@@ -718,8 +733,8 @@
       });
       // the layers: one big disc each, round the camera (a stratocumulus that covers the sky gets one too, to close its gaps)
       Object.entries(layers).forEach(([k, m]) => {
-        const on = k === 'scdeck' ? (amt.sc || 0) >= 0.9 : (amt[k] || 0) > 0;
-        m.visible = on; if (!on) return;
+        const fade = k === 'scdeck' ? Math.max(0, Math.min(1, ((amt.sc || 0) - 0.82) / 0.12)) : Math.min(1, (amt[k] || 0) / 0.35);   // a deck thickens and thins out
+        layerFade[k] = fade; m.visible = fade > 0.004; if (!m.visible) return;
         const H = k === 'scdeck' ? heightsOf.sc + 250 : k === 'cbbase' ? heightsOf.cb + 150 : heightsOf[k];
         const R = (LAYER[k].fog < 1 ? CRH : CR) * 1.25;
         m.position.set(P0, H, Q0); m.scale.set(R, 1, R);
@@ -745,7 +760,7 @@
       // the underside of a layer: grey, as bright as the light that gets through (the sky's light, dimmed)
       const sk = hemiLight.color, gy = (sk.r + sk.g + sk.b) / 3;
       const under = new THREE.Color(gy, gy, gy).lerp(sk, 0.25).multiplyScalar(Math.min(1, 0.25 + 0.42 * hemiLight.intensity) * (1 - 0.5 * w.dark));
-      layers.st.material.color.copy(under).multiplyScalar(1.05); layers.st.material.opacity = 1;
+      layers.st.material.color.copy(under).multiplyScalar(1.05); layers.st.userData.op = 1;
       layers.scdeck.material.color.copy(under);
       layers.ns.material.color.copy(under).multiplyScalar(0.62);
       layers.cbbase.material.color.copy(under).multiplyScalar(0.45);
@@ -756,8 +771,8 @@
       set(midMat, mid, 0.35); set(highMat, high, 0.25); set(cbMat, cbTop, 0.45);
       cbMat.color.multiplyScalar(1 - 0.3 * w.dark);
       ciMat.color.setRGB(veil[0], veil[1], veil[2]); ciMat.opacity = 0.85 * (0.35 + 0.65 * dayK);
-      layers.as.material.color.setRGB(...mid.map((v, i) => v * 0.4 + under.toArray()[i] * 0.6)); layers.as.material.opacity = LAYER.as.op;
-      layers.cs.material.color.setRGB(veil[0], veil[1], veil[2]); layers.cs.material.opacity = LAYER.cs.op * (0.4 + 0.6 * dayK);
+      layers.as.material.color.setRGB(...mid.map((v, i) => v * 0.4 + under.toArray()[i] * 0.6)); layers.as.userData.op = LAYER.as.op;
+      layers.cs.material.color.setRGB(veil[0], veil[1], veil[2]); layers.cs.userData.op = LAYER.cs.op * (0.4 + 0.6 * dayK);
     }
     const domeMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), domeMat);
@@ -830,7 +845,10 @@
       const PICK_AMT = { cb: 0.6, cu_hum: 0.6, cu_med: 0.6, cu_con: 0.6, st_fra: 0.6, ac: 0.7, cc: 0.7, ci: 0.8, ci_unc: 0.8 };
       cloudSky = pick !== 'auto' && SPECIES[pick] ? [{ id: pick, amt: PICK_AMT[pick] || 1 }] : chooseClouds(w, sun.alt);
       heightsOf = {};
-      { const hr = rng(Math.floor(st.ms / (3 * 3600e3)) + 5); Object.keys(SPECIES).forEach(id => { heightsOf[id] = heightOf(id, SPECIES[id], hr()); }); heightsOf.cbbase = heightsOf.cb; }
+      { // a new draw of heights every 3 hours, blended from one to the next (so the clouds never jump up or down)
+        const blk = st.ms / (3 * 3600e3), b0 = Math.floor(blk), f = blk - b0, fs = f * f * (3 - 2 * f), h0 = rng(b0 + 5), h1 = rng(b0 + 6);
+        Object.keys(SPECIES).forEach(id => { const a = heightOf(id, SPECIES[id], h0()), b = heightOf(id, SPECIES[id], h1()); heightsOf[id] = a + (b - a) * fs; });
+        heightsOf.cbbase = heightsOf.cb; }
       skyKey = cloudSky.map(c => c.id + ':' + Math.round(c.amt * 100) + ':' + Math.round(heightsOf[c.id])).join();
       // the clouds drift with the wind: add up how far they have gone since last time (a jump in time: start again)
       if (lastMs != null && Math.abs(st.ms - lastMs) < 6 * 3600e3) { const h = (st.ms - lastMs) / 3600e3; windOff[0] = (windOff[0] - wx.wind[0] * h) % 2000; windOff[1] = (windOff[1] - wx.wind[1] * h) % 2000; evo = (evo + h * 0.25) % 500; }
@@ -943,6 +961,7 @@
 
     function set(o) {
       o = o || {};
+      if ((o.lat != null && o.lat !== st.lat) || (o.lon != null && o.lon !== st.lon)) snapClouds = true;   // (a new place: its clouds are just there)
       ['lat', 'lon', 'alt', 'climateAlt', 'ms', 'ktc', 'name'].forEach(k => { if (o[k] != null) st[k] = o[k]; });
       if ('weather' in o) st.weather = o.weather;
       if (o.clouds != null) pick = o.clouds;
@@ -964,7 +983,7 @@
       [hemiLight, 'color'], [hemiLight, 'groundColor'], [hemiLight, 'intensity'],
       [PU.uVel, 'value'], [PU.uLen, 'value'], [PU.uSnow, 'value', 'step'], [PU.uCount, 'value'], [PU.uAlpha, 'value'], [PU.uCol, 'value'],
       ...[cloudMat, darkMat, midMat, highMat, cbMat].flatMap(m => [[m, 'color'], [m, 'emissive']]), [ciMat, 'color'], [ciMat, 'opacity'],
-      ...Object.values(layers).flatMap(m => [[m.material, 'color'], [m.material, 'opacity']]),
+      ...Object.values(layers).flatMap(m => [[m.material, 'color'], [m.userData, 'op']]),
       [baseLight, 'sun'], [baseLight, 'hemi'], [off, 'x', 'wrap'], [off, 'z', 'wrap']
     ]);   // (made on first use: the cloud layers exist by then)
     const snap = () => channels().map(([o, k]) => typeof o[k] === 'number' ? o[k] : o[k].toArray());
@@ -1003,7 +1022,8 @@
       U.uTime.value = simT; PU.uTime.value = simT;
       if (camera) { PU.uCam.value.copy(camera.position); if (camera.fov) { U.uPx.value = camera.fov * RAD / Math.max(1, renderer.domElement.height); SU.uZoom.value = Math.min(2, Math.sqrt(Math.max(1, 60 / camera.fov))); } }
       SU.uDpr.value = renderer.getPixelRatio();
-      if (!keyA) refresh(); layoutClouds(camera && camera.position);
+      if (!keyA) refresh(); easeClouds(dt); layoutClouds(camera && camera.position);
+      Object.entries(layers).forEach(([k, m]) => { m.material.opacity = m.userData.op * (layerFade[k] || 0); });
       // lightning, in a thunderstorm
       if (wx.storm) { nextFlash -= dt; if (nextFlash <= 0) { flash = 1; nextFlash = 2 + Math.random() * 9; } }
       if (flash > 0) {
@@ -1024,7 +1044,7 @@
     }
     buildClouds();
     compute();
-    layoutClouds(null, true);
+    easeClouds(0); layoutClouds(null, true);
     return { set, advance, update, quality, flash: () => { flash = 1; }, dispose, stars, state, group, dome, sunLight, hemiLight, fog, uniforms: U };
   }
 
