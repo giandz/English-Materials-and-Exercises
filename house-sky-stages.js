@@ -8,10 +8,14 @@
      stage.dispose();
 
    The climate codes are the globe's (Köppen–Trewartha, as in world-cities.json and
-   WeatherSim): the first two letters choose the stage.
-     Ar rainforest · Am tropical coast · Aw, As savanna · BW desert · BS steppe
-     Cs mediterranean · Cf humid subtropical · Cw highland (and H) · Do oceanic
-     Dc, Df, Dw continental · E boreal forest · ET, Ft tundra · Fi ice cap
+   WeatherSim): the group and type letters choose the stage, the thermal letters (the
+   warmest and coldest months) tell a hot dry climate from a cold one.
+     Ar rainforest · Am tropical coast · Aw savanna · As tropical dry-summer coast
+     BWh hot desert · BWk cold desert · BSh hot steppe (thorn scrub) · BSk cold steppe
+     Cs mediterranean · Cw subtropical monsoon · Cf humid subtropical
+     Do oceanic pasture · Dc (Df, Dw) continental farmland
+     Eo subarctic coast · Ec boreal forest · Ft (ET) tundra · Fi ice cap
+     H highland — and any A or C climate 1,500 m up or more: forClimate(ktc, altitude)
    Directions as in the sky: y up, −z north, +x east.
    ══════════════════════════════════════════════════════════════════════════ */
 (function (global) {
@@ -21,24 +25,33 @@
     rainforest:    { emoji: '🌳', name: 'Rainforest' },
     tropicalcoast: { emoji: '🏝️', name: 'Tropical coast' },
     savanna:       { emoji: '🦒', name: 'Savanna' },
-    desert:        { emoji: '🏜️', name: 'Desert' },
-    steppe:        { emoji: '🌾', name: 'Steppe' },
+    drysummer:     { emoji: '🥭', name: 'Tropical dry-summer coast' },
+    desert:        { emoji: '🏜️', name: 'Hot desert' },
+    colddesert:    { emoji: '🐫', name: 'Cold desert' },
+    hotsteppe:     { emoji: '🌵', name: 'Hot steppe (thorn scrub)' },
+    steppe:        { emoji: '🌾', name: 'Cold steppe' },
     mediterranean: { emoji: '🫒', name: 'Mediterranean coast' },
+    monsoon:       { emoji: '🎋', name: 'Subtropical monsoon' },
     subtropical:   { emoji: '🌿', name: 'Humid subtropical' },
     highland:      { emoji: '⛰️', name: 'Highlands' },
     oceanic:       { emoji: '🐑', name: 'Oceanic pasture' },
     continental:   { emoji: '🌲', name: 'Continental farmland' },
+    subarcticcoast:{ emoji: '🐦', name: 'Subarctic coast' },
     boreal:        { emoji: '🫎', name: 'Boreal forest' },
     tundra:        { emoji: '🪨', name: 'Tundra' },
     icecap:        { emoji: '🧊', name: 'Ice cap' }
   };
-  function forClimate(ktc) {
-    const c = String(ktc || 'Cf'), g = c.charAt(0), t = c.charAt(1);
-    if (g === 'A') return t === 'r' ? 'rainforest' : t === 'm' ? 'tropicalcoast' : 'savanna';
-    if (g === 'B') return t === 'W' ? 'desert' : 'steppe';
-    if (g === 'C') return t === 's' ? 'mediterranean' : t === 'w' ? 'highland' : 'subtropical';
+  function forClimate(ktc, alt) {
+    const c = String(ktc || 'Cf'), g = c.charAt(0), t = c.charAt(1), warm = c.charAt(2), cold = c.charAt(3);
+    if (g === 'H' || ((g === 'A' || g === 'C') && (+alt || 0) >= 1500)) return 'highland';   // high up, the mountains rule the climate
+    if (g === 'A') return t === 'r' ? 'rainforest' : t === 'm' ? 'tropicalcoast' : t === 's' ? 'drysummer' : 'savanna';
+    if (g === 'B') {   // cold (BWk, BSk): a cold month of 'cold' or colder, or 'cool' without a very hot summer
+      const isCold = 'ocde'.includes(cold) || (cold === 'k' && !'ih'.includes(warm));
+      return t === 'W' ? (isCold ? 'colddesert' : 'desert') : (isCold ? 'steppe' : 'hotsteppe');
+    }
+    if (g === 'C') return t === 's' ? 'mediterranean' : t === 'w' ? 'monsoon' : 'subtropical';
     if (g === 'D') return t === 'o' ? 'oceanic' : 'continental';
-    if (g === 'E') return t === 'T' ? 'tundra' : 'boreal';
+    if (g === 'E') return t === 'T' ? 'tundra' : t === 'o' ? 'subarcticcoast' : 'boreal';
     if (g === 'F') return t === 'i' ? 'icecap' : 'tundra';
     if (g === 'H') return 'highland';
     return 'subtropical';
@@ -62,6 +75,16 @@
                      plants: [['palm', 140, 8, 320], ['shrub', 140, 6, 300], ['broadleaf', 60, 40, 500]], house: 'beach' },
     savanna:       { ground: 0xc9b065, ground2: 0xa7944e, hills: 18, hillAt: 300, mount: 0x8a7f5a, mountH: [160, 380], snowcap: false, road: 0xa8744a,
                      plants: [['acacia', 70, 12, 900], ['grass', 500, 4, 300], ['mound', 18, 12, 300], ['shrub', 50, 8, 600]], house: 'hut' },
+    drysummer:     { ground: 0xb7a35e, ground2: 0x8e9a52, hills: 25, hillAt: 220, mount: 0x7f7a55, mountH: [180, 380], snowcap: false, road: 0xb3875a, sea: 0x2496b8, seaAt: -260,
+                     plants: [['palm', 150, 10, 380], ['dryshrub', 260, 6, 400], ['broadleaf', 50, 30, 500], ['grass', 500, 4, 260]], house: 'tropical' },
+    hotsteppe:     { ground: 0xb98a55, ground2: 0xa39a5a, hills: 15, hillAt: 300, mount: 0x8f7255, mountH: [150, 320], snowcap: false, road: 0x9a5f3a,
+                     plants: [['grass', 450, 4, 500], ['acacia', 22, 20, 900], ['dryshrub', 140, 6, 600], ['mound', 10, 15, 300], ['rock', 40, 8, 600]], house: 'hut' },
+    colddesert:    { ground: 0xb3a487, ground2: 0x9d9078, hills: 35, hillAt: 250, mount: 0x86786a, mountH: [500, 1100], snowcap: true, road: 0x8a7c66,
+                     plants: [['rock', 240, 6, 600], ['lowshrub', 260, 5, 400], ['dryshrub', 110, 8, 500]], house: 'mudbrick' },
+    monsoon:       { ground: 0x4f8a35, ground2: 0xa9cf5a, hills: 60, hillAt: 180, mount: 0x4f7546, mountH: [300, 700], snowcap: false, road: 0x8b7355, river: true, fields: true,
+                     plants: [['bamboo', 170, 8, 380], ['broadleaf', 160, 10, 600], ['shrub', 140, 6, 300]], house: 'tiled' },
+    subarcticcoast:{ ground: 0x6f8a55, ground2: 0x5f7a4a, hills: 50, hillAt: 150, mount: 0x5f6670, mountH: [350, 800], snowcap: true, road: 0x5d6166, sea: 0x2f5f7a, seaAt: -220,
+                     plants: [['birch', 130, 10, 400], ['lowshrub', 420, 4, 300], ['rock', 160, 6, 400], ['grass', 400, 3, 220], ['sheep', 20, 10, 140]], house: 'nordic' },
     desert:        { ground: 0xe3c58c, ground2: 0xd6ae6e, dunes: 7, hills: 30, hillAt: 300, mount: 0xb98a5a, mountH: [160, 420], snowcap: false, road: 0xc49a62,
                      plants: [['cactus', 90, 10, 500], ['rock', 110, 8, 800], ['dryshrub', 110, 8, 500]], house: 'adobe' },
     steppe:        { ground: 0xb7a86a, ground2: 0x9c9a5c, hills: 22, hillAt: 260, mount: 0x8f8a6e, mountH: [200, 520], snowcap: true, road: 0x8c7454,
@@ -95,7 +118,7 @@
 
     /* the shape of the ground: flat where you stand, hills further off; dunes in the desert; the sea and lakes below 0 */
     const roadX = 9;
-    function groundAt(x, z) {
+    function rawAt(x, z) {   // the land before it is levelled where you stand (below 0: under the sea, a lake or a river)
       const d = Math.hypot(x, z);
       let h = (fbm(x / 220, z / 220, 4) - 0.45) * 2 * L.hills * smooth(L.hillAt * 0.25, L.hillAt * 2.5, d);
       if (L.lake || L.river) h = Math.max(h, 0.2 + h * 0.15);   // (only the lake or the river below the water)
@@ -104,9 +127,13 @@
       if (L.lake) { const ld = Math.hypot(x - 40, z + 190); h = Math.min(h, (ld - 120) * 0.08); }
       if (L.river) { const rx = x + 60 - Math.sin(z / 90) * 30; h = Math.min(h, (Math.abs(rx) - 14) * 0.25); }
       if (Math.abs(x - roadX) < 5 && L.road) h *= smooth(2.5, 5, Math.abs(x - roadX));   // the road runs level
-      return h * smooth(5, 26, d) + 0;
+      return h;
     }
-    const isWet = (x, z) => groundAt(x, z) < 0.25 && (L.sea || L.lake || L.river);
+    const groundAt = (x, z) => rawAt(x, z) * smooth(5, 26, Math.hypot(x, z));
+    const isWet = (x, z) =>   // in (or at the edge of) the sea, the lake or the river — judged from the water itself, not from the height of the land
+      (L.sea && z < L.seaAt + 12) ||
+      (L.lake && Math.hypot(x - 40, z + 190) < 128) ||
+      (L.river && Math.abs(x + 60 - Math.sin(z / 90) * 30) < 18);
 
     /* the ground near (a faceted grid out to 3 km) and far (a flat ring to 40 km, lost in the haze) */
     const N = 150, S = 6000, g = new THREE.PlaneGeometry(S, S, N, N).rotateX(-Math.PI / 2).toNonIndexed();
@@ -161,6 +188,8 @@
       acacia:    () => [P_(new THREE.CylinderGeometry(0.18, 0.3, 3.6, 5).translate(0, 1.8, 0), 0x6b4a2f), P_(new THREE.CylinderGeometry(4, 3.2, 0.9, 9).translate(0, 4.1, 0), 0x6f8a3a)],
       cactus:    () => [P_(cactus(), 0x4f8a4a)],
       olive:     () => [P_(new THREE.CylinderGeometry(0.22, 0.32, 1.4, 6).translate(0, 0.7, 0), 0x6b5a45), P_(new THREE.IcosahedronGeometry(1.7, 1).scale(1.1, 0.75, 1.1).translate(0, 2.2, 0), 0x8a9a6a)],
+      bamboo:    () => [P_(merge([0, 1, 2, 3, 4, 5, 6].map(k => { const a = k * 2.4, r = k ? 0.5 + (k % 3) * 0.25 : 0, h = 6 + (k * 37 % 4); return new THREE.CylinderGeometry(0.07, 0.09, h, 5).translate(Math.cos(a) * r, h / 2, Math.sin(a) * r); })), 0x8aab4a),
+                    P_(blobs([[0, 7.2, 0, 1.3], [0.9, 6.4, 0.5, 1.0], [-0.8, 6.6, -0.4, 1.0], [0.2, 8.2, -0.3, 0.9]]), 0x5f9a3a, 0xdfe6e3)],
       cypress:   () => [P_(new THREE.ConeGeometry(0.9, 8, 7).translate(0, 4.2, 0), 0x2f5a35)],
       birch:     () => [P_(new THREE.CylinderGeometry(0.13, 0.18, 3.4, 6).translate(0, 1.7, 0), 0xe8e4dc), P_(new THREE.IcosahedronGeometry(1.4, 1).scale(0.9, 1.3, 0.9).translate(0, 4.4, 0), 0x8fae4a, 0xe3e9e2)],
       shrub:     () => [P_(new THREE.IcosahedronGeometry(0.9, 0).scale(1, 0.7, 1).translate(0, 0.5, 0), 0x4f8a3e, 0xe6ece9)],
@@ -216,6 +245,10 @@
       yurt:    () => { const w = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 2, 12), mat(0xefe8d8, 0xf4f6f8)); w.position.y = 1; H.add(w); const r = new THREE.Mesh(new THREE.ConeGeometry(3.6, 1.4, 12), mat(0xe2d8c2, 0xf4f6f8)); r.position.y = 2.7; H.add(r); win(0, 0.9, 3.42, 1, 1.7, 0xc0392b); },
       stilt:   () => { [[-2.6, -2], [2.6, -2], [-2.6, 2], [2.6, 2]].forEach(([x, z]) => box(0.25, 2, 0.25, 0x5b4330, x, 0, z)); box(6, 2.6, 5, 0x9a7a4a, 0, 2, 0); const r = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4).rotateY(Math.PI / 4).scale(1.05, 1, 0.9), mat(0xc9a95a)); r.position.y = 5.9; H.add(r); },
       beach:   () => { box(4.5, 2.6, 4, 0x6fb7c9, 0, 0.4, 0); roof(5, 4.6, 1.6, 0xc9a95a, 3); [[-2, -1.8], [2, -1.8], [-2, 1.8], [2, 1.8]].forEach(([x, z]) => box(0.18, 0.5, 0.18, 0x8a6a48, x, 0, z)); win(0, 1.6, 2.41, 1, 1.8, 0xf3e3b5); },
+      tropical:() => { box(7, 3, 6, 0xf2d27a, 0, 0, 0); roof(7.8, 7, 1.1, 0x9aa3a8, 3); [[-3.4, 3.4], [0, 3.4], [3.4, 3.4]].forEach(([x, z]) => box(0.2, 3, 0.2, 0xf4f1ea, x, 0, z)); win(-2, 1.7, 3.01, 1.1, 1, 0x3fa0a0); win(1, 1.1, 3.01, 1.1, 2.1, 0x7a4a2a); },
+      mudbrick:() => { box(7, 2.8, 6, 0xa89478, 0, 0, 0); box(7.2, 0.4, 6.2, 0x968266, 0, 2.8, 0); box(2.8, 1.6, 2.8, 0xa89478, -1.8, 3.2, -1.2); win(1.4, 1.05, 3.01, 1.1, 2.1, 0x4a3a2a); win(-1.8, 1.8, 3.01, 0.7, 0.7, 0x2e2620); },
+      nordic:  () => { box(6, 3, 5, 0xb8322a, 0, 0, 0); roof(6.4, 5.4, 3.2, 0x2f3338, 3); [-1.6, 1.6].forEach(x => { win(x, 1.7, 2.51, 1.1, 1.1, 0xf2f2ee); win(x, 1.7, 2.52, 0.8, 0.8, 0xf3d98a); }); win(0, 1, 2.51, 1, 2, 0xf2f2ee); box(0.6, 1.2, 0.6, 0x6f6a64, 1.8, 4.6, 0); },
+      tiled:   () => { box(7, 2.8, 6, 0xe6ddc8, 0, 0, 0); roof(9.6, 8.6, 1.8, 0x3a3f46, 2.8); box(1.2, 0.3, 1.2, 0x3a3f46, 0, 4.55, 0); win(-2.2, 1.6, 3.01, 1.4, 1, 0x8a5a3a); win(0.6, 1.1, 3.01, 1.4, 2.2, 0x6a3a26); },
       tent:    () => { const t = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.2, 4).rotateY(Math.PI / 4), mat(0xd35a2a, 0xe6a080)); t.position.y = 1.6; H.add(t); },
       station: () => { box(9, 3, 4, 0xe2561f, 0, 0.9, 0); [[-4, -1.6], [4, -1.6], [-4, 1.6], [4, 1.6]].forEach(([x, z]) => box(0.3, 0.9, 0.3, 0x4a4f57, x, 0, z)); [-3, -1, 1, 3].forEach(x => win(x, 2.6, 2.01, 1, 0.8, 0xbcd8ea)); const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 4, 5), mat(0x9aa0a6)); ant.position.set(3.6, 5.9, 0); H.add(ant); }
     })[L.house]();

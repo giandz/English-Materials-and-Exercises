@@ -70,7 +70,12 @@
 <script src="house-engine.js"></script>
 <script src="house-character.js"></script>
 <script src="house-character-3d.js"></script>
+<script src="house-three.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-three-people.js"></script>
 <script src="deduction-house.js"></script>
+<script src="deduction-house-three.js"></script>
 <script>
 const D = DeductionHouse;
 D.injectStyles();
@@ -132,7 +137,7 @@ HouseRandomGen.build({
   render: c => {
     current = c;
     const e = D.EVIDENCE[c.now];
-    const pic = D.scene(e.room, [], Object.assign({ aspect: 4 / 3, keep: 0, items: e.items, doors: e.doors, around: e.around === undefined ? 0.9 : e.around }, e.opts));
+    const pic = D.scene(e.room, [], Object.assign({ aspect: 4 / 3, keep: 0, items: e.items, doors: e.doors, closed: e.closed, around: e.around === undefined ? 0.9 : e.around }, e.opts));
     return '<span class="q-topic">🔎 What happened here?</span>' +
       '<div class="evidence">' + pic + '</div>' +
       '<ul class="clues"><li>' + e.cap + '</li>' + c.clues.map(x => '<li>' + x + '</li>').join('') + '</ul>' +

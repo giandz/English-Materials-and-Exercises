@@ -22,7 +22,7 @@
 .cast-row{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin:0 0 1rem; }
 .cast-card{ background:var(--surface-1); border:1px solid var(--border); border-radius:var(--border-radius-lg); padding:6px 6px 8px; text-align:center; font-size:.8rem; color:var(--text-secondary); }
 .cast-card b{ display:block; color:var(--text-primary); font-size:.8667rem; }
-.cast-card svg{ display:block; width:100%; height:auto; }
+.cast-card .house-pic{ display:block; width:100%; margin:0 auto 4px; }
 .bubble-wrap > .bubble-col{ max-width:92%; }
 .key-line{ font-size:.8333rem; color:var(--text-secondary); margin:0 0 .8rem; }
 @media (max-width:520px){ .cast-row{ grid-template-columns:repeat(2, minmax(0,1fr)); } }
@@ -63,7 +63,12 @@
 <script src="house-engine.js"></script>
 <script src="house-character.js"></script>
 <script src="house-character-3d.js"></script>
+<script src="house-three.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-three-people.js"></script>
 <script src="deduction-house.js"></script>
+<script src="deduction-house-three.js"></script>
 <script>
 const D = DeductionHouse;
 D.injectStyles();

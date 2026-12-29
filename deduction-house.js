@@ -4,6 +4,9 @@
    (definitely, probably, maybe, perhaps …).
 
    Load it after house-engine.js, house-character.js and house-character-3d.js.
+   With deduction-house-three.js loaded after it, every picture is drawn in real 3D
+   (the House Builder's three.js house and people); without it, or when the browser
+   can't do 3D, the pictures are the flat SVG ones. The functions are the same.
 
      DeductionHouse.scene(room, [{ who, act, pct }], opts)  → '<svg>…</svg>'
          one room on its own, with people doing things in it
@@ -212,7 +215,12 @@
     delete t.who; delete t.wear; delete t.room; delete t.pct;
     return t;
   }
-  function scene(room, people, opts) {
+  /* scene() and house() go to the 3D renderer when there is one (deduction-house-three.js sets
+     DeductionHouse.renderer); sceneFlat() and houseFlat() always give the SVG pictures. */
+  const three = () => global.DeductionHouse && global.DeductionHouse.renderer;
+  const scene = (room, people, opts) => { const R = three(); return R ? R.scene(room, people, opts) : sceneFlat(room, people, opts); };
+  const house = (people, opts) => { const R = three(); return R ? R.house(people, opts) : houseFlat(people, opts); };
+  function sceneFlat(room, people, opts) {
     opts = Object.assign({ rot: 0, walls: 'cutout', line: 0.7 }, opts || {});
     const list = (people || []).map(p => person(p, true, opts.rot)).filter(Boolean)
       .concat((opts.items || []).map(it => thing(it, true)).filter(Boolean));
@@ -220,7 +228,7 @@
   }
   // where each room's name is written on the floor of the whole-house picture (house metres)
   const LABEL_AT = { kitchen: [1.3, 1.05], living: [4.5, 1.6], bedroom: [7.6, 2.75], bathroom: [2.3, 3.6], study: [2.2, 6.65], garden: [7.8, 4.2] };
-  function house(people, opts) {
+  function houseFlat(people, opts) {
     opts = Object.assign({ rot: 0, walls: 'cutout', line: 0.6 }, opts || {});
     if (opts.labels === true) opts.labels = ORDER.map(k => ({ x: LABEL_AT[k][0], y: LABEL_AT[k][1], text: ROOMS[k].word.replace(/^the /, '') }));
     const list = (people || []).map(p => person(p, false, opts.rot)).filter(Boolean);
@@ -373,5 +381,5 @@
   }
 
   global.DeductionHouse = { ROOMS, CAST, ACTS, LEVELS, EVIDENCE, scene, house, bubble, pastBubble, meter, colourOf, opacityOf, injectStyles,
-    houseData: wholeHouse, roomData: roomHouse };
+    houseData: wholeHouse, roomData: roomHouse, sceneFlat, houseFlat, seatOffset, altOf, ORDER, LABEL_AT, renderer: null };
 })(typeof window !== 'undefined' ? window : globalThis);

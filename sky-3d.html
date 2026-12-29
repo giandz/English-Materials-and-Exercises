@@ -29,6 +29,8 @@
   .sk-look{ position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:6px; }
   .sk-look button{ background:rgba(10,16,26,.6); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:10px; padding:5px 10px; font:inherit; font-size:.8rem; cursor:pointer; }
   .sk-look button:hover{ background:rgba(10,16,26,.8); }
+  .sk-look button[aria-pressed="true"]{ background:rgba(255,196,64,.85); color:#1b1300; border-color:rgba(255,230,160,.9); }
+  .sk-look hr{ border:0; border-top:1px solid rgba(255,255,255,.2); margin:2px 0; width:100%; }
   .sk-note{ font-size:.8rem; color:var(--text-secondary); margin-top:8px; }
   /* fullscreen: the controls and the view together */
   #skWrap:fullscreen{ background:var(--bg, #0b1220); padding:10px 12px; display:flex; flex-direction:column; box-sizing:border-box; overflow:auto; }
@@ -50,6 +52,8 @@
     <label>📍 Place <select id="skPlace"></select></label>
     <label>Lat <input type="number" id="skLat" step="0.01" min="-90" max="90"></label>
     <label>Lon <input type="number" id="skLon" step="0.01" min="-180" max="180"></label>
+    <label title="Height above sea level, in metres">⛰️ Alt <input type="number" id="skAlt" step="100" min="-430" max="8848"> m</label>
+    <button type="button" id="skAltReset" title="Back to the city's own height" hidden>↺</button>
     <label>📅 <input type="date" id="skDate"></label>
     <button type="button" id="skNow">Now</button>
   </div>
@@ -61,7 +65,8 @@
       <option value="clear">☀️ Clear</option><option value="partly">⛅ Partly cloudy</option><option value="cloudy">☁️ Cloudy</option>
       <option value="light">🌦️ Light rain</option><option value="rain">🌧️ Heavy rain</option><option value="storm">⛈️ Thunderstorm</option>
       <option value="fog">🌫️ Fog</option><option value="snow">🌨️ Snow</option></select></label>
-    <label>☁️ Clouds <select id="skQuality"><option value="low">Fewer, simpler</option><option value="medium" selected>Normal</option><option value="high">More, rounder</option></select></label>
+    <label>☁️ Cloud type <select id="skClouds"><option value="auto" selected>From the weather</option></select></label>
+    <label>🔧 Cloud detail <select id="skQuality"><option value="low">Fewer, simpler</option><option value="medium" selected>Normal</option><option value="high">More, rounder</option></select></label>
     <label>🏞️ Scenery <select id="skStageSel"></select></label>
     <button type="button" id="skFull" aria-pressed="false">⛶ Fullscreen</button>
   </div>
@@ -73,17 +78,21 @@
       <button type="button" data-look="sun">☀️ Look at the Sun</button>
       <button type="button" data-look="moon">🌙 Look at the Moon</button>
       <button type="button" data-look="up">⬆️ Look up</button>
+      <hr>
+      <button type="button" data-track="sun" aria-pressed="false" title="Keep the Sun in the middle of the view as time goes by">📌 Track the Sun</button>
+      <button type="button" data-track="moon" aria-pressed="false" title="Keep the Moon in the middle of the view as time goes by">📌 Track the Moon</button>
     </div>
     <div class="sk-compass" id="skCompass" hidden></div>
     <div class="sk-stats" id="skStats" hidden></div>
     <button type="button" class="sk-fs" id="skFull2" hidden aria-label="Fullscreen">⛶</button>
   </div>
   </div>
-  <p class="sk-note" id="skNote">The weather comes from the same simulation as the globe: worked out from the place’s climate, the date and the hour, so the same place and time always has the same sky. A place that is not on the list takes the climate of the nearest city that is. The scenery follows the climate too (or pick one), with snow on the ground when it is freezing.</p>
+  <p class="sk-note" id="skNote">The stars are the real ones: every star of the Hipparcos catalogue down to magnitude 5.5, each the colour of its spectral type. The clouds are the main species of the WMO Cloud Atlas, chosen by the weather, the time of day and the climate (or pick one under Cloud type). The weather comes from the same simulation as the globe: worked out from the place’s climate, the date and the hour, so the same place and time always has the same sky. A place that is not on the list takes the climate of the nearest city that is. The scenery follows the climate too (or pick one), with snow on the ground when it is freezing. Change the altitude to see the difference height makes: the air gets thinner, so the sky is a deeper blue with less haze, and it is about 6.5 °C colder for every kilometre up, so rain can turn to snow. Go above the tree line and the scenery becomes bare tundra, then ice.</p>
 </div>
 <div id="theme-toggle-wrap"><button id="theme-toggle" aria-label="Toggle light/dark mode"><span id="theme-icon">☀️</span></button></div>
 <script src="house.js"></script>
 <script src="time-weather-kit.js"></script>
+<script src="house-sky-stars.js"></script>
 <script src="house-sky-three.js"></script>
 <script src="house-sky-stages.js"></script>
 <script>
@@ -95,15 +104,16 @@ const THREE_URL = URL3 ? decodeURIComponent(URL3) : 'https://cdn.jsdelivr.net/np
 
 /* ── the places: the globe's city list (with each city's climate), or a few if it can't be loaded ── */
 const FALLBACK = [
-  { cit: 'Caracas', cou: 'Venezuela', lat: 10.48, lon: -66.9, ktc: 'Awbb', tz: -4 }, { cit: 'London', cou: 'United Kingdom', lat: 51.51, lon: -0.13, ktc: 'Dobk', tz: 0 },
-  { cit: 'New York City', cou: 'United States', lat: 40.71, lon: -74.01, ktc: 'Doak', tz: -5 }, { cit: 'Tokyo', cou: 'Japan', lat: 35.68, lon: 139.69, ktc: 'Cfak', tz: 9 },
-  { cit: 'Cairo', cou: 'Egypt', lat: 30.04, lon: 31.24, ktc: 'BWhl', tz: 2 }, { cit: 'Moscow', cou: 'Russia', lat: 55.76, lon: 37.62, ktc: 'Dcbo', tz: 3 },
-  { cit: 'Sydney', cou: 'Australia', lat: -33.87, lon: 151.21, ktc: 'Cfal', tz: 10 }, { cit: 'Singapore', cou: 'Singapore', lat: 1.35, lon: 103.82, ktc: 'Arha', tz: 8 },
-  { cit: 'Reykjavík', cou: 'Iceland', lat: 64.15, lon: -21.94, ktc: 'Eolk', tz: 0 }, { cit: 'Seattle', cou: 'United States', lat: 47.61, lon: -122.33, ktc: 'Dobk', tz: -8 },
-  { cit: 'Mumbai', cou: 'India', lat: 19.08, lon: 72.88, ktc: 'Awha', tz: 5.5 }, { cit: 'Lima', cou: 'Peru', lat: -12.05, lon: -77.04, ktc: 'BWal', tz: -5 },
-  { cit: 'Nuuk', cou: 'Greenland', lat: 64.18, lon: -51.72, ktc: 'ETfo', tz: -2 }, { cit: 'Miami', cou: 'United States', lat: 25.76, lon: -80.19, ktc: 'Amhb', tz: -5 }];
+  { cit: 'Caracas', cou: 'Venezuela', lat: 10.48, lon: -66.9, alt: 900, ktc: 'Awbb', tz: -4 }, { cit: 'London', cou: 'United Kingdom', lat: 51.51, lon: -0.13, alt: 11, ktc: 'Dobk', tz: 0 },
+  { cit: 'New York City', cou: 'United States', lat: 40.71, lon: -74.01, alt: 10, ktc: 'Doak', tz: -5 }, { cit: 'Tokyo', cou: 'Japan', lat: 35.68, lon: 139.69, alt: 40, ktc: 'Cfak', tz: 9 },
+  { cit: 'Cairo', cou: 'Egypt', lat: 30.04, lon: 31.24, alt: 23, ktc: 'BWhl', tz: 2 }, { cit: 'Moscow', cou: 'Russia', lat: 55.76, lon: 37.62, alt: 156, ktc: 'Dcbo', tz: 3 },
+  { cit: 'Sydney', cou: 'Australia', lat: -33.87, lon: 151.21, alt: 39, ktc: 'Cfal', tz: 10 }, { cit: 'Singapore', cou: 'Singapore', lat: 1.35, lon: 103.82, alt: 15, ktc: 'Arha', tz: 8 },
+  { cit: 'Reykjavík', cou: 'Iceland', lat: 64.15, lon: -21.94, alt: 15, ktc: 'Eolk', tz: 0 }, { cit: 'Seattle', cou: 'United States', lat: 47.61, lon: -122.33, alt: 53, ktc: 'Dobk', tz: -8 },
+  { cit: 'Mumbai', cou: 'India', lat: 19.08, lon: 72.88, alt: 14, ktc: 'Awha', tz: 5.5 }, { cit: 'Lima', cou: 'Peru', lat: -12.05, lon: -77.04, alt: 154, ktc: 'BWal', tz: -5 },
+  { cit: 'Nuuk', cou: 'Greenland', lat: 64.18, lon: -51.72, alt: 20, ktc: 'ETfo', tz: -2 }, { cit: 'Miami', cou: 'United States', lat: 25.76, lon: -80.19, alt: 2, ktc: 'Amhb', tz: -5 }];
 let CITIES = FALLBACK;
-const place = { lat: 10.48, lon: -66.9, city: FALLBACK[0], custom: false };
+const place = { lat: 10.48, lon: -66.9, alt: 900, city: FALLBACK[0], custom: false };
+const cityAlt = c => (c && c.alt != null ? c.alt : 0);
 let ms = Date.now();
 
 function nearest(lat, lon) {
@@ -121,7 +131,7 @@ function fillPlaces() {
   sel.innerHTML = '<option value="custom">📍 Somewhere else (lat, lon)…</option>' + list.map(c => `<option value="${CITIES.indexOf(c)}">${c.cit}, ${c.cou}</option>`).join('');
   sel.value = place.custom ? 'custom' : String(CITIES.indexOf(place.city));
 }
-function setCity(c) { place.city = c; place.lat = c.lat; place.lon = c.lon; place.custom = false; $('skLat').value = c.lat; $('skLon').value = c.lon; }
+function setCity(c) { place.city = c; place.lat = c.lat; place.lon = c.lon; place.alt = cityAlt(c); place.custom = false; $('skLat').value = c.lat; $('skLon').value = c.lon; }
 
 /* ── weather to show instead of the simulation's ── */
 const FIXED = {
@@ -170,7 +180,16 @@ function start(THREE) {
   const ST = HouseSkyStages;
   $('skStageSel').innerHTML = '<option value="auto" selected>From the climate</option>' + Object.entries(ST.STAGES).map(([id, v]) => `<option value="${id}">${v.emoji} ${v.name}</option>`).join('');
   let land = null;
-  function stageId() { const v = $('skStageSel').value; return v === 'auto' ? ST.forClimate(place.city.ktc) : v; }
+  // above the trees (lower towards the poles), the climate's scenery gives way to bare tundra, and higher still to ice
+  const treeline = lat => Math.max(300, 4000 - Math.max(0, Math.abs(lat) - 25) * 85);
+  function stageId() {
+    const v = $('skStageSel').value; if (v !== 'auto') return v;
+    let id = ST.forClimate(place.city.ktc, place.alt);             // (1,500 m up or more: the highlands)
+    const tl = treeline(place.lat), up = place.alt - cityAlt(place.city);
+    if (up > 300 && place.alt > tl + 1500) id = 'icecap';
+    else if (up > 300 && place.alt > tl) id = 'tundra';
+    return id;
+  }
   function syncStage() {
     const id = stageId();
     if (!land || land.id !== id) { if (land) land.dispose(); land = ST.build(THREE, scene, id); camera.position.y = land.groundAt(camera.position.x, camera.position.z) + 1.7; }
@@ -193,14 +212,32 @@ function start(THREE) {
     if (!pts.has(e.pointerId)) return;
     const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) view.fov = Math.max(15, Math.min(100, view.fov * pinch / d)); pinch = d; return; }
+    if (track && Math.hypot(e.clientX - prev[0], e.clientY - prev[1]) > 0) setTrack(null);   // looking round by hand stops the tracking
     const k = view.fov / stage.clientHeight;
     view.yaw = (view.yaw - (e.clientX - prev[0]) * k + 360) % 360; view.pitch = Math.max(-20, Math.min(89, view.pitch + (e.clientY - prev[1]) * k));
   });
   const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', e => { e.preventDefault(); view.fov = Math.max(15, Math.min(100, view.fov * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+  /* tracking: the view follows the Sun or the Moon (smoothly, as time goes by) until it is turned off or the view is dragged */
+  let track = null;
+  function setTrack(t) {
+    track = t;
+    document.querySelectorAll('#skLook [data-track]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.track === t)));
+    if (t) view.fov = Math.min(view.fov, 45);
+  }
+  function follow(dt) {
+    if (!track) return;
+    const s = sky.state[track], k = 1 - Math.exp(-Math.max(0, dt) * 6);
+    let dy = ((s.az - view.yaw + 540) % 360) - 180;
+    view.yaw = (view.yaw + dy * k + 360) % 360;
+    view.pitch += (Math.max(-20, Math.min(89, s.alt)) - view.pitch) * k;
+  }
   $('skLook').addEventListener('click', e => {
+    const t = e.target.closest('[data-track]');
+    if (t) { setTrack(track === t.dataset.track ? null : t.dataset.track); return; }
     const b = e.target.closest('[data-look]'); if (!b) return;
+    setTrack(null);
     const s = sky.state[b.dataset.look];
     if (b.dataset.look === 'up') { view.pitch = 89; return; }
     view.yaw = s.az; view.pitch = Math.max(-5, Math.min(89, s.alt)); view.fov = Math.min(view.fov, 45);
@@ -218,20 +255,30 @@ function start(THREE) {
     if (!isFinite(lat) || !isFinite(lon)) return;
     const n = nearest(lat, lon);
     if (n.km < 1) { setCity(n.city); fillPlaces(); refresh(true); return; }
-    place.lat = lat; place.lon = lon; place.custom = true; place.city = n.city; $('skPlace').value = 'custom'; refresh(true);
+    place.lat = lat; place.lon = lon; place.custom = true; place.city = n.city; place.alt = cityAlt(n.city); $('skPlace').value = 'custom'; refresh(true);
   };
+  $('skAlt').addEventListener('change', () => {
+    const a = +$('skAlt').value; if (!isFinite(a) || $('skAlt').value === '') return;
+    place.alt = Math.round(Math.max(-430, Math.min(8848, a))); refresh(true);
+  });
+  $('skAltReset').addEventListener('click', () => { place.alt = cityAlt(place.city); refresh(true); });
   $('skLat').addEventListener('change', fromLatLon); $('skLon').addEventListener('change', fromLatLon);
   $('skDate').addEventListener('change', () => { fromInputs(); refresh(true); });
   $('skTime').addEventListener('input', () => { fromInputs(); refresh(true); });
   $('skNow').addEventListener('click', () => { ms = Date.now(); refresh(true); });
   $('skWeather').addEventListener('change', () => refresh(true));
   $('skQuality').addEventListener('change', e => sky.quality(e.target.value));
+  { const lv = { low: 'Low clouds', mid: 'Middle clouds', high: 'High clouds' };
+    $('skClouds').insertAdjacentHTML('beforeend', Object.keys(lv).map(l => `<optgroup label="${lv[l]}">` + HouseSky.CLOUDS.filter(c => c.level === l).map(c => `<option value="${c.id}">${c.name}</option>`).join('') + '</optgroup>').join('')); }
+  $('skClouds').addEventListener('change', () => refresh(true));
 
   function refresh(inputs) {
     const c = place.city;
-    sky.set({ lat: place.lat, lon: place.lon, ms, ktc: c.ktc, name: place.custom ? place.lat.toFixed(2) + ',' + place.lon.toFixed(2) : c.cit, weather: fixedWeather() });
+    sky.set({ lat: place.lat, lon: place.lon, alt: place.alt, climateAlt: cityAlt(c), ms, ktc: c.ktc, name: place.custom ? place.lat.toFixed(2) + ',' + place.lon.toFixed(2) : c.cit, weather: fixedWeather(), clouds: $('skClouds').value });
     syncStage();
     if (inputs !== false) syncInputs();
+    if (document.activeElement !== $('skAlt')) $('skAlt').value = place.alt;
+    $('skAltReset').hidden = place.alt === cityAlt(c);
     card();
   }
   let lastCard = '';
@@ -244,10 +291,15 @@ function start(THREE) {
     const sunTxt = s.sun.alt > 0 ? `☀️ ${Math.round(s.sun.alt)}° up, ${compass(s.sun.az)}` : `☀️ below the horizon (${Math.round(s.sun.alt)}°)`;
     const moonTxt = `🌙 ${s.moon.alt > 0 ? Math.round(s.moon.alt) + '° up, ' + compass(s.moon.az) : 'down'} · ${s.moon.phase} (${Math.round(s.moon.lit * 100)}%)`;
     const t = w.tempC != null ? `${Math.round(w.tempC)} °C · ` : '';
+    const dA = place.alt - cityAlt(place.city), dT = Math.round(6.5 * dA / 1000);
+    const shift = dA && dT ? ` · ${Math.abs(dT)} °C ${dT > 0 ? 'colder' : 'warmer'} than at ${place.city.cit}’s height (${cityAlt(place.city).toLocaleString('en')} m)` : '';
+    const height = `<div class="row"><span>⛰️ ${place.alt.toLocaleString('en')} m above sea level · air ${Math.round(s.pressure)} hPa (${Math.round(s.pressure / 10.1325)}% of sea level)${shift}</span></div>`;
+    const cl = (s.clouds || []).map(c => c.name).join(' · ');
+    const cloudRow = `<div class="row"><span>☁️ ${cl || 'no clouds'}</span></div>`;
     const sv = land ? land.info : null, scenery = sv ? `<div class="row">${sv.emoji} ${sv.name} (${place.city.ktc})</div>` : '';
-    const html = `<div class="big"><span class="ic">${w.icon || '⛅'}</span>${w.label || ''}</div><div>${where}</div>${climate}${scenery}` +
+    const html = `<div class="big"><span class="ic">${w.icon || '⛅'}</span>${w.label || ''}</div><div>${where}</div>${climate}${scenery}${height}` +
       `<div class="row"><span>${t}💧 ${w.humidity != null ? w.humidity + '%' : '–'}</span><span>🌬️ ${w.windKmh != null ? w.windKmh + ' km/h ' + (w.windFrom || '') : '–'}</span>${w.precipMm ? `<span>☔ ${w.precipMm} mm/h</span>` : ''}</div>` +
-      `<div class="row"><span>${sunTxt}</span></div><div class="row"><span>${moonTxt}</span></div>`;
+      `${cloudRow}<div class="row"><span>${sunTxt}</span></div><div class="row"><span>${moonTxt}</span></div>`;
     if (html !== lastCard) { $('skCard').innerHTML = html; lastCard = html; }
   }
 
@@ -279,14 +331,14 @@ function start(THREE) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const speed = +$('skSpeed').value;
     if (speed) { ms += dt * 1000 * speed; acc += dt; if (acc > 0.12 || speed === 1) { acc = 0; refresh(true); } }
-    aim(); sky.update(camera, dt);
+    follow(dt); aim(); sky.update(camera, dt);
     renderer.render(scene, camera);
     fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     $('skCompass').textContent = `${compass(view.yaw)} · ${Math.round(view.yaw)}°`;
     $('skStats').textContent = `${Math.round(fps)} fps`;
     if (!window.SKY_MANUAL) requestAnimationFrame(frame);
   }
-  window.SKY = { THREE, sky, scene, land: () => land, camera, renderer, view, frame: n => frame(n), set: (o) => { if (o.ms != null) ms = o.ms; if (o.lat != null) { place.lat = o.lat; place.lon = o.lon; place.custom = o.custom != null ? o.custom : place.custom; } if (o.city) setCity(o.city); refresh(true); }, place, cities: () => CITIES };
+  window.SKY = { THREE, setTrack: t => setTrack(t), sky, scene, land: () => land, camera, renderer, view, frame: n => frame(n), set: (o) => { if (o.ms != null) ms = o.ms; if (o.lat != null) { place.lat = o.lat; place.lon = o.lon; place.custom = o.custom != null ? o.custom : place.custom; } if (o.city) setCity(o.city); if (o.alt != null) place.alt = o.alt; refresh(true); }, place, cities: () => CITIES };
   requestAnimationFrame(frame);
 }
 })();
