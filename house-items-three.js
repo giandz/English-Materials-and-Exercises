@@ -510,9 +510,11 @@
       return [P, D]; },
     /* the grand piano, as the 2D one (always seen from the side there): the keys toward the player (40–92 px in front
        of the hips, their top 166 px up), the case from 128 to 192 px up and 470 px long, the lid open */
-    piano(TH, o) { const c = o.col, P = mk(), D = mk(1), L = mk(), seat = Math.max(40, o.hipH - 13);
+    piano(TH, o) { const c = o.col, B = mk(), P = mk(), D = mk(1), L = mk(), seat = Math.max(40, o.hipH - 13), RZ = PIANO.reach;
       // the bench, under the pianist
-      box(P, [0, seat - 4.5, 0], [100, 9, 36], '#7a1f1f'); for (const [x, z] of [[-44, -14], [44, -14], [-44, 14], [44, 14]]) box(P, [x, (seat - 9) / 2, z], [5, seat - 9, 5], c);
+      box(B, [0, seat - 4.5, 0], [100, 9, 36], '#7a1f1f'); for (const [x, z] of [[-44, -14], [44, -14], [-44, 14], [44, 14]]) box(B, [x, (seat - 9) / 2, z], [5, seat - 9, 5], c);
+      /* the piano itself is built as the 2D side view has it (its keys 40–92 px in front of the hips), then moved RZ further
+         away (PIANO.reach): in 3D the arms reach the keys from a pianist's real distance, the elbows by the sides */
       // the case seen from above: straight on the player's left (+x), curving in on the right toward the tail
       const top = [[150, 86], [-150, 86], [-150, 200], [-118, 290], [-60, 360], [20, 420], [90, 462], [150, 470]];
       extrude(TH, P, top, 128, 192, c, 'xz');
@@ -525,20 +527,32 @@
       cyl(P, [-40, 192, 300], [-40, 192 + 190 * Math.tan(ang), 300], 1.6, 1.6, c, 6);   // the prop stick
       // the key bed and the keys
       box(P, [0, 142.5, 66], [300, 29, 52], c);
-      box(D, [0, 161.5, 64], [280, 9, 40], '#ffffff');
-      for (let i = 0; i < 35; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [-140 + (i + 1) * 8, 167.5, 74], [4.4, 3, 20], DARK);
+      /* all 88 keys (A0–C8), the low ones on the player's left (+x), as PIANO says; a page that plays the keys itself
+         (HouseItems3D.liveKeys = true: house-midi.js) draws them, so they can go down */
+      if (!API.liveKeys) { const wz = (PIANO.white.z0 + PIANO.white.z1) / 2 - RZ, bz = (PIANO.blk.z0 + PIANO.blk.z1) / 2 - RZ;
+        box(D, [0, 157 + PIANO.white.h / 2 - 0.5, wz], [PIANO.width, PIANO.white.h - 1, PIANO.white.z1 - PIANO.white.z0], '#ffffff');
+        for (let i = 1; i < PIANO.whites; i++) box(D, [PIANO.whiteX(i) + PIANO.w / 2, 165.6, wz], [0.35, 1, PIANO.white.z1 - PIANO.white.z0], '#9a9a9a');
+        for (let n = PIANO.lo; n <= PIANO.hi; n++) if (PIANO.black(n)) box(D, [PIANO.keyX(n), 166 + PIANO.blk.h / 2, bz], [PIANO.blk.w, PIANO.blk.h, PIANO.blk.z1 - PIANO.blk.z0], DARK); }
       for (const s of [-1, 1]) box(P, [s * 145, 172, 66], [10, 20, 52], c);   // the key blocks at the ends
       box(P, [0, 210, 98], [150, 32, 3], c, [[1, 0, 0], [0, Math.cos(0.25), Math.sin(0.25)], [0, -Math.sin(0.25), Math.cos(0.25)]]);   // the music desk
       for (const [x, z] of [[130, 100], [-130, 100], [110, 440]]) cyl(P, [x, 0, z], [x, 128, z], 7, 7, c, 10);
       cyl(P, [0, 20, 104], [0, 128, 104], 4, 4, c, 8);   // the lyre and the pedals
       box(P, [0, 16, 104], [42, 4, 12], '#e2b23a');
-      return [P, D, L]; },
+      for (const Q of [P, D, L]) for (let k = 2; k < Q.pos.length; k += 3) Q.pos[k] += RZ;
+      return [B, P, D, L]; },
+    /* a guitarist's stool and acoustic guitar, held in playing position (GUITAR): not drawn in 2D (house-midi.js) */
+    guitarist(TH, o) { const B = mk(), seat = Math.max(40, o.hipH - 13), G = GUITAR(o.hipH);
+      box(B, [0, seat - 4, 0], [44, 8, 40], '#3a2418'); cyl(B, [0, 0, 0], [0, seat - 8, 0], 3, 3, '#3a3f45', 8);
+      for (const a of [0, 1, 2, 3]) { const r = a * Math.PI / 2 + Math.PI / 4; cyl(B, [0, 2, 0], [Math.cos(r) * 22, 1, Math.sin(r) * 22], 2, 2, '#3a3f45', 6); }
+      const pieces = ITEMS.guitar(TH, { col: o.col });
+      for (const P of pieces) for (let i = 0; i < P.pos.length; i += 3) { const q = G.at([P.pos[i], P.pos[i + 1], P.pos[i + 2]]); P.pos[i] = q[0]; P.pos[i + 1] = q[1]; P.pos[i + 2] = q[2]; }
+      return [B, ...pieces]; },
     keyboard(TH, o) { const c = o.col, P = mk(), D = mk(1), h = Math.max(130, Math.min(215, o.hipH + 12)), z = 64;
       for (const s of [-1, 1]) cyl(P, [s * 104, 2, z], [-s * 92, h - 26, z], 2.2, 2.2, '#3a3f45', 8);
       for (const s of [-1, 1]) { box(P, [s * 103, 2, z], [30, 3, 6], '#3a3f45'); box(P, [s * 92, h - 26, z], [32, 3, 6], '#3a3f45'); }
       box(P, [0, h - 13, z], [300, 26, 40], c);
       box(D, [0, h + 0.6, z - 6], [276, 1.6, 22], '#ffffff');
-      for (let i = 0; i < 28; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [-138 + 276 * (i + 1) / 28, h + 2, z - 1], [5, 1.6, 12], DARK);
+      for (let i = 0; i < 28; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [138 - 276 * (i + 1) / 28, h + 2, z - 1], [5, 1.6, 12], DARK);   // (the low notes on the player's left, +x)
       box(D, [0, h + 0.6, z + 12], [52, 1, 5], '#7fd0e6');
       return [P, D]; },
     micstand(TH, o) { const c = o.col, P = mk(), h = Math.max(150, Math.min(300, o.hipH + 96)), z = 54;
@@ -1157,7 +1171,7 @@
      of the hips, their tops 166 px up), the mallet instruments, drums and koto in front of a standing player (+z) */
   const bench3 = (P, seat, col) => { box(P, [0, seat - 4.5, 0], [100, 9, 36], '#7a1f1f'); for (const [x, z] of [[-44, -14], [44, -14], [-44, 14], [44, 14]]) box(P, [x, (seat - 9) / 2, z], [5, seat - 9, 5], col); };
   const keys3 = (D, w, y, z0, z1, n) => { box(D, [0, y + 4.5, (z0 + z1) / 2], [w, 9, z1 - z0], '#ffffff'); const m = n || Math.round(w / 8);
-    for (let i = 0; i < m; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [-w / 2 + (i + 1) * w / m, y + 10.5, z0 + (z1 - z0) * 0.62], [w / m * 0.55, 3, (z1 - z0) * 0.5], DARK); };
+    for (let i = 0; i < m; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [w / 2 - (i + 1) * w / m, y + 10.5, z0 + (z1 - z0) * 0.62], [w / m * 0.55, 3, (z1 - z0) * 0.5], DARK); };
   const KH3 = 157;   /* the keys' bottom (their tops 166 px up, as the piano's) */
   function cabinet3(TH, o, g) { const c = o.col, P = mk(), D = mk(1), seat = Math.max(40, o.hipH - 13), W = g.W || 300, man = g.manuals || 1, Z1 = 92 + g.D;
     bench3(P, seat, g.manuals ? '#3a2418' : c);
@@ -1356,6 +1370,31 @@
       return [P, D]; }
   });
   for (const id in VEHICLES) PROPS[id] = (TH, o) => vehicle(TH, id, o);
+  /* the grand piano's keyboard: 88 keys, A0 (MIDI 21) to C8 (108), 52 white ones across 280 px, the low notes on the
+     player's left (+x in prop units, the player facing +z). keyX(n): the middle of key n; the keys' tops 166 px up, the
+     white ones from z0 (their front, by the player) to z1, the black ones shorter, at the back */
+  const PIANO = (() => { const lo = 21, hi = 108, width = 280, whites = 52, w = width / whites, BL = new Set([1, 3, 6, 8, 10]);
+    const black = n => BL.has(((n % 12) + 12) % 12), wIndex = n => { let k = 0; for (let m = lo; m < n; m++) if (!black(m)) k++; return k; };
+    const whiteX = i => width / 2 - w * (i + 0.5);
+    const keyX = n => black(n) ? whiteX(wIndex(n)) + w / 2 : whiteX(wIndex(n));   // (a black key sits on the line between the white ones either side: wIndex(n) is the one above it)
+    return { lo, hi, width, whites, w, black, wIndex, whiteX, keyX, top: 166, reach: 36, white: { z0: 80, z1: 120, h: 9 }, blk: { z0: 98, z1: 120, h: 3.2, w: w * 0.58 } }; })();
+  /* the seated guitarist's acoustic guitar (ITEMS.guitar) in playing position, in prop units (the person facing +z, x their
+     left, y up from the floor; hipH: the hips' height): its waist on the right thigh, the neck to the player's left and up
+     (TILT), its face turned up a little toward the player (FACE). In the guitar's own units (house-items-three.js ITEMS):
+     x across the neck (−x the low E string's side), y along it (+y to the headstock), z out of its face.
+       GUITAR(hipH).at([x, y, z]) → prop units; d (along the neck, +y), n (out of the face, +z), ax (across, +x: toward the floor)
+       nut, bridge: the strings' ends (guitar y), string(i, y): string i's x (0 the low E … 5 the high e), stringZ(y), frets(f): guitar y of fret f */
+  const GUITAR = (() => { const k = 1.3, nut = 34 * k, bridge = -(44 + 46 * 1.25) * k, TILT = 25 * Math.PI / 180, FACE = 12 * Math.PI / 180;
+    const d = [Math.cos(TILT), Math.sin(TILT), 0];
+    let n = [0, Math.sin(FACE), Math.cos(FACE)]; { const q = n[0] * d[0] + n[1] * d[1] + n[2] * d[2]; n = [n[0] - d[0] * q, n[1] - d[1] * q, n[2] - d[2] * q]; const l = Math.hypot(...n); n = n.map(v => v / l); }
+    const ax = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]];
+    const waist = -(44 + 22 * 1.25) * k;   // the guitar's waist (guitar y), over the right thigh
+    return hipH => { const W = [-14, hipH + 33, 34], O = [W[0] - d[0] * waist, W[1] - d[1] * waist, W[2] - d[2] * waist];
+      const at = v => [O[0] + v[0] * ax[0] + v[1] * d[0] + v[2] * n[0], O[1] + v[0] * ax[1] + v[1] * d[1] + v[2] * n[1], O[2] + v[0] * ax[2] + v[1] * d[2] + v[2] * n[2]];
+      const L = nut - bridge, tt = y => (nut - y) / L;
+      return { at, d, n, ax, O, nut, bridge, scale: L, TUNING: [40, 45, 50, 55, 59, 64], frets: 19,
+        string: (i, y) => (-1.6 + 3.2 * i / 5) * k * (1 + 0.4 * tt(y)), stringZ: y => 15.2 - 1.9 * tt(y), fret: f => nut - L * (1 - Math.pow(2, -f / 12)),
+        soundhole: -(44 + 24 * 1.25) * k }; }; })();
   function prop(THREE, id, o) { const f = PROPS[id]; if (!f) return null; o = Object.assign({}, o); o.col = lit(o.col || '#888888'); return f(THREE, o); }
   /* the 2D items' settings, for when house-character.js's own aren't to hand (its ITEMS win: house-character-three.js) */
   const META = {
@@ -1389,10 +1428,10 @@
     agogo: { col: '#B4BCC4' }, bouzouki: { handed: 1, grip: 90, col: '#8B4513', neck: 4 }, charango: { handed: 1, grip: 90, col: '#C9955B', neck: 3.6 },
     guitarron: { handed: 1, grip: 90, col: '#C9955B', neck: 8 }, erhu: { col: '#5a2e1a' }, erhubow: { col: '#C8A96A' }, guiro: { col: '#C9955B' }, guirostick: { col: '#B98A55' },
     kotsuzumi: { col: '#1d1d1d' }, tamborastick: { col: '#B98A55' },
-    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
+    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, guitarist: { col: '#D2A26A' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
   };
   /* the vehicles: their colour, label and seat height (px over the road: the sitter is lifted to it) */
   for (const id in VEHICLES) META[id] = Object.assign({ col: VEHICLES[id].col || '#CC0000', seat: VEHICLES[id].seat * U, vehicle: 1,
     label: { car: 'Car', taxi: 'Taxi', pickup: 'Pickup truck', van: 'Van', bus: 'Bus', motorcycle: 'Motorcycle', truck: 'Truck (cab)', semi: 'Truck and trailer' }[id] }, META[id] || {});
-  global.HouseItems3D = { item, prop, META, VEHICLES: Object.keys(VEHICLES), ITEMS: Object.keys(ITEMS), PROPS: Object.keys(PROPS), has: id => !!ITEMS[id], hasProp: id => !!PROPS[id] };
+  const API = global.HouseItems3D = { liveKeys: false, PIANO, GUITAR, item, prop, META, VEHICLES: Object.keys(VEHICLES), ITEMS: Object.keys(ITEMS), PROPS: Object.keys(PROPS), has: id => !!ITEMS[id], hasProp: id => !!PROPS[id] };
 })(typeof window !== 'undefined' ? window : globalThis);

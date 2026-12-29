@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en" data-h3d-three="">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MIDI Performer 3D</title>
+<script>
+(function(){
+  try{
+    var saved = localStorage.getItem('theme-preference');
+    var theme = (saved === 'light' || saved === 'dark')
+      ? saved
+      : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    var fs = parseFloat(localStorage.getItem('font-size-preference'));
+    if (fs >= 10 && fs <= 28) document.documentElement.style.setProperty('--fs-base', fs + 'px');
+  }catch(e){}
+})();
+</script>
+<link rel="stylesheet" href="house.css">
+<style>
+.mp-page{ max-width:1040px; margin:0 auto; padding:20px 14px 40px; }
+.mp-stage{ position:relative; width:100%; aspect-ratio:16/9; border-radius:var(--radius, 12px); overflow:hidden; background:#1b1c22; border:1px solid var(--border, #ddd); touch-action:none; cursor:grab; }
+.mp-stage.grabbing{ cursor:grabbing; }
+.mp-stage canvas{ display:block; width:100%; height:100%; }
+.mp-wait{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#ddd; text-align:center; padding:1rem; }
+.mp-hud{ position:absolute; left:10px; bottom:10px; display:flex; gap:8px; flex-wrap:wrap; pointer-events:none; }
+.mp-hand{ min-width:150px; padding:6px 10px; border-radius:10px; background:rgba(20,20,26,.72); color:#f2f2f2; font-size:.8rem; line-height:1.35; }
+.mp-hand b{ font-weight:600; }
+.mp-hand .art{ display:inline-block; margin-left:4px; padding:0 7px; border-radius:100px; font-size:.75rem; background:#444; color:#fff; transition:background .12s; }
+.mp-hand .art[data-a="legato"]{ background:#2f7d5b; } .mp-hand .art[data-a="staccato"]{ background:#b8860b; } .mp-hand .art[data-a="accent"]{ background:#c0392b; }
+.mp-hand .nt{ display:block; color:#bbb; font-family:var(--font-mono, monospace); font-size:.72rem; min-height:1.1em; }
+.mp-time{ position:absolute; right:10px; top:10px; padding:3px 9px; border-radius:100px; background:rgba(20,20,26,.72); color:#eee; font-size:.78rem; font-family:var(--font-mono, monospace); pointer-events:none; }
+.mp-bar{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 0; }
+.mp-bar button{ font-size:.88rem; padding:6px 12px; }
+.mp-bar button[aria-pressed="true"]{ background:var(--color-background-info, #e6f1fb); border-color:var(--text-accent, #185fa5); color:var(--text-accent, #185fa5); }
+.mp-bar .lb{ font-size:.8rem; color:var(--text-secondary, #555); }
+.mp-bar input[type=range]{ accent-color:var(--text-accent, #185fa5); }
+.mp-seek{ flex:1 1 260px; }
+.mp-drop{ margin:12px 0 0; padding:12px 14px; border:2px dashed var(--border, #ccc); border-radius:var(--radius, 12px); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.mp-drop.over{ border-color:var(--text-accent, #185fa5); background:var(--color-background-info, #e6f1fb); }
+.mp-drop .info{ font-size:.85rem; color:var(--text-secondary, #555); }
+.mp-tracks{ display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:10px 0 0; font-size:.88rem; }
+.mp-tracks label{ display:inline-flex; gap:5px; align-items:center; }
+.mp-tracks select{ max-width:100%; }
+.mp-legend{ display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; margin:14px 0 0; }
+.mp-legend div{ padding:10px 12px; border-radius:var(--radius, 12px); border:1px solid var(--border, #ddd); font-size:.86rem; }
+.mp-legend b{ display:inline-block; padding:0 8px; border-radius:100px; color:#fff; margin-right:4px; }
+.mp-legend .n{ float:right; font-family:var(--font-mono, monospace); color:var(--text-secondary, #555); }
+.mp-help{ margin-top:16px; }
+.mp-help code{ font-family:var(--font-mono, monospace); font-size:.8rem; }
+</style>
+</head>
+<body>
+<div class="mp-page">
+  <h1>MIDI Performer 3D</h1>
+  <p class="subtitle">Open a MIDI file and a musician plays it, in time with the music: a pianist at the grand piano or a guitarist with an acoustic guitar. Choose the track they play; each note is played <b>legato</b>, <b>staccato</b> or with an <b>accent</b>, from how hard and how long it is.</p>
+
+  <div class="mp-bar" role="group" aria-label="Musician">
+    <span class="lb">Musician:</span>
+    <button type="button" data-who="piano" aria-pressed="true">🎹 Pianist</button>
+    <button type="button" data-who="guitar">🎸 Guitarist</button>
+  </div>
+  <div class="mp-stage" id="stage"><div class="mp-wait" id="wait">🎹 Loading the stage…</div>
+    <div class="mp-time" id="clock">0:00 / 0:00</div>
+    <div class="mp-hud">
+      <div class="mp-hand">✋ <b id="labL">Left hand</b><span class="art" id="artL">—</span><span class="nt" id="ntL"></span></div>
+      <div class="mp-hand">🤚 <b id="labR">Right hand</b><span class="art" id="artR">—</span><span class="nt" id="ntR"></span></div>
+    </div>
+  </div>
+
+  <div class="mp-bar" role="group" aria-label="Playback">
+    <button type="button" id="play">▶️ Play</button>
+    <button type="button" id="stop">⏹️ Stop</button>
+    <input class="mp-seek" type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Position">
+    <span class="lb">Speed</span><select id="rate" aria-label="Speed"><option value="0.5">½×</option><option value="0.75">¾×</option><option value="1" selected>1×</option><option value="1.25">1¼×</option></select>
+    <span class="lb">🔊</span><input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume" style="width:90px">
+  </div>
+  <div class="mp-bar" role="group" aria-label="Camera">
+    <span class="lb">Camera:</span>
+    <button type="button" data-cam="audience" aria-pressed="true">🎭 Audience</button>
+    <button type="button" data-cam="hands">🙌 The hands</button>
+    <button type="button" data-cam="above">⬇️ From above</button>
+    <button type="button" data-cam="behind">🪑 From behind</button>
+    <button type="button" data-cam="face">🙂 The face</button>
+  </div>
+
+  <div class="mp-drop" id="drop">
+    <button type="button" id="open">📂 Open a MIDI file…</button>
+    <button type="button" id="demo">🎵 The demo piece</button>
+    <button type="button" id="who">🧑‍🎤 Change the pianist…</button>
+    <span class="info" id="info">…or drop a <code>.mid</code> file (or a saved character’s <code>.json</code>) here.</span>
+    <input type="file" id="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
+    <input type="file" id="cfile" accept=".json,application/json" hidden>
+  </div>
+  <div class="mp-tracks">
+    <label>🎼 <span id="trkLab">The pianist plays</span> <select id="trk" aria-label="The track the musician plays"></select></label>
+    <label><input type="checkbox" id="others" checked> 🎧 Hear the other tracks too</label>
+  </div>
+
+  <div class="mp-legend">
+    <div><b style="background:#2f7d5b">legato</b> soft or long notes <span class="n" id="cLeg"></span><br><span id="dLeg"></span></div>
+    <div><b style="background:#b8860b">staccato</b> short, detached notes <span class="n" id="cSta"></span><br><span id="dSta"></span></div>
+    <div><b style="background:#c0392b">accent</b> loud notes <span class="n" id="cAcc"></span><br><span id="dAcc"></span></div>
+  </div>
+
+  <details class="mp-help">
+    <summary>✍️ How it works</summary>
+    <div class="ke-body">
+      <p class="note">The file is read here, in the browser (nothing is uploaded): every note with its start, length and velocity, the tempo changes and the sustain pedal. Choose the track the musician plays, or all of them together; the other tracks can still be heard, as a piano, a little softer. Drum tracks (channel 10) are left out.</p>
+      <p class="note"><b>The pianist.</b> Notes struck together (within 35 ms) make a chord; below a split point that follows the hands they go to the left hand, above it to the right, no hand stretching more than 13 semitones; a lone note goes to the nearer hand. Between notes the hand travels across in an arc, higher the farther it goes, and comes down into the next note as that note’s articulation does. A note outside the piano’s 88 keys is played an octave in. The keys go down as they are played, tinted blue for the left hand and orange for the right.</p>
+      <p class="note"><b>The guitarist</b> plays an acoustic guitar in standard tuning (E A D G B E), seated. Every note is given a string and a fret, a chord fingered in one hand position (four frets, open strings free) close to the last; up to six notes at once, one a string; notes below the low E or above the 19th fret of the high E are played an octave in. The left hand goes to the position on the neck and presses; the right hand strums three notes or more (down, and down and up in turn when they come quickly), the strings sounding one after another, or plucks one or two. The strings light up while they sound.</p>
+      <p class="note"><b>The articulation</b> is worked out for each note: <b>staccato</b> if it is shorter than 0.2 s and than 0.6 of the time to the next note (or under 0.11 s); otherwise <b>accent</b> if its velocity is at least 90, or 12 over the median velocity of what the musician plays if that is higher; otherwise <b>legato</b>. A chord is played as its loudest note says.</p>
+      <p class="note">The music is a simple piano or guitar sound made in the page, so the playing and the sound keep together. The musician is any house character (a <code>house-character/1</code> JSON, as the poser and the keyframe editor save): only the look is taken, the instrument and the playing are this page’s. In the hands boxes, the guitarist’s fretted notes show their string and fret. Drag on the stage to look round, right-drag or Shift + drag to move, the wheel to zoom.</p>
+    </div>
+  </details>
+</div>
+
+<script id="pianistJSON" type="application/json">{"schema":"house-character/1","name":"Pianist","bodyType":"female","skin":3,"eyeColor":12,"hairColor":"4-0","hairStyle":"long","facialHair":"none","eyebrows":"raised","eyes":"open","mouth":"rest","height":3,"weight":3,"upperGarment":"dress","lowerGarment":null,"footwear":"shoes","headwear":null,"eyewear":null,"accessories":["necklace","choker","drops"],"prop":"piano","propColor":null,"upperColor":null,"lowerColor":null,"footwearColor":null,"headwearColor":null,"eyewearColor":null,"sockColor":null,"tieColor":null,"gloveColor":null,"packColor":null,"heldLeftGrip":null,"heldRightGrip":-90,"thumbFlipL":false,"thumbFlipR":false,"heldLeftColor":null,"heldRightColor":null,"upperPattern":"plain","upperColor2":null,"lowerPattern":"plain","lowerColor2":null,"head":"left","torsoOrientation":-70,"pelvisOrientation":0,"held":{"left":null,"right":null},"joints":{"root":0,"pelvis":0,"torso":-2,"neck":-18,"shoulderL":33,"elbowL":92,"wristL":2,"shoulderR":-9,"elbowR":119,"wristR":-47,"hipL":80,"kneeL":-106,"ankleL":112,"hipR":97,"kneeR":-104,"ankleR":105}}</script>
+<script id="guitaristJSON" type="application/json">{"schema":"house-character/1","name":"Rock guitarist","bodyType":"male","skin":3,"eyeColor":12,"hairColor":"4-0","hairStyle":"pompadour","facialHair":"none","eyebrows":"angry","eyes":"open","mouth":"grin","height":3,"weight":3,"upperGarment":"tshirt","lowerGarment":"cargopants","footwear":"sneakers","headwear":"headband","eyewear":null,"accessories":[],"prop":null,"propColor":null,"upperColor":"#000000","lowerColor":"#FFCC66","footwearColor":null,"headwearColor":"#CC0000","eyewearColor":"#666666","sockColor":null,"tieColor":"#66CCCC","gloveColor":null,"packColor":null,"heldLeftGrip":90,"heldRightGrip":-45,"thumbFlipL":true,"thumbFlipR":false,"heldLeftColor":null,"heldRightColor":null,"upperPattern":"plain","upperColor2":null,"lowerPattern":"plain","lowerColor2":null,"head":"front","torsoOrientation":-30,"pelvisOrientation":-5,"held":{"left":null,"right":null},"joints":{"root":0,"pelvis":4,"torso":-17,"neck":23,"shoulderL":-3,"elbowL":-93,"wristL":-95,"shoulderR":31,"elbowR":-114,"wristR":17,"hipL":-15,"kneeL":22,"ankleL":-83,"hipR":9,"kneeR":-21,"ankleR":78}}</script>
+<script id="demoMIDI" type="text/plain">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</script>
+<script id="demoGuitarMIDI" type="text/plain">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</script>
+<script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-items-three.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-midi.js"></script>
+<script type="module">
+const URL3 = document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
+const $ = id => document.getElementById(id), host = $('stage'), wait = $('wait');
+let THREE;
+try { THREE = await import(URL3); } catch (e) { console.error(e); wait.textContent = 'three.js could not load (are you offline?), so the 3D stage can’t be shown.'; }
+if (THREE) {
+  const HC = HouseCharacter, HCT = HouseCharacterThree, HM = HouseMidi;
+  HouseItems3D.liveKeys = true;   // the piano without keys of its own: HouseMidi draws them, to press them
+  /* ── the stage ── */
+  const renderer = new THREE.WebGLRenderer({ antialias: !HCT.lowSpec(), preserveDrawingBuffer: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, HCT.lowSpec() ? 1 : 2));
+  host.prepend(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#1b1c22'); scene.fog = new THREE.Fog('#1b1c22', 7, 16);
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x404050, 1.4));
+  const key = new THREE.DirectionalLight(0xfff1d6, 2.2); key.position.set(-2.5, 4, 2); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xbfd4ff, 0.9); rim.position.set(2, 2.5, -3); scene.add(rim);
+  { const floor = new THREE.Mesh(new THREE.CircleGeometry(4.2, 64), new THREE.MeshLambertMaterial({ color: '#5b3a24' })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.001, 0.4); scene.add(floor);
+    const edge = new THREE.Mesh(new THREE.RingGeometry(4.2, 4.32, 64), new THREE.MeshBasicMaterial({ color: '#2c1c12' })); edge.rotation.x = -Math.PI / 2; edge.position.set(0, 0, 0.4); scene.add(edge);
+    const spot = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.MeshBasicMaterial({ color: '#fff2d0', transparent: true, opacity: 0.08, depthWrite: false })); spot.rotation.x = -Math.PI / 2; spot.position.set(0, 0.001, 0.45); scene.add(spot);
+    const back = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, 4, 48, 1, true, Math.PI * 0.55, Math.PI * 0.9), new THREE.MeshLambertMaterial({ color: '#5c1f2a', side: THREE.BackSide })); back.position.set(0, 2, 0.4); scene.add(back); }
+  const crowd = HCT.crowd(THREE, { scene, renderer, max: 2, heads: 2, items: 2, atlas: 1024 });
+  const cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.05, 40);
+  const resize = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe(host); resize();
+
+  /* ── the camera: orbit round a target (drag), move (right-drag, Shift + drag), zoom (wheel, pinch) ── */
+  const CAMS = {
+    piano: { audience: { yaw: -110, pitch: 22, dist: 3.0, at: [0, 0.78, 0.3] }, hands: { yaw: -140, pitch: 46, dist: 1.3, at: [-0.04, 0.74, 0.42] },
+      above: { yaw: -90, pitch: 70, dist: 1.6, at: [0, 0.72, 0.35] }, behind: { yaw: 180, pitch: 30, dist: 1.5, at: [0, 0.8, 0.3] }, face: { yaw: 30, pitch: 24, dist: 2.6, at: [0, 0.9, 0.2] } },
+    guitar: { audience: { yaw: 18, pitch: 12, dist: 2.7, at: [0.05, 0.72, 0.1] }, hands: { yaw: 8, pitch: 14, dist: 1.35, at: [0.06, 0.72, 0.15] },
+      above: { yaw: 10, pitch: 62, dist: 1.5, at: [0.05, 0.7, 0.12] }, behind: { yaw: 150, pitch: 28, dist: 1.6, at: [0, 0.8, 0.1] }, face: { yaw: 45, pitch: 8, dist: 1.7, at: [0.08, 0.9, 0.1] } } };
+  let who = 'piano';
+  let view = Object.assign({}, CAMS.piano.audience, { at: CAMS.piano.audience.at.slice() }), goal = null;
+  const camBtns = [...document.querySelectorAll('[data-cam]')];
+  const toCam = id => { const c = CAMS[who][id]; goal = Object.assign({}, c, { at: c.at.slice() }); camBtns.forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cam === id))); };
+  camBtns.forEach(b => b.onclick = () => toCam(b.dataset.cam));
+  function placeCam() {
+    if (goal) { const k = 0.12; for (const f of ['yaw', 'pitch', 'dist']) view[f] += (goal[f] - view[f]) * k; for (let i = 0; i < 3; i++) view.at[i] += (goal.at[i] - view.at[i]) * k;
+      if (Math.abs(goal.yaw - view.yaw) + Math.abs(goal.pitch - view.pitch) + Math.abs(goal.dist - view.dist) < 0.05) goal = null; }
+    const y = view.yaw * Math.PI / 180, p = view.pitch * Math.PI / 180, a = view.at;
+    cam.position.set(a[0] + view.dist * Math.sin(y) * Math.cos(p), a[1] + view.dist * Math.sin(p), a[2] + view.dist * Math.cos(y) * Math.cos(p)); cam.lookAt(a[0], a[1], a[2]);
+  }
+  { let drag = null; const ptrs = new Map();
+    host.addEventListener('pointerdown', e => { host.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; goal = null; host.classList.add('grabbing'); });
+    host.addEventListener('pointermove', e => { if (!drag || !ptrs.has(e.pointerId)) return;
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); ptrs.set(e.pointerId, [e.clientX, e.clientY]); const [c, d] = [...ptrs.values()], d1 = Math.hypot(c[0] - d[0], c[1] - d[1]); if (d0 > 0) view.dist = Math.max(0.5, Math.min(9, view.dist * d0 / d1)); return; }
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+      if (drag.pan) { const s = view.dist * 0.0016, y = view.yaw * Math.PI / 180; view.at[0] -= Math.cos(y) * dx * s; view.at[2] += Math.sin(y) * dx * s; view.at[1] += dy * s; }
+      else { view.yaw -= dx * 0.35; view.pitch = Math.max(-5, Math.min(85, view.pitch + dy * 0.3)); } });
+    const end = e => { ptrs.delete(e.pointerId); if (!ptrs.size) { drag = null; host.classList.remove('grabbing'); } };
+    host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
+    host.addEventListener('contextmenu', e => e.preventDefault());
+    host.addEventListener('wheel', e => { e.preventDefault(); goal = null; view.dist = Math.max(0.5, Math.min(9, view.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+    host.addEventListener('dblclick', () => camBtns.find(b => b.getAttribute('aria-pressed') === 'true').click()); }
+
+  let ready = false;
+  /* ── the musician: the pianist at the piano, or the guitarist on a stool with the guitar (its prop: house-items-three.js) ── */
+  const LOOKS = { piano: JSON.parse($('pianistJSON').textContent), guitar: JSON.parse($('guitaristJSON').textContent) };
+  const PROP = { piano: 'piano', guitar: 'guitarist' };
+  const asPlayer = c => Object.assign({}, c, { prop: PROP[who], propColor: c.prop === PROP[who] ? c.propColor : null, held: { left: null, right: null }, head: 'left', torsoOrientation: -90, pelvisOrientation: 0 });
+  let person = crowd.add(HC.normalize(asPlayer(LOOKS[who])), { x: 0, z: 0, facing: 0, action: null });
+  const TEXT = {
+    piano: { lab: ['Left hand', 'Right hand'], plays: 'The pianist plays', change: '🧑‍🎤 Change the pianist…',
+      leg: 'The hand stays close over the keys, presses slowly and sinks into the key while it sounds, the wrist low; the body sways.',
+      sta: 'The hand drops from a little height, quickly, and springs straight back up, the wrist flicking.',
+      acc: 'The arm lifts high and drops its weight into the key, the body leaning into it and the head nodding.' },
+    guitar: { lab: ['Left hand · frets', 'Right hand · strings'], plays: 'The guitarist plays', change: '🧑‍🎤 Change the guitarist…',
+      leg: 'A gentle stroke, the right hand close over the strings; the left hand stays pressed until the note ends.',
+      sta: 'A quick, short stroke, then the palm comes down on the strings by the bridge to stop them; the left hand lets go at once.',
+      acc: 'A big stroke from high over the strings, the arm swinging through; the left hand shakes the note (vibrato), the body leans in.' } };
+  /* ── the music ── */
+  let song = null, plan = null, piano = null, name = '', only = null;
+  let actx = null, synth = null, playing = false, t0 = 0, rate = 1, pos = 0;
+  const fmt = s => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+  const total = () => plan ? Math.max(plan.end + 1.5, 1) : 0;
+  const start = () => plan ? Math.min(0, plan.start - 1.5) : 0;   // (a moment before the first note, for the hands to come up to the keys)
+  function setPlan() {
+    plan = who === 'guitar' ? HM.analyzeGuitar(song, { only }) : HM.analyze(song, { only });
+    if (piano) piano.dispose();
+    piano = (who === 'guitar' ? HM.guitarist : HM.pianist)(THREE, crowd, person, plan, { scene });
+    $('cLeg').textContent = plan.counts.legato + ' notes'; $('cSta').textContent = plan.counts.staccato + ' notes'; $('cAcc').textContent = plan.counts.accent + ' notes';
+  }
+  function load(buf, nm) {
+    try { song = HM.parse(buf); } catch (e) { $('info').textContent = '⚠️ That file could not be read as MIDI (' + e.message + ').'; return; }
+    name = nm; stop(); fillTracks(true);
+    setPlan();
+    const bpm = song.tempos.length > 1 ? song.tempos[1].bpm : song.tempos[0].bpm;
+    $('info').textContent = `🎼 ${nm}: ${song.notes.length} notes on ${song.tracks.filter(t => t.notes).length} track(s), ${fmt(song.duration)}, ${Math.round(bpm)} bpm${song.tempos.length > 2 ? ' (the tempo changes)' : ''}.`;
+    pos = start(); drawUI();
+  }
+  /* the track selector: all the tracks together, or one of them (its name, its General MIDI instrument family, its notes) */
+  const FAM = ['Piano', 'Chromatic percussion', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble', 'Brass', 'Reed', 'Pipe', 'Synth lead', 'Synth pad', 'Synth effects', 'Ethnic', 'Percussive', 'Sound effects'];
+  function fillTracks(auto) {
+    const sel = $('trk'), ts = song.tracks.filter(t => t.notes && !t.drums);
+    sel.innerHTML = ''; const add = (v, txt) => { const o = document.createElement('option'); o.value = v; o.textContent = txt; sel.append(o); };
+    add('all', 'All the tracks together' + (ts.length > 1 ? ' (' + ts.length + ')' : ''));
+    for (const t of ts) add(String(t.n), (t.name || 'Track ' + (t.n + 1)) + (t.programs.length ? ' · ' + FAM[t.programs[0] >> 3] : '') + ' · ' + t.notes + ' notes');
+    const drums = song.tracks.filter(t => t.notes && t.drums).length; sel.title = drums ? 'Drum tracks are left out.' : '';
+    /* the first time: the guitarist takes a guitar track if there is one, the pianist a piano one; else all of them together */
+    if (auto) { const want = who === 'guitar' ? [24, 31] : [0, 7], t = ts.length > 1 && ts.find(t => t.programs.some(p => p >= want[0] && p <= want[1]));
+      sel.value = t ? String(t.n) : 'all'; }
+    else if (only && [...sel.options].some(o => o.value === String([...only][0]))) sel.value = String([...only][0]); else sel.value = 'all';
+    only = sel.value === 'all' ? null : new Set([+sel.value]);
+  }
+  $('trk').onchange = () => { only = $('trk').value === 'all' ? null : new Set([+$('trk').value]); const was = playing; pause(); setPlan(); pos = Math.max(pos, start()); if (was) play(); };
+  $('others').onchange = () => { if (playing) { pause(); play(); } };
+  const fromB64 = s => { const b = atob(s.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+  /* ── playing ── */
+  function now() { return playing ? Math.max(start(), (actx.currentTime - (actx.outputLatency || 0) - t0) * rate) : pos; }
+  function play() {
+    if (!plan) return;
+    if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); synth = HM.synth(actx, { volume: $('vol').value / 100 }); }
+    actx.resume();
+    if (pos >= total() - 0.05) pos = start();
+    rate = +$('rate').value; t0 = synth.play(plan, pos, rate, $('others').checked); playing = true; $('play').textContent = '⏸️ Pause';
+  }
+  function pause() { if (playing) { pos = now(); synth.stop(); } playing = false; $('play').textContent = '▶️ Play'; }
+  function stop() { pause(); pos = start(); }
+  $('play').onclick = () => playing ? pause() : play();
+  $('stop').onclick = stop;
+  $('rate').onchange = () => { if (playing) { pause(); play(); } };
+  $('vol').oninput = () => { if (synth) synth.volume = $('vol').value / 100; };
+  let seeking = false, wasPlaying = false;
+  $('seek').addEventListener('pointerdown', () => { seeking = true; wasPlaying = playing; pause(); });
+  $('seek').addEventListener('input', () => { pos = start() + $('seek').value / 1000 * (total() - start()); if (!seeking) { seeking = true; wasPlaying = playing; pause(); } });
+  $('seek').addEventListener('change', () => { seeking = false; if (wasPlaying) play(); });
+  document.addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $('play').click(); } });
+  /* ── files ── */
+  const pick = id => { $(id).value = ''; $(id).click(); };
+  $('open').onclick = () => pick('file'); $('who').onclick = () => pick('cfile');
+  const demo = () => load(fromB64($(who === 'guitar' ? 'demoGuitarMIDI' : 'demoMIDI').textContent), who === 'guitar' ? 'the guitar demo' : 'the piano demo');
+  $('demo').onclick = demo;
+  const useFile = async f => {
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') { try { const c = JSON.parse(await f.text()); if (!c || typeof c !== 'object') throw 0; setLook(c); $('info').textContent = '🧑‍🎤 The ' + (who === 'guitar' ? 'guitarist' : 'pianist') + ' is now ' + (c.name || 'your character') + '.'; } catch (e) { $('info').textContent = '⚠️ That JSON is not a house character.'; } return; }
+    load(await f.arrayBuffer(), f.name);
+  };
+  $('file').onchange = e => e.target.files[0] && useFile(e.target.files[0]);
+  $('cfile').onchange = e => e.target.files[0] && useFile(e.target.files[0]);
+  const drop = $('drop');
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) useFile(f); });
+  function setLook(c) {
+    if (c && !('bodyType' in c || 'skin' in c)) throw new Error('not a character');
+    if (c) LOOKS[who] = c;
+    crowd.remove(person); person = crowd.add(HC.normalize(asPlayer(LOOKS[who])), { x: 0, z: 0, facing: 0, action: null }); ready = false;
+    if (song) setPlan();
+  }
+  /* ── the musician buttons: the stage, the cameras, the texts and the demo follow ── */
+  const whoBtns = [...document.querySelectorAll('[data-who]')];
+  function setWho(w) {
+    if (w === who && piano) return; const was = playing; pause(); who = w;
+    whoBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.who === w)));
+    const T = TEXT[w]; $('labL').textContent = T.lab[0]; $('labR').textContent = T.lab[1]; $('trkLab').textContent = T.plays; $('who').textContent = T.change;
+    $('dLeg').textContent = T.leg; $('dSta').textContent = T.sta; $('dAcc').textContent = T.acc;
+    setLook(null);
+    if (!song || /demo/.test(name)) demo(); else { fillTracks(true); setPlan(); pos = start(); }
+    const cur = camBtns.find(b => b.getAttribute('aria-pressed') === 'true'); toCam(cur ? cur.dataset.cam : 'audience'); view = Object.assign({}, goal, { at: goal.at.slice() }); goal = null;
+    if (was) play();
+  }
+  whoBtns.forEach(b => b.onclick = () => setWho(b.dataset.who));
+  /* ── every frame ── */
+  const ART = { legato: 'legato', staccato: 'staccato', accent: 'accent' }, NN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const noteName = n => NN[n % 12] + (Math.floor(n / 12) - 1);
+  const lastUI = {};
+  function drawUI() {
+    const t = now(), T = total();
+    if (!seeking) $('seek').value = T ? Math.round((t - start()) / (T - start()) * 1000) : 0;
+    $('clock').textContent = fmt(t) + ' / ' + fmt(T);
+    if (piano) for (const H of ['L', 'R']) { const s = piano.now[H], a = s.art, ui = H + a + s.notes.map(n => n.key).join();
+      if (ui === lastUI[H]) continue; lastUI[H] = ui;
+      const el = $('art' + H); el.dataset.a = a || ''; el.textContent = a ? ART[a] : '—'; $('nt' + H).textContent = s.notes.map(n => noteName(n.key) + (who === 'guitar' && H === 'L' && n.s != null ? ' s' + (6 - n.s) + '·f' + n.f : '')).join('  '); }   // (a guitar's string: 1 the high E … 6 the low E)
+  }
+  function frame() {
+    requestAnimationFrame(frame);
+    let t = now();
+    if (playing && t >= total()) { pause(); pos = total(); t = pos; }
+    if (piano) piano.at(t);
+    placeCam(); crowd.update(cam, t); renderer.render(scene, cam); drawUI();
+    if (!ready && person.head && person.head.ready && crowd.stats().pending === 0) { ready = true; if (wait.isConnected) wait.remove(); }
+  }
+  setWho('piano');
+  requestAnimationFrame(frame);
+  setTimeout(() => { if (wait.isConnected) wait.remove(); }, 6000);
+  window.midiPerformer = { setWho, get who() { return who; }, get piano() { return piano; }, get plan() { return plan; }, seek: s => { pause(); pos = s; }, get person() { return person; }, crowd, view, cam, renderer, scene, render() { if (piano) piano.at(now()); placeCam(); crowd.update(cam, now()); renderer.render(scene, cam); }, setView(v) { Object.assign(view, v); goal = null; } };
+}
+</script>
+</body>
+</html>

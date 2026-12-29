@@ -906,7 +906,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       scarf: (HC.scarfColours ? HC.scarfColours(d.scarfColor || HC.SCARF_COL || '#CC0000') : ['#CC0000', '#00CC00', '#0000CC']).map(C),
       thumbFlip: { L: !!d.thumbFlipL, R: !!d.thumbFlipR },   // the poser's "Reverse thumb position": the thumb on the hand's other edge
       skirts: [LG && LG.skirt ? { len: LG.skirt, flare: LG.flare || 0, col: C(LG.col), off: LG.off } : null,
-               UG && UG.tails ? { len: UG.tails, flare: UG.flare || 0, col: C(UG.col), off: UG.off, tails: 1 } : null].filter(Boolean),
+               UG && UG.tails ? { len: UG.tails, flare: UG.flare || 0, col: C(UG.col), off: UG.off, tails: 1, dress: (UG.flare || 0) >= 10 } : null].filter(Boolean),
       bare, cropTop: !!(UG && UG.crop), bikiniTop: !!(UG && UG.bikini),
       /* the top's neckline and what goes with it (trunkPieces) */
       neck: UG && !UG.bikini ? { kind: UG.neck, hem: UG.hem || 0, placket: UG.placket || 0, col: UG.col, hoodUp: !!UG.hoodUp,
@@ -1228,9 +1228,17 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     }
     // skirts, dresses, coat tails: a flared tube from the hips that keeps the legs inside it.
     // It flares just enough that no point of either leg above the hem pokes out of it, whatever the pose.
+    /* the join from the skirt's top (radius r0) up into the trunk at the waist (radius r1), len above it: for a skirt or a
+       dress a rounded hip (straight up out of the skirt, curving in, and level again into the waist), in short tubes; coat tails a plain cone */
+    const roundJoin = (Rp, at, len, r0, r1, dr, col, plain) => {
+      if (plain || r0 <= r1) { parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at, len, r: r0, t1: r1 / r0, t2: r1 / r0, dr, col }); return; }
+      const N = 8, R = u => r1 + (r0 - r1) * (1 - u * u * (3 - 2 * u));   // (level at both ends: no corner at the waist, none at the hips)
+      for (let i = 0; i < N; i++) { const u0 = i / N, u1 = (i + 1) / N, ra = R(u0), rb = R(u1);
+        parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at: add(at, mv(Rp, [0, len * u0, 0])), len: len / N + (i < N - 1 ? 0.3 : 0), r: ra, t1: rb / ra, t2: rb / ra, dr, col }); }
+    };
     for (const sk of S.skirts) {
-      const tails = !!sk.tails;
-      const startY = tails ? S.WA + 2 : S.WA * 0.35;          // coat tails start at the waist, over the trousers' top
+      const tails = !!sk.tails, coat = tails;
+      const startY = tails ? S.WA + 2 : S.WA * 0.35;          // coat tails (and a dress's skirt) start at the waist, over the trousers' top
       const len = S.TH * Math.min(sk.len, 1.9) + startY;
       const at = mv(Rp, [0, startY, 0]), dn = neg(Rp[1]);
       const top = Math.max(S.hw + sk.off, tails ? S.ww + S.ao + 1 : 0, tails ? S.hw + S.lo + 1.5 : 0) + 2, topz = top * DR * (S.td || 1);
@@ -1242,7 +1250,12 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       { const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], kL = S._k.L, kR = S._k.R, dT = norm(add(norm(sub3(kL.knee, kL.hip)), norm(sub3(kR.knee, kR.hip)))), cT = dT[0] * dn[0] + dT[1] * dn[1] + dT[2] * dn[2];
         if (cT < 0.85 && !sk._hang) {
           const DD = DR * (S.td || 1), base = mv(Rp, [0, -4, 0]), h1 = startY + 4;   // the hips: from the skirt's top down to the hip joints
-          parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at, len: h1, r: top, t1: 1, t2: 1, dr: DD, col: sk.col });
+          const rW = S.ww + Math.min(S.ao, S.lo) + 0.6;   // (a dress's waist)
+          if (sk.dress) {   /* a dress over the hips: in from the waist in one round curve out to the hips' width (no square shoulders, no flat sides) */
+            const N = 7, R = u => rW + (top - rW) * Math.pow(Math.sin(Math.PI / 2 * u), 0.6);
+            for (let i = 0; i < N; i++) { const u0 = i / N, u1 = (i + 1) / N, ra = R(u0), rb = R(u1);
+              parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at: add(at, dn.map(v => v * h1 * u0)), len: h1 / N + (i < N - 1 ? 0.3 : 0), r: ra, t1: rb / ra, t2: rb / ra, dr: DD, col: sk.col }); }
+          } else parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at, len: h1, r: top, t1: 1, t2: 1, dr: DD, col: sk.col });
           const rLeg = Math.max(S.leg[0], S.leg[1]) + S.lo + 2.5, wT = Math.max(top, S.hx + rLeg), lT = Math.min(len - h1, Math.max(S.TH + 2, 0));
           /* along the thighs: across both (the hips' left–right), its depth from the hips' to a thigh's */
           let Xs = Rp[0]; { const k = Xs[0] * dT[0] + Xs[1] * dT[1] + Xs[2] * dT[2]; Xs = norm([Xs[0] - dT[0] * k, Xs[1] - dT[1] * k, Xs[2] - dT[2] * k]); }
@@ -1259,8 +1272,8 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
             parts.push({ X: Xs, Y: dT, Z: Zs, at: kn, rx: wK, ry: zT1, rz: zT1, col: sk.col });   // over the knees
             parts.push({ tube: 1, X: Xd, Y: Dn, Z: Zd, at: kn, len: rest, r: wK, t1: (wK + sk.flare * 0.5) / wK, t2: (zT1 + sk.flare * 0.3) / zT1, dr: zT1 / wK, col: sk.col });
           }
-          const yTop = tails ? S.WA + 16 : S.WA, rIn = S.ww + Math.min(S.ao, S.lo) - 0.8;   // (the join to the trunk, as below)
-          parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at, len: yTop - startY, r: top, t1: rIn / top, t2: rIn / top, dr: DR * (S.td || 1), col: sk.col });
+          const yTop = coat ? S.WA + 16 : S.WA + (tails ? 4 : 0), rIn = S.ww + Math.min(S.ao, S.lo) - 0.8;   // (the join to the trunk, as below)
+          roundJoin(Rp, at, yTop - startY, sk.dress ? Math.max(rW, rIn) : top, rIn, DR * (S.td || 1), sk.col, coat);
           continue;
         } }
       // points along both legs (and their radii), in the skirt's own frame
@@ -1291,8 +1304,8 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at, len, r: top, t1: rx / top, t2: rz / topz, dr: DR * (S.td || 1), col: sk.col });   // as deep as the hips it covers (heavier people are deeper)
       // the join: a short tube from inside the trunk down to the hem's top, so seen from above there is no
       // open ring between the body and the skirt (where trousers under a coat would show)
-      const yTop = tails ? S.WA + 16 : S.WA, rIn = S.ww + Math.min(S.ao, S.lo) - 0.8;
-      parts.push({ tube: 1, X: Rp[0], Y: Rp[1], Z: Rp[2], at, len: yTop - startY, r: top, t1: rIn / top, t2: rIn / top, dr: DR * (S.td || 1), col: sk.col });
+      const yTop = coat ? S.WA + 16 : S.WA + (tails ? 4 : 0), rIn = S.ww + Math.min(S.ao, S.lo) - 0.8;
+      roundJoin(Rp, at, yTop - startY, top, rIn, DR * (S.td || 1), sk.col, coat);
     }
     /* a hand, in its frame Rh: y up the arm (the fingers point down, −y), x across the palm, z out of the palm
        (+z; the knuckles are on −z). tx: which way (±x) the thumb sits. The shapes follow the 2D ones (house-character.js):
@@ -1731,7 +1744,8 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     /* pelvis: y from the root (the hip joints are 2 below it) */
     const hipR = S.hw, hipY = S.fem ? 13 : -4, WA = S.WA;
     const pw = curve((S.fem
-      ? [[-18, hipR * 0.62], [-10, hipR * 0.86], [-2, hipR * 0.95], [hipY, hipR], [(hipY + WA) / 2, hipR * 0.55 + S.ww * 0.45], [WA, S.ww - 0.5], [WA + 8, S.ww - 1]]   // from the waist's own width (no step), out to the hips
+      ? [[-18, hipR * 0.62], [-10, hipR * 0.86], [-2, hipR * 0.95], [hipY, hipR], [hipY + (WA - hipY) * 0.3, hipR * 0.975 + S.ww * 0.025], [hipY + (WA - hipY) * 0.6, hipR * 0.86 + S.ww * 0.14],
+         [hipY + (WA - hipY) * 0.85, hipR * 0.6 + S.ww * 0.4], [WA, S.ww - 0.5], [WA + 8, S.ww - 1]]   // from the waist's own width (no step), out to the hips in one round curve (no straight slope to a corner)
       : [[-18, hipR * 0.66], [-10, hipR * 0.9], [-4, hipR], [WA * 0.5, (hipR + wJ) / 2 + 1], [WA + 8, wJ]]).map(([y, v]) => [y, v + lo]));
     const pf = curve((S.fem
       ? [[-18, hipR * TD * 0.5], [-8, hipR * TD * (0.8 + heavy * 0.3)], [hipY, hipR * TD * (0.85 + heavy * 0.3)], [WA, (S.ww - 0.5) * TD * (1 + heavy * 0.15)], [WA + 8, (S.ww - 1) * TD]]
