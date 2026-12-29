@@ -5,7 +5,7 @@
   const E = 1, S = 2, W = 3, N = 0;
   const course = (name, cols, rows, fill) => () => {
     const L = [-1, 0, 1, 2].map(level => ({ level, edges: [], stairs: [], furniture: [], appliances: [], lights: [], pools: [], floorStyles: [], roofs: [], columns: [] })), F = l => L[l + 1];
-    const put = (type, x, y, dir, l) => F(l || 0).furniture.push({ type, x, y, dir: dir || 0, items: [] });
+    const put = (type, x, y, dir, l, o) => F(l || 0).furniture.push({ type, x, y, dir: dir || 0, items: [], ...o });
     /* a building: walls round it on each floor (windows now and then, a door), a roof on top */
     const house = (x0, y0, x1, y1, floors, roof, o) => { o = o || {};
       for (let l = 0; l < floors; l++) {
@@ -18,7 +18,7 @@
     return { app: 'house-builder', version: 12, cols, rows, floors: L, name };
   };
   const COURSES = [
-    { id: 'training', name: 'Training yard', emoji: '🏋️', text: 'One of everything: vaults, slides, wall runs, a rope, bars, a double bar to somersault up, ledges, a back eject, a tic tac, and a gap and a high ledge to sidle along.', make: course('Training yard', 40, 26, ({ put, pool, tree, lamps }) => {
+    { id: 'training', name: 'Training yard', emoji: '🏋️', text: 'One of everything: vaults, slides, wall runs, a rope, bars, a double bar to somersault up, ledges, a back eject, a tic tac, a gap and a high ledge to sidle along, and a rope down a wall to run round on.', make: course('Training yard', 40, 33, ({ put, house, pool, tree, lamps }) => {
       // first lane, going right: over and under
       put('pkstart', 1.5, 2.5, E); put('pklow', 6.5, 2.5, E); put('pkvault', 10.5, 2.5, E); put('pkkong', 14.5, 2.5, E); put('pkcrawl', 19.5, 2.5, E); put('pkduck', 24.5, 2.5, E); put('pktunnel', 29.5, 2.5, E); put('pkcheck', 33.5, 2.5, S);
       // second lane, going left: a wall run over the water, a rope, monkey bars
@@ -32,7 +32,9 @@
       put('pkbars', 9.5, 19.5, E); put('pkplat3', 15.5, 19.5, N);
       // and after them: a gap to sidle through; a ladder to a platform, and from there the ledge of a two-storey block, round its corner to the next platform
       put('pkgap', 20.5, 19.5, E); put('pkladder', 24.5, 18.5, E); put('pkplat3', 26.5, 18.5, N); put('pkstorey', 30, 21, N); put('pkplat3', 32, 24, N);
-      lamps([3.5, 0.5], [12.5, 0.5], [22.5, 0.5], [31.5, 0.5], [38.5, 1.5], [6.5, 5.5], [24.5, 5.5], [2.5, 10.5], [15, 11], [25, 11], [34, 11], [10.5, 16.5], [21.5, 16.5], [33.5, 16.5], [5.5, 21.5], [12.5, 21.5], [18.5, 23.5], [25.5, 23.5], [36.5, 20.5]);
+      // at the very bottom: a three-storey wall with a rope down it: run from side to side and jump off, to the platform on the right or the ledges on the left. Or climb up to the roof
+      house(9, 28, 21, 31, 3, { type: 'flat', material: 'concrete' }, { side: 'brick', blind: true }); put('pkwallrope', 15.5, 27.5, N, 0, { len: 3 }); put('pkplat3', 24.5, 27.5, N); put('pkledges', 5.5, 27.5, E);
+      lamps([3.5, 0.5], [12.5, 0.5], [22.5, 0.5], [31.5, 0.5], [38.5, 1.5], [6.5, 5.5], [24.5, 5.5], [2.5, 10.5], [15, 11], [25, 11], [34, 11], [10.5, 16.5], [21.5, 16.5], [33.5, 16.5], [5.5, 21.5], [12.5, 21.5], [18.5, 23.5], [25.5, 23.5], [36.5, 20.5], [12.5, 25.5], [18.5, 25.5], [28.5, 28.5]);
     }) },
     { id: 'rooftops', name: 'Rooftops', emoji: '🏘️', text: 'Up onto the houses and across the roofs: gaps to jump, an alley for back ejects, a rope between two buildings.', make: course('Rooftops', 36, 20, ({ put, house, tree, lamps }) => {
       put('pkstart', 1.5, 4.5, E); put('pkvault', 5.5, 4.5, E);

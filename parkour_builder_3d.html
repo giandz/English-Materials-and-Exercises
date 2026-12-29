@@ -605,6 +605,7 @@
     <li><strong>🟢 Start</strong>, <strong>🟡 checkpoints</strong> and <strong>🏁 finish</strong>: the clock starts when you leave the start, and stops at the finish once you have been to every checkpoint. The runner faces the way the start does: turn it with a tap, or <strong>R</strong> before you tap.</li>
     <li><strong>How far, how high</strong> (one square is 1 metre): a standing jump grabs an edge up to about 2.5 m, running up a wall gets you to about 3.4 m. A running jump crosses about 4 m, and a back eject or a swing about 4 m to another edge.</li>
     <li><strong>🧵 Hanging ropes</strong>: put a swing rope about 2.5 m from the edge you jump from, and the place to land about 2.5 m past it. <strong>🪢 Tightropes</strong> can be walked on, hung from, and crawled along underneath.</li>
+    <li><strong>🧗‍♂️ Wall ropes</strong>: put one on the square in front of a wall, facing away from it. Its length is 1 to 4 storeys: choose it under the pieces, or tap a rope with 🎨 Style. The wall must be at least as high. Leave about 4 m of bare wall on each side to run on, and something to jump to beyond that.</li>
     <li><strong>🌗 Time of day</strong> (<strong>N</strong>): courses are played at the time on the clock, and it can be set or left running during a run. <strong>Lampposts</strong> come on by themselves after dark.</li>
     <li><strong>↩️ Back eject</strong>: put two walls facing each other, 1.5 to 4 m apart. <strong>🏓 Tic tac</strong>: two high walls about 1.5 m apart.</li>
   </ul>
@@ -1547,7 +1548,7 @@
     if (p.poolDel != null) F.pools.splice(p.poolDel, 1);
     if (p.furnAdd && !p.furnAdd.bad) {
       // a new sign comes in the sign colour picked last (if one was)
-      F.furniture.push(SIGN_TYPES.has(p.furnAdd.f.type) && signColorDefault && !p.furnAdd.f.sign ? { ...p.furnAdd.f, sign: { color: signColorDefault } } : p.furnAdd.f);
+      F.furniture.push(SIGN_TYPES.has(p.furnAdd.f.type) && signColorDefault && !p.furnAdd.f.sign ? { ...p.furnAdd.f, sign: { color: signColorDefault } } : FURN[p.furnAdd.f.type].len && !p.furnAdd.f.len ? { ...p.furnAdd.f, len: HousePieces.ropeLen } : p.furnAdd.f);
       keepFurnDir(p.furnAdd.f.dir);
     }
     if (p.furnSet && !p.furnSet.bad) { F.furniture[p.furnSet.idx] = p.furnSet.f; keepFurnDir(p.furnSet.f.dir); }
@@ -1610,7 +1611,7 @@
       case 'roof': return F.roofs[state.selection.k] ? { type: 'roof', r: F.roofs[state.selection.k] } : null;
       case 'stair': return F.stairs[state.selection.k] ? { type: 'stair', st: F.stairs[state.selection.k] } : null;
       case 'appl': { const a = F.appliances[state.selection.k]; return a ? { type: a.type === 'statue' ? 'statue' : 'appliance', a } : null; }
-      case 'fix': { const o = F.furniture[state.selection.k]; return o && STYLABLE_FIX.has(o.type) ? { type: 'fixture', f: o } : o && isDressing(o.type) ? { type: 'drape', f: o } : o && o.type === 'walllamp' ? { type: 'walllamp', f: o } : o && SIGN_TYPES.has(o.type) ? { type: 'sign', f: o } : null; }
+      case 'fix': { const o = F.furniture[state.selection.k]; return o && STYLABLE_FIX.has(o.type) ? { type: 'fixture', f: o } : o && FURN[o.type].len ? { type: 'rope', f: o } : o && isDressing(o.type) ? { type: 'drape', f: o } : o && o.type === 'walllamp' ? { type: 'walllamp', f: o } : o && SIGN_TYPES.has(o.type) ? { type: 'sign', f: o } : null; }
       case 'edge': return F.edges.get(state.selection.k) || null;
       case 'edges': { const n = selEdges().length; return n ? { type: state.selection.sub === 'fence' ? 'fences' : 'walls', n } : null; }
       case 'floor': return state.selection.cells.length ? { type: 'floor', n: state.selection.cells.length } : null;
@@ -1678,7 +1679,7 @@
       if (Math.hypot(sx - w.sp.x, sy - w.sp.y) < 26) return i;
     }
     for (let i = list.length - 1; i >= 0; i--) {
-      if (!STYLABLE_FIX.has(list[i].type) && !((isDressing(list[i].type) || list[i].type === 'walllamp' || SIGN_TYPES.has(list[i].type)) && !w.sp)) continue;
+      if (!STYLABLE_FIX.has(list[i].type) && !((isDressing(list[i].type) || list[i].type === 'walllamp' || SIGN_TYPES.has(list[i].type)) && !w.sp) && !FURN[list[i].type].len) continue;
       const R_ = furnRect(list[i]);
       if (w.x > R_.x0 - 0.04 && w.x < R_.x1 + 0.04 && w.y > R_.y0 - 0.04 && w.y < R_.y1 + 0.04) return i;
     }
@@ -1887,11 +1888,13 @@
         `<div style="height:6px"></div>` + row('wall') +
         applyBtn('wall', multiSide === 'both' ? 'Apply to all walls' : `Apply to all ${catWord(multiSide)} wall faces`);
     } else {
-      const title = { wall: 'Wall', door: 'Door', window: 'Window', fence: 'Fence', column: 'Column', roof: 'Roof', stair: STAIR_TYPES[sType(v.st || {})], appliance: v.a ? PIECES[v.a.type].word : '', statue: 'Statue', fixture: v.f ? PIECES[v.f.type].word : '', drape: v.f ? PIECES[v.f.type].word : '', walllamp: v.f ? PIECES[v.f.type].word : '', sign: v.f ? PIECES[v.f.type].word : '' }[type];
+      const title = { wall: 'Wall', door: 'Door', window: 'Window', fence: 'Fence', column: 'Column', roof: 'Roof', stair: STAIR_TYPES[sType(v.st || {})], appliance: v.a ? PIECES[v.a.type].word : '', statue: 'Statue', fixture: v.f ? PIECES[v.f.type].word : '', drape: v.f ? PIECES[v.f.type].word : '', walllamp: v.f ? PIECES[v.f.type].word : '', sign: v.f ? PIECES[v.f.type].word : '', rope: v.f ? PIECES[v.f.type].word : '' }[type];
       html = `<p class="style-what">Selected: <strong>${title}</strong> ${where}</p>`;
       if (type === 'roof') {
         html += `<p class="drawer-label">Roof type</p>` + row('roof') + `<p class="drawer-label">Roof material</p>` + row('roofmat');
         html += `<div class="apply-row">${v.r.type !== 'flat' ? '<button type="button" class="action-btn" data-turn="1">⟳ Turn roof</button>' : ''}<button type="button" class="action-btn primary" data-apply="roof">Apply to all roofs</button><span class="apply-note">type and material, on every floor</span></div>`;
+      } else if (type === 'rope') {
+        html += `<p class="drawer-label">Length, in storeys</p>` + ropeLenRow(v.f.len || HousePieces.ropeLen) + `<div class="apply-row"><button type="button" class="action-btn primary" data-ropeall="1">Apply to all wall ropes</button><span class="apply-note">on every floor</span></div>`;
       } else if (type === 'sign') {
         html += signEditor();
       } else if (type === 'statue') {
@@ -1928,6 +1931,19 @@
   // curtains, a countertop) has no dir of its own (its wall side sets it), so it leaves this as it was.
   function keepFurnDir(d) { if ([0, 1, 2, 3].includes(d)) state.furnDir = d; }
   let signColorDefault = null;   // the colour last picked for a sign: new signs take it
+  /* a wall rope's length: under the pieces for the next one, and in the Style panel for one already there */
+  const ropeLenRow = now => `<div class="brush-row rope-len" role="group" aria-label="Rope length in storeys">${FURN.pkwallrope.len.map(n => `<button type="button" class="action-btn${n === now ? ' primary' : ''}" data-ropelen="${n}" aria-pressed="${n === now}">${n} ${n === 1 ? 'storey' : 'storeys'}</button>`).join('')}</div>`;
+  function setRopeLen(n, all) {
+    if (!FURN.pkwallrope.len.includes(n)) return; HousePieces.ropeLen = n; const sel = selectedValue();
+    if (all || sel && sel.type === 'rope') { pushHistory(); if (all) LEVELS.forEach(L => { const F = state.floors[L]; if (F) F.furniture = F.furniture.map(o => FURN[o.type].len ? { ...o, len: n } : o); }); else { const F = state.floors[state.selection.L]; F.furniture[state.selection.k] = { ...F.furniture[state.selection.k], len: n }; } }
+    render(); renderStylePanel(); drawRopeLen();
+  }
+  function drawRopeLen() { const el = document.getElementById('ropeLen'); if (!el) return; el.hidden = piece !== 'pkwallrope'; el.innerHTML = `<p class="drawer-label">Length of the next wall rope (tap one with 🎨 Style to change it later)</p>` + ropeLenRow(HousePieces.ropeLen); }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-ropelen],[data-ropeall]'); if (!b) return; const inStyle = !!b.closest('#ropeLen') === false;
+    if (b.dataset.ropeall) { const v = selectedValue(); if (v && v.type === 'rope') setRopeLen(v.f.len || HousePieces.ropeLen, true); return; }
+    const n = +b.dataset.ropelen; if (inStyle) setRopeLen(n); else { HousePieces.ropeLen = n; render(); drawRopeLen(); } const again = document.querySelector((inStyle ? '#styleBody' : '#ropeLen') + ` [data-ropelen="${n}"]`); if (again) again.focus();
+  });
   function signTarget() {
     const v = selectedValue(); if (!v || !state.selection) return null;
     const F = state.floors[state.selection.L], k = state.selection.k;
@@ -2515,7 +2531,7 @@
     btn.addEventListener('click', () => { openDrawer = null; renderDrawers(); });
   });
 
-  (window.HousePieces.GROUPS || []).forEach(([id, label]) => { document.getElementById('parkourRows').insertAdjacentHTML('beforeend', `<p class="drawer-label">${label}</p><div class="brush-row" id="pk-${id}" role="radiogroup" aria-label="${label}"></div>`); });
+  (window.HousePieces.GROUPS || []).forEach(([id, label]) => { document.getElementById('parkourRows').insertAdjacentHTML('beforeend', `<p class="drawer-label">${label}</p><div class="brush-row" id="pk-${id}" role="radiogroup" aria-label="${label}"></div>${id === 'hang' ? '<div id="ropeLen" hidden></div>' : ''}`); });
   [...PIECE_ORDER, ...FURN_ORDER, ...APPL_ORDER].forEach(p => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'brush'; b.dataset.piece = p;
@@ -2535,7 +2551,7 @@
   function selectPiece(p) {
     piece = p;
     document.querySelectorAll('#drawer-build .brush[data-piece]').forEach(el => el.setAttribute('aria-checked', String(el.dataset.piece === p)));
-    buildBadge.innerHTML = pieceIcon(p);
+    buildBadge.innerHTML = pieceIcon(p); drawRopeLen();
     if (p === 'roof' && !state.showRoofs && typeof setRoofs === 'function') setRoofs(true);
     updatePieceHint();
     if (state.currentTool !== 'build') setTool('build'); else refreshHover();

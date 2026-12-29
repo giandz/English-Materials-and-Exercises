@@ -21,8 +21,9 @@
      Over things     step vault, speed vault, kong vault; climbing onto things
      Edges           hang from any edge: the feet on the wall where there is a wall for them (braced), by the hands only where
                      there is none (free hang, slower); shimmy along it, round its corners and across to the next edge, higher, lower
-                     or beside; climb up, drop, leap sideways or up; back eject: jump back to an edge opposite
+                     or beside; climb up, drop, leap sideways or up; back eject: jump back to an edge opposite; side eject: along the wall
      Hanging ropes   climb up and down, swing (they really swing: the weight, the length and the push count), let go
+     Ropes on walls  (pkvropew) climb up and down, rappel down in jumps; one hand on the rope and running on the wall, to and fro in an arc; side eject
      Bars and ropes  swing and let go, crawling along under a rope upside down, monkey bars, walking along them, hanging from them
      Walls           wall run along, wall run up (the boost to reach a high edge), tic tac (bouncing off), wall shimmy on a
                      narrow ledge, the climbing wall, ladders and poles
@@ -45,7 +46,7 @@
   const G = 12.5;                                          // (a little more than the real thing: jumps feel less floaty)
 
   /* ═══════════════ THE WORLD ═══════════════ */
-  const DRAWN_ONLY = new Set(['none', 'pkhold', 'pkhold2', 'pkhold3', 'pkflag']);
+  const DRAWN_ONLY = new Set(['none', 'pkhold', 'pkhold2', 'pkhold3', 'pkflag', 'pkiron']);
   const PAD = { pkstart: 'start', pkcheck: 'check', pkfinish: 'finish' };
   function world(list, o) {
     o = o || {};
@@ -53,7 +54,7 @@
     list.forEach(b => {
       if (DRAWN_ONLY.has(b.m) || !(b.x1 - b.x0 > 0.004 && b.z1 - b.z0 > 0.004)) return;
       if (PAD[b.m]) { if (b.y1 - b.y0 < 0.2) pads.push({ kind: PAD[b.m], x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, y: b.y1, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1, dir: b.dir || 0 }); return; }
-      if (/^pkvrope/.test(b.m)) { ropes.push({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, top: b.y1, len: b.y1 - b.y0, tx: 0, tz: 0, vx: 0, vz: 0, held: 0 }); return; }
+      if (/^pkvrope/.test(b.m)) { ropes.push({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, top: b.y1, len: b.y1 - b.y0, tx: 0, tz: 0, vx: 0, vz: 0, held: 0, by: /w$/.test(b.m) }); return; }
       boxes.push(Object.assign({ i: boxes.length }, b));
     });
     /* a grid of 1 m squares, to find the boxes near a point quickly */
@@ -63,7 +64,7 @@
     const doors = (o.doors || []).map((d, i) => {
       d = Object.assign({ i, th: 0.05, a: 0, rate: 1.7, v: 0 }, d); d.a0 = d.to = d.a; const bx = (O, u) => { const e = [O[0] + u[0] * d.W, O[1] + u[1] * d.W], t = d.th / 2, px = Math.abs(u[1]) * t, pz = Math.abs(u[0]) * t; return { x0: Math.min(O[0], e[0]) - px, x1: Math.max(O[0], e[0]) + px, z0: Math.min(O[1], e[1]) - pz, z1: Math.max(O[1], e[1]) + pz, y0: d.y, y1: d.y + d.h, m: 'door', door: d }; };
       if (d.rev) { d.a = d.a0 = d.to = 0; d.shut = { x0: d.c[0] - 0.4, x1: d.c[0] + 0.4, z0: d.c[1] - 0.4, z1: d.c[1] + 0.4, y0: d.y, y1: d.y + d.h, m: 'door', door: d }; d.wide = null; d.mid = d.c; }
-      else { d.shut = bx(d.O0, d.ds); d.wide = bx(d.O1, d.dn); d.shut.off = d.a > 0.12; d.wide.off = d.a < 0.92; d.mid = [d.O0[0] + d.ds[0] * d.W / 2, d.O0[1] + d.ds[1] * d.W / 2]; }
+      else { d.shut = bx(d.O0, d.ds); d.wide = bx(d.O1, d.dn); d.shut.off = d.a > 0.12; d.wide.off = d.a < 0.92 || !!d.win && !d.low; d.mid = [d.O0[0] + d.ds[0] * d.W / 2, d.O0[1] + d.ds[1] * d.W / 2]; }
       [d.shut, d.wide].forEach(b => { if (b) { b.i = boxes.length; boxes.push(b); } }); return d;
     });
     /* where the leaf is at a: { o, u (along it), w (across it) } */
@@ -74,7 +75,7 @@
     function doorStep(d, dt) {
       if (d.rev) { if (!d.held) { d.a += d.v * dt; d.v *= 1 - Math.min(1, 1.6 * dt); if (Math.abs(d.v) < 0.02) d.v = 0; } return; }
       if (d.a === d.to) { d.v = 0; return; } const sg = Math.sign(d.to - d.a), left = Math.abs(d.to - d.a); d.v += (sg * d.rate * clamp(left * 5, 0.25, 1) - d.v) * Math.min(1, dt * 14); const n = d.a + d.v * dt; d.a = (d.to - n) * sg <= 0 ? d.to : clamp(n, 0, 1);
-      d.shut.off = d.a > 0.12; d.wide.off = d.a < 0.92;
+      d.shut.off = d.a > 0.12; d.wide.off = d.a < 0.92 || !!d.win && !d.low;
     }
     const grid = new Map(), stamp = new Int32Array(boxes.length + 1); let tick = 0;
     boxes.forEach(b => { for (let i = Math.floor(b.x0); i <= Math.floor(b.x1); i++) for (let j = Math.floor(b.z0); j <= Math.floor(b.z1); j++) { const k = i * 4096 + j; (grid.get(k) || grid.set(k, []).get(k)).push(b); } });
@@ -158,7 +159,7 @@
        weight is (0: nobody). ropeAt: its point d down from the top. Under the feet the loose end trails, more upright */
     function ropeAt(r, d) {
       const line = (tx, tz, l) => { const m = Math.hypot(tx, tz), k = m > 1e-6 ? Math.sin(m) / m : 1; return [tx * k * l, -Math.cos(m) * l, tz * k * l]; };
-      const e = r.held ? Math.min(r.len, r.held + 1.1) : r.len, p = line(r.tx, r.tz, Math.min(d, e)), q = d > e ? line(r.tx * 0.35 - r.vx * 0.12, r.tz * 0.35 - r.vz * 0.12, d - e) : [0, 0, 0];
+      const e = r.held ? Math.min(r.len, r.held + (r.wall ? 0.12 : 1.1)) : r.len, p = line(r.tx, r.tz, Math.min(d, e)), q = d > e ? line(r.tx * 0.35 - r.vx * 0.12, r.tz * 0.35 - r.vz * 0.12, d - e) : [0, 0, 0];
       return [r.x + p[0] + q[0], r.top + p[1] + q[1], r.z + p[2] + q[2]];
     }
     /* how much swing there is in it: 1 is just enough to get up level with where it hangs from (90°) */
@@ -167,8 +168,14 @@
       const L = r.held ? r.held + 0.5 : r.len * 0.67, m = Math.hypot(r.tx, r.tz), k = G / L * (m > 1e-6 ? Math.sin(m) / m : 1), f = r.held ? 0.1 : 0.55;
       r.vx -= (k * r.tx + f * r.vx) * dt; r.vz -= (k * r.tz + f * r.vz) * dt; r.tx += r.vx * dt; r.tz += r.vz * dt;
       const x = ropeEnergy(r) - 1; if (x > 0) { const d = Math.exp(-Math.min(6, x * 9) * dt); r.vx *= d; r.vz *= d; }      // (more than a swing up to level has: it is used up little by little, with no stop to run into)
+      if (r.wall) { const w = r.wall.n, a = r.tx * w[0] + r.tz * w[1], v = r.vx * w[0] + r.vz * w[1]; if (a < 0) { r.tx -= w[0] * a; r.tz -= w[1] * a; } if (a <= 0 && v < 0) { r.vx -= w[0] * v; r.vz -= w[1] * v; } }      // (not into the wall)
       const n = Math.hypot(r.tx, r.tz); if (n > 1.9) { r.tx *= 1.9 / n; r.tz *= 1.9 / n; }
     }
+    /* a rope down a wall (pkvropew): the wall beside it, n the way out of it, t along it (to the right, seen from in front); it lies 7 cm off it */
+    ropes.forEach(r => {
+      if (!r.by) return; let h = null, n = null; for (const y of [r.top - 0.5, r.top - r.len / 2, r.top - r.len + 0.4]) for (const q of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = ray(r.x, y, r.z, -q[0], 0, -q[1], 0.95, b => b.x1 - b.x0 < 0.6 && b.z1 - b.z0 < 0.6 && b.m !== 'wall'); if (k && !k.ny && (!h || k.t < h.t - 1e-6)) { h = k; n = q; } }
+      if (!h) return; r.x -= n[0] * (h.t - 0.07); r.z -= n[1] * (h.t - 0.07); r.wall = { n, t: [n[1], -n[0]], c: n[0] ? r.x - n[0] * 0.07 : r.z - n[1] * 0.07 };
+    });
     // the ladders: rungs over one another. { ax, c (across), u (along), y0, top, rungs, skip }
     const ladders = []; boxes.forEach(b => { if (b.m !== 'pkrung') return; const ax = b.x1 - b.x0 > b.z1 - b.z0 ? 'x' : 'z', u = ax === 'x' ? (b.x0 + b.x1) / 2 : (b.z0 + b.z1) / 2, c = ax === 'x' ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2; const l = ladders.find(q => q.ax === ax && Math.abs(q.u - u) < 0.05 && Math.abs(q.c - c) < 0.05 && b.y0 < q.top + 0.6 && b.y1 > q.y0 - 0.6); if (l) { l.y0 = Math.min(l.y0, b.y0); l.top = Math.max(l.top, b.y1); l.rungs.push(b); } else ladders.push({ ax, u, c, y0: b.y0, top: b.y1, rungs: [b] }); });
     ladders.forEach(l => { l.skip = new Set(l.rungs); const x = l.ax === 'x' ? l.u : l.c, z = l.ax === 'x' ? l.c : l.u; near(x - 0.45, x + 0.45, z - 0.45, z + 0.45, q => { if (q.m === 'pkdark' && (q.x1 - q.x0) < 0.12 && (q.z1 - q.z0) < 0.12) l.skip.add(q); }); });
@@ -398,7 +405,7 @@
 
   /* ═══════════════ THE RUNNER ═══════════════ */
   const WALK = 2.2, RUN = 5.6, CROUCH = [0.9, 1.7], PRONE = [0.6, 1.2];
-  const TALL = { stand: 1.68, crouch: 1.02, prone: 0.5, slide: 0.62 }, STEP = 0.34, RAD0 = 0.2;
+  const TALL = { stand: 1.68, crouch: 1.02, prone: 0.5, slide: 0.57 }, STEP = 0.34, RAD0 = 0.2;
   const HANG = { braced: 0.62, free: 0.875 };                // the hips under the edge held, m (for size 1)
   const SWIM = 1.3;                                          // swimming: the surface over where the feet would be, standing
   const OUT = 62, FLAT = 0.175;                                            // the hips from the wall when the feet are on it, px
@@ -408,7 +415,7 @@
     const look = o.look, size = look.size || 1, K = PX * size, crowd = o.crowd || null;
     const S = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vy: 0, vz: 0, mode: 'ground', t: 0, stance: 'stand', low: null, phase: 0, speed: 0, run: false, name: '', falls: 0, height: 0, air: 0, lean: 0, clock: 0 };
     const limbs = {}, listeners = [];
-    let IN = {}, dir = [0, 0], push = 0, D = {}, key = '', lastDraw = null, from = null, fk = 1, ft = 0.2, peak = 0, sway = 0, swayV = 0, lastWall = null, noGrab = 0, emote = null;
+    let IN = {}, dir = [0, 0], push = 0, D = {}, key = '', lastDraw = null, from = null, fk = 1, ft = 0.2, peak = 0, sway = 0, swayV = 0, lowK = 0, lastWall = null, noGrab = 0, emote = null;
     const say = (n, d) => { S.name = n; listeners.forEach(f => f(n, d)); };
     const go = (mode, d) => { S.mode = mode; S.t = 0; D = d || {}; };
     const fwd = () => [Math.cos(S.yaw), Math.sin(S.yaw)];
@@ -641,11 +648,12 @@ D.len = len; D.n = n;
         S.low = need && rank[need] > rank[S.stance] ? need : null;
         const cur = pass(), h = TALL[cur] * size;
         // on something narrow: balancing; on a narrow ledge against a wall: the wall shimmy
-        const nar = cur === 'stand' && !S.stair ? narrow() : null;
+        let nar = cur !== 'prone' && !S.stair ? narrow() : null; if (nar && cur === 'crouch' && !(nar.kind === 'sidle' && nar.wide > 0.27)) nar = null;
         if (nar && nar.kind === 'balance') { go('balance', { ax: nar.ax, c: nar.c }); say('Balance'); return; }
         if (nar && nar.kind === 'sidle' && S.speed < 3) { if (nar.wide > 0.27) flatTo('ledge', nar.n); else { go('sidle', { n: nar.n }); drop4(); say('Wall shimmy'); } return; }
-        if (cur === 'stand' && !S.stair && IN.eject && !doorNear() && toWall()) return;
+        if (cur !== 'prone' && !S.stair && IN.eject && !doorNear() && toWall()) return;
         if (cur === 'stand' && !S.stair && push > 0.3 && gapAhead(fwd())) return;
+        if (cur === 'crouch' && !S.stair && push > 0.3 && gapAhead(dir, true)) { push = 0; S.speed = 0; if (!(S.clock - S.told < 2.5)) { S.told = S.clock; say('Too narrow: stand up to sidle'); } }
         const v = S.stair && cur !== 'prone' ? (cur === 'stand' ? (S.run ? 1.75 : 0.78) : 0.5) : cur === 'stand' ? (S.run ? RUN : WALK) : cur === 'crouch' ? CROUCH[+S.run] : PRONE[+S.run], want = push * v;
         if (push > 0.1) { face(Math.atan2(dir[1], dir[0]), dt, cur === 'prone' ? 3 : S.speed > 4 ? 8 : 13); emote = null; }
         const turned = push > 0.1 ? Math.max(0, Math.cos(wrap(Math.atan2(dir[1], dir[0]) - S.yaw))) : 1;
@@ -670,7 +678,7 @@ D.len = len; D.n = n;
             }
           }
           // a gap under something: down to go through it (at a run: a slide)
-          const gx = S.x + q[0] * (0.34 + S.speed * 0.09), gz = S.z + q[1] * (0.34 + S.speed * 0.09), hit = W.block(gx, gz, RAD0 * 0.9, S.y + STEP, S.y + h);
+          const gl = 0.34 + S.speed * (S.speed > 3.4 ? 0.14 : 0.09), gx = S.x + q[0] * gl, gz = S.z + q[1] * gl, hit = W.block(gx, gz, RAD0 * 0.9, S.y + STEP, S.y + h);
           if (hit && hit.m !== 'pkrung' && hit.m !== 'rail' && hit.y0 > S.y + 0.5 * size && !(cur === 'stand' && (a2 => a2 && a2.h <= 1.32 * size && a2.deep < 0.65)(a || ahead(q, 1)))) {      // (a low rail is for vaulting)
             const gap = hit.y0 - S.y, blk = W.block(gx, gz, RAD0 * 0.9, S.y + STEP, S.y + Math.min(gap - 0.01, h));
             if (!blk) {
@@ -706,9 +714,9 @@ D.len = len; D.n = n;
         if (IN.crouch) { if (S.speed > 3.6 && cur === 'stand') { slide(); return; } S.auto = false; if (cur === 'prone' && !S.low) { go('getup', { to: 'crouch' }); return; } S.stance = S.stance === 'crouch' ? 'stand' : 'crouch'; }
         if (IN.prone) { S.auto = false; if (S.stance === 'prone') { if (!S.low) go('getup', { to: 'stand' }); } else { go('getdown'); say('Lie down'); } return; }
         if (IN.drop && (ladderDown(q, true) || lower())) return;
-        if (!S.stair && push > 0.3 && cur === 'stand' && S.speed < 3 && S.y > 0.3 && W.ground(S.x + q[0] * 0.3, S.z + q[1] * 0.3, 0.05, S.y + 0.2).y < S.y - 0.5 && ledgeAhead(q)) return;
+        if (!S.stair && push > 0.3 && cur !== 'prone' && S.speed < 3 && S.y > 0.3 && W.ground(S.x + q[0] * 0.3, S.z + q[1] * 0.3, 0.05, S.y + 0.2).y < S.y - 0.5 && ledgeAhead(q)) return;
         const px = S.x, pz = S.z, hit = shift(q[0] * S.speed * dt, q[1] * S.speed * dt, h, S.stair ? 0.5 : null), moved = Math.hypot(S.x - px, S.z - pz); if (push > 0.3 && W.doors.length) doorway(q, dt); if (S.stair) treads(dt, q);
-        if (!S.stair && hit && push > 0.3 && cur === 'stand' && S.y > 0.3 && ledgeAhead(q)) return;
+        if (!S.stair && hit && push > 0.3 && cur !== 'prone' && S.y > 0.3 && ledgeAhead(q)) return;
         if (hit) S.speed = Math.min(S.speed, Math.max(0.5, moved / dt));
         S.phase += gait(moved);
       },
@@ -783,6 +791,7 @@ D.len = len; D.n = n;
         if (D.in < 1) return;
         // the stick: along the edge, up (to the wall) or down (away from it), as the camera sees it
         const into = -(dir[0] * n[0] + dir[1] * n[1]) * push, side = (dir[0] * t[0] + dir[1] * t[1]) * push, br = h.braced;
+        if (Math.abs(side) > 0.5 && (IN.eject || IN.jump && !e.bar)) { sideEject([t[0] * Math.sign(side), t[1] * Math.sign(side)], n); return; }
         if (IN.eject || IN.jump && into < -0.45) { eject(n); return; }
         if (IN.jump && Math.abs(side) > 0.5) { const w = [t[0] * Math.sign(side), t[1] * Math.sign(side)], q = leapTo(w, 2.7, false, true); if (q && Math.hypot(q.h.x - S.x, q.h.z - S.z) > 0.5) { fly(q, 'fall', 'Side leap'); return; } }
         if (IN.jump && e.bar) { go('barswing', { e, s: D.s, h, rs: D.rs, th: clamp(-sway * RAD, -0.4, 0.4), w: 0, c: 0, n }); return; }
@@ -813,7 +822,8 @@ D.len = len; D.n = n;
             const sill = !e.bar && sillOf(e, D.s), q = nextEdge(e, D.s, 0, 1, 1.3), top = onTop(e, D.s);
             if (sill && (sill.a > 0.8 || !q)) { if (sill.a > 0.8) { if (windowThrough(sill, false)) return; } else { if (sill.to < 0.5) { sill.to = 1; sill.rate = 1.7; say('Open the window'); } return; } }      // (hanging from a window sill: open it, and in)
             if (top && !(q && top.stance !== 'stand')) { if (D.hold > 0.2) { mantle(e, D.s, top, true); return; } } else if (q) { reachTo(q, 'Climb: reach up'); return; }
-          } else if (into < -0.5 && D.hold > 0.12) { if (e.bar) { if (D.hold > 0.35 && turnBar(e)) return; } else { const q = nextEdge(e, D.s, 0, -1, 1.3); if (q) { reachTo(q, 'Climb down'); return; } } }
+          } else if (into < -0.5 && D.hold > 0.12 && !e.bar && ropeByHand(n)) return;
+          else if (into < -0.5 && D.hold > 0.12) { if (e.bar) { if (D.hold > 0.35 && turnBar(e)) return; } else { const q = nextEdge(e, D.s, 0, -1, 1.3); if (q) { reachTo(q, 'Climb down'); return; } } }
         }
         holds(dt, e, n);
       },
@@ -872,6 +882,7 @@ D.len = len; D.n = n;
         const px = S.x, pz = S.z, h = W.ray(S.x, S.y + 0.6, S.z, -n[0], 0, -n[1], 0.95), pull = h ? clamp((h.t - 0.23) * 8, -3, 3) : 0;
         shift((t[0] * D.v - n[0] * pull) * dt, (t[1] * D.v - n[1] * pull) * dt, 1.5, 0.1); S.y += S.vy * dt; peak = Math.max(S.y - 0.6, D.y0); S.speed = D.v; S.phase += gait(D.v * dt, { stride: 1.7, run: true });
         const moved = Math.hypot(S.x - px, S.z - pz);
+        if (S.t > 0.08 && holdRope(0.55)) return;      // (past a rope hanging there: it is caught, and the run goes on round it)
         if (IN.jump && S.t > 0.12) { S.vx = t[0] * D.v; S.vz = t[1] * D.v; if (ticTac()) return; }
         const g = W.ground(S.x, S.z, 0.13, S.y + 0.1); if (S.vy < 0 && S.y <= g.y + 0.02) { S.y = g.y; S.speed = D.v; go('ground'); return; }
         if (S.vy < 0.6 && push > 0.3 && -(dir[0] * n[0] + dir[1] * n[1]) > 0.5) { const c = catchable(0.8, 1.2, 1.86, [-n[0], -n[1]]); if (c) { grab(c); return; } }
@@ -880,7 +891,7 @@ D.len = len; D.n = n;
       climb(dt) {                                          // a climbing wall, a ladder
         const n = D.n, r = D.r, up = clamp(-(dir[0] * n[0] + dir[1] * n[1]) * push * 1.4, -1, 1), side = D.ladder ? 0 : (dir[0] * r[0] + dir[1] * r[1]) * push, v = D.ladder ? 1.35 : 0.95, k = S.run ? 1.4 : 1;
         D.in = Math.min(1, D.in + dt / 0.2); const ey = D.ladder ? S.y : S.y;
-        if (IN.eject || IN.jump) { if (IN.jump && Math.abs(side) > 0.5) { const w = [r[0] * Math.sign(side), r[1] * Math.sign(side)], q = leapTo(w, 2.6, false, true); if (q) { fly(q, 'fall', 'Side leap'); return; } } eject(n); return; }
+        if (IN.eject || IN.jump) { if (IN.jump && Math.abs(side) > 0.5) { const w = [r[0] * Math.sign(side), r[1] * Math.sign(side)], q = leapTo(w, 2.6, false, true); if (q) { fly(q, 'fall', 'Side leap'); return; } } if (Math.abs(side) > 0.5) { sideEject([r[0] * Math.sign(side), r[1] * Math.sign(side)], n); return; } eject(n); return; }
         if (IN.drop || IN.crouch) { S.vx = n[0] * 0.4; S.vz = n[1] * 0.4; S.vy = 0; drop4(); peak = S.y; go('air', { fall: true }); noGrab = 0.5; say(D.ladder ? 'Drop' : 'Drop'); return; }
         const u = D.ax === 'x' ? S.x : S.z, ac = 4.2 * dt; D.cu = (D.cu || 0) + clamp(up * v * k - (D.cu || 0), -ac, ac); D.cs = (D.cs || 0) + clamp(side * v * k - (D.cs || 0), -ac, ac);
         let nu = clamp(u + (D.ax === 'x' ? r[0] : r[1]) * D.cs * dt, D.u0, D.u1); let y = S.y + D.cu * dt;
@@ -937,6 +948,58 @@ D.len = len; D.n = n;
           else if (Math.abs(want[n] - q.v) > (n[0] === 'h' ? 0.16 : 0.2) && (n[0] === 'f' || !o2 || o2.t >= 1)) { q.a = q.v; q.b = want[n] + clamp(D.vl, -1, 1) * 0.16; q.t = 0; }
           if (n[0] === 'f' && Math.min(q.v, q.b == null ? q.v : q.b) > r.len) delete limbs[n]; else { const at = W.ropeAt(r, clamp(q.v, 0.05, r.len)); if (n[0] === 'f') { const sd = n[1] === 'R' ? 1 : -1; at[0] += -f[1] * sd * 0.045; at[2] += f[0] * sd * 0.045; } limbs[n] = { p: at, a: at, b: at, t: 1, T: 0.2 }; } });
       },
+      wallrope(dt) {                                       // on a rope down a wall: W S up and down it, both hands; A D: one hand, and running round on the wall
+        const { r, n, t } = D, side = clamp(dir[0] * t[0] + dir[1] * t[1], -1, 1) * push, up = clamp(-(dir[0] * n[0] + dir[1] * n[1]) * push * 1.4, -1, 1); D.in = Math.min(1, D.in + dt / 0.22);
+        const L = D.l + 0.75, hop = D.hop, E = 1 - Math.cos(D.th) + D.w * D.w * L / (2 * G), go2 = Math.abs(side) > 0.35 && !hop ? Math.sign(side) : 0, vt = D.w * L;
+        const hip = (l, th, k) => { const X = D.X || 0, o = mix(0.5, 0.62, k), dn = mix(0.55, 0.56 + 0.17 * Math.abs(D.f || 0), k), c = Math.cos(th), s = Math.sin(th), dip = q => Math.sqrt(Math.max(0, l * l - q * q)), a = l + dn + (X > 0 ? dip(o + X) - dip(o) : 0), hx = mix(0.63, 0.52, k) + X;      // (X: how far a jump has taken the body out from the wall)
+          return { x: r.x + t[0] * s * a + n[0] * (hx - 0.07), y: r.top - c * a, z: r.z + t[1] * s * a + n[1] * (hx - 0.07), o }; };
+        const put = () => { const p = hip(D.l, D.th, D.k), a = (D.X || 0) > 0 ? Math.asin(clamp((p.o - 0.07 + D.X) / Math.max(0.5, D.l), 0, 0.9)) : (p.o - 0.07) / Math.max(0.5, D.l), i = smooth(D.in); r.held = D.l; r.tx = t[0] * D.th + n[0] * a; r.tz = t[1] * D.th + n[1] * a; const y = p.y - 187 * K; S.x = mix(D.a[0], p.x, i); S.y = mix(D.a[1], y, i); S.z = mix(D.a[2], p.z, i); peak = S.y; return p; };
+        const p0 = hip(D.l, D.th, D.k), far = 1.0 + (D.X || 0), wall = W.ray(p0.x, p0.y - 0.35, p0.z, -n[0], 0, -n[1], far) || W.ray(p0.x, p0.y - 0.05, p0.z, -n[0], 0, -n[1], far); D.off = !wall;
+        // the run: pushed along by the feet, less and less the higher it already gets (about 65 degrees); without a key it dies down
+        const th0 = D.th; D.w += (-G / L * Math.sin(D.th) + (go2 && wall ? go2 * 5.2 / L * smooth((0.62 - E) / 0.25) * (go2 * vt < 7.5 ? 1 : 0) : 0) - D.w * (go2 ? 0.06 : 0.75)) * dt; if (E > 0.66) D.w *= Math.exp(-(E - 0.66) * 8 * dt); D.th += D.w * dt;
+        if (go2 || Math.abs(vt) > 1) D.way = Math.abs(vt) > 0.5 ? Math.sign(vt) : go2 || D.way;
+        const run = go2 || Math.abs(vt) > 1.1 || Math.abs(D.th) > 0.3; D.k = clamp(D.k + (run ? dt : -dt) / 0.3, 0, 1); if (run && !D.said) { D.said = 1; say('Rope wall run'); } if (!run && D.k <= 0) D.said = 0;
+        const q = hip(D.l, D.th, D.k), hit = W.block(q.x, q.z, 0.16, q.y - 0.4, q.y + 0.65); if (hit && D.in >= 1 && Math.abs(D.w) > 0.02 && !W.block(p0.x, p0.z, 0.16, p0.y - 0.4, p0.y + 0.65)) { D.th = th0; D.w *= -0.25; }
+        // up and down
+        const g = W.ground(q.x, q.z, 0.12, q.y), low = g.y + mix(187 * K, 0.7, D.k), vl = -up * (D.k > 0.5 ? 0.7 : 1); D.vl += clamp(vl - D.vl, -9 * dt, 9 * dt); if (Math.abs(up) > 0.3 && D.cl !== Math.sign(up)) { D.cl = Math.sign(up); if (D.k < 0.5 && !(up < 0 && S.run)) say(up > 0 ? 'Rope climb' : 'Climb down the rope'); } if (Math.abs(up) <= 0.3) D.cl = 0;
+        /* rappelling (Shift): the knees bend, a push off the wall, down the rope through the air, and the feet on the wall again further down */
+        if (!hop && up < -0.3 && S.run && wall && D.k < 0.05 && D.in >= 1) {
+          const room = Math.min(r.len - 0.2 - D.l, p0.y - g.y - 187 * K), dl = Math.min(1.75, room); if (dl > 0.45) { let H = Math.min(0.8, D.l * 0.6) * clamp(dl / 1.2, 0.4, 1); const c = x => W.block(p0.x + n[0] * x, p0.z + n[1] * x, 0.2, p0.y - dl - 0.4, p0.y + 0.6); while (H > 0.25 && c(H)) H -= 0.1; D.hop = { t: 0, l: D.l, dl, H, T: 0.36 + 0.17 * dl }; D.vl = 0; if (!D.rp) say('Rappel'); D.rp = 1; }
+        } else if (!hop) D.rp = 0;
+        const LOAD = 0.15, LAND = 0.17; let l;
+        if (D.hop) {
+          const h = D.hop; h.t += dt; const u = clamp((h.t - LOAD) / h.T, 0, 1), e = clamp((h.t - LOAD - h.T) / LAND, 0, 1); l = h.l + h.dl * smooth(u);
+          D.X = h.t < LOAD ? -0.15 * smooth(h.t / LOAD) : u < 1 ? -0.15 * (1 - smooth(u / 0.18)) + h.H * Math.sin(Math.PI * u) : -0.13 * Math.sin(Math.PI * e); D.air = h.t > LOAD && u < 1; D.vl = (l - D.l) / dt; if (e >= 1) { D.hop = null; D.X = 0; D.vl = 0; D.air = false; }
+        } else { D.X = 0; D.air = false; l = clamp(D.l + D.vl * dt, 0.32, r.len - 0.2); }
+        const nh = hip(l, D.th, D.k); if (nh.y < low + 0.01 && l > D.l) { if (D.k < 0.3 && up < 0) { r.held = 0; S.y = g.y; S.speed = 0; S.cool = 0.5; drop4(); go('ground'); return; } l = D.l; D.vl = 0; } else if (nh.y < low - 0.01 && D.k > 0.05) l = Math.max(0.32, l - 1.2 * dt); if (W.block(nh.x, nh.z, 0.14, nh.y - 0.4, nh.y + 0.65) && D.in >= 1) { l = D.l; if (D.hop) { D.hop.l = l; D.hop.dl = 0; } } D.l = l;
+        if (up > 0.3 && l < 1.2) { const c = catchable(0.8, 0.9, 2.3, [-n[0], -n[1]]); if (c && (l <= 0.34 || c.e.y - (S.y + 1.5 * size) < 0.35)) { r.held = 0; grab(c); return; } }
+        const h = put(); S.speed = Math.abs(vt); S.phase += gait(Math.abs(vt) * dt, { stride: 1.7, run: true });
+        // turning: f from -1 (facing back along t) through 0 (facing the wall) to 1: always round by the wall side
+        const fw = D.k > 0.02 && run ? D.way : 0; D.f = clamp((D.f || 0) + clamp(fw - (D.f || 0), -4.5 * dt, 4.5 * dt), -1, 1); const y1 = Math.atan2(-n[1], -n[0]) + D.f * Math.PI / 2; if (D.in < 1) face(y1, dt, 14); else S.yaw = wrap(y1);
+        const v = D.w * L, tx = Math.cos(D.th) * v, ty = Math.sin(D.th) * v; S.vx = t[0] * tx; S.vy = ty; S.vz = t[1] * tx;
+        if (IN.jump || IN.eject || IN.drop || IN.crouch) {
+          const sg = Math.abs(tx) > 1.2 ? Math.sign(tx) : go2, w = [t[0] * sg, t[1] * sg]; r.held = 0; S.cool = 0.45;
+          if (IN.drop || IN.crouch) { drop4(); S.vx += n[0] * 0.4; S.vz += n[1] * 0.4; S.vy = Math.min(2, ty); go('air', { fall: true }); noGrab = 0.45; S.cool = 1.2; say('Drop'); return; }
+          if (!sg || dir[0] * n[0] + dir[1] * n[1] > 0.6 && push > 0.3) { eject(n); return; }
+          const u = Math.abs(tx); D = {}; launch(w, Math.max(2.6, u + 0.6), Math.max(0.4, ty) + 0.5, false, 0, 0, 'Side eject'); if (S.mode === 'air') { S.vx += n[0] * 0.5; S.vz += n[1] * 0.5; } S.cool = 0.45; return;
+        }
+        // the hands on the rope: one over the other, or one; the feet on the wall
+        const want = { hR: l, hL: l + (D.hop ? 0.4 : 0.17) }, one = D.k > 0.35 && Math.abs(D.f) > 0.4 ? (D.f > 0 ? 'hL' : 'hR') : null;
+        ['hR', 'hL'].forEach(m => { if (one && m !== one) { delete limbs[m]; delete D.q[m]; return; } const o = D.q[m] || (D.q[m] = { v: want[m], t: 1 }), o2 = D.q[m === 'hR' ? 'hL' : 'hR'], to = one ? l : want[m]; if (o.t < 1) { o.t = Math.min(1, o.t + dt / 0.2); o.v = mix(o.a, o.b, smooth(o.t)); } else if (D.hop || one) o.v += clamp(to - o.v, -2 * dt - Math.abs(D.vl) * dt, 2 * dt + Math.abs(D.vl) * dt); else if (Math.abs(to - o.v) > 0.13 && (!o2 || o2.t >= 1)) { o.a = o.v; o.b = to + clamp(D.vl, -1, 1) * 0.34; o.t = 0; } const at = W.ropeAt(r, clamp(o.v, 0.05, r.len)); limbs[m] = { p: at, a: at, b: at, t: 1, T: 0.2 }; });
+        const ankle = 0.09, down = [t[0] * Math.sin(D.th), -Math.cos(D.th), t[1] * Math.sin(D.th)], along = [t[0] * Math.cos(D.th), Math.sin(D.th), t[1] * Math.cos(D.th)], pl = r.wall.c + (n[0] + n[1]) * ankle, on = (p, up) => { const q = p.slice(); q[n[0] ? 0 : 2] = pl + (n[0] + n[1]) * (up || 0); return q; };      // (on: that place on the wall)
+        if (D.k >= 0.35 && wall) {      // running: each foot stays where it is on the wall until the body has gone past it, then swings through to land ahead
+          const sp = Math.abs(vt), u = clamp(sp / 4, 0, 1), A = 0.17 + 0.17 * u, dirn = sp > 0.15 ? Math.sign(vt) : 0, H = [h.x, h.y, h.z];
+          ['fR', 'fL'].forEach((m, i) => {
+            let o = limbs[m]; if (!o || !o.run) { const p = on(o ? o.p : H.map((v, j) => v + down[j] * 0.38 + along[j] * (i ? 0.12 : -0.12))); o = limbs[m] = { p, a: p, b: p, t: 1, T: 0.2, run: true }; }
+            const c = 0.38 + (i ? 0.04 : -0.04), at = (o.p[0] - h.x) * along[0] + (o.p[1] - h.y) * along[1] + (o.p[2] - h.z) * along[2], dn = (o.p[0] - h.x) * down[0] + (o.p[1] - h.y) * down[1] + (o.p[2] - h.z) * down[2], b = limbs[i ? 'fR' : 'fL'];
+            if (o.t >= 1) { const past = dirn ? -at * dirn - A : Math.abs(at) - 0.26; const bt = b && b.run && b.t >= 1 ? ((b.p[0] - h.x) * along[0] + (b.p[1] - h.y) * along[1] + (b.p[2] - h.z) * along[2]) * dirn : 9, both = dirn && at * dirn < 0.02 && bt < 0.06 && at * dirn <= bt;      // (both behind: the further one goes now, so that they never both have to at once)
+              if ((past > 0 || both || Math.abs(dn - c) > 0.14) && (!b || !b.run || b.t >= 1 || b.t > 0.85 || past > 0.41 - A || Math.hypot(at, dn, 0.43) > 0.69)) { o.t = 0; o.s = [at, dn]; o.T = mix(0.24, 0.15, u); } }
+            if (o.t < 1) { o.t = Math.min(1, o.t + dt / o.T); const f = smooth(o.t), x = mix(o.s[0], dirn ? dirn * A : (i ? 0.12 : -0.12), f), y = mix(o.s[1], c, f); o.p = on(H.map((v, j) => v + along[j] * x + down[j] * y), Math.sin(Math.PI * o.t) * mix(0.07, 0.15, u)); }
+          });
+        } else if (D.air && wall) {      // jumping down: the legs towards the wall, and on it as long as they reach
+          const out = Math.max(0, 0.63 + D.X - ankle - 0.58); ['fR', 'fL'].forEach((m, i) => { const w = on([h.x + t[0] * (i ? -0.14 : 0.14), h.y - 0.3, h.z + t[1] * (i ? -0.14 : 0.14)], out), o = limbs[m], p = o ? w.map((v, j) => o.p[j] + (v - o.p[j]) * Math.min(1, dt * 22) + (j === 1 ? -D.vl * dt * (1 - Math.min(1, dt * 22)) : 0)) : w; limbs[m] = { p: on(p, out), a: p, b: p, t: 1, T: 0.2 }; });
+        } else if (D.k < 0.35 && wall) { ['fR', 'fL'].forEach(m => { if (limbs[m] && limbs[m].run) plant(m, on(limbs[m].p)); }); const f = (sd, dy) => [h.x - n[0] * (0.63 - 0.09) + t[0] * sd * 0.14, h.y - 0.36 + dy, h.z - n[1] * (0.63 - 0.09) + t[1] * sd * 0.14], ld = [0, -D.vl * 0.16, 0]; follow('fR', f(1, 0.07), 0.17, 0.18, ld, 0.05); follow('fL', f(-1, -0.05), 0.17, 0.18, ld, 0.05); limbStep(dt); } else { delete limbs.fR; delete limbs.fL; }
+      },
       under(dt) {                                          // along under a rope, upside down: the hands and the crossed ankles on it, the head ahead
         const e = D.e, w = D.way, i = e.ax === 'x' ? 0 : 2, a = clamp(dir[0] * w[0] + dir[1] * w[1], -1, 1) * push; D.in = Math.min(1, D.in + dt / 0.5);
         const sg = i ? w[1] : w[0], lie = e.y - 0.41 * size - 187 * K;
@@ -991,18 +1054,21 @@ D.len = len; D.n = n;
           if (D.corner || u > 0.6) flatLimbs(n, [n[0] * -FLAT, n[1] * -FLAT], 0, dt); if (u < 1) return; D.to = D.mid = D.corner = null; S.speed = 0;
         }
         face(Math.atan2(n[1], n[0]), dt, 8);
-        const h = flatRay(S.x, S.z, n), leave = (yaw, v) => { drop4(); S.speed = v || 0; if (yaw != null) S.yaw = yaw; S.cool = 0.35; go('ground'); };
-        if (IN.eject && ledge && h) { go('sidle', { n, to: [S.x - n[0] * (h.t - 0.2), S.z - n[1] * (h.t - 0.2)], from: [S.x, S.z] }); S.speed = 0; drop4(); say('Wall shimmy'); return; }
-        if (IN.jump && !gap) { drop4(); S.speed = 0; if (ledge && out > 0.4) { const t = leapTo(n, 4.3, true, false, true); if (t) { fly(t, 'fall', t.e.bar ? 'Jump to the bar' : 'Jump to the edge'); return; } } const v = out > 0.4 ? 3 : 0; S.vx = n[0] * v; S.vz = n[1] * v; jumpUp(4.6, v ? 'Leap' : 'Jump'); return; }
-        if (ledge) { if (IN.drop || IN.crouch || out > 0.6 && (D.b = (D.b || 0) + dt) > 0.3) { if (lower(n)) return; } else if (out <= 0.6) D.b = 0; }
-        else if (!gap && (IN.eject || IN.crouch || IN.drop || out > 0.5 && (D.b = (D.b || 0) + dt) > 0.12)) { leave(); return; } else if (out <= 0.5 && !ledge) D.b = 0;
-        const way = Math.abs(a) > 0.3 ? Math.sign(a) : 0, v = way * (gap ? 0.75 : 0.85) * (S.run ? 1.5 : 1); S.speed += clamp(v - S.speed, -5 * dt, 4 * dt); if (way) D.way = way;
+        if (IN.crouch) { if (!lowDown()) { const q = ledge && narrow(); if (gap || tight(S.x, S.z, n) || q && q.wide < 0.33) say('Too narrow to crouch'); else { S.stance = 'crouch'; S.auto = false; say('Crouch'); } } else if (flatRoom()) { S.stance = 'stand'; say('Stand up'); } else say('No room to stand up'); }
+        const low = lowDown(), h = flatRay(S.x, S.z, n), leave = (yaw, v) => { drop4(); S.speed = v || 0; if (yaw != null) S.yaw = yaw; S.cool = 0.35; go('ground'); };
+        if (low && (IN.jump && !gap || ledge && (IN.eject || IN.drop)) && !flatRoom()) { say('No room to stand up'); return; }
+        if (IN.eject && ledge && h) { S.stance = 'stand'; go('sidle', { n, to: [S.x - n[0] * (h.t - 0.2), S.z - n[1] * (h.t - 0.2)], from: [S.x, S.z] }); S.speed = 0; drop4(); say('Wall shimmy'); return; }
+        if (IN.jump && !gap) { S.stance = 'stand'; drop4(); S.speed = 0; if (ledge && out > 0.4) { const t = leapTo(n, 4.3, true, false, true); if (t) { fly(t, 'fall', t.e.bar ? 'Jump to the bar' : 'Jump to the edge'); return; } } const v = out > 0.4 ? 3 : 0; S.vx = n[0] * v; S.vz = n[1] * v; jumpUp(4.6, v ? 'Leap' : 'Jump'); return; }
+        if (ledge) { if (IN.drop || out > 0.6 && (D.b = (D.b || 0) + dt) > 0.3) { if ((!low || flatRoom()) && lower(n)) { S.stance = 'stand'; return; } } else if (out <= 0.6) D.b = 0; }
+        else if (!gap && (IN.eject || IN.drop || out > 0.5 && (D.b = (D.b || 0) + dt) > 0.12)) { leave(); return; } else if (out <= 0.5 && !ledge) D.b = 0;
+        const way = Math.abs(a) > 0.3 ? Math.sign(a) : 0, v = way * (low ? 0.55 : gap ? 0.75 : 0.85) * (S.run ? 1.5 : 1); S.speed += clamp(v - S.speed, -5 * dt, 4 * dt); if (way) D.way = way;
         if (h) { const m = clamp(h.t - D.d, -1.2 * dt, 1.2 * dt); S.x -= n[0] * m; S.z -= n[1] * m; }
         const mv = S.speed * dt, sg = Math.sign(S.speed), nx = S.x + r[0] * mv, nz = S.z + r[1] * mv, g = W.ground(nx, nz, 0.05, S.y + 0.2), side = [r[0] * sg, r[1] * sg];
-        let stop = Math.abs(g.y - S.y) > 0.2;
+        let stop = Math.abs(g.y - S.y) > 0.2 || low && tight(nx, nz, n) && !tight(S.x, S.z, n); D.over = false;
         if (sg && !stop) {
           const b = W.ray(S.x, S.y + 0.9, S.z, side[0], 0, side[1], 0.32) || W.ray(S.x, S.y + 0.42, S.z, side[0], 0, side[1], 0.32);
           if (b) { stop = true; if (way && !gap && !b.ny && (D.p = (D.p || 0) + dt) > 0.12 && corner([-side[0], -side[1]], [S.x + side[0] * (b.t - FLAT) + n[0] * 0.16, S.z + side[1] * (b.t - FLAT) + n[1] * 0.16])) return; }
+          else if (!low && [1.25, 1.42, 1.58].some(y => W.ray(S.x, S.y + y * size, S.z, side[0], 0, side[1], 0.27))) { stop = true; D.over = true; }      // (something at the height of the head: only crouching goes under it)
           else if (!gap && h && !flatRay(nx + side[0] * 0.12, nz + side[1] * 0.12, n)) {      // the end of the wall: round the corner, if the key is held on (at once on a ledge)
             stop = true; if (way && (D.p = (D.p || 0) + dt) > (ledge ? 0.05 : 0.35)) {
               let e = 0; while (e < 0.3 && flatRay(S.x + side[0] * e, S.z + side[1] * e, n)) e += 0.01; const cx = S.x + side[0] * e - n[0] * h.t, cz = S.z + side[1] * e - n[1] * h.t;
@@ -1018,9 +1084,9 @@ D.len = len; D.n = n;
         flatLimbs(n, [-n[0] * (h ? h.t : D.d), -n[1] * (h ? h.t : D.d)], S.speed, dt);
       },
       slide(dt) {
-        const f = fwd(); S.speed -= 3.4 * dt; const hit = shift(f[0] * S.speed * dt, f[1] * S.speed * dt, TALL.slide * size, 0.2), g = W.ground(S.x, S.z, 0.13, S.y + 0.2);
+        D.lo = clamp((D.lo || 0) + (lowAhead() ? 9 : -4) * dt, 0, 1); const f = fwd(); S.speed -= 3.4 * dt; const hit = shift(f[0] * S.speed * dt, f[1] * S.speed * dt, TALL.slide * size, 0.2), g = W.ground(S.x, S.z, 0.13, S.y + 0.2);
         if (g.y < S.y - 0.36) { S.vx = f[0] * S.speed; S.vz = f[1] * S.speed; S.vy = 0; peak = S.y; go('air', { fall: true }); return; } S.y = g.y;
-        const over = W.room(S.x, S.z, RAD0 * 0.8, S.y + 0.1) + 0.1, clear = over > TALL.stand * size && !W.block(S.x + f[0] * 0.35, S.z + f[1] * 0.35, RAD0, S.y + STEP, S.y + TALL.stand * size);
+        const over = W.room(S.x, S.z, RAD0 * 0.8, S.y + 0.1) + 0.1, clear = !(D.lo > 0 && lowAhead()) && over > TALL.stand * size && !W.block(S.x + f[0] * 0.35, S.z + f[1] * 0.35, RAD0, S.y + STEP, S.y + TALL.stand * size);
         if (hit) S.speed = Math.min(S.speed, 1);
         if (S.speed < 2.4 && !clear) S.speed = 2.4;         // (never stopping half way under)
         if (hit && !clear) { S.stance = over > TALL.crouch * size ? 'crouch' : 'prone'; S.auto = true; go('ground'); return; }
@@ -1106,12 +1172,17 @@ D.len = len; D.n = n;
     }
 /* letting go in the middle of a swing: off the way it is going (v along f, up: m/s), as fast as it is going, the legs' snap added.
        An edge or a bar in the way of the flight is caught */
-    function launch(f, v, up, drop, th, w0) {
+    /* hanging from an edge, a rope down the same wall within reach: onto it */
+    function ropeByHand(n) {
+      for (const r of W.ropes) { if (!r.wall || r.wall.n[0] !== n[0] || r.wall.n[1] !== n[1] || Math.abs((r.x - S.x) * n[0] + (r.z - S.z) * n[1]) > 0.75) continue; const hy = S.y + 1.35 * size; if (Math.abs((r.x - S.x) * r.wall.t[0] + (r.z - S.z) * r.wall.t[1]) > 0.55 || hy > r.top + 0.75 || hy < r.top - r.len + 0.3) continue; return holdWallRope(r, clamp(r.top - hy, 0.36, r.len - 0.2), 0); }
+      return false;
+    }
+    function launch(f, v, up, drop, th, w0, as) {
       const sg = v < -0.35 ? -1 : 1, w = [f[0] * sg, f[1] * sg], sp = Math.min(6.4, Math.abs(v)), fast = Math.hypot(v, up); noGrab = 0.3;
       if (drop) { S.vx = f[0] * v; S.vz = f[1] * v; S.vy = Math.min(up, 2); drop4(); peak = S.y; go('air', { fall: true }); tumble(th, w0, airTime()); noGrab = 0.45; say('Drop'); return; }
-      const vh = Math.max(0.9, Math.min(6.6, sp * 1.2)), vy = clamp(up, -4, 4.4) * 1.1 + 1.3 + Math.min(1.5, fast * 0.34), t = (vy + Math.sqrt(vy * vy + 2 * G * 0.7)) / G, name = fast > 1.1 ? 'Swing and let go' : 'Let go';
+      const vh = Math.max(0.9, Math.min(6.6, sp * 1.2)), vy = clamp(up, -4, 4.4) * 1.1 + 1.3 + Math.min(1.5, fast * 0.34), t = (vy + Math.sqrt(vy * vy + 2 * G * 0.7)) / G, name = as || (fast > 1.1 ? 'Swing and let go' : 'Let go');
       const o2 = barOver(f, v * 1.2, vy); if (o2) { fly(o2, 'fall', 'Up to the next bar', 0); tumble(th, w0, o2.T, true); return; }
-      const q = leapTo(w, 0.35 + vh * t * 1.12, sg < 0, false, -1.45); if (q && eN(q.e)[0] * w[0] + eN(q.e)[1] * w[1] < -0.5) { const T = clamp(Math.hypot(q.h.x - S.x, q.h.z - S.z) / Math.max(2.4, vh), 0.32, 0.9), v2 = (q.h.y - S.y + 0.5 * G * T * T) / T; if (v2 < 6.6) { q.T = T; q.vy = v2; } fly(q, 'fall', 'Swing and catch', sg < 0 ? 1 : 0); tumble(th, w0, q.T * 0.68); return; }
+      const q = leapTo(w, 0.35 + vh * t * 1.12, sg < 0, false, -1.45); if (q && eN(q.e)[0] * w[0] + eN(q.e)[1] * w[1] < -0.5) { const T = clamp(Math.hypot(q.h.x - S.x, q.h.z - S.z) / Math.max(2.4, vh), 0.32, 0.9), v2 = (q.h.y - S.y + 0.5 * G * T * T) / T; if (v2 < 6.6) { q.T = T; q.vy = v2; } fly(q, 'fall', as ? 'Side eject and catch' : 'Swing and catch', sg < 0 ? 1 : 0); tumble(th, w0, q.T * 0.68); return; }
       S.vx = w[0] * vh; S.vz = w[1] * vh; const k = vh > 1.5 ? clamp(aimLanding(vy), 0.75, 1.25) : 1; S.vx *= k; S.vz *= k; drop4(); jumpUp(vy, name); D.turn = Math.atan2(w[1], w[0]); noGrab = 0.3; if (tumble(th, w0, airTime()) && sg < 0) D.turn = null;
     }
     /* let go of a bar on the way up (v along f, vy up: m/s): another bar right over it, high enough to turn over on the way to and low enough to get to */
@@ -1134,7 +1205,10 @@ D.len = len; D.n = n;
       const go2 = Math.abs(w) > 2 && on > 0.9 && (must || on / t < Math.max(9.5, Math.abs(w) * 1.35)), from2 = go2 ? (w > 0 ? -on : on) : a; if (Math.abs(from2) < 0.7) return false;
       flip = { from: from2, a: from2, t: 0, T: go2 ? clamp(on / Math.abs(w), Math.min(0.3, t), t) : Math.min(t, 0.2 + Math.abs(a) * 0.13), on: go2 }; if (go2 && on > 2.6) say('Somersault'); return true;
     }
-    function slide() { S.speed = Math.max(4.6, S.speed * 1.05); S.stance = 'stand'; go('slide'); say('Slide'); }
+    /* sliding under something low: lying right back, the front leg along the ground (its highest point under 60 cm) */
+    const LOW = { y: 30, pitch: -44, torso: -36, curl: 0, neck: 26, shFlexR: 16, shAbdR: 24, elbowR: 24, shFlexL: 26, shAbdL: 26, elbowL: 40, hipFlexR: 38, kneeR: 2, hipFlexL: 82, kneeL: 104, hipAbdL: 14, legRotL: 10 };
+    function lowAhead() { const f = fwd(); for (let d = -0.7; d < 2; d += 0.15) if (W.block(S.x + f[0] * d, S.z + f[1] * d, 0.14, S.y + 0.45, S.y + 1.1 * size)) return true; return false; }
+    function slide() { S.speed = Math.max(4.6, S.speed * 1.05); S.stance = 'stand'; go('slide', { lo: lowAhead() ? 1 : 0 }); say('Slide'); }
     /* how much faster or slower to let go so as to come down well on something ahead, with room for the landing: 1 when there is nothing to aim at */
     function aimLanding(vy) {
       const h = Math.hypot(S.vx, S.vz); if (h < 1) return 1; const wx = S.vx / h, wz = S.vz / h; let best = 1, bs = -1e9;
@@ -1148,9 +1222,20 @@ D.len = len; D.n = n;
     /* a hanging rope near by: hold of it, bringing along the speed there is */
     function holdRope(max) {
       if (S.cool > 0) return false; const f = fwd(), hy = S.y + 1.5 * size; let best = null, bd = max;
-      for (const r of W.ropes) { if (hy > r.top - 0.4 || hy < r.top - r.len + 0.1) continue; const p = W.ropeAt(r, r.top - hy), dx = p[0] - S.x, dz = p[2] - S.z, d = Math.hypot(dx, dz); if (d < bd && (d < 0.15 || dx * f[0] + dz * f[1] > d * -0.2)) { bd = d; best = r; } }
+      for (const r of W.ropes) { if (hy > r.top - 0.4 || hy < r.top - r.len + 0.1) continue; const p = W.ropeAt(r, r.top - hy), dx = p[0] - S.x, dz = p[2] - S.z, d = Math.hypot(dx, dz); if (r.wall && S.mode === 'ground' && !(f[0] * -r.wall.n[0] + f[1] * -r.wall.n[1] > 0.6)) continue; if (d < bd && (d < 0.15 || dx * f[0] + dz * f[1] > d * -0.2)) { bd = d; best = r; } }
       if (!best) return false; const r = best, air = S.mode === 'air', vx = air ? S.vx : f[0] * S.speed, vz = air ? S.vz : f[1] * S.speed, l = clamp(r.top - hy - (air ? 0 : 0.12), 0.35, r.len - 0.18);
+      if (r.wall) return holdWallRope(r, l, vx * r.wall.t[0] + vz * r.wall.t[1]);
       drop4(); r.vx = r.vx * 0.3 + vx / (l + 0.5) * 0.85; r.vz = r.vz * 0.3 + vz / (l + 0.5) * 0.85; r.held = l; S.vx = S.vy = S.vz = 0; S.speed = 0; lastWall = null; go('rope', { r, l, a: [S.x, S.y, S.z], in: 0, q: {}, vl: 0 }); say(Math.hypot(vx, vz) > 2.5 ? 'Rope swing' : 'Rope grab'); return true;
+    }
+    /* ── a rope down a wall ── th: how far round it is from straight down (+: along t), w: how fast (rad/s), l: how far down the hand is */
+    function holdWallRope(r, l, v) {
+      drop4(); const t = r.wall.t, th = clamp(((S.x - r.x) * t[0] + (S.z - r.z) * t[1]) / (l + 0.6), -0.5, 0.5); r.vx = r.vz = 0; r.held = l; S.vx = S.vy = S.vz = 0; S.speed = 0; S.stance = 'stand'; S.low = null; lastWall = null; emote = null;
+      go('wallrope', { r, n: r.wall.n, t, l, th, w: v / (l + 0.6) * 0.85, k: Math.abs(v) > 2 ? 1 : 0, way: Math.sign(v) || 1, a: [S.x, S.y, S.z, S.yaw], in: 0, q: {}, vl: 0 }); say(Math.abs(v) > 2 ? 'Rope wall run' : 'Rope grab'); return true;
+    }
+    /* sideways off a wall: to an edge along there if there is one, or just away */
+    function sideEject(w, n) {
+      const q = leapTo(w, 3.4, false, true); if (q && Math.hypot(q.h.x - S.x, q.h.z - S.z) > 0.5) { fly(q, 'fall', 'Side leap'); return; }
+      S.vx = w[0] * 4.3 + n[0] * 0.7; S.vz = w[1] * 4.3 + n[1] * 0.7; drop4(); jumpUp(3.8, 'Side eject'); D.turn = Math.atan2(w[1], w[0]); noGrab = 0.28;
     }
     /* from holding a rope (or walking on it) to hanging under it by hands and feet, along it */
     function underRope(e, s) {
@@ -1190,6 +1275,7 @@ D.len = len; D.n = n;
           const wx = x + n[0] * (0.02 - w.t), wz = z + n[1] * (0.02 - w.t), at = d => W.ground(wx + n[0] * d, wz + n[1] * d, 0.02, S.y + 0.12).y - S.y;
           if (Math.abs(at(0.12)) > 0.1 || at(0.46) > -0.5 || W.block(wx + n[0] * 0.17, wz + n[1] * 0.17, 0.1, S.y + 0.2, S.y + 1.5)) continue;
           if (Math.abs(at(0.29)) < 0.1) { flatTo('ledge', n, [wx + n[0] * FLAT, wz + n[1] * FLAT], 0.5); return true; }      // (deep enough for the feet: back to the wall)
+          if (S.stance === 'crouch') continue;
           go('sidle', { n, to: [wx + n[0] * 0.17, wz + n[1] * 0.17], from: [S.x, S.z] }); S.speed = 0; drop4(); say('Wall shimmy'); return true;
         }
       }
@@ -1197,7 +1283,12 @@ D.len = len; D.n = n;
     }
     /* ── sidling ── */
     /* the wall right behind, at the height of the hips and of the head: a post or a door is not one */
-    function flatRay(x, z, n) { const no = b => b.m === 'door' && !(b.door && b.door.win) || b.m === 'pkpole' || b.m === 'pkrung' || b.x1 - b.x0 < 0.14 && b.z1 - b.z0 < 0.14, h = W.ray(x + n[0] * 0.05, S.y + 0.8, z + n[1] * 0.05, -n[0], 0, -n[1], 0.45, no), q = h && W.ray(x + n[0] * 0.05, S.y + 1.4, z + n[1] * 0.05, -n[0], 0, -n[1], 0.45, no); if (h && !h.ny && !(q && !q.ny && Math.abs(h.t - q.t) < 0.06) && W.doors.some(d => d.win && !d.low && Math.abs((x - d.mid[0]) * d.ds[0] + (z - d.mid[1]) * d.ds[1]) < d.W / 2 + 0.02 && Math.abs((x - d.mid[0]) * d.dn[0] + (z - d.mid[1]) * d.dn[1]) < 0.7 && S.y < d.y && S.y > d.y - 1.4)) return Object.assign(h, { t: h.t - 0.05 });      // (an open window at the back: the wall under it will do)
+    /* crouching or standing, back to the wall; and whether there is room above to stand up in */
+    const lowDown = () => S.stance === 'crouch';
+    /* no room in front for the knees of somebody crouching (n: the way they face) */
+    function tight(x, z, n) { const r = [-n[1], n[0]]; return [-0.13, 0.13].some(q => W.ray(x + r[0] * q, S.y + 0.4, z + r[1] * q, n[0], 0, n[1], 0.5)); }
+    function flatRoom() { const r = [-Math.sin(S.yaw), Math.cos(S.yaw)]; return [-0.2, 0, 0.2].every(q => !W.block(S.x + r[0] * q, S.z + r[1] * q, 0.07, S.y + 1.12, S.y + 1.62 * size)); }
+    function flatRay(x, z, n) { const low = lowDown(), no = b => b.m === 'door' && !(b.door && b.door.win) || b.m === 'pkpole' || b.m === 'pkrung' || b.x1 - b.x0 < 0.14 && b.z1 - b.z0 < 0.14, h = W.ray(x + n[0] * 0.05, S.y + (low ? 0.45 : 0.8), z + n[1] * 0.05, -n[0], 0, -n[1], 0.45, no), q = h && W.ray(x + n[0] * 0.05, S.y + (low ? 0.95 : 1.4), z + n[1] * 0.05, -n[0], 0, -n[1], 0.45, no); if (h && !h.ny && !(q && !q.ny && Math.abs(h.t - q.t) < 0.06) && W.doors.some(d => d.win && !d.low && Math.abs((x - d.mid[0]) * d.ds[0] + (z - d.mid[1]) * d.ds[1]) < d.W / 2 + 0.02 && Math.abs((x - d.mid[0]) * d.dn[0] + (z - d.mid[1]) * d.dn[1]) < 0.7 && S.y < d.y && S.y > d.y - 1.4)) return Object.assign(h, { t: h.t - 0.05 });      // (an open window at the back: the wall under it will do)
       return h && q && !h.ny && !q.ny && Math.abs(h.t - q.t) < 0.06 ? Object.assign(h, { t: h.t - 0.05 }) : null; }
     /* an opening too narrow to walk through at (x, z), going along r: { w (how wide), c (its middle, from x, z), u (across it) } */
     function narrowAt(x, z, r) {
@@ -1205,13 +1296,13 @@ D.len = len; D.n = n;
       for (const y of [0.45, 1.0, 1.45]) { const a = W.ray(x, S.y + y, z, u[0], 0, u[1], 0.55, no), b = W.ray(x, S.y + y, z, -u[0], 0, -u[1], 0.55, no); if (!a || !b) return null; if (a.t + b.t < w) { w = a.t + b.t; c = (a.t - b.t) / 2; } }
       return w >= 0.3 && w <= 0.52 ? { w, c, u } : null;
     }
-    function gapAhead(q) {
+    function gapAhead(q, only) {      // (only: whether there is one)
       if (S.cool > 0) return false; const m = Math.abs(q[0]) > Math.abs(q[1]) ? [Math.sign(q[0]), 0] : [0, Math.sign(q[1])]; if (q[0] * m[0] + q[1] * m[1] < 0.8) return false;
       const u = [-m[1], m[0]], l = 0.36 + S.speed * 0.05;
       for (const o of [0, 0.12, -0.12, 0.24, -0.24, 0.34, -0.34]) {
         const x = S.x + m[0] * l + u[0] * o, z = S.z + m[1] * l + u[1] * o; if (W.block(x, z, 0.02, S.y + 0.35, S.y + 1.5)) continue;
         const g = narrowAt(x, z, m); if (!g || !narrowAt(x + m[0] * 0.2 + u[0] * g.c, z + m[1] * 0.2 + u[1] * g.c, m) || Math.abs(W.ground(x, z, 0.05, S.y + 0.2).y - S.y) > 0.2) continue;
-        const cx = x + u[0] * g.c, cz = z + u[1] * g.c, s = wrap(Math.atan2(u[1], u[0]) - S.yaw) * wrap(Math.atan2(dir[1], dir[0]) - S.yaw) < 0 ? -1 : 1, n = [u[0] * s, u[1] * s], d = Math.min(FLAT, g.w / 2);      // (the back to one side of it, a little nearer than the middle)
+        if (only) return true; const cx = x + u[0] * g.c, cz = z + u[1] * g.c, s = wrap(Math.atan2(u[1], u[0]) - S.yaw) * wrap(Math.atan2(dir[1], dir[0]) - S.yaw) < 0 ? -1 : 1, n = [u[0] * s, u[1] * s], d = Math.min(FLAT, g.w / 2);      // (the back to one side of it, a little nearer than the middle)
         flatTo('gap', n, [cx + m[0] * 0.04 - n[0] * (g.w / 2 - d), cz + m[1] * 0.04 - n[1] * (g.w / 2 - d)], 0.42, d); D.way = m[0] * -n[1] + m[1] * n[0]; return true;
       }
       return false;
@@ -1220,21 +1311,21 @@ D.len = len; D.n = n;
     function toWall() {
       let b = null; for (const n of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const back of [0, 0.35]) { const h = flatRay(S.x - n[0] * back, S.z - n[1] * back, n); if (h && (!b || h.t + back < b.t)) { b = { t: h.t + back, n }; break; } if (h) break; }
       if (!b || !flatRay(S.x - b.n[0] * (b.t - 0.25), S.z - b.n[1] * (b.t - 0.25), b.n)) return false; const n = b.n, x = S.x - n[0] * (b.t - FLAT), z = S.z - n[1] * (b.t - FLAT); if (Math.abs(W.ground(x, z, 0.05, S.y + 0.2).y - S.y) > 0.2) return false;
-      flatTo('wall', n, [x, z], 0.45); return true;
+      if (lowDown() && tight(x, z, n)) { if (W.room(x, z, 0.1, S.y + 1) + 1 < TALL.stand * size) return false; S.stance = 'stand'; } flatTo('wall', n, [x, z], 0.45); return true;
     }
     function flatTo(kind, n, to, T, d) {
-      const yaw = Math.atan2(n[1], n[0]), h = to ? null : flatRay(S.x, S.z, n), t = to || (h ? [S.x - n[0] * (h.t - FLAT), S.z - n[1] * (h.t - FLAT)] : [S.x, S.z]); S.vx = S.vz = 0; S.speed = 0; emote = null; drop4(); const al = dir[0] * -n[1] + dir[1] * n[0], l = Math.hypot(IN.x || 0, IN.y || 0), carry = kind === 'ledge' && S.mode === 'ground' && push > 0.3 && Math.abs(al) > 0.5 ? [IN.x / l, IN.y / l, Math.sign(al)] : null;
-      go('flat', { carry, kind, n, d: d || FLAT, from: [S.x, S.z, S.yaw], to: t, T: T || 0.45, dy: wrap(yaw - S.yaw) }); say('Sidle');
+      const yaw = Math.atan2(n[1], n[0]), h = to ? null : flatRay(S.x, S.z, n), t = to || (h ? [S.x - n[0] * (h.t - FLAT), S.z - n[1] * (h.t - FLAT)] : [S.x, S.z]); S.vx = S.vz = 0; S.speed = 0; emote = null; drop4(); if (S.mode !== 'flat') lowK = lowDown() ? 1 : 0; const al = dir[0] * -n[1] + dir[1] * n[0], l = Math.hypot(IN.x || 0, IN.y || 0), carry = kind === 'ledge' && S.mode === 'ground' && push > 0.3 && Math.abs(al) > 0.5 ? [IN.x / l, IN.y / l, Math.sign(al)] : null;
+      go('flat', { carry, kind, n, d: d || FLAT, from: [S.x, S.z, S.yaw], to: t, T: T || 0.45, dy: wrap(yaw - S.yaw) }); say(lowDown() ? 'Crouched sidle' : 'Sidle');
     }
     /* on to the next side of the wall: m the way out from it, at p (mid: round the outside of the corner) */
     function corner(m, p, mid) {
-      const h = flatRay(p[0], p[1], m); if (!h || h.t > FLAT + 0.1 || Math.abs(W.ground(p[0], p[1], 0.05, S.y + 0.2).y - S.y) > 0.2 || W.block(p[0], p[1], 0.08, S.y + 0.3, S.y + 1.5)) return false;
+      const h = flatRay(p[0], p[1], m); if (!h || h.t > FLAT + 0.1 || Math.abs(W.ground(p[0], p[1], 0.05, S.y + 0.2).y - S.y) > 0.2 || lowDown() && tight(p[0], p[1], m) || W.block(p[0], p[1], 0.08, S.y + 0.3, S.y + (lowDown() ? 1.15 : 1.5))) return false;
       const k = D.kind; go('flat', { carry: D.carry, kind: k, n: m, d: FLAT, from: [S.x, S.z, S.yaw], to: p, mid, corner: true, T: mid ? 0.95 : 0.6, dy: wrap(Math.atan2(m[1], m[0]) - S.yaw), way: D.way }); S.speed = 0; say('Round the corner'); return true;
     }
     /* the palms flat on the wall, the feet side by side, one step after the other. b: from the body to the wall */
     function flatLimbs(n, b, v, dt) {
-      const c = Math.cos(S.yaw), s = Math.sin(S.yaw), rt = [-s, c], ld = [rt[0] * v * 0.2, 0, rt[1] * v * 0.2], at = (w, y, o) => [S.x + rt[0] * w * K + b[0] * o, y, S.z + rt[1] * w * K + b[1] * o], q = 1 - 9 * K / Math.max(0.06, Math.hypot(b[0], b[1]));
-      follow('hR', at(86, S.y + 196 * K, q), 0.14, 0.2, ld, 0.02); follow('hL', at(-86, S.y + 196 * K, q), 0.14, 0.2, ld, 0.02); follow('fR', at(19, S.y + 20 * K, 0.2), 0.12, 0.2, ld, 0.05); follow('fL', at(-19, S.y + 20 * K, 0.2), 0.12, 0.2, ld, 0.05); limbStep(dt);
+      const c = Math.cos(S.yaw), s = Math.sin(S.yaw), rt = [-s, c], ld = [rt[0] * v * 0.2, 0, rt[1] * v * 0.2], at = (w, y, o) => [S.x + rt[0] * w * K + b[0] * o, y, S.z + rt[1] * w * K + b[1] * o], q = 1 - 9 * K / Math.max(0.06, Math.hypot(b[0], b[1])); lowK += clamp((lowDown() ? 1 : 0) - lowK, -dt * 3.2, dt * 3.2); const e = smooth(lowK), hw = mix(86, 80, e), hy = mix(196, 104, e), fw = mix(19, 20, e), fs = Math.abs(v) < 0.1 && lowK > 0 ? 0.03 : 0.12, ff = 0.2 - e * (0.2 + (D.kind === 'ledge' ? 0.095 : 0.2) / Math.max(0.06, Math.hypot(b[0], b[1])));      // (crouching: the feet out from the wall, in front of the hips)
+      follow('hR', at(hw, S.y + hy * K, q), 0.14, 0.2, ld, 0.02); follow('hL', at(-hw, S.y + hy * K, q), 0.14, 0.2, ld, 0.02); follow('fR', at(fw, S.y + 20 * K, ff), fs, 0.2, ld, 0.05); follow('fL', at(-fw, S.y + 20 * K, ff), fs, 0.2, ld, 0.05); limbStep(dt);
     }
     /* down from the edge stood on, to hang from it */
     function lower(want) {
@@ -1350,7 +1441,7 @@ D.len = len; D.n = n;
       drop4(); S.vx = S.vy = S.vz = 0; go('pole', { x, z, a: Math.atan2(-dz, -dx), top: p.y1, in: 0, vy: 0 }); say('Pole climb'); return true;
     }
 
-    const HOLD = { barswing: 1, hang: 1, reach: 1, climb: 1, sidle: 1, flat: 1, under: 1 };
+    const HOLD = { barswing: 1, hang: 1, reach: 1, climb: 1, sidle: 1, flat: 1, under: 1, wallrope: 1 };
     /* ═══ one step ═══ */
     function step(dt, input) {
       W.foot.y = S.y; IN = input || {}; S.t += dt; S.clock += dt; if (S.cool > 0) S.cool -= dt; S.run = !!IN.run;
@@ -1360,7 +1451,7 @@ D.len = len; D.n = n;
         if (S.mode === 'flat' && D.carry) { if ((IN.x * D.carry[0] + IN.y * D.carry[1]) / l > 0.92) dir = [-D.n[1] * D.carry[2], D.n[0] * D.carry[2]]; else D.carry = null; }
       } else { dir = [0, 0]; if (S.mode === 'flat') D.carry = null; }
       if (IN.emote) emote = emote === IN.emote ? null : IN.emote;
-      if (S.mode !== 'ground') S.stair = false; M[S.mode](dt); if (flip) { flip.t += dt; const u = Math.min(1, flip.t / flip.T); flip.a = flip.from * (1 - (u * 0.75 + smooth(u) * 0.25)); if (u >= 1 || S.mode !== 'air' && S.mode !== 'fly') flip = null; } momentum(dt); doorsMove(dt); for (const r of W.ropes) if (r.held || r.vx || r.vz || r.tx || r.tz) W.ropeStep(r, dt);
+      if (S.mode !== 'ground') S.stair = false; M[S.mode](dt); if (flip) { flip.t += dt; const u = Math.min(1, flip.t / flip.T); flip.a = flip.from * (1 - (u * 0.75 + smooth(u) * 0.25)); if (u >= 1 || S.mode !== 'air' && S.mode !== 'fly') flip = null; } momentum(dt); doorsMove(dt); for (const r of W.ropes) if (!(r.held && r.wall) && (r.held || r.vx || r.vz || r.tx || r.tz)) W.ropeStep(r, dt);
       fk = Math.min(1, fk + dt / ft);
     }
 
@@ -1447,6 +1538,15 @@ D.len = len; D.n = n;
           const r0 = D.r, f = fwd(), a = r0.tx * f[0] + r0.tz * f[1], c = D.c || 0, pb = smooth(D.pb || 0), inn = Math.max(0, c), out = Math.max(0, -c), r = pose({ y: 187, pitch: clamp(-a / RAD * 0.95, -100, 100) - 7 * c, torso: 6 + 22 * inn - 12 * out, neck: -10 - 10 * inn + clamp(a / RAD * 0.4, -22, 22), lR: [mix(34, 16 + 58 * inn - 34 * out, pb), 6, 0, mix(52, 14 + 14 * inn + 40 * out, pb), 24], lL: [mix(26, 8 + 58 * inn - 30 * out, pb), 6, 0, mix(46, 18 + 14 * inn + 34 * out, pb), 24] });
           hold(r, ['hR', 'hL'], { elbow: sd => [sd * 0.9, -0.7, 0.1] }); if (pb < 1) ['fR', 'fL'].forEach(k => { if (limbs[k]) footTo(r, look, k[1], local(limbs[k].p, r.y, r.z), [0, -0.5, 0.9], [k[1] === 'R' ? 0.9 : -0.9, 0.3, 0.9], 1 - pb); }); return [{ rig: r }, 'rope', 0.18];
         }
+        case 'wallrope': {
+          if (D.k < 0.35) { const x = Math.max(0, D.X || 0), r = pose({ y: 187, pitch: -10 - 14 * x + 70 * Math.min(0, D.X || 0), torso: 2 + (D.hop ? 6 : 0), neck: -8, lR: [70, 8, 0, 60, 20], lL: [62, 8, 0, 60, 20] }); hold(r, ['hR', 'hL'], { elbow: sd => [sd * 0.8, -0.8, -0.2] }); if (D.off) { r.hipFlexR = 24; r.kneeR = 40; r.hipFlexL = 12; r.kneeL = 34; } else hold(r, ['fR', 'fL'], { foot: [0, 0.8, 0.6] }, sd => [sd * 0.5, 0.6, 0.7]); return [{ rig: r }, 'wallrope', 0.24]; }
+          // running round: the body out from the wall, the feet on it, tipped with the arc; the hand nearest the wall on the rope
+          const ph = (D.f || 0) * Math.PI / 2, lean = 0.95 * smooth((D.k - 0.2) / 0.6), B = D.th * Math.cos(ph) - lean * Math.sin(ph), v = clamp(Math.abs(S.speed), 0, 6), r = crowd && crowd.sample(look, { stride: clamp(v / 2.6, 0.25, 1.75), run: v > 2, phase: S.phase }); if (!r) return [{ stride: 1.7, run: true, phase: S.phase }, 'wallroperun', 0.2];
+          r.y = 187; r.x = r.z = 0; r.pitch = clamp((-D.th * Math.sin(ph) - lean * Math.cos(ph)) / RAD, -70, 70); r.neck -= 8; const was = tipA, wy = tipY; tipA = B; tipY = 187;
+          ['R', 'L'].forEach(m => { const lb = limbs['h' + m]; if (lb) handTo(r, look, m, local(lb.p, r.y, 0), [(m === 'R' ? 1 : -1) * 0.6, -0.6, -0.4]); });
+          { const w = D.way, q = [S.x + D.t[0] * Math.cos(D.th) * w, S.y + Math.sin(D.th) * w, S.z + D.t[1] * Math.cos(D.th) * w], a0 = local([S.x, S.y, S.z], 0, 0), a1 = local(q, 0, 0), F = nz([a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]]); ['R', 'L'].forEach(m => { const lb = limbs['f' + m]; if (lb && !D.off) footTo(r, look, m, local(lb.p, r.y, 0), F, [F[0] + (m === 'R' ? 0.15 : -0.15), F[1] + 0.35, F[2]]); }); }
+          tipA = was; tipY = wy; return [{ rig: r, bank: B, bankY: 187 }, 'wallroperun', 0.2];
+        }
         case 'barswing': {
           const c = D.c, inn = Math.max(0, c), out = Math.max(0, -c), tk = D.tk || 0, r = pose({ y: 187, pitch: -D.th / RAD - 5 * c, torso: 4 + 26 * inn - 16 * out, curl: 12 * inn, neck: -14 - 14 * inn + 8 * out, lR: [6 + 66 * inn - 30 * out + tk * 30, 5, 0, 12 + 8 * inn + 38 * out + tk * 62, 30], lL: [2 + 66 * inn - 26 * out + tk * 30, 5, 0, 16 + 8 * inn + 32 * out + tk * 62, 30] });
           hold(r, ['hR', 'hL'], { elbow: sd => [sd * 0.6, -0.2, -0.7] }); return [{ rig: r }, 'barswing', 0.2];
@@ -1460,9 +1560,10 @@ D.len = len; D.n = n;
           const st = clamp(S.speed / 1.6, 0, 0.85), P2 = { stride: st, phase: S.phase, run: false }; if (!crowd) return [P2, 'bal', 0.2];
           const r = crowd.sample(look, P2); if (!r) return [P2, 'bal', 0.2]; ['R', 'L'].forEach(k => { const sd = k === 'R' ? 1 : -1; r['shAbd' + k] = 80 + sd * sway * 1.8; r['shFlex' + k] = 8; r['armRot' + k] = 0; r['elbow' + k] = 14; r['hipAbd' + k] = -9; }); r.x = sway * 0.7; r.torso += 3; r.neck += 10; return [{ rig: r, bank: -sway * 0.007, bankY: 0 }, 'bal', 0.24];
         }
-        case 'flat': { const r = pose({ y: 183, torso: 2, neck: 12, pitch: 0 }); hold(r, L4, { elbow: sd => [sd, -0.3, 0.25], foot: [0, 0, 1] }, sd => [sd * 0.7, 0, 1]); ['R', 'L'].forEach(k => { r['footOut' + k] = 58; r['ankle' + k] = 0; }); return [{ rig: r }, 'flat', 0.26]; }
+        case 'flat': { const e = smooth(lowK), r = pose({ y: mix(183, 86, e), torso: 2, neck: 12, pitch: 0 }); hold(r, L4, { elbow: sd => [sd, -0.3, 0.25], foot: [0, 0, 1] }, sd => [sd * mix(0.7, 0.12, e), 0.3 * e, 1]);      // (crouching: the knees up in front, the feet pointing forwards under them)
+          ['R', 'L'].forEach(k => { r['footOut' + k] = mix(58, 6, e); if (e < 0.5) r['ankle' + k] = 0; }); return [{ rig: r }, 'flat', 0.26]; }
         case 'sidle': { const r = pose({ y: 180, torso: 0, neck: 0, pitch: 0 }); hold(r, L4, { elbow: sd => [sd * 1, -0.6, 0.1], foot: [0, 0, 1] }, sd => [sd * 0.5, 0, 1]); r.turn = 0; ['R', 'L'].forEach(k => { r['footOut' + k] = 34; }); return [{ rig: r }, 'sidle', 0.24]; }
-        case 'slide': return [{ rig: clip('slide', 0) }, 'slide', 0.14];
+        case 'slide': { let r = clip('slide', 0); if (D.lo > 0) r = mixRig(r, Object.assign({}, r, LOW), smooth(D.lo)); return [{ rig: r }, 'slide', 0.12]; }
         case 'roll': { const c = global.HousePeople3D; if (!c || !c.clipPose) return [{}, 'roll', 0.1]; 
           if (D.back) {      // over backwards: down onto the seat and the back, the clip run the other way, then on over the hands to the feet
             const u = clamp((D.f - D.f0) / (rollClip().length - 4 - D.f0), 0, 1), q = c.clipPose('diveRoll', mix(78, 47, clamp(u / 0.52, 0, 1))); q.pitch -= 360; let r = q; if (u > 0.52) { const e = c.clipPose('diveRoll', 0); e.pitch -= 360; r = mixRig(q, e, (u - 0.52) / 0.48); } r.z = 0; if (u > 0.52) { const b = Math.sin(Math.PI * (u - 0.52) / 0.48); r.torso *= 1 - 0.75 * b; r.curl *= 1 - 0.6 * b; } const A = (r.pitch + r.torso + 0.875 * r.curl) * RAD; r.y = Math.max(r.y, 34 - 130 * Math.cos(A));

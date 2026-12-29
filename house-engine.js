@@ -2896,7 +2896,7 @@ ${pastelCSS()}
           if (!raw.length) return;
         }
         const parts = paintOrder(raw.map(pt => ({ fp: pt.rect, cls: '', boxes: [box(pt.rect, pt.z0, pt.z1, pt.m, pt.x)] })));
-        items.push({ fp: furnRect(f), cls, src: L === state.level && idx != null && (STYLABLE_FIX.has(f.type) || isDressing(f.type)) ? 'fix:' + idx : null, boxes: parts.map(o => o.boxes[0]) });
+        items.push({ fp: furnRect(f), cls, src: L === state.level && idx != null && (STYLABLE_FIX.has(f.type) || isDressing(f.type) || FURN[f.type].len) ? 'fix:' + idx : null, boxes: parts.map(o => o.boxes[0]) });
       });
       // appliances on the floor
       (st.appliances || []).forEach(({ a, cls }, ai) => {
@@ -4086,13 +4086,13 @@ ${pastelCSS()}
               if (FURN[o.type].slotted) p.slot = o.slot || 'C';
               if (o.type === 'walllamp') { if (o.style && o.style !== 'round') p.style = o.style; if (o.on) p.on = true; }
               if (isDressing(o.type)) { if (o.closed) p.closed = true; if (PASTEL_IDS.includes(o.color)) p.color = o.color; }
-              if (o.sign && SIGN_TYPES.has(o.type)) p.sign = { ...o.sign };
+              if (o.sign && SIGN_TYPES.has(o.type)) p.sign = { ...o.sign }; if (FURN[o.type].len && o.len) p.len = o.len;
               return p;
             }
             if (o.type === 'countertop') { const e = parseKey(o.ek); return { type: o.type, edge: { o: e.o, r: e.r, c: e.c }, side: o.side, insets: [o.i0 || 0, o.i1 || 0], items }; }
             const p = { type: o.type, x: o.X / 2, y: o.Y / 2, dir: o.dir };
             if (o.color && STYLABLE_FIX.has(o.type)) p.color = o.color;
-            if (o.sign && SIGN_TYPES.has(o.type)) p.sign = { ...o.sign };
+            if (o.sign && SIGN_TYPES.has(o.type)) p.sign = { ...o.sign }; if (FURN[o.type].len && o.len) p.len = o.len;
             return items.length ? { ...p, items } : p;
           }),
           appliances: state.floors[L].appliances.map(a => Object.assign({ type: a.type, x: a.X / 2, y: a.Y / 2, dir: a.dir }, a.color ? { color: a.color } : {}, a.on ? { on: true } : {}, a.type === 'statue' && Number.isInteger(a.seed) ? { seed: a.seed } : {})),
@@ -4168,7 +4168,7 @@ ${pastelCSS()}
             const R_ = furnRect(o);
             if (R_.x0 < -0.001 || R_.y0 < -0.001 || R_.x1 > cols + 0.001 || R_.y1 > rows + 0.001) return;
           }
-          if (SIGN_TYPES.has(x.type) && cleanSign(x.sign)) o.sign = cleanSign(x.sign);
+          if (SIGN_TYPES.has(x.type) && cleanSign(x.sign)) o.sign = cleanSign(x.sign); if (FURN[x.type].len && FURN[x.type].len.includes(x.len)) o.len = x.len;      // (a page's own piece that comes in lengths: HousePieces)
           const lv = FURN[x.type].levels || [];
           o.items = [];
           (Array.isArray(x.items) ? x.items : []).forEach(it => {
