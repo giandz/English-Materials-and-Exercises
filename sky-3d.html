@@ -12,9 +12,32 @@
   .page{ max-width:1180px; }
   .sk-tools{ display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin:0 0 10px; }
   .sk-tools label{ font-size:.8667rem; color:var(--text-secondary); display:inline-flex; gap:6px; align-items:center; }
+  /* the city picker (as on "Where are you today?"): a search box over the cities, grouped by country */
+  .sk-place{ display:inline-flex; align-items:center; gap:6px; font-size:.8667rem; color:var(--text-secondary); }
+  #skPlace{ display:inline-block; }
+  .cp{ position:relative; min-width:0; }
+  .cp-btn{ width:15.5em; max-width:60vw; display:flex; align-items:center; gap:6px; text-align:left; border-radius:8px; padding:4px 9px; font:inherit; font-size:.8667rem;
+    background:var(--surface-2); color:var(--text-primary); border:1px solid var(--border); cursor:pointer; }
+  .cp-btn .cp-label{ flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cp-btn::after{ content:'▾'; color:var(--text-muted); font-size:.8rem; }
+  .cp-pop{ position:absolute; left:0; top:calc(100% + 4px); z-index:60; width:280px; padding:8px; border-radius:12px;
+    background:var(--surface-2, #fff); color:var(--text-primary, #1d2230); border:1px solid var(--border, #c9ced8); box-shadow:0 10px 28px rgba(0,0,0,.22); }
+  .cp-pop[hidden]{ display:none; }
+  .cp-search{ width:100%; box-sizing:border-box; margin-bottom:6px; }
+  .cp-list{ max-height:300px; overflow-y:auto; overscroll-behavior:contain; }
+  .cp-country{ position:sticky; top:0; z-index:1; font-size:.7333rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted);
+    background:var(--surface-2, #fff); padding:6px 4px 3px; }
+  .cp-opt{ display:block; width:100%; text-align:left; border:none; border-radius:8px; background:transparent; color:var(--text-primary, #1d2230); padding:5px 8px 5px 1.9em; font:inherit; font-size:.9rem; cursor:pointer; }
+  .cp-opt.cp-custom{ padding-left:8px; font-style:italic; color:var(--text-secondary); }
+  .cp-opt:hover, .cp-opt.is-hot{ background:var(--color-background-info, rgba(80,140,220,.15)); color:var(--color-text-info, inherit); }
+  .cp-opt[aria-selected="true"]{ font-weight:700; }
+  .cp-none{ font-size:.85rem; color:var(--text-muted); padding:8px 4px; }
+  .pc-dice{ padding:3px 8px; font-size:1rem; line-height:1.2; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); cursor:pointer; }
   .sk-tools select, .sk-tools input{ font:inherit; font-size:.8667rem; padding:4px 8px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2); color:var(--text-primary); }
   .sk-tools input[type=number]{ width:6.2em; }
   .sk-tools input[type=range]{ padding:0; width:min(340px, 60vw); }
+  .sk-tools input.sk-speed{ width:min(160px, 40vw); }
+  #skSpeedTxt{ min-width:6.5em; font-variant-numeric:tabular-nums; }
   .sk-tools button[aria-pressed="true"]{ border-color:var(--text-accent); background:var(--color-background-info); color:var(--color-text-info); }
   .sk-stage{ position:relative; height:clamp(360px, 68vh, 680px); border-radius:var(--border-radius-lg,12px); overflow:hidden; background:#0b1220; border:.5px solid var(--color-border-tertiary); touch-action:none; }
   .sk-stage canvas{ display:block; width:100%; height:100%; cursor:grab; }
@@ -49,17 +72,17 @@
 
   <div id="skWrap">
   <div class="sk-tools">
-    <label>📍 Place <select id="skPlace"></select></label>
+    <span class="sk-place"><span class="sk-lbl">📍 Place</span> <span id="skPlace"></span><button type="button" id="skRandom" class="pc-dice" title="A random city" aria-label="A random city">🎲</button></span>
     <label>Lat <input type="number" id="skLat" step="0.01" min="-90" max="90"></label>
     <label>Lon <input type="number" id="skLon" step="0.01" min="-180" max="180"></label>
-    <label title="Height above sea level, in metres">⛰️ Alt <input type="number" id="skAlt" step="100" min="-430" max="8848"> m</label>
+    <label title="Height above sea level, in metres">⛰️ Alt <input type="number" id="skAlt" step="10" min="-430" max="8848"> m</label>
     <button type="button" id="skAltReset" title="Back to the city's own height" hidden>↺</button>
     <label>📅 <input type="date" id="skDate"></label>
     <button type="button" id="skNow">Now</button>
   </div>
   <div class="sk-tools">
     <label>🕒 <input type="range" id="skTime" min="0" max="1439" step="1"> <span id="skTimeTxt"></span></label>
-    <label>⏩ <select id="skSpeed"><option value="0">Paused</option><option value="1">Real time</option><option value="60">1 min / s</option><option value="600" selected>10 min / s</option><option value="3600">1 hour / s</option></select></label>
+    <label title="How fast the time runs: paused, real time, up to an hour a second">⏩ <input type="range" id="skSpeed" class="sk-speed" min="0" max="100" step="1" value="78"> <span id="skSpeedTxt"></span></label>
     <label>⛅ Weather <select id="skWeather">
       <option value="auto" selected>From the simulation</option>
       <option value="clear">☀️ Clear</option><option value="partly">⛅ Partly cloudy</option><option value="cloudy">☁️ Cloudy</option>
@@ -67,6 +90,7 @@
       <option value="fog">🌫️ Fog</option><option value="snow">🌨️ Snow</option></select></label>
     <label>☁️ Cloud type <select id="skClouds"><option value="auto" selected>From the weather</option></select></label>
     <label>🔧 Cloud detail <select id="skQuality"><option value="low">Fewer, simpler</option><option value="medium" selected>Normal</option><option value="high">More, rounder</option></select></label>
+    <label title="The house and the road: leave only the land, the water and what grows"><input type="checkbox" id="skHideMade" checked> 🏚️ Hide buildings and roads</label>
     <label>🏞️ Scenery <select id="skStageSel"></select></label>
     <button type="button" id="skFull" aria-pressed="false">⛶ Fullscreen</button>
   </div>
@@ -126,12 +150,71 @@ function offsetH(c) {
   try { if (window.TimeZone && c.tz != null) return TimeZone.offsetOf(c, ms); } catch (e) {}
   return c.tz != null ? c.tz : Math.round(c.lon / 15);
 }
-function fillPlaces() {
-  const sel = $('skPlace'), list = CITIES.slice().sort((a, b) => (a.cit + a.cou).localeCompare(b.cit + b.cou));
-  sel.innerHTML = '<option value="custom">📍 Somewhere else (lat, lon)…</option>' + list.map(c => `<option value="${CITIES.indexOf(c)}">${c.cit}, ${c.cou}</option>`).join('');
-  sel.value = place.custom ? 'custom' : String(CITIES.indexOf(place.city));
+/* ── the city picker (the same as on "Where are you today?"): search for a city or a country; the cities come
+   grouped by country, with flags. Enter takes the first one that matches, Esc closes it. ── */
+const fold = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const flag = cou => (window.WorldViewer && WorldViewer.flag ? WorldViewer.flag(cou) : '');
+let GROUPS = [], onPickCity = () => {}, onPickCustom = () => {};
+function groupCities() {
+  const by = {};
+  CITIES.forEach((c, i) => { (by[c.cou] = by[c.cou] || []).push(i); });
+  GROUPS = Object.keys(by).sort((a, b) => a.localeCompare(b)).map(cou => ({ cou, flag: flag(cou), cities: by[cou].sort((a, b) => CITIES[a].cit.localeCompare(CITIES[b].cit)) }));
 }
-function setCity(c) { place.city = c; place.lat = c.lat; place.lon = c.lon; place.alt = cityAlt(c); place.custom = false; $('skLat').value = c.lat; $('skLon').value = c.lon; }
+const picker = (() => {
+  const wrap = document.createElement('div');
+  wrap.className = 'cp';
+  wrap.innerHTML =
+    '<button type="button" class="cp-btn" aria-haspopup="listbox" aria-expanded="false"><span class="cp-label"></span></button>' +
+    '<div class="cp-pop" hidden><input type="search" class="cp-search" placeholder="Search: city or country" autocomplete="off" aria-label="Search for a city or country">' +
+    '<div class="cp-list" role="listbox"></div></div>';
+  const btn = wrap.querySelector('.cp-btn'), pop = wrap.querySelector('.cp-pop'), search = wrap.querySelector('.cp-search'), listEl = wrap.querySelector('.cp-list');
+  const current = () => place.custom ? null : CITIES.indexOf(place.city);
+  function label() {
+    const i = current(), c = i == null || i < 0 ? null : CITIES[i];
+    btn.querySelector('.cp-label').textContent = c ? flag(c.cou) + ' ' + c.cit + ', ' + c.cou
+      : '📍 ' + Math.abs(place.lat).toFixed(2) + '°' + (place.lat >= 0 ? 'N' : 'S') + ', ' + Math.abs(place.lon).toFixed(2) + '°' + (place.lon >= 0 ? 'E' : 'W');
+  }
+  function fill() {
+    const q = fold(search.value.trim()), cur = current();
+    let html = q ? '' : '<button type="button" class="cp-opt cp-custom" data-custom="1">📍 Somewhere else: type the latitude and longitude</button>', first = true;
+    GROUPS.forEach(g => {
+      const countryHit = !q || fold(g.cou).includes(q);
+      const hits = g.cities.filter(i => countryHit || fold(CITIES[i].cit).includes(q));
+      if (!hits.length) return;
+      html += '<div class="cp-country">' + g.flag + ' ' + g.cou + '</div>' + hits.map(i => {
+        const hot = q && first; first = false;
+        return '<button type="button" class="cp-opt' + (hot ? ' is-hot' : '') + '" role="option" data-i="' + i + '" aria-selected="' + (i === cur) + '">' + CITIES[i].cit + '</button>';
+      }).join('');
+    });
+    listEl.innerHTML = html || '<div class="cp-none">No city. Try another word.</div>';
+  }
+  function open(on) {
+    pop.hidden = !on;
+    btn.setAttribute('aria-expanded', String(on));
+    if (on) {
+      search.value = ''; fill(); search.focus();
+      const sel = listEl.querySelector('[aria-selected="true"]');
+      if (sel) sel.scrollIntoView({ block: 'center' });
+    }
+  }
+  btn.addEventListener('click', e => { e.stopPropagation(); open(pop.hidden); });
+  pop.addEventListener('click', e => {
+    e.stopPropagation();
+    const o = e.target.closest('.cp-opt'); if (!o) return;
+    open(false);
+    if (o.dataset.custom) onPickCustom(); else { onPickCity(CITIES[+o.dataset.i]); btn.focus(); }
+  });
+  search.addEventListener('input', fill);
+  search.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { const o = listEl.querySelector('.cp-opt:not(.cp-custom)'); if (o) { open(false); onPickCity(CITIES[+o.dataset.i]); btn.focus(); } e.preventDefault(); }
+    if (e.key === 'Escape') { open(false); btn.focus(); }
+  });
+  document.addEventListener('click', () => { if (!pop.hidden) open(false); });
+  $('skPlace').appendChild(wrap);
+  return { label, open };
+})();
+function fillPlaces() { groupCities(); picker.label(); }
+function setCity(c) { place.city = c; place.lat = c.lat; place.lon = c.lon; place.alt = cityAlt(c); place.custom = false; if (document.activeElement !== $('skLat')) $('skLat').value = c.lat; if (document.activeElement !== $('skLon')) $('skLon').value = c.lon; }   // (not under the cursor while it is being typed in)
 
 /* ── weather to show instead of the simulation's ── */
 const FIXED = {
@@ -192,11 +275,12 @@ function start(THREE) {
   }
   function syncStage() {
     const id = stageId();
-    if (!land || land.id !== id) { if (land) land.dispose(); land = ST.build(THREE, scene, id); camera.position.y = land.groundAt(camera.position.x, camera.position.z) + 1.7; }
+    if (!land || land.id !== id) { if (land) land.dispose(); land = ST.build(THREE, scene, id, { made: !$('skHideMade').checked }); camera.position.y = land.groundAt(camera.position.x, camera.position.z) + 1.7; }
     const w = sky.state.weather || {};
     land.snow((w.tempC != null && w.tempC <= 0.5) || /snow/i.test(w.label || ''));
   }
   $('skStageSel').addEventListener('change', () => refresh(true));
+  $('skHideMade').addEventListener('change', () => { if (land) land.showMade(!$('skHideMade').checked); });
 
   /* ── looking around: yaw (0 = north, 90 = east) and pitch, from eye height ── */
   const view = { yaw: 150, pitch: 12, fov: 70 };
@@ -244,25 +328,32 @@ function start(THREE) {
   });
 
   /* ── the controls ── */
-  $('skPlace').addEventListener('change', e => {
-    const v = e.target.value;
-    if (v === 'custom') { place.custom = true; $('skLat').focus(); }
-    else setCity(CITIES[+v]);
-    refresh(true);
+  onPickCity = c => { setCity(c); refresh(true); };
+  onPickCustom = () => { place.custom = true; refresh(true); $('skLat').focus(); $('skLat').select(); };
+  // 🎲 a random city (not the one you are in)
+  $('skRandom').addEventListener('click', () => {
+    let c, tries = 0;
+    do { c = CITIES[Math.floor(Math.random() * CITIES.length)]; } while (c === place.city && !place.custom && ++tries < 20);
+    setCity(c); refresh(true);
   });
+  const typed = id => { const v = $(id).value; return v !== '' && v !== '-' && isFinite(+v); };   // (skip half-typed numbers like "-" or "")
+  let pending = 0; const soon = f => { cancelAnimationFrame(pending); pending = requestAnimationFrame(f); };   // (once a frame, however fast the keys or the spinner go)
   const fromLatLon = () => {
+    if (!typed('skLat') || !typed('skLon')) return;
     const lat = Math.max(-90, Math.min(90, +$('skLat').value)), lon = ((+$('skLon').value + 540) % 360) - 180;
     if (!isFinite(lat) || !isFinite(lon)) return;
     const n = nearest(lat, lon);
     if (n.km < 1) { setCity(n.city); fillPlaces(); refresh(true); return; }
-    place.lat = lat; place.lon = lon; place.custom = true; place.city = n.city; place.alt = cityAlt(n.city); $('skPlace').value = 'custom'; refresh(true);
+    place.lat = lat; place.lon = lon; place.custom = true; place.city = n.city; place.alt = cityAlt(n.city); refresh(true);
   };
-  $('skAlt').addEventListener('change', () => {
-    const a = +$('skAlt').value; if (!isFinite(a) || $('skAlt').value === '') return;
-    place.alt = Math.round(Math.max(-430, Math.min(8848, a))); refresh(true);
-  });
+  const fromAlt = () => {
+    if (!typed('skAlt')) return;
+    place.alt = Math.round(Math.max(-430, Math.min(8848, +$('skAlt').value))); refresh(true);
+  };
+  $('skAlt').addEventListener('input', () => soon(fromAlt));
+  $('skAlt').addEventListener('change', () => { fromAlt(); $('skAlt').value = place.alt; });
   $('skAltReset').addEventListener('click', () => { place.alt = cityAlt(place.city); refresh(true); });
-  $('skLat').addEventListener('change', fromLatLon); $('skLon').addEventListener('change', fromLatLon);
+  ['skLat', 'skLon'].forEach(id => { $(id).addEventListener('input', () => soon(fromLatLon)); $(id).addEventListener('change', fromLatLon); });   // (live as you type or spin)
   $('skDate').addEventListener('change', () => { fromInputs(); refresh(true); });
   $('skTime').addEventListener('input', () => { fromInputs(); refresh(true); });
   $('skNow').addEventListener('click', () => { ms = Date.now(); refresh(true); });
@@ -278,6 +369,7 @@ function start(THREE) {
     syncStage();
     if (inputs !== false) syncInputs();
     if (document.activeElement !== $('skAlt')) $('skAlt').value = place.alt;
+    picker.label();
     $('skAltReset').hidden = place.alt === cityAlt(c);
     card();
   }
@@ -326,11 +418,20 @@ function start(THREE) {
   }).catch(() => {}).then(() => { fillPlaces(); refresh(true); });
   setCity(FALLBACK[0]); fillPlaces(); refresh(true);
 
+  /* the speed: 0 is paused; then 1 s/s (real time) to 3600 s/s (an hour a second), on a log scale */
+  const speedOf = v => (v = +v) <= 0 ? 0 : Math.pow(3600, (v - 1) / 99);
+  const speedTxt = sp => sp === 0 ? 'Paused' : sp < 1.05 ? 'Real time' : sp < 59.5 ? `${Math.round(sp)} s / s` : sp < 3590 ? `${+(sp / 60).toFixed(sp < 600 ? 1 : 0)} min / s` : '1 hour / s';
+  const showSpeed = () => { $('skSpeedTxt').textContent = speedTxt(speedOf($('skSpeed').value)); };
+  $('skSpeed').addEventListener('input', showSpeed); showSpeed();
   let last = performance.now(), fps = 60, acc = 0;
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
-    const speed = +$('skSpeed').value;
-    if (speed) { ms += dt * 1000 * speed; acc += dt; if (acc > 0.12 || speed === 1) { acc = 0; refresh(true); } }
+    const speed = speedOf($('skSpeed').value);
+    if (speed) {   // the sky moves every frame, blended between keyframes (a quarter of a second apart at most); the card and the clock, 4 times a second
+      ms += dt * 1000 * speed;
+      sky.advance(ms, Math.min(15 * 60e3, Math.max(30e3, speed * 250)));
+      acc += dt; if (acc > 0.25) { acc = 0; syncStage(); syncInputs(); card(); }
+    }
     follow(dt); aim(); sky.update(camera, dt);
     renderer.render(scene, camera);
     fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;

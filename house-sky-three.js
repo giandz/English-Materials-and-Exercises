@@ -200,7 +200,7 @@
     uniform mat3 uCel;                       // local → celestial (the stars)
     uniform vec3 uGal;                       // the galactic pole, celestial
     uniform vec3 uMoonT;
-    uniform sampler2D uAtmo;
+    uniform sampler2D uAtmo, uAtmo2; uniform float uAtmoF;   // the atmosphere at the last keyframe and the next, and how far between them
     #define RE 6360.0
     #define RA 6420.0
     const vec3 BR = vec3(5.802e-3, 13.558e-3, 33.1e-3);
@@ -252,7 +252,7 @@
     const float HPI = 1.5707963;
     vec2 atmoUV(vec3 d){ float el = asin(clamp(d.y, -1.0, 1.0)); return vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 + 0.5 * sign(el) * sqrt(abs(el) / HPI)); }
     vec3 atmoDir(vec2 uv){ float v = uv.y * 2.0 - 1.0, el = sign(v) * v * v * HPI, az = (uv.x - 0.5) * 2.0 * PI; return vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)); }
-    vec3 skyAt(vec3 d){ return texture2D(uAtmo, atmoUV(d)).rgb; }
+    vec3 skyAt(vec3 d){ vec2 uv = atmoUV(d); return mix(texture2D(uAtmo, uv).rgb, texture2D(uAtmo2, uv).rgb, uAtmoF); }
   `;
   /* ATMO: the Sun's light scattered, the Moon's (a little, at night), a faint airglow, and the twilight */
   const ATMO_FRAG = COMMON + `
@@ -343,7 +343,7 @@
      low down through more air, twinkling a little there, hidden behind the Moon, the clouds and the ground */
   const STAR_VERT = `
     attribute vec3 aCel; attribute float aMag; attribute vec3 aCol;
-    uniform mat3 uCel; uniform sampler2D uAtmo; uniform vec3 uMoon;
+    uniform mat3 uCel; uniform sampler2D uAtmo, uAtmo2; uniform float uAtmoF; uniform vec3 uMoon;
     uniform float uFog, uHaze, uTime, uDpr, uZoom, uAlt;
     varying vec3 vCol; varying float vA, vSize, vCore;
     const float PI = 3.14159265, HPI = 1.5707963;
@@ -355,7 +355,7 @@
       float h = degrees(asin(clamp(d.y, 0.0, 1.0)));
       float X = 1.0 / (sin(radians(h)) + 0.50572 * pow(h + 6.07995, -1.6364));   // air mass (Kasten & Young)
       float m = aMag + (0.12 * exp(-uAlt / 8.0) + 0.05 * uHaze * exp(-uAlt / 1.5)) * (X - 1.0);   // extinction: fainter low down (less of it up a mountain: thinner air, less haze)
-      vec3 sky = texture2D(uAtmo, atmoUV(d)).rgb;
+      vec2 uv = atmoUV(d); vec3 sky = mix(texture2D(uAtmo, uv).rgb, texture2D(uAtmo2, uv).rgb, uAtmoF);
       float S = dot(sky, vec3(0.2126, 0.7152, 0.0722));
       float lim = 6.3 + 0.3 * clamp(uAlt / 3.0, 0.0, 1.0) - 2.5 * log(max(S, 6e-5) / 6e-5) / log(10.0) - uFog * 6.0;   // the faintest star that shows: 6.3 on a dark night at sea level, 6.6 at 3 km up, less as the sky brightens
       float v = lim - m;
@@ -424,23 +424,27 @@
       uAmb: { value: new THREE.Vector3(0.1, 0.12, 0.15) }, uFogCol: { value: new THREE.Vector3(0.5, 0.55, 0.6) },
       uExposure: { value: 1 }, uPx: { value: 0.001 }, uTwi: { value: new THREE.Vector4() }, uHaze: { value: 1 }, uMoonLit: { value: 1 }, uNight: { value: 0 }, uTime: { value: 0 },
       uFog: { value: 0 }, uAlt: { value: 0 }, uHalo: { value: 0 }, uCatalog: { value: 0 }, uCel: { value: new THREE.Matrix3() }, uGal: { value: new THREE.Vector3(0, 0, 1) },
-      uMoonT: { value: new THREE.Vector3(1, 1, 1) }, uAtmo: { value: null }
+      uMoonT: { value: new THREE.Vector3(1, 1, 1) }, uAtmo: { value: null }, uAtmo2: { value: null }, uAtmoF: { value: 0 }
     };
     /* the atmosphere's texture, and the full-screen pass that fills it */
     const atmoRT = new THREE.WebGLRenderTarget(256, 128, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
     atmoRT.texture.wrapS = THREE.RepeatWrapping;
-    U.uAtmo.value = atmoRT.texture;
+    const atmoRT2 = atmoRT.clone(); atmoRT2.texture.wrapS = THREE.RepeatWrapping;   // (the next keyframe's, while the time runs)
+    U.uAtmo.value = U.uAtmo2.value = atmoRT.texture;
     const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quadGeo = new THREE.PlaneGeometry(2, 2);
     const atmoMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: QUAD_VERT, fragmentShader: ATMO_FRAG, depthTest: false, depthWrite: false });
     const atmoScene = new THREE.Scene(), atmoQuad = new THREE.Mesh(quadGeo, atmoMat); atmoQuad.frustumCulled = false; atmoScene.add(atmoQuad);
     let atmoKey = '';
-    function refresh() {   // the atmosphere, when the Sun, the Moon or the haze has changed
+    function refresh(rt) {   // the atmosphere, when the Sun, the Moon or the haze has changed (into rt: a keyframe's, drawn whatever the key)
+      if (rt) { drawAtmo(rt); atmoKey = ''; return; }
       const r4 = v => Math.round(v * 1e4) / 1e4;
       const ak = [U.uSun.value, U.uMoon.value].map(v => v.toArray().map(r4).join()).concat([U.uAlt.value, U.uHaze.value, U.uMoonLit.value, U.uNight.value, U.uTwi.value.x, U.uTwi.value.y].map(r4)).join('|');
       if (ak === atmoKey) return;
-      atmoKey = ak;
+      atmoKey = ak; drawAtmo(atmoRT);
+    }
+    function drawAtmo(rt) {
       const prev = renderer.getRenderTarget(), xr = renderer.xr.enabled;
-      renderer.xr.enabled = false; renderer.setRenderTarget(atmoRT); renderer.render(atmoScene, quadCam);
+      renderer.xr.enabled = false; renderer.setRenderTarget(rt); renderer.render(atmoScene, quadCam);
       renderer.setRenderTarget(prev); renderer.xr.enabled = xr;
     }
 
@@ -762,7 +766,7 @@
 
     /* the real stars, if house-sky-stars.js is loaded */
     let stars = null;
-    const SU = { uCel: U.uCel, uAtmo: U.uAtmo, uMoon: U.uMoon, uFog: U.uFog, uHaze: U.uHaze, uTime: U.uTime, uAlt: U.uAlt, uDpr: { value: 1 }, uZoom: { value: 1 } };
+    const SU = { uCel: U.uCel, uAtmo: U.uAtmo, uAtmo2: U.uAtmo2, uAtmoF: U.uAtmoF, uMoon: U.uMoon, uFog: U.uFog, uHaze: U.uHaze, uTime: U.uTime, uAlt: U.uAlt, uDpr: { value: 1 }, uZoom: { value: 1 } };
     if (global.HouseSkyStars) {
       const cat = global.HouseSkyStars.decode(), sg = new THREE.BufferGeometry();
       sg.setAttribute('position', new THREE.Float32BufferAttribute(cat.cel, 3));   // (unused by the shader; three wants one)
@@ -802,6 +806,14 @@
     let wx = look({}), windOff = [0, 0], evo = 0, lookKey = '', lastMs = null, flash = 0, nextFlash = 3, simT = 0;
     const galPole = vec(27.13, 192.86);   // the north galactic pole, as celestial (dec, RA)
 
+    function celAt(F, ms) {   // the stars: local → Earth-centred → celestial (undo the Earth's turn)
+      const g = gmstDeg(ms) * RAD, cg = Math.cos(g), sg = Math.sin(g);
+      const rowsE = [F.e, F.u, F.s];   // local = M · earth;  earth = Mᵀ · local;  celestial = Rz(g) · earth
+      const E = [0, 1, 2].map(i => [rowsE[0][i], rowsE[1][i], rowsE[2][i]]);   // Mᵀ rows (earth axes in local)
+      const C = [[cg, -sg, 0], [sg, cg, 0], [0, 0, 1]];
+      const R = [0, 1, 2].map(i => [0, 1, 2].map(j => C[i][0] * E[0][j] + C[i][1] * E[1][j] + C[i][2] * E[2][j]));
+      U.uCel.value.set(R[0][0], R[0][1], R[0][2], R[1][0], R[1][1], R[1][2], R[2][0], R[2][1], R[2][2]);
+    }
     function compute() {
       const F = frame(st.lat, st.lon), sun = horizon(F, sunAt(st.ms)), moonSub = moonAt(st.ms), moon = horizon(F, moonSub);
       const sv = vec(sunAt(st.ms).lat, sunAt(st.ms).lon), mv = vec(moonSub.lat, moonSub.lon);
@@ -860,15 +872,7 @@
       U.uHaze.value = haze; U.uMoonLit.value = lit; U.uNight.value = night;
       U.uFog.value = wx.fog;
       offX = -windOff[0] * 1000; offZ = -windOff[1] * 1000;   // (km → m: the clouds go the way the wind blows)
-      // the stars: local → Earth-centred → celestial (undo the Earth's turn)
-      const g = gmstDeg(st.ms) * RAD, cg = Math.cos(g), sg = Math.sin(g);
-      const rowsE = [F.e, F.u, F.s];   // local = M · earth;  earth = Mᵀ · local;  celestial = Rz(g) · earth
-      const m = new THREE.Matrix3();
-      const E = [0, 1, 2].map(i => [rowsE[0][i], rowsE[1][i], rowsE[2][i]]);   // Mᵀ rows (earth axes in local)
-      const C = [[cg, -sg, 0], [sg, cg, 0], [0, 0, 1]];
-      const R = [0, 1, 2].map(i => [0, 1, 2].map(j => C[i][0] * E[0][j] + C[i][1] * E[1][j] + C[i][2] * E[2][j]));
-      m.set(R[0][0], R[0][1], R[0][2], R[1][0], R[1][1], R[1][2], R[2][0], R[2][1], R[2][2]);
-      U.uCel.value.copy(m); U.uGal.value.set(galPole[0], galPole[1], galPole[2]);
+      celAt(F, st.ms); U.uGal.value.set(galPole[0], galPole[1], galPole[2]);
 
       // the fog: the colour of the horizon, as thick as the weather says
       const fc = hz.map((v, k) => {
@@ -923,10 +927,10 @@
         alt: +st.alt || 0, pressure: pressureAt(+st.alt || 0),
         clouds: cloudSky.filter(c => SPECIES[c.id]).map(c => ({ id: c.id, name: SPECIES[c.id].name, level: SPECIES[c.id].level, amount: c.amt, height: Math.round(heightsOf[c.id] + (+st.alt || 0)) }))
       });
-      baseLight = { sun: sunLight.intensity, hemi: hemiLight.intensity };
+      baseLight.sun = sunLight.intensity; baseLight.hemi = hemiLight.intensity;
       paintClouds();
     }
-    let baseLight = { sun: 0, hemi: 0 };
+    const baseLight = { sun: 0, hemi: 0 };
     // waxing or waning: is the Moon east of the Sun (in ecliptic longitude) — from the motion over an hour
     function phaseName(lit, sv, mv, ms) {
       const a = moonAt(ms + 3600e3), b = sunAt(ms + 3600e3), lit2 = (1 - dot(vec(a.lat, a.lon), vec(b.lat, b.lon))) / 2;
@@ -942,7 +946,56 @@
       ['lat', 'lon', 'alt', 'climateAlt', 'ms', 'ktc', 'name'].forEach(k => { if (o[k] != null) st[k] = o[k]; });
       if ('weather' in o) st.weather = o.weather;
       if (o.clouds != null) pick = o.clouds;
-      compute();
+      compute(); keyA = keyB = null; U.uAtmo.value = U.uAtmo2.value = atmoRT.texture; U.uAtmoF.value = 0; atmoKey = '';
+      return state;
+    }
+
+    /* ── the clock running: keyframes a step apart, everything in between interpolated every frame ──
+       sky.advance(ms, stepMs) each frame (before update) moves the sky to ms. The whole sky (the weather, the light,
+       the atmosphere's texture) is worked out only at keyframes stepMs apart, a little ahead of time; in between,
+       the light, the colours, the fog, the rain and the clouds' drift are blended between the two keyframes, the
+       atmosphere's two textures crossfaded, and the Sun, the Moon and the stars put exactly where they are. So the
+       frame rate holds however fast the time goes, and nothing jumps. */
+    const off = { get x() { return offX; }, set x(v) { offX = v; }, get z() { return offZ; }, set z(v) { offZ = v; } };
+    let CH = null; const channels = () => CH || (CH = [   // [object, key, how]: 'log' blends a ratio (exposure, fog density); 'wrap' doesn't blend across a wrap; 'step' takes the next keyframe's
+      [U.uSunCol, 'value'], [U.uAmb, 'value'], [U.uFogCol, 'value'], [U.uMoonT, 'value'], [U.uTwi, 'value'],
+      [U.uExposure, 'value', 'log'], [U.uHaze, 'value'], [U.uMoonLit, 'value'], [U.uNight, 'value'], [U.uFog, 'value'], [U.uHalo, 'value'],
+      [fog, 'color'], [fog, 'density', 'log'], [sunLight, 'color'], [sunLight, 'intensity'],
+      [hemiLight, 'color'], [hemiLight, 'groundColor'], [hemiLight, 'intensity'],
+      [PU.uVel, 'value'], [PU.uLen, 'value'], [PU.uSnow, 'value', 'step'], [PU.uCount, 'value'], [PU.uAlpha, 'value'], [PU.uCol, 'value'],
+      ...[cloudMat, darkMat, midMat, highMat, cbMat].flatMap(m => [[m, 'color'], [m, 'emissive']]), [ciMat, 'color'], [ciMat, 'opacity'],
+      ...Object.values(layers).flatMap(m => [[m.material, 'color'], [m.material, 'opacity']]),
+      [baseLight, 'sun'], [baseLight, 'hemi'], [off, 'x', 'wrap'], [off, 'z', 'wrap']
+    ]);   // (made on first use: the cloud layers exist by then)
+    const snap = () => channels().map(([o, k]) => typeof o[k] === 'number' ? o[k] : o[k].toArray());
+    let keyA = null, keyB = null, keyF = 0, tmpArr = [];
+    function blend(A, B, f) {
+      channels().forEach(([o, k, how], i) => {
+        const a = A[i], b = B[i];
+        const mix = (x, y) => how === 'step' ? y : how === 'log' && x > 0 && y > 0 ? x * Math.pow(y / x, f) : how === 'wrap' && Math.abs(y - x) > 1e5 ? y : x + (y - x) * f;
+        if (typeof a === 'number') o[k] = mix(a, b);
+        else { tmpArr.length = a.length; for (let j = 0; j < a.length; j++) tmpArr[j] = mix(a[j], b[j]); o[k].fromArray(tmpArr); }
+      });
+      rain.visible = PU.uCount.value > 0.002 && PU.uSnow.value < 0.5; snowPts.visible = PU.uCount.value > 0.002 && PU.uSnow.value >= 0.5;
+    }
+    function key(ms, rt) { st.ms = ms; compute(); refresh(rt); return { ms, snap: snap(), rt }; }
+    function advance(ms, stepMs) {
+      stepMs = Math.max(1000, stepMs || 600e3);
+      if (!keyA || ms < keyA.ms || ms > keyB.ms + 2 * stepMs) {   // starting, or a jump: start from here
+        keyA = key(ms, atmoRT); keyB = key(ms + stepMs, atmoRT2);
+      } else if (ms >= keyB.ms) {   // on to the next pair: the old next is the new last, the next is worked out ahead
+        keyA = keyB; keyB = key(Math.max(keyA.ms + stepMs, ms + stepMs * 0.5), keyA.rt === atmoRT ? atmoRT2 : atmoRT);
+      }
+      keyF = Math.max(0, Math.min(1, (ms - keyA.ms) / (keyB.ms - keyA.ms)));
+      U.uAtmo.value = keyA.rt.texture; U.uAtmo2.value = keyB.rt.texture; U.uAtmoF.value = keyF;
+      blend(keyA.snap, keyB.snap, keyF);
+      // the Sun, the Moon and the stars: exactly where they are now (cheap)
+      const F = frame(st.lat, st.lon), sun = horizon(F, sunAt(ms)), moon = horizon(F, moonAt(ms));
+      U.uSun.value.set(sun.d[0], sun.d[1], sun.d[2]); U.uMoon.value.set(moon.d[0], moon.d[1], moon.d[2]); celAt(F, ms);
+      const Ld = sun.alt > -4 ? sun.d : moon.d; sunLight.position.set(Ld[0], Math.max(0.02, Ld[1]), Ld[2]).multiplyScalar(100);
+      state.sun.dir.set(sun.d[0], sun.d[1], sun.d[2]); state.sun.alt = sun.alt; state.sun.az = sun.az;
+      state.moon.dir.set(moon.d[0], moon.d[1], moon.d[2]); state.moon.alt = moon.alt; state.moon.az = moon.az;
+      state.ms = ms; st.ms = ms;   // (the next keyframe is worked out from its own time: this is the time shown)
       return state;
     }
     function update(camera, dt) {
@@ -950,7 +1003,7 @@
       U.uTime.value = simT; PU.uTime.value = simT;
       if (camera) { PU.uCam.value.copy(camera.position); if (camera.fov) { U.uPx.value = camera.fov * RAD / Math.max(1, renderer.domElement.height); SU.uZoom.value = Math.min(2, Math.sqrt(Math.max(1, 60 / camera.fov))); } }
       SU.uDpr.value = renderer.getPixelRatio();
-      refresh(); layoutClouds(camera && camera.position);
+      if (!keyA) refresh(); layoutClouds(camera && camera.position);
       // lightning, in a thunderstorm
       if (wx.storm) { nextFlash -= dt; if (nextFlash <= 0) { flash = 1; nextFlash = 2 + Math.random() * 9; } }
       if (flash > 0) {
@@ -959,11 +1012,11 @@
         flash -= dt * 2.2; if (flash <= 0) { hemiLight.intensity = baseLight.hemi; paintClouds(); }
       }
     }
-    function quality(name) { const d = DETAIL[name] || DETAIL.medium; if (d !== detail) { detail = d; buildClouds(); layoutClouds(null, true); } }
+    function quality(name) { const d = DETAIL[name] || DETAIL.medium; if (d !== detail) { detail = d; buildClouds(); CH = null; keyA = keyB = null; layoutClouds(null, true); } }
     function dispose() {
       if (scene) { scene.remove(group); if (scene.fog === fog) scene.fog = null; }
       dome.geometry.dispose(); domeMat.dispose(); pg.dispose(); pmat.dispose();
-      atmoRT.dispose(); quadGeo.dispose(); atmoMat.dispose();
+      atmoRT.dispose(); atmoRT2.dispose(); quadGeo.dispose(); atmoMat.dispose();
       Object.values(pools).forEach(p => p.meshes.forEach(m => m.geometry.dispose()));
       Object.values(layers).forEach(m => { m.geometry.dispose(); m.material.dispose(); });
       [cloudMat, darkMat, midMat, highMat, ciMat, cbMat].forEach(m => m.dispose());
@@ -972,7 +1025,7 @@
     buildClouds();
     compute();
     layoutClouds(null, true);
-    return { set, update, quality, flash: () => { flash = 1; }, dispose, stars, state, group, dome, sunLight, hemiLight, fog, uniforms: U };
+    return { set, advance, update, quality, flash: () => { flash = 1; }, dispose, stars, state, group, dome, sunLight, hemiLight, fog, uniforms: U };
   }
 
   const CLOUDS = [
