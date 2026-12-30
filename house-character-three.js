@@ -21,6 +21,9 @@
                  ('chair', 'floor', 'pointing', 'em_joy' …) · null: the character's own joints, turns,
                  head facing and nod · or a function (t, person) → { j: joints, turn: torsoOrientation,
                  head?: 'left' | 'front' | 'right', nod?: degrees, x3?: 3D extras }
+     (person.lowPin: px, if set, where the floor is in the person's own px — instead of under the lowest point of the
+      pose: a seated musician whose feet go up onto pedals stays on the bench)
+     (person.blink = false: no blinking; else the face blinks by itself every few seconds, the eye markings repainted)
      x3          3D extras on top of the 2D angles (degrees, all optional): wristLRoll, wristRRoll (the hand
                  turned about the forearm), wristLSwing, wristRSwing (the hand bent out of the picture plane);
                  ankleLFlex, ankleRFlex (plantar flexion, + toes down: front views; in profile the 2D ankle does it),
@@ -150,6 +153,24 @@
 #endif
 if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosition));
             float sp = smoothstep(SPEC_LO, SPEC_HI, dot(normalize(normal), Hh)); gl_FragColor.rgb += vec3(0.85) * sp * SPEC_W; }`;
+  /* reflections (shine 3: metal, 4: a lacquer's clear coat): the stage round it, made up (no environment map): the floor,
+     the red curtains, the dark hall above, the key and rim lights as bright spots and a band of lights overhead, seen the way
+     the surface mirrors the view. Metal takes its own colour from what it reflects; a clear coat adds the reflection over
+     the colour, more at a grazing angle (Fresnel). */
+  const REFL_GLSL = `
+if (vHull < 0.5 && lvl > 2.5) {
+  vec3 nV = normalize(normal), vV = normalize(vViewPosition), rW = inverseTransformDirection(reflect(-vV, nV), viewMatrix);
+  float ry = rW.y;
+  vec3 env = mix(vec3(0.34, 0.2, 0.12), vec3(0.5, 0.16, 0.18), smoothstep(-0.3, 0.05, ry));
+  env = mix(env, vec3(0.14, 0.13, 0.15), smoothstep(0.08, 0.5, ry));
+  vec3 kL = normalize(vec3(-0.45, 0.72, 0.53)); env += vec3(1.0, 0.93, 0.8) * (1.8 * pow(max(dot(rW, kL), 0.0), 30.0) + 0.45 * pow(max(dot(rW, kL), 0.0), 4.0));
+  env += vec3(0.75, 0.84, 1.0) * 0.8 * pow(max(dot(rW, normalize(vec3(0.47, 0.59, -0.71))), 0.0), 20.0);
+  env += vec3(1.0, 0.95, 0.86) * 0.55 * smoothstep(0.6, 0.66, ry) * (1.0 - smoothstep(0.78, 0.84, ry));
+  float fr = pow(1.0 - max(dot(nV, vV), 0.0), 4.0);
+  vec3 lin = lvl < 3.5 ? diffuseColor.rgb * (0.35 + 1.6 * env) + env * fr * 0.35 : vec3(0.0);
+  if (lvl < 3.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, pow(max(lin, 0.0), vec3(1.0 / 2.2)), 0.8);
+  else gl_FragColor.rgb += pow(env * (0.04 + 0.5 * fr), vec3(1.0 / 2.2)) * 0.4;
+}`;
   /* a low-spec device (little memory, few cores, data saver on, or WebGL drawn by the CPU): no glints, to spare it */
   let lowSpecV = null;
   function lowSpec(renderer) {
@@ -354,7 +375,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
           }`);
       sh.fragmentShader = 'varying float vPatS; varying vec2 vUv3;\n' + PAT_GLSL + '\nuniform sampler2D uAtlas; uniform highp sampler2D uNeck; uniform vec2 uCell; uniform float uCols; uniform vec4 uF; varying vec3 vLoc; varying vec3 vNo; varying float vDecal; varying float vCell; varying float vHull;\n' +
         sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-          float shn = step(9.5, vDecal), shn2 = step(19.5, vDecal), dcl = vDecal - 10.0 * shn - 10.0 * shn2, wDec = 0.0, tA = 0.0;   // (aDecal + 10: shiny, + 20: a softer, smaller glint, as polished leather's; see SPEC_GLSL)
+          float lvl = floor((vDecal + 0.5) / 10.0), shn = step(0.5, lvl), shn2 = 1.0 - step(0.5, abs(lvl - 2.0)), dcl = vDecal - 10.0 * lvl, wDec = 0.0, tA = 0.0;   // (aDecal + 10: shiny, + 20: a softer, smaller glint, as polished leather's; see SPEC_GLSL)
           vec2 uv = vec2((vLoc.x - uF.x) / uF.z, (-vLoc.y - uF.y) / uF.w), uvX = dFdx(uv) * uCell, uvY = dFdy(uv) * uCell;   // (derivatives outside the branches: the mipmap level)
           float nkPx = 0.5 * (fwidth(vLoc.x) + fwidth(vLoc.y)) + 1e-4;
           vec2 uv3X = dFdx(vUv3) * uCell, uv3Y = dFdy(vUv3) * uCell;
@@ -389,7 +410,8 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
           #define SPEC_LO (dcl > 0.5 ? 0.9958 : shn2 > 0.5 ? 0.978 : 0.95)
           #define SPEC_L (shn2 > 0.5 ? vec3(0.55, 0.8, 0.35) : vec3(0.2, 0.35, 0.9))   // (a helmet's glint: up on its crown, clear of the visor)
           #define SPEC_HI (dcl > 0.5 ? 0.9972 : shn2 > 0.5 ? 0.994 : 0.968)
-          ${spec('vHull < 0.5 && shn > 0.5')}`);   // (on an eye, only where the eye is drawn: not on the lid)
+          ${spec('vHull < 0.5 && shn > 0.5')}
+          ${SHINE ? REFL_GLSL : ''}`);   // (on an eye, only where the eye is drawn: not on the lid)
     };
     headMat.customProgramCacheKey = () => 'hc3-head-geo' + (SHINE ? '' : '-matte');
     const NI = o.items != null ? o.items : Math.min(NH, 12);   // people who may hold instruments or have a prop at once (house-items-three.js)
@@ -427,13 +449,11 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       const h = p.head;
       loading++;
       try {
-        /* a new face only: just its markings, unless the eyes changed shape (the eyeballs are modelled per eye shape:
-           house-head-3d.js): then the whole head again, the old one dropped once the new one is in place */
-        let old = null;
-        if (h.id != null && h.geoEyes !== p.data.eyes) { old = { id: h.id, geo: h.geo, hang: h.hang }; h.id = null; }
-        const built = h.id == null ? H3.build(p.data) : { features: H3.features(p.data) };
+        /* a new face only: just its markings (the eyeballs are the same whatever the eyes' shape: house-head-3d.js), painted
+           as h.want says (the brows, the eyes, a blink's closed eyes, the mouth) */
+        let old = null; const want = h.want, [wb, we, wm] = want.split('|'), fd = Object.assign({}, p.data, { eyebrows: wb, eyes: we, mouth: wm });
+        const built = h.id == null ? H3.build(fd) : { features: H3.features(fd) };
         if (h.id == null) {
-          h.geoEyes = p.data.eyes;
           const addGeo = pieces => { const geo = headGeometry(THREE, pieces, h.cell); let gid;
             try { gid = heads.addGeometry(geo); } catch (e) { heads.optimize(); gid = heads.addGeometry(geo); }   // space of dropped heads is reclaimed when needed
             geo.dispose(); return gid; };
@@ -456,7 +476,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
           h.swap = old; }
         await paint(built.features, h.cell);
         if (h.dead) return;
-        h.face = h.want; h.ready = true;
+        h.face = want; h.ready = true;
       } finally { loading--; }
     }
     /* the trunk: two smooth meshes per person (chest and belly; hips), made from the body's measurements
@@ -683,14 +703,16 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       const ortho = !!camera.isOrthographicCamera, H = renderer ? renderer.getSize(new THREE.Vector2()).y : 600;
       lineUni.uOrtho.value = ortho ? 1 : 0;
       lineUni.uPx.value = ortho ? (camera.top - camera.bottom) / camera.zoom / H : 2 * Math.tan(camera.fov * Math.PI / 360) / H;
-      const wants = [];
+      const wants = [], nowS = performance.now() / 1000;   // (real time, for blinking)
       for (const p of people) {
         if (!p.visible || nS >= MAX) continue;
         const t = (time + p.t0) * (p.speed || 1);
         const pose = poseFor(HC, p, t);
         const g = place(p.spec, pose, handsOf(HC, pose.held || p.data.held));
+        if (p.lowPin != null) g.low = p.lowPin;   // (a performer whose feet leave the floor for pedals: the floor stays where it was)
         const yaw = (p.facing || 0) * Math.PI / 180, cy = Math.cos(yaw), sy = Math.sin(yaw);   // (the 3D turn is the body's own: place())
-        const ox = p.x || 0, oy = (p.y || 0) - g.low * K + liftOf(p, g) * K, oz = p.z || 0;
+        /* pose.shift (px, the person's own frame): the whole body moved, as when a performer sways over planted feet */
+        const sh = pose.shift, ox = (p.x || 0) + (sh ? (sh[0] * cy + sh[2] * sy) * K : 0), oy = (p.y || 0) - g.low * K + liftOf(p, g) * K + (sh ? sh[1] * K : 0), oz = (p.z || 0) + (sh ? (-sh[0] * sy + sh[2] * cy) * K : 0);
         p.placed = { g, ox, oy, oz, cy, sy };   // where everything went (for picking: house-character-view3d.js)
         // character local (stage px, y up) → world
         const W = (v, out, k) => { out[0] = (v[0] * cy + v[2] * sy) * k; out[1] = v[1] * k; out[2] = (-v[0] * sy + v[2] * cy) * k; return out; };
@@ -758,7 +780,15 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
         // shadow
         const si = nS++; writeMat(SM, si, [1, 0, 0], [0, 1, 0], [0, 0, 1], [ox, (p.ground != null ? p.ground : (p.y || 0)) + 0.004, oz], 1, 1, 1);   // ground: where the shadow falls, if not under the feet
         // the head: placed on the neck, turned with the trunk and the head tilt
-        const face = p.data.eyebrows + '|' + p.data.eyes + '|' + p.data.mouth;
+        /* blinking (person.blink !== false): the eyes close for 0.14 s every 2–6 s of real time, now and then twice;
+           not when they are closed already, nor far from the camera */
+        let eyes = p.data.eyes;
+        if (p.blink !== false && eyes !== 'closed' && eyes !== 'happy') {
+          const B = p._blink || (p._blink = { next: nowS + 1 + Math.random() * 3, until: 0 });
+          if (nowS > B.next && Math.hypot(cam.x - ox, cam.z - oz) < 9) { B.until = nowS + 0.14; B.next = nowS + (Math.random() < 0.15 ? 0.3 : 2 + Math.random() * 4); }
+          if (nowS < B.until) eyes = 'closed';
+        }
+        const face = p.data.eyebrows + '|' + eyes + '|' + p.data.mouth;
         if (!p.head && freeCells.length) p.head = { cell: freeCells.pop(), id: null, ready: false, want: face, face: null };
         const h = p.head;
         if (h) {
@@ -810,15 +840,17 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
         if (p.trunk && p.trunk.shown !== frame) p.trunk.ids.forEach(i => heads.setVisibleAt(i, false));
         if (p.items) for (const k in p.items) if (p.items[k].shown !== frame) { heads.setVisibleAt(p.items[k].id, false); if (p.items[k].glass) glass.setVisibleAt(p.items[k].glass.id, false); }
       }
-      // make the heads still missing (or with a new expression), nearest first, a few a frame
+      // make the heads still missing first (so a new person's face is never kept waiting by others who keep changing
+      // expression, as singers do with every syllable), then the new expressions, nearest first, a few a frame
       if (wants.length) queue.push(...wants);
       if (queue.length && renderer) {
-        queue.sort((m, n) => m.dist - n.dist);
+        const fresh = q => q.p.head && q.p.head.face === null ? 0 : 1;
+        queue.sort((m, n) => fresh(m) - fresh(n) || m.dist - n.dist);
         const t0 = performance.now();   // a few heads a frame: about 5 ms each
         for (let k = 0; k < 6 && queue.length && loading < 6 && performance.now() - t0 < 8; k++) {
           const job = queue.shift(), h = job.p.head;
           if (!h || h.dead) continue;
-          makeHead(job.p).then(() => { h.queued = false; });
+          makeHead(job.p).catch(e => { if (global.console) console.warn('house-character-three: a head could not be made', e); }).finally(() => { h.queued = false; });   // (on a failure it is tried again, not left faceless)
         }
       }
       tubes.count = tubesL.count = nT; balls.count = ballsL.count = nB; shadows.count = nS;
@@ -836,6 +868,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
        world), without drawing anything — for working out how a joint moves before moving it */
     function probe(p, pose) {
       const g = place(p.spec, pose, handsOf(HC, pose.held || p.data.held)), yaw = (p.facing || 0) * Math.PI / 180;
+      if (p.lowPin != null) g.low = p.lowPin;
       return { g, ox: p.x || 0, oy: (p.y || 0) - g.low * K + liftOf(p, g) * K, oz: p.z || 0, cy: Math.cos(yaw), sy: Math.sin(yaw) };
     }
     return { add, remove, update, people, stats, dispose, group, probe };
@@ -863,7 +896,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     const kid = d.height === 0, hk = kid ? 0 : d.height - 1, wk = d.weight - 1, fem = d.bodyType === 'female' && !kid, KK = kid ? 0.8 : 1;
     const H = kid ? 0.72 : [0.86, 0.93, 1, 1.07, 1.14][hk], W = [0.82, 0.91, 1, 1.14, 1.3][wk] * (fem ? 0.93 : 1) * KK;
     const sw0 = [33, 36, 38, 41, 45][wk] * (fem ? 0.87 : 1) * KK, hw0 = [25, 28, 31, 37, 45][wk] * (fem ? 1.1 : 1) * KK * (kid ? 0.95 : 1);
-    const cw = [27, 30, 32, 37, 43][wk] * (fem ? 0.92 : 1) * KK, ww = [21, 25, 28, 36, 46][wk] * (fem ? 0.82 : 1) * KK * (kid ? 1.05 : 1);
+    const cw = [27, 30, 32, 37, 43][wk] * (fem ? 0.92 : 1) * KK, ww = [21, 25, 28, 36, 46][wk] * (fem ? 0.78 : 1) * KK * (kid ? 1.05 : 1);
     const hx = hw0 * 0.5, HS = kid ? 0.9 : [0.96, 0.98, 1, 1.02, 1.04][hk];
     const nw = [8, 8.5, 9, 10, 11][wk] * (kid ? 0.85 : 1) * HS * ({ round: 1.05, square: 1.08, rectangle: 1.04, oblong: 0.95, heart: 0.9, diamond: 0.93, triangle: 1.1 }[d.faceShape] || 1);
     const dye = (g, c) => g && Object.assign({}, g, { col: c || g.col });
@@ -1744,8 +1777,11 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     /* pelvis: y from the root (the hip joints are 2 below it) */
     const hipR = S.hw, hipY = S.fem ? 13 : -4, WA = S.WA;
     const pw = curve((S.fem
-      ? [[-18, hipR * 0.62], [-10, hipR * 0.86], [-2, hipR * 0.95], [hipY, hipR], [hipY + (WA - hipY) * 0.3, hipR * 0.975 + S.ww * 0.025], [hipY + (WA - hipY) * 0.6, hipR * 0.86 + S.ww * 0.14],
-         [hipY + (WA - hipY) * 0.85, hipR * 0.6 + S.ww * 0.4], [WA, S.ww - 0.5], [WA + 8, S.ww - 1]]   // from the waist's own width (no step), out to the hips in one round curve (no straight slope to a corner)
+      ? (() => {   /* the hips widest low, at the top of the thighs (about the outer thigh's width there: no knob over it), and from there
+           up to the waist in one round curve, steep only near the top: sin^0.85 of the way down from the waist */
+          const Wd = S.hx + S.leg[0] - 0.5, y0 = -3, out = [[-18, Wd * 0.55], [-10, Wd * 0.84]];   // (just inside the outer thigh: the side runs on down the thigh, no step)
+          for (const u of [0, 0.12, 0.25, 0.38, 0.5, 0.62, 0.74, 0.85, 0.94, 1]) out.push([y0 + (WA - y0) * u, (S.ww - 0.5) + (Wd - S.ww + 0.5) * Math.pow(Math.sin(Math.PI / 2 * (1 - u)), 0.85)]);
+          out.push([WA + 8, S.ww - 1]); return out; })()
       : [[-18, hipR * 0.66], [-10, hipR * 0.9], [-4, hipR], [WA * 0.5, (hipR + wJ) / 2 + 1], [WA + 8, wJ]]).map(([y, v]) => [y, v + lo]));
     const pf = curve((S.fem
       ? [[-18, hipR * TD * 0.5], [-8, hipR * TD * (0.8 + heavy * 0.3)], [hipY, hipR * TD * (0.85 + heavy * 0.3)], [WA, (S.ww - 0.5) * TD * (1 + heavy * 0.15)], [WA + 8, (S.ww - 1) * TD]]
@@ -1768,7 +1804,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
     }
     /* below the hips' widest (y yb) the pelvis closes in one round curve, a quarter ellipse RB deep, at its sides, front and
        back alike: the bottom follows on from the hips' own curve, with no waist above a knob and no flat base */
-    const yb = S.fem ? -2 : -4, RB = 19, rnd = v => { const v0 = v(yb); return y => y >= yb ? v(y) : v0 * Math.sqrt(Math.max(1e-6, 1 - Math.pow((yb - y) / RB, 2))); };
+    const yb = S.fem ? -4 : -4, RB = S.fem ? 21 : 19, rnd = v => { const v0 = v(yb); return y => y >= yb ? v(y) : v0 * Math.sqrt(Math.max(1e-6, 1 - Math.pow((yb - y) / RB, 2))); };
     pW = rnd(pW); pF = rnd(pF); pB = rnd(pB);
     const pYs = [1, 0.995, 0.98, 0.95, 0.9, 0.83, 0.74, 0.63, 0.5, 0.36, 0.2].map(k => yb - RB * k).concat(steps(yb, WA + 8, 24));
     const pelvis = [loft(pYs, pW, pF, pB, () => S.pelvis, false, false)];   // (its bottom ring is a point: no cap)
@@ -1795,7 +1831,7 @@ if (${k}) { vec3 Lh = normalize(SPEC_L), Hh = normalize(Lh + normalize(vViewPosi
       for (let i = 0; i < P.pos.length / 3; i++) { hw.push(P.hangW ? P.hangW[i] : 0); const q = P.pin || [0, 0, 0]; pin.push(q[0], q[1], q[2]); }   // hair that hangs (see the shader)
       for (let i = 0; i < P.pos.length; i++) pos.push(P.pos[i]);
       for (let i = 0; i < P.col.length; i++) col.push(P.col[i]);
-      for (let i = 0; i < P.pos.length / 3; i++) { dec.push(P.decal + (P.shine ? (P.shine > 1.5 ? 20 : 10) : 0)); pat.push(P.pat ? P.pat[i] : 0); uv3.push(P.uv2 ? P.uv2[i * 2] : 0, P.uv2 ? P.uv2[i * 2 + 1] : 0); }
+      for (let i = 0; i < P.pos.length / 3; i++) { const sv = P.shineV ? P.shineV[i] : (P.shine || 0); dec.push(P.decal + (sv ? (sv >= 3.5 ? 40 : sv >= 2.5 ? 30 : sv > 1.5 ? 20 : 10) : 0)); /* (+30: metal that reflects, +40: a lacquer's clear coat) */ pat.push(P.pat ? P.pat[i] : 0); uv3.push(P.uv2 ? P.uv2[i * 2] : 0, P.uv2 ? P.uv2[i * 2 + 1] : 0); }
       for (let i = 0; i < P.idx.length; i++) idx.push(P.idx[i] + o);
     }
     const g = new THREE.BufferGeometry();

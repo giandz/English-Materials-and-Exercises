@@ -19,7 +19,17 @@
 </script>
 <link rel="stylesheet" href="house.css">
 <style>
-.mp-page{ max-width:1040px; margin:0 auto; padding:20px 14px 40px; }
+.mp-page{ max-width:1680px; margin:0 auto; padding:16px 14px 40px; }
+/* the stage on the left, always in view (it stays put while the settings on the right scroll); one column on a narrow screen */
+.mp-main{ display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(330px, 1fr); gap:18px; align-items:start; }
+.mp-left{ position:sticky; top:8px; }
+.mp-right{ min-width:0; }
+.mp-left:fullscreen, .mp-left.mp-full{ position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; gap:6px; padding:8px 10px; background:var(--color-background-primary, #fff); overflow:auto; }
+.mp-left:fullscreen .mp-stage, .mp-left.mp-full .mp-stage{ flex:1 1 auto; aspect-ratio:auto; min-height:0; }
+.mp-left:fullscreen .mp-bar, .mp-left.mp-full .mp-bar{ margin:0; }
+#shapeSeg button:first-child{ border-radius:8px 0 0 8px; } #shapeSeg button:last-child{ border-radius:0 8px 8px 0; margin-left:-1px; }
+.mp-right > :first-child{ margin-top:0; }
+@media (max-width: 960px){ .mp-main{ grid-template-columns:1fr; } .mp-left{ position:static; } }
 .mp-stage{ position:relative; width:100%; aspect-ratio:16/9; border-radius:var(--radius, 12px); overflow:hidden; background:#1b1c22; border:1px solid var(--border, #ddd); touch-action:none; cursor:grab; }
 .mp-stage.grabbing{ cursor:grabbing; }
 .mp-stage canvas{ display:block; width:100%; height:100%; }
@@ -28,13 +38,23 @@
 .mp-hand{ min-width:150px; padding:6px 10px; border-radius:10px; background:rgba(20,20,26,.72); color:#f2f2f2; font-size:.8rem; line-height:1.35; }
 .mp-hand b{ font-weight:600; }
 .mp-hand .art{ display:inline-block; margin-left:4px; padding:0 7px; border-radius:100px; font-size:.75rem; background:#444; color:#fff; transition:background .12s; }
-.mp-hand .art[data-a="legato"]{ background:#2f7d5b; } .mp-hand .art[data-a="staccato"]{ background:#b8860b; } .mp-hand .art[data-a="accent"]{ background:#c0392b; }
+.mp-hand .art[data-a="legato"]{ background:#2f7d5b; } .mp-hand .art[data-a="staccato"]{ background:#b8860b; } .mp-hand .art[data-a="accent"]{ background:#c0392b; } .mp-hand .art[data-a="pizz"]{ background:#7d4fb0; }
 .mp-hand .nt{ display:block; color:#bbb; font-family:var(--font-mono, monospace); font-size:.72rem; min-height:1.1em; }
+.mp-kara{ position:absolute; left:50%; top:9%; transform:translateX(-50%); width:min(92%, 900px); text-align:center; pointer-events:none; z-index:3; line-height:1.25;
+  --kt:#ffffff; --ks:#ffd23f; --ko:#1b1b22; font-family:var(--kf, system-ui, sans-serif); font-size:var(--kz, 30px); font-weight:700; }
+.mp-kara .ln{ min-height:1.25em; color:var(--kt); text-shadow:0 0 3px var(--ko), 0 0 3px var(--ko), 2px 2px 0 var(--ko), -2px 2px 0 var(--ko), 2px -2px 0 var(--ko), -2px -2px 0 var(--ko); }
+.mp-kara .ln.nx{ opacity:.6; font-size:.78em; margin-top:.2em; }
+.mp-kara .sy{ position:relative; display:inline-block; white-space:pre; }
+.mp-kara .sy.done{ color:var(--ks); }
+.mp-kara .sy .fill{ position:absolute; left:0; top:0; overflow:hidden; white-space:pre; color:var(--ks); width:0; }
+.mp-kara-set{ display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:8px; font-size:.86rem; }
+.mp-kara-set label{ display:inline-flex; gap:5px; align-items:center; } .mp-kara-set input[type=color]{ width:34px; height:24px; padding:0; border:0; background:none; }
 .mp-time{ position:absolute; right:10px; top:10px; padding:3px 9px; border-radius:100px; background:rgba(20,20,26,.72); color:#eee; font-size:.78rem; font-family:var(--font-mono, monospace); pointer-events:none; }
 .mp-bar{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 0; }
 .mp-bar button{ font-size:.88rem; padding:6px 12px; }
 .mp-bar button[aria-pressed="true"]{ background:var(--color-background-info, #e6f1fb); border-color:var(--text-accent, #185fa5); color:var(--text-accent, #185fa5); }
 .mp-bar .lb{ font-size:.8rem; color:var(--text-secondary, #555); }
+.mp-bar select{ font-size:.88rem; padding:5px 6px; }
 .mp-bar input[type=range]{ accent-color:var(--text-accent, #185fa5); }
 .mp-seek{ flex:1 1 260px; }
 .mp-drop{ margin:12px 0 0; padding:12px 14px; border:2px dashed var(--border, #ccc); border-radius:var(--radius, 12px); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
@@ -43,29 +63,63 @@
 .mp-tracks{ display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:10px 0 0; font-size:.88rem; }
 .mp-tracks label{ display:inline-flex; gap:5px; align-items:center; }
 .mp-tracks select{ max-width:100%; }
+.mp-mood{ margin:14px 0 0; padding:12px 14px; border-radius:var(--radius, 12px); border:1px solid var(--border, #ddd); font-size:.9rem; }
+.mp-mood .big{ font-size:1.05rem; } .mp-mood .big b{ font-size:1.15rem; }
+.mp-mood .facts{ color:var(--text-secondary, #555); font-size:.82rem; margin-top:4px; }
+.mp-mood .va{ display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:.78rem; color:var(--text-secondary, #555); }
+.mp-mood .va span{ display:inline-flex; align-items:center; gap:6px; }
+.mp-mood .va i{ position:relative; display:inline-block; width:90px; height:6px; border-radius:3px; background:var(--border, #ddd); }
+.mp-mood .va i::after{ content:''; position:absolute; top:-3px; left:calc(var(--x) * 100% - 6px); width:12px; height:12px; border-radius:50%; background:var(--text-accent, #185fa5); }
+.mp-tl{ position:relative; display:flex; height:26px; margin-top:10px; border-radius:6px; overflow:hidden; cursor:pointer; }
+.mp-tl div{ display:flex; align-items:center; justify-content:center; font-size:.75rem; color:#fff; white-space:nowrap; overflow:hidden; border-right:1px solid rgba(255,255,255,.5); }
+.mp-tl .now{ position:absolute; top:0; bottom:0; width:2px; background:#111; border:0; pointer-events:none; }
+.mp-mood .ctl{ display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:10px; font-size:.84rem; }
 .mp-legend{ display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; margin:14px 0 0; }
 .mp-legend div{ padding:10px 12px; border-radius:var(--radius, 12px); border:1px solid var(--border, #ddd); font-size:.86rem; }
 .mp-legend b{ display:inline-block; padding:0 8px; border-radius:100px; color:#fff; margin-right:4px; }
 .mp-legend .n{ float:right; font-family:var(--font-mono, monospace); color:var(--text-secondary, #555); }
 .mp-help{ margin-top:16px; }
 .mp-help code{ font-family:var(--font-mono, monospace); font-size:.8rem; }
+.mp-band{ margin:12px 0 0; display:grid; gap:8px; }
+.mp-mus{ display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; padding:8px 10px; border:1px solid var(--border, #ddd); border-left:6px solid var(--c, #888); border-radius:var(--radius, 12px); font-size:.86rem; cursor:pointer; }
+.mp-mus[aria-current="true"]{ background:var(--color-background-info, #e6f1fb); border-color:var(--text-accent, #185fa5); border-left-color:var(--c, #888); }
+.mp-mus .nm{ font-weight:600; min-width:92px; }
+.mp-mus select{ font-size:.84rem; padding:4px 5px; max-width:230px; }
+.mp-mus button{ font-size:.82rem; padding:4px 9px; }
+.mp-mus button[aria-pressed="true"]{ background:var(--color-background-info, #e6f1fb); border-color:var(--text-accent, #185fa5); color:var(--text-accent, #185fa5); }
+.mp-mus .seg{ display:inline-flex; gap:0; } .mp-mus .seg button:first-child{ border-radius:8px 0 0 8px; } .mp-mus .seg button:last-child{ border-radius:0 8px 8px 0; margin-left:-1px; }
+.mp-mus .sp{ flex:1 1 auto; }
+/* the choir's size */
+.mp-choir{ display:inline-flex; align-items:center; gap:4px; font-size:.84rem; } .mp-choir input{ width:3.6em; font-size:.84rem; padding:3px 4px; }
+/* (house.css gives every details overflow:hidden, a border and a top margin: the dropdown needs none of them, or its list is cut off) */
+.mp-mus details.mp-pick{ position:relative; overflow:visible; margin:0; border:0; border-radius:0; }
+.mp-mus .mp-pick > summary{ display:block; list-style:none; cursor:pointer; font-size:.84rem; font-weight:400; padding:4px 22px 4px 8px; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--color-border-primary, #bbb); border-radius:8px; background:var(--surface-2, #fff); color:var(--text-primary, #222); position:relative; }
+.mp-pick > summary::-webkit-details-marker{ display:none; } .mp-pick > summary::after{ content:'▾'; position:absolute; right:7px; top:50%; transform:translateY(-50%); opacity:.7; }
+.mp-pick[open] > summary{ border-color:var(--text-accent, #185fa5); }
+.mp-pick .pop{ position:absolute; z-index:30; top:calc(100% + 3px); left:0; min-width:250px; max-height:300px; overflow:auto; padding:6px; background:var(--surface-2, #fff); color:var(--text-primary, #222); border:1px solid var(--color-border-primary, #bbb); border-radius:10px; box-shadow:0 6px 22px rgba(0,0,0,.18); }
+.mp-pick label{ display:flex; gap:7px; align-items:center; padding:4px 6px; border-radius:6px; cursor:pointer; font-size:.84rem; white-space:nowrap; }
+.mp-pick label:hover{ background:var(--color-background-info, #e6f1fb); } .mp-pick label.all{ font-weight:600; border-bottom:1px solid var(--border, #ddd); border-radius:6px 6px 0 0; margin-bottom:3px; }
+.mp-pick label .ch{ opacity:.65; font-size:.78rem; margin-left:auto; padding-left:10px; } .mp-pick label.off{ opacity:.45; }
+.mp-oct{ margin:10px 0 0; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; font-size:.85rem; }
+.mp-oct label{ display:inline-flex; gap:5px; align-items:center; }
+.mp-oct select{ font-size:.84rem; padding:3px 4px; }
+.mp-stage .tag{ position:absolute; transform:translate(-50%, -100%); padding:1px 7px; border-radius:100px; font-size:.72rem; color:#fff; background:var(--c, #555); pointer-events:none; white-space:nowrap; opacity:.92; }
 </style>
 </head>
 <body>
 <div class="mp-page">
   <h1>MIDI Performer 3D</h1>
-  <p class="subtitle">Open a MIDI file and a musician plays it, in time with the music: a pianist at the grand piano or a guitarist with an acoustic guitar. Choose the track they play; each note is played <b>legato</b>, <b>staccato</b> or with an <b>accent</b>, from how hard and how long it is.</p>
+  <p class="subtitle">Open a MIDI file and a band plays it, in time with the music: musicians at keyboards (a grand or upright piano, a harpsichord, a clavichord, an organ…) on plucked and bowed string instruments (a guitar, a cuatro, a banjo, a violin, a cello…), on wind instruments (a flute, a clarinet, a saxophone, a trumpet, a trombone, a tuba…) and at a drum kit, built for the song from the drums and percussion it has (channel 10). Give each musician a track, drag them round the stage, and watch every note played <b>legato</b>, <b>staccato</b> or with an <b>accent</b>, from how hard and how long it is.</p>
 
-  <div class="mp-bar" role="group" aria-label="Musician">
-    <span class="lb">Musician:</span>
-    <button type="button" data-who="piano" aria-pressed="true">🎹 Pianist</button>
-    <button type="button" data-who="guitar">🎸 Guitarist</button>
-  </div>
+  <div class="mp-main"><div class="mp-left">
   <div class="mp-stage" id="stage"><div class="mp-wait" id="wait">🎹 Loading the stage…</div>
     <div class="mp-time" id="clock">0:00 / 0:00</div>
+    <div class="mp-kara" id="kara" hidden aria-live="off"><div class="ln" id="karaNow"></div><div class="ln nx" id="karaNext"></div></div>
     <div class="mp-hud">
       <div class="mp-hand">✋ <b id="labL">Left hand</b><span class="art" id="artL">—</span><span class="nt" id="ntL"></span></div>
       <div class="mp-hand">🤚 <b id="labR">Right hand</b><span class="art" id="artR">—</span><span class="nt" id="ntR"></span></div>
+      <div class="mp-hand" id="feetBox" hidden>🦶 <b>Feet</b><span class="nt" id="ntF"></span></div>
+      <div class="mp-hand" id="faceBox">🎭 <b id="moodNow">—</b><span class="nt" id="faceNow"></span></div>
     </div>
   </div>
 
@@ -78,24 +132,84 @@
   </div>
   <div class="mp-bar" role="group" aria-label="Camera">
     <span class="lb">Camera:</span>
+    <button type="button" data-cam="stage">🏟️ The whole stage</button>
     <button type="button" data-cam="audience" aria-pressed="true">🎭 Audience</button>
     <button type="button" data-cam="hands">🙌 The hands</button>
     <button type="button" data-cam="above">⬇️ From above</button>
     <button type="button" data-cam="behind">🪑 From behind</button>
     <button type="button" data-cam="face">🙂 The face</button>
+    <span class="lb">(of the chosen musician)</span>
+    <button type="button" id="fullBtn" title="Fill the screen with the stage">⛶ Full screen</button>
   </div>
 
+  </div>
+  <div class="mp-right">
   <div class="mp-drop" id="drop">
     <button type="button" id="open">📂 Open a MIDI file…</button>
-    <button type="button" id="demo">🎵 The demo piece</button>
-    <button type="button" id="who">🧑‍🎤 Change the pianist…</button>
-    <span class="info" id="info">…or drop a <code>.mid</code> file (or a saved character’s <code>.json</code>) here.</span>
+    <button type="button" data-demo="band">🎵 Band demo</button>
+    <button type="button" data-demo="piano">🎹 Piano demo</button>
+    <button type="button" data-demo="guitar">🎸 Guitar demo</button>
+    <button type="button" data-demo="quartet">🎻 String quartet demo</button>
+    <button type="button" data-demo="drums">🥁 Drum demo</button>
+    <button type="button" data-demo="winds">🎺 Wind band demo</button>
+    <button type="button" data-demo="vocal">🎤 Vocal demo</button>
+    <span class="info" id="info">…or drop a <code>.mid</code> file (or a saved character’s <code>.json</code>, for the chosen musician) here.</span>
     <input type="file" id="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
     <input type="file" id="cfile" accept=".json,application/json" hidden>
   </div>
-  <div class="mp-tracks">
-    <label>🎼 <span id="trkLab">The pianist plays</span> <select id="trk" aria-label="The track the musician plays"></select></label>
-    <label><input type="checkbox" id="others" checked> 🎧 Hear the other tracks too</label>
+  <div class="mp-bar" role="group" aria-label="Stage setup">
+    <span class="lb">🗂️ Setup:</span>
+    <select id="setupWhat" aria-label="What to save, load or reset"><option value="both">Musicians and stage</option><option value="musicians">Musicians only</option><option value="stage">Stage only (lights, effects, shape)</option></select>
+    <button type="button" id="setupSave">💾 Save</button><button type="button" id="setupLoad">📂 Load</button><button type="button" id="setupReset">↺ Reset</button>
+    <input type="file" id="setupFile" accept=".json,application/json" hidden>
+  </div>
+
+  <h2 style="margin:18px 0 0; font-size:1.05rem">🎼 The band <span style="font-weight:400; font-size:.85rem; color:var(--text-secondary,#555)">— drag the musicians on the stage to move them; click one to choose it; drag the ring round a musician to turn them</span></h2>
+  <div class="mp-band" id="band"></div>
+  <div class="mp-bar">
+    <button type="button" id="addMus">➕ Add a musician</button>
+    <label class="lb" style="display:inline-flex; gap:5px; align-items:center"><input type="checkbox" id="others" checked> 🎧 Hear the tracks nobody plays (as a piano)</label>
+  </div>
+  <div class="mp-oct" id="oct" aria-label="Octaves"></div>
+  <h2 style="margin:18px 0 0; font-size:1.05rem">🎤 Karaoke <span style="font-weight:400; font-size:.85rem; color:var(--text-secondary,#555)">— the song's lyrics on the stage, the current line with what is being sung lit up (from the MIDI file's lyric or karaoke text)</span></h2>
+  <div class="mp-kara-set" id="karaSet">
+    <label><input type="checkbox" id="karaOn"> Show the lyrics</label>
+    <label>Font <select id="karaFont" aria-label="The lyrics' font">
+      <option value="system-ui, sans-serif">Sans serif</option><option value="Georgia, 'Times New Roman', serif">Serif</option><option value="'Trebuchet MS', 'Segoe UI', sans-serif">Rounded</option>
+      <option value="Impact, 'Arial Black', sans-serif">Poster</option><option value="'Comic Sans MS', 'Comic Neue', cursive">Comic</option><option value="'Courier New', monospace">Typewriter</option><option value="'Brush Script MT', 'Segoe Script', cursive">Script</option></select></label>
+    <label>Size <input type="range" id="karaSize" min="16" max="56" value="30" aria-label="The lyrics' size"></label>
+    <label>Text <input type="color" id="karaText" value="#ffffff" aria-label="The lyrics' colour"></label>
+    <label>Sung <input type="color" id="karaSung" value="#ffd23f" aria-label="The colour of what is being sung"></label>
+    <label>Outline <input type="color" id="karaOut" value="#1b1b22" aria-label="The lyrics' outline colour"></label>
+    <label>Place <select id="karaPos" aria-label="Where the lyrics go"><option value="9%">Top</option><option value="42%">Middle</option><option value="66%">Bottom</option></select></label>
+    <span id="karaInfo" style="color:var(--text-secondary,#666)"></span>
+  </div>
+
+  <h2 style="margin:18px 0 0; font-size:1.05rem">💡 Stage lights and effects <span style="font-weight:400; font-size:.85rem; color:var(--text-secondary,#555)">— place them, then drag them round the stage like the musicians (the ring turns them; the ball at the top sets the height, the green one out front the tilt)</span></h2>
+  <div class="mp-bar" id="fxAdd" role="group" aria-label="Add a light or an effect">
+    <button type="button" data-fx="discoball">🪩 Disco ball</button>
+    <button type="button" data-fx="spot">🔦 Spotlight</button>
+    <button type="button" data-fx="spot" data-moving="1">🔄 Moving spotlight</button>
+    <button type="button" data-fx="spot" data-gobo="1">✴️ Gobo spotlight</button>
+    <button type="button" data-fx="spot" data-moving="1" data-gobo="1">🌀 Moving gobo spotlight</button>
+    <button type="button" data-fx="fog">🌫️ Fog machine</button>
+    <button type="button" data-fx="strobe">⚡ Strobe light</button>
+    <button type="button" data-fx="laser">🟢 Laser</button>
+  </div>
+  <div class="mp-band" id="fxList"></div>
+  <div class="mp-bar"><span class="lb">🏟️ Stage:</span><span class="seg" id="shapeSeg" style="display:inline-flex"><button type="button" data-shape="round" aria-pressed="true">⭕ Round</button><button type="button" data-shape="rect">▭ Rectangular</button></span>
+    <label class="lb" style="display:inline-flex; gap:6px; align-items:center">🌙 House lights <input type="range" id="houseLights" min="10" max="100" value="100" aria-label="House lights" style="width:120px"></label>
+    <span class="lb">⚡ A strobe flashes at most three times a second.</span></div>
+
+  <div class="mp-mood" id="moodCard" aria-live="polite">
+    <div class="big" id="moodBig">🎭 Open a piece to hear how it feels.</div>
+    <div class="facts" id="moodFacts"></div>
+    <div class="va" id="moodVA"></div>
+    <div class="mp-tl" id="moodTL" title="The mood, section by section: click to go there"></div>
+    <div class="ctl">
+      <label><input type="checkbox" id="faces" checked> 🎭 Facial expressions</label>
+      <label>Mood: <select id="moodSel" aria-label="The mood the faces show"><option value="">From the music (automatic)</option></select></label>
+    </div>
   </div>
 
   <div class="mp-legend">
@@ -107,140 +221,601 @@
   <details class="mp-help">
     <summary>✍️ How it works</summary>
     <div class="ke-body">
-      <p class="note">The file is read here, in the browser (nothing is uploaded): every note with its start, length and velocity, the tempo changes and the sustain pedal. Choose the track the musician plays, or all of them together; the other tracks can still be heard, as a piano, a little softer. Drum tracks (channel 10) are left out.</p>
-      <p class="note"><b>The pianist.</b> Notes struck together (within 35 ms) make a chord; below a split point that follows the hands they go to the left hand, above it to the right, no hand stretching more than 13 semitones; a lone note goes to the nearer hand. Between notes the hand travels across in an arc, higher the farther it goes, and comes down into the next note as that note’s articulation does. A note outside the piano’s 88 keys is played an octave in. The keys go down as they are played, tinted blue for the left hand and orange for the right.</p>
-      <p class="note"><b>The guitarist</b> plays an acoustic guitar in standard tuning (E A D G B E), seated. Every note is given a string and a fret, a chord fingered in one hand position (four frets, open strings free) close to the last; up to six notes at once, one a string; notes below the low E or above the 19th fret of the high E are played an octave in. The left hand goes to the position on the neck and presses; the right hand strums three notes or more (down, and down and up in turn when they come quickly), the strings sounding one after another, or plucks one or two. The strings light up while they sound.</p>
+      <p class="note">The file is read here, in the browser (nothing is uploaded): every note with its start, length and velocity, the tempo changes and the sustain pedal. Each musician plays a track (at first the one whose General MIDI instrument fits theirs), or all of them together; the tracks nobody plays can still be heard, as a piano, a little softer. Drum tracks (channel 10) are left out. <b>Octaves:</b> move any channel up or down by up to three octaves, for every musician playing it and for the sound.</p>
+      <p class="note"><b>The band.</b> Up to six musicians. Point at a musician on the stage and a ring appears round them, as in the keyframe editor: a tick every 5°, the longest at 0° (facing the audience), and a needle the way they face. Drag the middle of it (or the musician) to move them, their instrument with them; drag round the ring to turn them, in 5° steps (Shift: 45°). Click a musician (or its card) to choose it: the cameras, the hands boxes and the mood card follow the chosen one; ↺ ↻ turn them. A plucked string player can play right- or left-handed (🫱 frets with the left hand, 🫲 with the right: the instrument and the playing are mirrored), and sitting or standing with the instrument on a strap (not a sitar or a shamisen); an electric piano, a clavinet or a keyboard can be played standing or sitting on a stool, the keyboard lower and further away.</p>
+      <p class="note"><b>At a keyboard.</b> Notes struck together (within 35 ms) make a chord; below a split point that follows the hands they go to the left hand, above it to the right, no hand stretching more than 13 semitones; a lone note goes to the nearer hand. Between notes the hand travels across in an arc, higher the farther it goes, and comes down into the next note as that note’s articulation does. A note outside the instrument’s keys (88 on a piano, fewer on the others) is played an octave in. The keys go down as they are played, tinted blue for the left hand and orange for the right. Each instrument is played its own way: the electric piano, the clavinet and the keyboard standing (or sitting), the right foot on the pedal; on the harpsichord, the Hammond and the church organ the left hand plays the lower manual and the right the upper; the harmonium’s feet pump the bellows while it plays; the organs and the harpsichord have no sustain pedal to press.</p>
+      <p class="note"><b>On a plucked string instrument</b> the musician sits (or stands, the instrument on a strap), the instrument held as it is played: a guitar on the right thigh, a mandolin, a cuatro or a charango smaller and nearer, the neck of a sitar or a shamisen raised high. Each has its own strings and tuning (a guitar E A D G B E, a mandolin G D A E, a cuatro A D F♯ B, a banjo D G B D, a bass guitar E A D G …) and its own number of frets. Every note is given a string and a fret, a chord fingered in one hand position (four frets, open strings free) close to the last; one note a string; notes out of the instrument’s range are played an octave in. The fretting hand goes to the position on the neck and presses, its elbow kept down and back; the other hand strums three notes or more (down, and down and up in turn when they come quickly), the strings sounding one after another, or plucks one or two. The strings light up while they sound.</p>
+      <p class="note"><b>Stage lights and effects.</b> Place a disco ball (hanging over the stage, its reflections sweeping the floor and the curtain), spotlights on stands (fixed, or moving in figure eights in time with the beat; plain, or with a gobo: a star, a ring of dots or leaves in the pool of light, the beam split into rays, turning as it moves), a fog machine (puffs roll out along the floor, more in lively parts and every eight bars, and the haze they leave makes the beams show more), a strobe (it flashes on the beat, at most three times a second, and only in lively parts unless you choose otherwise) and a laser (a fan of beams that changes pattern every bar). A spotlight, a strobe or a laser stands on a tripod (its telescopic pole as tall as you like) or hangs from the truss: a box truss round the stage on four towers, shown while anything hangs from it (a light on it moves only along it). Drag the ball at the top of a light up or down to set its height (on the truss, the whole truss’s height), or use its Height slider; drag the green ball out in front of a chosen light to tip it up or down (its Tilt slider does the same). The stage can be round or rectangular (a backdrop and wings). <b>Setup</b> saves the musicians, the stage or both to a file, loads one back, or resets them; ⛶ fills the screen with the stage.</p>
+      <p class="note"><b>The bowed strings.</b> A violin or a viola is held under the chin (sitting or standing), a cello between the knees (sitting), a double bass upright (standing). Each note gets a string and a position on the fingerboard; the bow draws down and up in turn, notes that follow closely in a legato line slurred in one bow, using more bow for longer notes, a short stroke in the middle for staccato and a fast, heavy one from the frog for an accent; the bow tilts for each string, long notes get vibrato. A note longer than a bow allows changes bow direction in the middle; the bow stays in the hand. Each bowed musician can have a second track played <b>pizzicato</b>: the bow is held up out of the way and a finger plucks the string at the end of the fingerboard (a track named like theirs with “pizz” is picked by itself). The 🎻 demo is a canon over a ground bass for string quartet, after Pachelbel’s Canon in D, with pizzicato passages (each player’s pizzicato on a second track). Their colour can follow the mood. Drag them round the stage and turn them with their ring, as the musicians; 🌙 House lights dims the stage so they show.</p>
+      <p class="note"><b>The pedals.</b> The feet play the instrument’s pedals as the file has them: the sustain pedal (MIDI controller 64) under the right foot, its heel on the floor; on a piano the soft pedal (67) and the sostenuto (66) under the left foot, which moves over to them just before they are used and back after (with no soft pedal in the file, it goes down through very quiet passages); the stage pianos’ footswitch; the harmonium’s two treadles, pumped in turn while it plays; the Hammond’s swell pedal under the right foot, following the expression (controller 11, or how loud the playing is), and on the Hammond and the church organ the pedal board: the bass of a chord (D3 or lower) goes to the feet when they have time for it, on a Hammond the left foot, on a church organ the foot on that side. The pedals go down as they are pressed, the pedal-board keys tinted by the foot. The sound follows them: the soft pedal darker and quieter, the sostenuto holding only the notes that were down, the swell louder and softer.</p>
+      <p class="note"><b>The mood.</b> The whole piece, and every few seconds of it, is read for how it feels: its key and whether it is major or minor (and how clearly), how many notes fall outside the key, the tempo, how busy and how loud it is, the register, clashing chords, the instruments (drums, distorted guitars, strings and pads, brass, organ) and how much is staccato or accented. That gives a place between sad and happy, calm and excited, relaxed and tense, and the nearest mood: joyful, energetic, triumphant, tender, wistful, sad, tense or aggressive. The musician’s face shows the mood, and the articulation moves it: an accent pushes the expression for a moment (a grin, a shout, a frown), staccato notes give a crisp mouth, a long legato phrase in a calm mood closes the eyes, and a breath comes before a phrase after a rest; a few seconds after the playing stops (and before it starts) the face goes back to neutral. The 3D face blinks by itself every few seconds. The head goes with it: lowered when sad, up when triumphant, nodding on the beats as lively as the music is, a heavy nod on the downbeat when it is aggressive, a slow sway when it is calm; a guitarist taps the beat with a foot. Choose a mood yourself to see how it changes the playing face, or turn the faces off.</p>
       <p class="note"><b>The articulation</b> is worked out for each note: <b>staccato</b> if it is shorter than 0.2 s and than 0.6 of the time to the next note (or under 0.11 s); otherwise <b>accent</b> if its velocity is at least 90, or 12 over the median velocity of what the musician plays if that is higher; otherwise <b>legato</b>. A chord is played as its loudest note says.</p>
-      <p class="note">The music is a simple piano or guitar sound made in the page, so the playing and the sound keep together. The musician is any house character (a <code>house-character/1</code> JSON, as the poser and the keyframe editor save): only the look is taken, the instrument and the playing are this page’s. In the hands boxes, the guitarist’s fretted notes show their string and fret. Drag on the stage to look round, right-drag or Shift + drag to move, the wheel to zoom.</p>
+      <p class="note">The music is a simple sound of the instrument made in the page, so the playing and the sound keep together. The musician is any house character (a <code>house-character/1</code> JSON, as the poser and the keyframe editor save): only the look is taken, the instrument and the playing are this page’s. In the hands boxes, fretted notes show their string (1 the highest) and fret. Drag the middle of a musician’s ring to move them, the ring to turn them; drag elsewhere on the stage to look round, right-drag or Shift + drag to move, the wheel to zoom.</p>
     </div>
   </details>
+  </div></div>
 </div>
 
 <script id="pianistJSON" type="application/json">{"schema":"house-character/1","name":"Pianist","bodyType":"female","skin":3,"eyeColor":12,"hairColor":"4-0","hairStyle":"long","facialHair":"none","eyebrows":"raised","eyes":"open","mouth":"rest","height":3,"weight":3,"upperGarment":"dress","lowerGarment":null,"footwear":"shoes","headwear":null,"eyewear":null,"accessories":["necklace","choker","drops"],"prop":"piano","propColor":null,"upperColor":null,"lowerColor":null,"footwearColor":null,"headwearColor":null,"eyewearColor":null,"sockColor":null,"tieColor":null,"gloveColor":null,"packColor":null,"heldLeftGrip":null,"heldRightGrip":-90,"thumbFlipL":false,"thumbFlipR":false,"heldLeftColor":null,"heldRightColor":null,"upperPattern":"plain","upperColor2":null,"lowerPattern":"plain","lowerColor2":null,"head":"left","torsoOrientation":-70,"pelvisOrientation":0,"held":{"left":null,"right":null},"joints":{"root":0,"pelvis":0,"torso":-2,"neck":-18,"shoulderL":33,"elbowL":92,"wristL":2,"shoulderR":-9,"elbowR":119,"wristR":-47,"hipL":80,"kneeL":-106,"ankleL":112,"hipR":97,"kneeR":-104,"ankleR":105}}</script>
 <script id="guitaristJSON" type="application/json">{"schema":"house-character/1","name":"Rock guitarist","bodyType":"male","skin":3,"eyeColor":12,"hairColor":"4-0","hairStyle":"pompadour","facialHair":"none","eyebrows":"angry","eyes":"open","mouth":"grin","height":3,"weight":3,"upperGarment":"tshirt","lowerGarment":"cargopants","footwear":"sneakers","headwear":"headband","eyewear":null,"accessories":[],"prop":null,"propColor":null,"upperColor":"#000000","lowerColor":"#FFCC66","footwearColor":null,"headwearColor":"#CC0000","eyewearColor":"#666666","sockColor":null,"tieColor":"#66CCCC","gloveColor":null,"packColor":null,"heldLeftGrip":90,"heldRightGrip":-45,"thumbFlipL":true,"thumbFlipR":false,"heldLeftColor":null,"heldRightColor":null,"upperPattern":"plain","upperColor2":null,"lowerPattern":"plain","lowerColor2":null,"head":"front","torsoOrientation":-30,"pelvisOrientation":-5,"held":{"left":null,"right":null},"joints":{"root":0,"pelvis":4,"torso":-17,"neck":23,"shoulderL":-3,"elbowL":-93,"wristL":-95,"shoulderR":31,"elbowR":-114,"wristR":17,"hipL":-15,"kneeL":22,"ankleL":-83,"hipR":9,"kneeR":-21,"ankleR":78}}</script>
 <script id="demoMIDI" type="text/plain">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</script>
 <script id="demoGuitarMIDI" type="text/plain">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</script>
+<script id="demoBandMIDI" type="text/plain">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gSgAAIErAACBMAAAgTQAFJEkZAiRKGQIkStkCJEwZAiRNGSBPIEkAACBKAAAgSsAAIEwAACBNAAUkSRGCJEoRgiRK0YIkTBGCJE0RoE8gSQAAIEoAACBKwAAgTAAAIE0ABSRJGQIkShkCJErZAiRMGQIkTRkgTyBJAAAgSgAAIErAACBMAAAgTQAFJEkRgiRKEYIkStGCJEwRgiRNEaBPIEkAACBKAAAgSsAAIEwAACBNAAUkSRkCJEoZAiRK2QIkTBkCJE0ZIE8gSQAAIEoAACBKwAAgTAAAIE0ABSRJEYIkShGCJErRgiRMEYIkTRGgTyBJAAAgSgAAIErAACBMAAAgTQAFJErZAiRL2QIkTJkCJE3ZAiRO2SBPIErAACBLwAAgTIAAIE3AACBOwAUkStGCJEvRgiRMkYIkTdGCJE7RoE8gSsAAIEvAACBMgAAgTcAAIE7ABSRK2QIkS9kCJEyZAiRN2QIkTtkgTyBKwAAgS8AAIEyAACBNwAAgTsAFJErRgiRL0YIkTJGCJE3RgiRO0aBPIErAACBLwAAgTIAAIE3AACBOwAUkStkCJEvZAiRMmQIkTdkCJE7ZIE8gSsAAIEvAACBMgAAgTcAAIE7ABSRK0YIkS9GCJEyRgiRN0YIkTtGgTyBKwAAgS8AAIEyAACBNwAAgTsAFJErZAiRL2QIkTJkCJE3ZAiRO2SBPIErAACBLwAAgTIAAIE3AACBOwAUkStGCJEvRgiRMkYIkTdGCJE7RoE8gSsAAIEvAACBMgAAgTcAAIE7AByRLVUAkTRVAJE5VQCRPFUAkUBVjniBLQAAgTQAAIE5AACBPAAAgUAAAP8vAE1UcmsAAAIQAP8DBEJhc3MAwiEAkiFfhxiCIQAokiFfhxiCIQAokh1fhxiCHQAokh1fhxiCHQAokiRfhxiCJAAokiRfhxiCJAAokh9fhxiCHwAokh9fhxiCHwAokiFfgziCIQAokihfgziCKAAokiFfgziCIQAokihfgziCKAAokh1fgziCHQAokiRfgziCJAAokh1fgziCHQAokiRfgziCJAAokiRfgziCJAAokitfgziCKwAokiRfgziCJAAokitfgziCKwAokh9fgziCHwAokiZfgziCJgAokh9fgziCHwAokiZfgziCJgAokiFfgziCIQAokihfgziCKAAokiFfgziCIQAokihfgziCKAAokh1fgziCHQAokiRfgziCJAAokh1fgziCHQAokiRfgziCJAAokiRfgziCJAAokitfgziCKwAokiRfgziCJAAokitfgziCKwAokh9fgziCHwAokiZfgziCJgAokh9fgziCHwAokiZfgziCJgAokiFfgziCIQAokihfgziCKAAokiFfgziCIQAokihfgziCKAAokh1fgziCHQAokiRfgziCJAAokh1fgziCHQAokiRfgziCJAAokiRfgziCJAAokitfgziCKwAokiRfgziCJAAokitfgziCKwAokh9fgziCHwAokiZfgziCJgAokh9fgziCHwAokiZfgziCJgAokiFfjwCCIQAA/y8A</script>
+<script id="demoQuartetMIDI" type="text/plain">TVRoZAAAAAYAAQAJAeBNVHJrAAAAEQD/UQMMC+EA/1kCAgAA/y8ATVRyawAAAzUA/wMIVmlvbGluIEkAwCi8AJBORIc0gE4ADJBMRIc0gEwADJBKRIc0gEoADJBJRIc0gEkADJBHRIc0gEcADJBFRIc0gEUADJBHRIc0gEcADJBJRIc0gEkADJBKVINUgEoADJBJRoNUgEkADJBHRoNUgEcADJBFRoNUgEUADJBDVINUgEMADJBCRoNUgEIADJBDRoNUgEMADJBARoNUgEAADJA+VINUgD4ADJBCRoNUgEIADJBFRoNUgEUADJBDRoNUgEMADJBCVINUgEIADJA+RoNUgD4ADJBCRoNUgEIADJBARoNUgEAADJBKSoFkgEoADJBOSoFkgE4ADJBRSoFkgFEADJBOSoFkgE4ADJBJSoFkgEkADJBMSoFkgEwADJBRSoFkgFEADJBMSoFkgEwADJBHSoFkgEcADJBKSoFkgEoADJBOSoFkgE4ADJBKSoFkgEoADJBFSoFkgEUADJBJSoFkgEkADJBOSoFkgE4ADJBJSoFkgEkADJBHSoFkgEcADJBKSoFkgEoADJBPSoFkgE8ADJBKSoFkgEoADJBFSoFkgEUADJBKSoFkgEoADJBOSoFkgE4ADJBKSoFkgEoADJBHSoFkgEcADJBKSoFkgEoADJBPSoFkgE8ADJBKSoFkgEoADJBJSoFkgEkADJBMSoFkgEwADJBRSoFkgFEADJBMSoFkgEwADJBKZEiASgCBKJBOSkiATgCBKJBRSkiAUQCBKJBOSkiATgCBKJBJZEiASQCBKJBMSkiATACBKJBRSkiAUQCBKJBMSkiATACBKJBHZEiARwCBKJBKSkiASgCBKJBOSkiATgCBKJBKSkiASgCBKJBFZEiARQCBKJBJSkiASQCBKJBOSkiATgCBKJBJSkiASQCBKJBHZEiARwCBKJBKSkiASgCBKJBPSkiATwCBKJBKSkiASgCBKJBFZEiARQCBKJBKSkiASgCBKJBOSkiATgCBKJBKSkiASgCBKJBHZEiARwCBKJBKSkiASgCBKJBPSkiATwCBKJBKSkiASgCBKJBJZEiASQCBKJBMSkiATACBKJBRSkiAUQCBKJBMSkiATACBKJBOUI50gE4AAP8vAE1UcmsAAAIWAP8DCVZpb2xpbiBJSQDBKPgAkU5EhzSBTgAMkUxEhzSBTAAMkUpEhzSBSgAMkUlEhzSBSQAMkUdEhzSBRwAMkUVEhzSBRQAMkUdEhzSBRwAMkUlEhzSBSQAMkUpUg1SBSgAMkUlGg1SBSQAMkUdGg1SBRwAMkUVGg1SBRQAMkUNUg1SBQwAMkUJGg1SBQgAMkUNGg1SBQwAMkUBGg1SBQAAMkT5Ug1SBPgAMkUJGg1SBQgAMkUVGg1SBRQAMkUNGg1SBQwAMkUJUg1SBQgAMkT5Gg1SBPgAMkUJGg1SBQgAMkUBGg1SBQAAMkT5KgWSBPgAMkUJKgWSBQgAMkUVKgWSBRQAMkUJKgWSBQgAMkT1KgWSBPQAMkUBKgWSBQAAMkUVKgWSBRQAMkUBKgWSBQAAMkTtKgWSBOwAMkT5KgWSBPgAMkUJKgWSBQgAMkT5KgWSBPgAMkTlKgWSBOQAMkT1KgWSBPQAMkUJKgWSBQgAMkT1KgWSBPQAMkTtKgWSBOwAMkT5KgWSBPgAMkUNKgWSBQwAMkT5KgWSBPgAMkTlKgWSBOQAMkT5KgWSBPgAMkUJKgWSBQgAMkT5KgWSBPgAMkTtKgWSBOwAMkT5KgWSBPgAMkUNKgWSBQwAMkT5KgWSBPgAMkT1KgWSBPQAMkUBKgWSBQAAMkUVKgWSBRQAMkUBKgWSBQAAMkUpQjnSBSgAA/y8ATVRyawAAAPMA/wMFVmlvbGEAwimBtACSQkSHNIJCAAySQESHNIJAAAySPkSHNII+AAySPUSHNII9AAySO0SHNII7AAySOUSHNII5AAySO0SHNII7AAySPUSHNII9AAySPlSDVII+AAySPUaDVII9AAySO0aDVII7AAySOUaDVII5AAySN1SDVII3AAySNkaDVII2AAySN0aDVII3AAySNEaDVII0AAySMlSDVIIyAAySNkaDVII2AAySOUaDVII5AAySN0aDVII3AAySNlSDVII2AAySMkaDVIIyAAySNkaDVII2AAySNEaDVII0AAySOVCOdII5AAD/LwBNVHJrAAABOgD/AwVDZWxsbwDDKgCTMkiHNIMyAAyTLUiHNIMtAAyTL0iHNIMvAAyTKkiHNIMqAAyTK0iHNIMrAAyTJkiHNIMmAAyTK0iHNIMrAAyTLUiHNIMtAAyTMkiHNIMyAAyTLUiHNIMtAAyTL0iHNIMvAAyTKkiHNIMqAAyTK0iHNIMrAAyTJkiHNIMmAAyTK0iHNIMrAAyTLUiHNIMtAAyTMkiHNIMyAAyTLUiHNIMtAAyTL0iHNIMvAAyTKkiHNIMqAAyTK0iHNIMrAAyTJkiHNIMmAAyTK0iHNIMrAAyTLUiHNIMtALwMkzJShzSDMgAMky1ShzSDLQAMky9ShzSDLwAMkypShzSDKgAMkytShzSDKwAMkyZShzSDJgAMkytShzSDKwAMky1ShzSDLQAMkyZQjnSDJgAA/y8ATVRyawAAACMA/wMNVmlvbGluIEkgcGl6egDELYK+YJRKYINUhEoAAP8vAE1UcmsAAADEAP8DDlZpb2xpbiBJSSBwaXp6AMUtvACVQlCBZIVCAIF8lUJQgWSFQgCBfJVAUIFkhUAAgXyVQFCBZIVAAIF8lT5QgWSFPgCBfJU+UIFkhT4AgXyVPVCBZIU9AIF8lT1QgWSFPQCBfJU+UIFkhT4AgXyVPlCBZIU+AIF8lT5QgWSFPgCBfJU+UIFkhT4AgXyVPlCBZIU+AIF8lT5QgWSFPgCBfJVAUIFkhUAAgXyVQFCBZIVAAIHIXJVFYINUhUUAAP8vAE1UcmsAAACwAP8DClZpb2xhIHBpenoAxi35cJY+TGyGPgCCdJY+TGyGPgCCdJY9TGyGPQCCdJY9TGyGPQCCdJY7TGyGOwCCdJY7TGyGOwCCdJY5TGyGOQCCdJY5TGyGOQCCdJY7TGyGOwCCdJY7TGyGOwCCdJY5TGyGOQCCdJY5TGyGOQCCdJY7TGyGOwCCdJY7TGyGOwCCdJY9TGyGPQCCdJY9TGyGPQCBi2SWPmCDVIY+AAD/LwBNVHJrAAAAwAD/AwpDZWxsbyBwaXp6AMctgbQAlzJYgWSHMgCBfJcyWIFkhzIAgXyXLViBZIctAIF8ly1YgWSHLQCBfJcvWIFkhy8AgXyXL1iBZIcvAIF8lypYgWSHKgCBfJcqWIFkhyoAgXyXK1iBZIcrAIF8lytYgWSHKwCBfJcmWIFkhyYAgXyXJliBZIcmAIF8lytYgWSHKwCBfJcrWIFkhysAgXyXLViBZIctAIF8ly1YgWSHLQDQXJcyYINUhzIAAP8vAA==</script>
+<script id="demoDrumsMIDI" type="text/plain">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</script>
+<script id="demoWindsMIDI" type="text/plain">TVRoZAAAAAYAAQAHAeBNVHJrAAAAEQD/UQMKZ1oA/1kC/wAA/y8ATVRyawAAAqEA/wMFRmx1dGUAwEkAkEhGjjWASABLkE1GjjWATQBLkExGjjWATABLkEhGjjWASABLkEpGjjWASgBLkEpGjjWASgBLkEhGjjWASABLkEhGjjWASABLkE1OaYBNAIEHkFFOaYBRAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFJOaYBSAIEHkFZOaYBWAIEHkFlOaYBZAIEHkFJOaYBSAIEHkFZOaYBWAIEHkFlOaYBZAIEHkFJOaYBSAIEHkFZOaYBWAIEHkE9OaYBPAIEHkFROaYBUAIEHkFhOaYBYAIEHkE9OaYBPAIEHkFROaYBUAIEHkFhOaYBYAIEHkE9OaYBPAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkEpOaYBKAIEHkFFOaYBRAIEHkFZOaYBWAIEHkEpOaYBKAIEHkFFOaYBRAIEHkFZOaYBWAIEHkEpOaYBKAIEHkFFOaYBRAIEHkE9OaYBPAIEHkFJOaYBSAIEHkFZOaYBWAIEHkE9OaYBPAIEHkFJOaYBSAIEHkFZOaYBWAIEHkE9OaYBPAIEHkFJOaYBSAIEHkExOaYBMAIEHkE9OaYBPAIEHkFROaYBUAIEHkExOaYBMAIEHkE9OaYBPAIEHkFROaYBUAIEHkExOaYBMAIEHkE9OaYBPAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFROaYBUAIEHkE1OaYBNAIEHkFFOaYBRAIEHkFlwixGAWQAA/y8ATVRyawAABJwA/wMIQ2xhcmluZXQAwUcAkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUZGgWGBRgAPkUpGgWGBSgAPkU1GgWGBTQAPkUpGgWGBSgAPkUZGgWGBRgAPkUpGgWGBSgAPkU1GgWGBTQAPkUpGgWGBSgAPkUNGgWGBQwAPkUhGgWGBSAAPkUxGgWGBTAAPkUhGgWGBSAAPkUNGgWGBQwAPkUhGgWGBSAAPkUxGgWGBTAAPkUhGgWGBSAAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkT5GgWGBPgAPkUVGgWGBRQAPkUpGgWGBSgAPkUVGgWGBRQAPkT5GgWGBPgAPkUVGgWGBRQAPkUpGgWGBSgAPkUVGgWGBRQAPkUNGgWGBQwAPkUZGgWGBRgAPkUpGgWGBSgAPkUZGgWGBRgAPkUNGgWGBQwAPkUZGgWGBRgAPkUpGgWGBSgAPkUZGgWGBRgAPkUBGgWGBQAAPkUNGgWGBQwAPkUhGgWGBSAAPkUNGgWGBQwAPkUBGgWGBQAAPkUNGgWGBQwAPkUhGgWGBSAAPkUNGgWGBQwAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUZGgWGBRgAPkUpGgWGBSgAPkU1GgWGBTQAPkUpGgWGBSgAPkUZGgWGBRgAPkUpGgWGBSgAPkU1GgWGBTQAPkUpGgWGBSgAPkUNGgWGBQwAPkUhGgWGBSAAPkUxGgWGBTAAPkUhGgWGBSAAPkUNGgWGBQwAPkUhGgWGBSAAPkUxGgWGBTAAPkUhGgWGBSAAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkUFGgWGBQQAPkUVGgWGBRQAPkUhGgWGBSAAPkUVGgWGBRQAPkT5GgWGBPgAPkUVGgWGBRQAPkUpGgWGBSgAPkUVGgWGBRQAPkT5GgWGBPgAPkUVGgWGBRQAPkUpGgWGBSgAPkUVGgWGBRQAPkUNGgWGBQwAPkUZGgWGBRgAPkUpGgWGBSgAPkUZGgWGBRgAPkUNGgWGBQwAPkUZGgWGBRgAPkUpGgWGBSgAPkUZGgWGBRgAPkUBGgWGBQAAPkUNGgWGBQwAPkUhGgWGBSAAPkUNGgWGBQwAPkUBGgWGBQAAPkUNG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</script>
+<script id="demoVocalMIDI" type="text/plain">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AA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPACZMTw8iSoAFIkkAAqJMQCBFpkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDwAmTE8PIkqABSJJAAKiTEAgRaZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDwAmTE8PIkqABSJJAAKiTEAgRaZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8AJkxPDyJKgAUiSQACokxAIEWmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAUiSQAgSCZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAD4kkAIElmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqABSJJACBIJkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmSo8AJkkPDyJKgAPiSQAgSWZKjwjiSoAgU2ZKjwAmSY8PIkqAA+JJgCBJZkqPCOJKgCBTZkqPACZJDw8iSoAFIkkAIEgmSo8I4kqAIFNmSo8AJkmPDyJKgAPiSYAgSWZKjwjiSoAgU2ZKjwAmSQ8PIkqAA+JJACBJZkqPCOJKgCBTZkqPACZJjw8iSoAD4kmAIElmSo8I4kqAIFNmTE8AJkkPFqJJAAFiTEAAP8vAA==</script>
 <script src="house.js"></script>
 <script src="house-character.js"></script>
 <script src="house-head-3d.js"></script>
 <script src="house-items-three.js"></script>
 <script src="house-character-three.js"></script>
 <script src="house-midi.js"></script>
+<script src="house-stagefx-three.js"></script>
 <script type="module">
 const URL3 = document.documentElement.getAttribute('data-h3d-three') || 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.min.js';
 const $ = id => document.getElementById(id), host = $('stage'), wait = $('wait');
 let THREE;
 try { THREE = await import(URL3); } catch (e) { console.error(e); wait.textContent = 'three.js could not load (are you offline?), so the 3D stage can’t be shown.'; }
 if (THREE) {
-  const HC = HouseCharacter, HCT = HouseCharacterThree, HM = HouseMidi;
-  HouseItems3D.liveKeys = true;   // the piano without keys of its own: HouseMidi draws them, to press them
+  const HC = HouseCharacter, HCT = HouseCharacterThree, HM = HouseMidi, I3 = HouseItems3D, K = HCT.METRES_PER_PX;
+  I3.liveKeys = true;   // the instruments without keys and pedals of their own: HouseMidi draws them, to press them
   /* ── the stage ── */
   const renderer = new THREE.WebGLRenderer({ antialias: !HCT.lowSpec(), preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, HCT.lowSpec() ? 1 : 2));
   host.prepend(renderer.domElement);
-  const scene = new THREE.Scene(); scene.background = new THREE.Color('#1b1c22'); scene.fog = new THREE.Fog('#1b1c22', 7, 16);
-  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x404050, 1.4));
-  const key = new THREE.DirectionalLight(0xfff1d6, 2.2); key.position.set(-2.5, 4, 2); scene.add(key);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#1b1c22'); scene.fog = new THREE.Fog('#1b1c22', 9, 20);
+  const hemi = new THREE.HemisphereLight(0xfff4e0, 0x404050, 1.4); scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xfff1d6, 2.2); key.position.set(-2.5, 4, 3); scene.add(key);
   const rim = new THREE.DirectionalLight(0xbfd4ff, 0.9); rim.position.set(2, 2.5, -3); scene.add(rim);
-  { const floor = new THREE.Mesh(new THREE.CircleGeometry(4.2, 64), new THREE.MeshLambertMaterial({ color: '#5b3a24' })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.001, 0.4); scene.add(floor);
-    const edge = new THREE.Mesh(new THREE.RingGeometry(4.2, 4.32, 64), new THREE.MeshBasicMaterial({ color: '#2c1c12' })); edge.rotation.x = -Math.PI / 2; edge.position.set(0, 0, 0.4); scene.add(edge);
-    const spot = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.MeshBasicMaterial({ color: '#fff2d0', transparent: true, opacity: 0.08, depthWrite: false })); spot.rotation.x = -Math.PI / 2; spot.position.set(0, 0.001, 0.45); scene.add(spot);
-    const back = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, 4, 48, 1, true, Math.PI * 0.55, Math.PI * 0.9), new THREE.MeshLambertMaterial({ color: '#5c1f2a', side: THREE.BackSide })); back.position.set(0, 2, 0.4); scene.add(back); }
-  const crowd = HCT.crowd(THREE, { scene, renderer, max: 2, heads: 2, items: 2, atlas: 1024 });
-  const cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.05, 40);
+  const R0 = 4.6;   // the round stage's radius (m)
+  let stageShape = 'round';
+  /* a point kept on the stage (40 cm in from its edge) */
+  const onStage = (x, z) => { if (stageShape === 'rect') return [Math.max(-RW / 2 + 0.4, Math.min(RW / 2 - 0.4, x)), Math.max(RZ0 + 0.4, Math.min(RZ0 + RD - 0.4, z))];
+    const r = Math.hypot(x, z); return r > R0 - 0.4 ? [x * (R0 - 0.4) / r, z * (R0 - 0.4) / r] : [x, z]; };
+  /* two stages: round (a curtain round the back) or rectangular (RW × RD m, a backdrop behind and wings either side) */
+  const RW = 9.6, RD = 6.6, RZ0 = -3.5, ROUND = new THREE.Group(), RECT = new THREE.Group(); scene.add(ROUND, RECT); RECT.visible = false;
+  { const floor = new THREE.Mesh(new THREE.CircleGeometry(R0, 72), new THREE.MeshLambertMaterial({ color: '#5b3a24' })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.001, 0); ROUND.add(floor);
+    const edge = new THREE.Mesh(new THREE.RingGeometry(R0, R0 + 0.12, 72), new THREE.MeshBasicMaterial({ color: '#2c1c12' })); edge.rotation.x = -Math.PI / 2; ROUND.add(edge);
+    const wood = new THREE.MeshLambertMaterial({ color: '#5b3a24' }), dark = new THREE.MeshLambertMaterial({ color: '#2c1c12' }), cur = new THREE.MeshLambertMaterial({ color: '#5c1f2a', side: THREE.DoubleSide });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(RW, 0.06, RD), wood); deck.position.set(0, -0.031, RZ0 + RD / 2); RECT.add(deck);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(RW + 0.1, 0.5, 0.08), dark); lip.position.set(0, -0.25, RZ0 + RD); RECT.add(lip);
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(RW + 1.4, 4.6), cur); backdrop.position.set(0, 2.3, -3.9); RECT.add(backdrop);
+    for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 4.6), cur); w.position.set(sx * 5.3, 2.3, -2.2); w.rotation.y = -sx * Math.PI / 2; RECT.add(w); }
+    const pelmet = new THREE.Mesh(new THREE.BoxGeometry(RW + 1.4, 0.7, 0.1), cur); pelmet.position.set(0, 4.25, -2.2); RECT.add(pelmet);
+    const back = new THREE.Mesh(new THREE.CylinderGeometry(R0 + 1, R0 + 1, 4.5, 64, 1, true, Math.PI * 0.55, Math.PI * 0.9), new THREE.MeshLambertMaterial({ color: '#5c1f2a', side: THREE.BackSide })); back.position.set(0, 2.2, 0); ROUND.add(back); }
+  const crowd = HCT.crowd(THREE, { scene, renderer, max: 40, heads: 40, items: 12, atlas: 2048 });
+  const FX = HouseStageFX, fx = FX.create(THREE, scene, { stageR: R0, curtainR: R0 + 1 });
+  /* the house lights: dimmed, the lights and effects show more */
+  const setHouse = k => { hemi.intensity = 1.4 * k; key.intensity = 2.2 * k; rim.intensity = 0.9 * k; };
+  $('houseLights').oninput = () => setHouse($('houseLights').value / 100);
+  const cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.05, 50);
   const resize = () => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe(host); resize();
 
-  /* ── the camera: orbit round a target (drag), move (right-drag, Shift + drag), zoom (wheel, pinch) ── */
+  /* ── the instruments: the keyboards (house-items-three.js KEYS) and the necked plucked strings (LUTES); gm: the General MIDI
+     programs a track of theirs would have (a musician takes such a track, at first) ── */
+  const INSTR = {
+    piano: [['piano', 'Grand piano', [0, 1]], ['upright', 'Upright piano', [0, 3]], ['egrand', 'Electric grand piano', [2, 2]], ['rhodes', 'Electric piano', [4, 5]],
+      ['keyboard', 'Keyboard', [0, 7]], ['clavinet', 'Clavinet', [7, 7]], ['harpsichord', 'Harpsichord (two manuals)', [6, 6]], ['clavichord', 'Clavichord', [6, 7]],
+      ['celesta', 'Celesta', [8, 8]], ['harmonium', 'Harmonium (the feet pump it)', [20, 23]], ['hammond', 'Hammond organ (two manuals)', [16, 18]], ['churchorgan', 'Church organ (three manuals)', [19, 19]]],
+    guitar: [['guitar', 'Acoustic guitar', [24, 25]], ['classicalguitar', 'Classical guitar', [24, 24]], ['jazzguitar', 'Jazz guitar', [26, 26]], ['electricguitar', 'Electric guitar', [27, 31]],
+      ['bass', 'Bass guitar', [32, 39]], ['mandolin', 'Mandolin', [24, 25]], ['cuatro', 'Cuatro', [24, 25]], ['charango', 'Charango', [24, 25]], ['banjo', 'Banjo', [105, 105]],
+      ['bouzouki', 'Bouzouki', [24, 25]], ['guitarron', 'Guitarrón', [32, 33]], ['sitar', 'Sitar', [104, 104]], ['shamisen', 'Shamisen', [106, 106]]],
+    bowed: [['violin', 'Violin', [40, 40]], ['viola', 'Viola', [41, 41]], ['cello', 'Cello', [42, 42]], ['doublebass', 'Double bass', [43, 43]]],
+    winds: Object.keys(I3.WINDS).map(id => { const W = I3.WINDS[id]; return [id, W.label, [Math.min(...W.gm), Math.max(...W.gm)]]; }),
+    vocals: [['vocalist', 'Vocalist (with a microphone stand), or a choir', [52, 54]]],
+    drums: [['drumkit', 'Drum kit (made for the song)', []]] };
+  const FAMGM = { piano: [0, 23], guitar: [24, 39], bowed: [40, 47], winds: [56, 79] };
+  const ROWS = INSTR.piano.concat(INSTR.guitar, INSTR.bowed, INSTR.winds, INSTR.vocals, INSTR.drums), instOf = id => ROWS.find(r => r[0] === id);
+  const famOf = id => INSTR.piano.some(r => r[0] === id) ? 'piano' : INSTR.bowed.some(r => r[0] === id) ? 'bowed' : I3.WINDS[id] ? 'winds' : id === 'drumkit' ? 'drums' : id === 'vocalist' ? 'vocals' : 'guitar';
+  const FICON = { piano: '🎹', guitar: '🎸', bowed: '🎻', winds: '🎺', vocals: '🎤', drums: '🥁' };
+  const canStand = id => famOf(id) === 'vocals' ? true : famOf(id) === 'drums' ? false : famOf(id) === 'winds' ? I3.WINDS[id].pose !== 'sit' : famOf(id) === 'piano' ? !!I3.KEYS[id](0).either : famOf(id) === 'bowed' ? !I3.BOWED[id].seat : !(I3.LUTES[id] || {}).sitOnly;
+  const canSit = id => famOf(id) === 'guitar' || famOf(id) === 'drums' || famOf(id) === 'vocals' || (famOf(id) === 'winds' && I3.WINDS[id].pose !== 'stand') || (famOf(id) === 'bowed' ? !I3.BOWED[id].standOnly : !I3.KEYS[id](0).stand || !!I3.KEYS[id](0).either);
+  const canLeft = id => famOf(id) === 'guitar';
+  /* which way a musician faces at first (degrees): a keyboard side-on to the audience (+z), the open lid toward it; a string player toward it */
+  const FACING0 = id => famOf(id) === 'piano' ? 90 : 0;
+
+  /* ── the musicians ── */
+  const LOOKS = { piano: JSON.parse($('pianistJSON').textContent), guitar: JSON.parse($('guitaristJSON').textContent) }; LOOKS.bowed = LOOKS.piano; LOOKS.drums = LOOKS.guitar; LOOKS.winds = LOOKS.piano; LOOKS.vocals = LOOKS.piano;
+  const SHIRTS = ['#2f6fb0', '#b03a2e', '#2e8b57', '#8e44ad', '#d35400', '#16a085'], COLS = ['#e67e22', '#3498db', '#2ecc71', '#e84393', '#9b59b6', '#f1c40f'];
+  const band = []; let sel = null, uid = 0;
+  const propFor = m => famOf(m.inst) === 'drums' ? null : famOf(m.inst) === 'winds' || famOf(m.inst) === 'vocals' ? (stands(m) ? null : 'stool') : famOf(m.inst) === 'bowed' ? (I3.BOWED[m.inst].chin ? (stands(m) ? null : 'stool') : 'play-' + m.inst) :   // (a violin or viola is drawn by its player, moving with them)
+     (famOf(m.inst) === 'piano' ? m.inst : m.inst === 'guitar' ? 'guitarist' : 'play-' + m.inst) + (m.left && canLeft(m.inst) ? '-lh' : '');
+  /* standing? a stage keyboard stands unless told to sit; a plucked string instrument sits unless told to stand */
+  const stands = m => { if (famOf(m.inst) === 'drums') return false; if (famOf(m.inst) === 'vocals') return m.stand != null ? !!m.stand : true; if (famOf(m.inst) === 'winds') { const p = I3.WINDS[m.inst].pose; return p === 'sit' ? false : p === 'stand' ? true : m.stand != null ? !!m.stand : true; } if (famOf(m.inst) === 'bowed') return I3.BOWED[m.inst].standOnly ? true : I3.BOWED[m.inst].seat ? false : !!m.stand;
+    if (famOf(m.inst) === 'piano') { const k = I3.KEYS[m.inst](0); return !!k.stand && (k.either && m.stand != null ? !!m.stand : true); } return canStand(m.inst) && !!m.stand; };
+  const asPlayer = m => { const c = m.look, pr = propFor(m);
+    return Object.assign({}, c, { prop: pr, propColor: c.prop === pr ? c.propColor : null, held: { left: null, right: null }, head: 'left', torsoOrientation: -90, pelvisOrientation: 0 }); };
+  function spawn(m) { dropMembers(m); if (m.person) crowd.remove(m.person); m.person = crowd.add(HC.normalize(asPlayer(m)), { x: m.x, z: m.z, facing: m.facing, action: null }); m.ready = false; }
+  function dropMembers(m) { for (const q of m.members || []) if (q !== m.person) crowd.remove(q); m.members = null; m.ringR = null; }
+  function dropMusician(m) { if (m.perf) m.perf.dispose(); if (m.express) m.express.restore(); if (m.headset) m.headset.dispose(); if (m.vmic) m.vmic.dispose(); m.headset = m.vmic = null; dropMembers(m); crowd.remove(m.person); }
+  function clearBand() { for (const m of band) dropMusician(m); band.length = 0; sel = null; }
+  /* a choir: its members in rows behind the first (up to seven a row, each row staggered and curved round), turned with it */
+  /* the rows, centred on the choir's own point (its centroid: where it is dragged and turned from) */
+  function formation(n) { const out = []; let r = 0, left = n; while (left > 0) { const c = Math.min(7, left); for (let i = 0; i < c; i++) { const x = (i - (c - 1) / 2) * 0.62 + (r % 2 ? 0.31 : 0) * (c < 7 ? 0 : 1); out.push([x, -r * 0.62 - 0.07 * x * x]); } left -= c; r++; }
+    const cx = out.reduce((a, p) => a + p[0], 0) / out.length, cz = out.reduce((a, p) => a + p[1], 0) / out.length; return out.map(p => [p[0] - cx, p[1] - cz]); }
+  function placeMembers(m) { if (!m.members) { m.ringR = null; return; } const f = m.facing * Math.PI / 180, cy = Math.cos(f), sy = Math.sin(f), off = formation(m.members.length);
+    { let k = 0; off.forEach((p, i) => { if (Math.hypot(p[0], p[1]) < Math.hypot(off[k][0], off[k][1])) k = i; }); off.unshift(off.splice(k, 1)[0]); }   // (the first singer, whose label shows, the one nearest the middle)
+    m.members.forEach((q, i) => { const dx = off[i][0], dz = off[i][1]; q.x = m.x + dx * cy + dz * sy; q.z = m.z - dx * sy + dz * cy; q.facing = m.facing; });
+    m.ringR = Math.max(...off.map(p => Math.hypot(p[0], p[1]))) + 0.55; }
+  function ensureMembers(m) { const n = famOf(m.inst) === 'vocals' ? Math.max(1, Math.min(30, m.choir || 1)) : 1;
+    if (m.members && m.members.length === n && m.members[0] === m.person) { placeMembers(m); return; }   // (the same choir: its people kept, faces and all)
+    dropMembers(m); if (n < 2) { m.ringR = null; return; }
+    m.members = [m.person]; for (let i = 1; i < n; i++) { const look = JSON.parse(JSON.stringify(i % 2 ? LOOKS.guitar : LOOKS.piano)); look.upperColor = SHIRTS[(i + 2) % SHIRTS.length];
+      m.members.push(crowd.add(HC.normalize(Object.assign({}, look, { prop: null, held: { left: null, right: null }, head: 'left', torsoOrientation: -90, pelvisOrientation: 0 })), { x: m.x, z: m.z, facing: m.facing, action: null })); }
+    placeMembers(m); }
+  function addMusician(o) {
+    if (band.length >= 6) return null;
+    const i = band.length, fam = famOf(o.inst), look = JSON.parse(JSON.stringify(o.look || LOOKS[fam]));
+    if (!o.look && i > 1) look.upperColor = SHIRTS[i % SHIRTS.length];
+    const m = Object.assign({ uid: ++uid, track: 'auto', pizz: 'auto', vocal: 'none', choir: 1, mic: null, left: false, stand: null, x: 0, z: 0 }, o, { look, col: COLS[(uid - 1) % COLS.length] });
+    if (m.facing == null) m.facing = FACING0(m.inst);
+    band.push(m); spawn(m); return m; }
+  /* free places on the stage for new musicians, front-centre first */
+  const SPOTS = [[0.4, 1.4], [3.0, -0.4], [-0.6, -1.9], [1.4, -1.9], [-3.2, 2.2], [2.8, 2.4], [0, 3]];
+  const freeSpot = () => SPOTS.find(([x, z]) => band.every(m => Math.hypot(m.x - x, m.z - z) > 1.2)) || [Math.random() * 3 - 1.5, Math.random() * 2 - 1];
+
+  /* ── the music ── */
+  let song0 = null, song = null, name = '', shifts = {}, md = null;
+  let actx = null, synth = null, playing = false, t0 = 0, rate = 1, pos = 0;
+  const fmt = s => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+  const plans = () => band.flatMap(m => [m.plan, m.vplan].filter(Boolean));
+  const total = () => { const P = plans(); return P.length ? Math.max(1, ...P.map(p => p.end + 1.5)) : 0; };
+  const start = () => { const P = plans(); return P.length ? Math.min(0, ...P.map(p => p.start - 1.5)) : 0; };   // (a moment before the first note, for the hands to come up)
+  /* a bowed musician's second track, played pizzicato (plucked) */
+  const listOf = v => v == null || v === 'auto' || v === 'all' || v === 'none' || v === '' ? [] : String(v).split(',').map(Number).filter(n => !isNaN(n));
+  const pizzOf = m => famOf(m.inst) === 'bowed' && listOf(m.pizz).length ? new Set(listOf(m.pizz)) : null;
+  const vocalOf = m => famOf(m.inst) !== 'vocals' && listOf(m.vocal).length ? new Set(listOf(m.vocal)) : null;
+  const onlyOf = m => listOf(m.track).length ? new Set(listOf(m.track)) : null;
+  /* the tracks: each musician takes one whose program fits their instrument (else their family, else any track nobody has yet) */
+  const FAM = ['Piano', 'Chromatic percussion', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble', 'Brass', 'Reed', 'Pipe', 'Synth lead', 'Synth pad', 'Synth effects', 'Ethnic', 'Percussive', 'Sound effects'];
+  const tracksOf = fam => song ? song.tracks.filter(t => t.notes && (fam === 'drums' ? t.drums || t.channels.includes(9) : !t.drums)) : [];
+  function autoTracks() {
+    const ts = tracksOf(), there = v => listOf(v).every(n => ts.some(t => t.n === n)), taken = new Set(band.flatMap(m => [...listOf(m.track), ...listOf(m.pizz), ...listOf(m.vocal)]));
+    for (const m of band) { if (famOf(m.inst) === 'drums') { if (m.track === 'auto' || !there(m.track) && m.track !== 'all') m.track = 'all'; continue; }
+      if (m.track !== 'auto' && (m.track === 'all' || there(m.track))) continue;
+      if (famOf(m.inst) === 'vocals') { const choir = (m.choir || 1) > 1, nameOK = t => t.name && (choir ? /choir|chorus|backing|harmon|choral|vocals? ?2/i : /voc|voice|vox|sing|lead|melod|choir|soprano|alto|tenor/i).test(t.name), progOK = t => t.programs.some(p => choir ? p === 52 || p === 53 : p >= 52 && p <= 54 || p === 85);
+        const t = ts.find(t => !taken.has(t.n) && nameOK(t)) || ts.find(t => !taken.has(t.n) && progOK(t)) || ts.find(t => !taken.has(t.n)); m.track = t ? String(t.n) : 'all'; if (t) taken.add(t.n); continue; }
+      if (ts.length <= 1) { m.track = 'all'; continue; }
+      const want = instOf(m.inst)[2], fam = FAMGM[famOf(m.inst)], has = w => t => !taken.has(t.n) && t.programs.some(p => p >= w[0] && p <= w[1]);
+      const t = ts.find(has(want)) || ts.find(has(fam)) || (famOf(m.inst) === 'guitar' && ts.find(has([104, 107]))) || ts.find(t => !taken.has(t.n));
+      m.track = t ? String(t.n) : 'all'; if (t) taken.add(t.n); }
+    for (const m of band) { if (m.vocal !== 'auto' || famOf(m.inst) === 'vocals') continue; const t = ts.find(t => !taken.has(t.n) && t.name && /backing|harmon|voc|voice|sing/i.test(t.name)); m.vocal = t ? String(t.n) : 'none'; if (t) taken.add(t.n); }
+    for (const m of band) { if (famOf(m.inst) !== 'bowed' || (m.pizz != null && m.pizz !== 'auto' && there(m.pizz))) continue;
+      const own = ts.find(t => t.n === listOf(m.track)[0]), nm = own && own.name ? own.name.toLowerCase() : null;
+      const p = (nm && ts.find(t => !taken.has(t.n) && t.name && /pizz/i.test(t.name) && t.name.toLowerCase().startsWith(nm + ' '))) || null;
+      m.pizz = p ? String(p.n) : 'none'; if (p) taken.add(p.n); } }
+  /* every musician's plan, face and performance (house-midi.js), and the music nobody plays */
+  let rest = [];
+  function build(m) {
+    if (m.perf) m.perf.dispose(); if (m.express) m.express.restore(); m.perf = null; m.plan = null;
+    if (!song) return;
+    const only = onlyOf(m), fam = famOf(m.inst);
+    if (m.headset) { m.headset.dispose(); m.headset = null; } if (m.vmic) { m.vmic.dispose(); m.vmic = null; } m.vplan = null;
+    if (fam === 'vocals') { const md0 = HM.mood(song, HM.analyzeVoice(song, { only })); m.plan = HM.analyzeVoice(song, { only, mood: md0, choir: (m.choir || 1) > 1 }); }
+    else m.plan = fam === 'drums' ? HM.analyzeDrums(song, { only }) : fam === 'winds' ? HM.analyzeWinds(song, { only, id: m.inst }) : fam === 'guitar' ? HM.analyzeGuitar(song, { only, id: m.inst }) : fam === 'bowed' ? HM.analyzeBowed(song, { only, id: m.inst, pizz: pizzOf(m) }) : HM.analyze(song, { only, id: m.inst });
+    m.md = HM.mood(song, m.plan);
+    m.express = HM.expressor(m.person, m.plan, m.md, song, { mood: $('moodSel').value || null, off: !$('faces').checked });
+    const vo = vocalOf(m); if (vo) { m.vplan = HM.analyzeVoice(song, { only: vo }); if ((m.mic || 'headset') === 'headset') m.headset = HM.headset(THREE, scene); }
+    if (fam === 'vocals') { ensureMembers(m);
+      if (m.members) { const ps = m.members.map((q, i) => HM.chorister(THREE, crowd, q, m.plan, { index: i, md: m.md, scene, headset: m.mic === 'headset' })); m.perf = { at: t => { if (m.express) m.express.at(t); for (const p of ps) p.at(t); const d = m.person.data; for (const q of m.members) if (q !== m.person) { q.data.eyebrows = d.eyebrows; q.data.eyes = d.eyes; } }, get now() { return { L: { art: null, notes: [{ key: 0, label: m.members.length + ' voices in the choir' }] }, R: { art: null, notes: [] } }; }, dispose() { for (const p of ps) p.dispose(); } }; }
+      else m.perf = HM.singer(THREE, crowd, m.person, m.plan, { scene, express: m.express, stand: stands(m), md: m.md, headset: m.mic === 'headset', anchor: () => ({ x: m.x, z: m.z, facing: m.facing }) });
+      return; }
+    m.perf = (fam === 'drums' ? HM.drummer : fam === 'winds' ? HM.windist : fam === 'guitar' ? HM.guitarist : fam === 'bowed' ? HM.bowist : HM.pianist)(THREE, crowd, m.person, m.plan, { scene, express: m.express, stand: stands(m), left: m.left && canLeft(m.inst), vocal: m.vplan });
+    if (m.vplan && m.mic === 'stand') { const p0 = m.person.action(), g = crowd.probe(m.person, p0).g; m.vmic = HM.standFor(THREE, scene, g, m.person.lowPin != null ? m.person.lowPin : g.low); }
+  }
+  function rebuildAll() {
+    const was = playing; pause();
+    for (const m of band) build(m);
+    const all = band.some(m => famOf(m.inst) !== 'drums' && onlyOf(m) == null), mine = new Set(band.flatMap(m => [...(onlyOf(m) || []), ...(pizzOf(m) || []), ...(vocalOf(m) || [])]));
+    karaLines(); $('karaInfo').textContent = !song ? '' : kara ? kara.lines.length + ' lines of lyrics' : 'this song has no lyrics in it';
+    rest = !song || all ? [] : song.notes.filter(n => n.ch !== 9 && !(song.tracks[n.tr] || {}).drums && !mine.has(n.tr));
+    showMood(); drawBand(); pos = Math.max(start(), Math.min(pos, total())); drawUI();
+    if (was) play();
+  }
+  function load(buf, nm) {
+    try { song0 = HM.parse(buf); } catch (e) { $('info').textContent = '⚠️ That file could not be read as MIDI (' + e.message + ').'; return; }
+    name = nm; stop(); shifts = {}; song = song0;
+    for (const m of band) { m.track = 'auto'; m.pizz = 'auto'; m.vocal = m.vocal && m.vocal !== 'none' ? 'auto' : 'none'; }
+    autoTracks(); drawOctaves(); rebuildAll(); pos = start();
+    const bpm = song.tempos.length > 1 ? song.tempos[1].bpm : song.tempos[0].bpm;
+    $('info').textContent = `🎼 ${nm}: ${song.notes.length} notes on ${song.tracks.filter(t => t.notes).length} track(s), ${fmt(song.duration)}, ${Math.round(bpm)} bpm${song.tempos.length > 2 ? ' (the tempo changes)' : ''}.`;
+    drawUI();
+  }
+  /* the octaves: each MIDI channel (but the drums) moved up or down by octaves, for every musician playing it */
+  function drawOctaves() {
+    const box = $('oct'); box.innerHTML = ''; if (!song0) return;
+    const chans = [...new Set(song0.notes.filter(n => n.ch !== 9).map(n => n.ch))].sort((a, b) => a - b);
+    const lab = document.createElement('span'); lab.className = 'lb'; lab.textContent = '🎚️ Octaves:'; box.append(lab);
+    for (const ch of chans) {
+      const tr = song0.tracks.find(t => t.channels.includes(ch) && t.notes), pr = song0.notes.find(n => n.ch === ch).prog || 0;
+      const l = document.createElement('label'); l.title = 'Move every note on this channel up or down by octaves';
+      l.append(`Ch ${ch + 1}${tr && tr.name ? ' · ' + tr.name : ''} (${FAM[pr >> 3].toLowerCase()})`);
+      const s = document.createElement('select'); for (let k = -3; k <= 3; k++) { const o = document.createElement('option'); o.value = k; o.textContent = k === 0 ? '±0' : (k > 0 ? '+' : '−') + Math.abs(k) + ' oct.'; s.append(o); }
+      s.value = String(shifts[ch] || 0); s.setAttribute('aria-label', 'Octaves for channel ' + (ch + 1));
+      s.onchange = () => { shifts[ch] = +s.value; song = HM.transpose(song0, shifts); rebuildAll(); };
+      l.append(s); box.append(l);
+    }
+  }
+
+  /* ── the band panel: one card a musician ── */
+  /* a dropdown of checkboxes: which tracks (channels) a musician plays. value: 'all' | 'none' | "1,5" */
+  let openPick = null;
+  function multiPick(val, o, onPick) {
+    const d = document.createElement('details'); d.className = 'mp-pick'; const sm = document.createElement('summary'), pop = document.createElement('div'); pop.className = 'pop';
+    sm.setAttribute('aria-label', o.label); sm.title = o.label; d.append(sm, pop);
+    const ts = o.tracks || tracksOf(), nameOf = t => t.name || 'Track ' + (t.n + 1);
+    let on = new Set(listOf(val)), all = o.all && (val === 'all' || val === 'auto');
+    const show = () => { const pk = ts.filter(t => on.has(t.n)); sm.textContent = o.icon + (all ? o.all : !pk.length ? o.none : pk.length === 1 ? o.pre + nameOf(pk[0]) : o.pre + pk.length + ' tracks: ' + pk.map(nameOf).join(', ')); };
+    const send = () => { show(); onPick(all ? 'all' : on.size ? [...on].sort((a, b) => a - b).join(',') : 'none'); };
+    const box = (txt, ch, cls, checked, fn) => { const l = document.createElement('label'); if (cls) l.className = cls; const c = document.createElement('input'); c.type = 'checkbox'; c.checked = checked;
+      c.onchange = () => fn(c); l.append(c, document.createTextNode(txt)); if (ch) { const sp = document.createElement('span'); sp.className = 'ch'; sp.textContent = ch; l.append(sp); } pop.append(l); return c; };
+    const boxes = [];
+    let allBox = null;
+    if (o.all) allBox = box(o.all, '', 'all', all, c => { all = c.checked; if (all) on = new Set(); else if (!on.size && ts[0]) on.add(ts[0].n); sync(); send(); });
+    for (const t of ts) { const busy = o.busy && o.busy.has(t.n);
+      const c = box(nameOf(t) + (t.programs.length ? ' · ' + FAM[t.programs[0] >> 3] : '') + ' · ' + t.notes + ' notes', t.channels.length ? 'ch ' + t.channels.map(c => c + 1).join('+') : '', busy ? 'off' : '', on.has(t.n), c => {
+        if (c.checked) { on.add(t.n); all = false; } else { on.delete(t.n); if (!on.size && o.all) { all = true; } } sync(); send(); });
+      if (busy) c.title = o.busyWhy; boxes.push([t, c]); }
+    const sync = () => { if (allBox) allBox.checked = all; for (const [t, c] of boxes) c.checked = !all && on.has(t.n); };
+    sm.onclick = e => { e.stopPropagation(); if (!d.open && openPick && openPick !== d) openPick.open = false; openPick = d.open ? null : d; };
+    pop.onclick = e => e.stopPropagation();
+    show(); return d;
+  }
+  document.addEventListener('click', () => { if (openPick) { openPick.open = false; openPick = null; } });
+  const opt = (s, v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; s.append(o); return o; };
+  /* one musician's tracks changed: rebuild everything, keeping their dropdown open */
+  function reBuild(m) { const was = openPick && openPick.dataset.pick; openPick = null; rebuildAll();
+    if (was) { const d = $('band').children[band.indexOf(m)]; const p = d && d.querySelector('[data-pick="' + was + '"]'); if (p) { p.open = true; openPick = p; } } }
+  function drawBand() {
+    const box = $('band'); box.innerHTML = ''; openPick = null;
+    band.forEach((m, i) => {
+      const fam = famOf(m.inst), card = document.createElement('div'); card.className = 'mp-mus'; card.style.setProperty('--c', m.col); card.setAttribute('aria-current', String(m === sel));
+      card.onclick = e => { if (e.target === card || e.target.classList.contains('nm')) choose(m); };
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = FICON[fam] + ' ' + (({ violin: 'Violinist', viola: 'Violist', cello: 'Cellist', doublebass: 'Bassist' })[m.inst] || m.look.name || 'Musician') + ' ' + (i + 1); card.append(nm);
+      const is = document.createElement('select'); is.setAttribute('aria-label', 'Instrument');
+      for (const [f, lab] of [['piano', 'Keyboards'], ['guitar', 'Plucked strings'], ['bowed', 'Bowed strings'], ['winds', 'Wind instruments'], ['vocals', 'Voices'], ['drums', 'Drums and percussion']]) { const g = document.createElement('optgroup'); g.label = lab; for (const [id, t] of INSTR[f]) opt(g, id, t); is.append(g); }
+      is.value = m.inst; is.onchange = () => { const f0 = famOf(m.inst); m.inst = is.value; if (famOf(m.inst) !== f0) { m.facing = FACING0(m.inst); if (!m.ownLook) m.look = JSON.parse(JSON.stringify(LOOKS[famOf(m.inst)])); }
+        if (!canStand(m.inst)) m.stand = null; m.track = m.track === 'all' ? 'all' : m.track; spawn(m); choose(m); rebuildAll(); };
+      card.append(is);
+      const tp = multiPick(m.track, { tracks: tracksOf(fam), label: 'The tracks this musician plays (tick one or more)', icon: '🎼 ', all: fam === 'drums' ? 'All the drum tracks' : 'All the tracks', none: 'No tracks', pre: '',
+        busy: new Set(listOf(m.pizz)), busyWhy: 'Played pizzicato by this musician' }, v => { m.track = v; if (fam === 'bowed') m.pizz = listOf(m.pizz).filter(n => !listOf(v).includes(n)).join(',') || 'none'; reBuild(m); });
+      tp.dataset.pick = 'track'; card.append(tp);
+      if (fam === 'bowed') { const pp = multiPick(m.pizz === 'auto' ? 'none' : m.pizz, { label: 'The tracks this musician plays pizzicato (plucked)', icon: '✋ ', none: 'No pizzicato', pre: 'Pizz.: ',
+          busy: new Set(listOf(m.track)), busyWhy: 'Played with the bow by this musician' }, v => { m.pizz = v; const left = listOf(m.track).filter(n => !listOf(v).includes(n)); if (left.length) m.track = left.join(','); reBuild(m); });
+        pp.dataset.pick = 'pizz'; card.append(pp); }
+      if (fam === 'vocals' || listOf(m.vocal).length) { const seg = document.createElement('span'); seg.className = 'seg'; const cur = m.mic || (fam === 'vocals' ? 'stand' : 'headset');
+        for (const [k, t, tip] of [['stand', '🎤 Stand', 'A microphone on a stand in front of them'], ['headset', '🎧 Headset', 'A headset microphone: the hands free']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = tip; b.setAttribute('aria-pressed', String(cur === k));
+          b.onclick = () => { m.mic = k; rebuildAll(); }; seg.append(b); } card.append(seg); }
+      if (fam === 'vocals') { const lab = document.createElement('label'); lab.className = 'mp-choir'; lab.title = '1: a soloist at a microphone stand; 2 or more: a choir of that many, in rows';
+        lab.append('👥 Voices '); const ni = document.createElement('input'); ni.type = 'number'; ni.min = 1; ni.max = 30; ni.value = m.choir || 1; ni.setAttribute('aria-label', 'How many singers (1: a soloist; more: a choir)');
+        ni.onchange = () => { m.choir = Math.max(1, Math.min(30, Math.round(+ni.value || 1))); ni.value = m.choir; rebuildAll(); }; lab.append(ni); card.append(lab); }
+      else if (fam !== 'drums' || true) { const vp = multiPick(m.vocal && m.vocal !== 'auto' ? m.vocal : 'none', { label: 'The tracks this musician also sings', icon: '🎤 ', none: 'No vocals', pre: 'Sings: ',
+          busy: new Set(listOf(m.track)), busyWhy: 'Played by this musician' }, v => { m.vocal = v; reBuild(m); }); vp.dataset.pick = 'vocal'; card.append(vp); }
+      if (canLeft(m.inst)) { const seg = document.createElement('span'); seg.className = 'seg';
+        for (const [v, t, tip] of [[false, '🫱 Right', 'Right-handed: frets with the left hand'], [true, '🫲 Left', 'Left-handed: frets with the right hand']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = tip; b.setAttribute('aria-pressed', String(!!m.left === v));
+          b.onclick = () => { if (!!m.left === v) return; m.left = v; spawn(m); rebuildAll(); }; seg.append(b); }
+        card.append(seg); }
+      if (canStand(m.inst) && canSit(m.inst)) { const seg = document.createElement('span'), st = stands(m); seg.className = 'seg';
+        for (const [v, t] of [[false, '🪑 Sitting'], [true, '🧍 Standing']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', String(st === v));
+          b.onclick = () => { if (stands(m) === v) return; m.stand = v; spawn(m); rebuildAll(); }; seg.append(b); }
+        card.append(seg); }
+      const sp = document.createElement('span'); sp.className = 'sp'; card.append(sp);
+      for (const [d, t] of [[-30, '↺'], [30, '↻']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = 'Turn the musician'; b.onclick = () => { m.facing = (m.facing + d + 360) % 360; m.person.facing = m.facing; choose(m); gaugeUntil = performance.now() + 1500; }; card.append(b); }
+      const lb = document.createElement('button'); lb.type = 'button'; lb.textContent = '🧑‍🎤 Look…'; lb.title = 'Load a saved house character for this musician'; lb.onclick = () => { choose(m); $('cfile').value = ''; $('cfile').click(); }; card.append(lb);
+      const xb = document.createElement('button'); xb.type = 'button'; xb.textContent = '✕'; xb.title = 'Remove this musician'; xb.disabled = band.length <= 1;
+      xb.onclick = () => { const k = band.indexOf(m); dropMusician(m); band.splice(k, 1); if (sel === m) sel = band[0]; rebuildAll(); choose(sel); }; card.append(xb);
+      box.append(card);
+    });
+    $('addMus').disabled = band.length >= 6;
+  }
+  $('addMus').onclick = () => { const [x, z] = freeSpot(), last = sel || band[band.length - 1], inst = last && famOf(last.inst) === 'piano' ? 'guitar' : 'piano';
+    const m = addMusician({ inst, x, z }); if (!m) return; autoTracks(); choose(m); rebuildAll(); };
+  function choose(m) { sel = m; [...$('band').children].forEach((c, i) => c.setAttribute('aria-current', String(band[i] === m))); updateTexts(); showMood();
+    const cur = camBtns.find(b => b.getAttribute('aria-pressed') === 'true'); toCam(cur ? cur.dataset.cam : 'audience'); }
+
+  /* ── the lights and effects (house-stagefx-three.js): a card each, placed where there is room, facing the middle ── */
+  let selFx = null;
+  const LCOLS = [['mood', '🎭 The mood'], ['#ffffff', 'White'], ['#ffd9a0', 'Warm white'], ['#ff3030', 'Red'], ['#ff8a1f', 'Orange'], ['#ffe14a', 'Yellow'], ['#38e05a', 'Green'], ['#3fe0ff', 'Cyan'], ['#3d6bff', 'Blue'], ['#c04dff', 'Purple'], ['#ff4fd8', 'Magenta']];
+  const MOODLIGHT = { joyful: '#ffbf3f', energetic: '#ff6a2a', triumphant: '#ffd24a', tender: '#ff7fc4', wistful: '#8f8bff', melancholic: '#4a86ff', tense: '#b06bff', aggressive: '#ff2f2f' };
+  const FXSPOTS = { discoball: [[0, 0.6]], spot: [[-3.4, -1.4], [3.4, -1.4], [-3.6, 1.6], [3.6, 1.6], [0, -3.4], [-2, -3]], fog: [[-3.2, 2.6], [3.2, 2.6], [0, -3.2]], strobe: [[-2.6, -2.8], [2.6, -2.8]], laser: [[-3, 2.2], [3, 2.2], [0, 3.2]] };
+  function addFx(type, opts) {
+    const n = fx.objects.filter(o => o.type === type).length, [x, z] = (FXSPOTS[type] || [[0, 0]])[n % (FXSPOTS[type] || [0]).length] || [0, 0];
+    const facing = type === 'laser' ? (Math.atan2(-x, -z - 4) * 180 / Math.PI + 360) % 360 : type === 'discoball' ? 0 : (Math.atan2(-x, -z + 0.4) * 180 / Math.PI + 360) % 360;   // (toward the middle; a laser at the curtain behind)
+    const ob = fx.add(type, Object.assign({ x, z, facing: Math.round(facing / 5) * 5, color: type === 'laser' ? '#38e05a' : type === 'discoball' ? '#ffffff' : 'mood', follow: true, amount: 0.6, beams: 8, speed: 0.12 }, opts));
+    if (+$('houseLights').value > 70 && type !== 'fog') { $('houseLights').value = 55; setHouse(0.55); }
+    chooseFx(ob); drawFx(); return ob; }
+  document.querySelectorAll('[data-fx]').forEach(b => b.onclick = () => addFx(b.dataset.fx, { moving: !!b.dataset.moving, gobo: !!b.dataset.gobo }));
+  function chooseFx(ob) { selFx = ob; [...$('fxList').children].forEach((c, i) => c.setAttribute('aria-current', String(fx.objects[i] === ob))); gaugeUntil = performance.now() + 1500; }
+  const fxName = ob => ob.type === 'spot' ? (ob.opts.moving ? (ob.opts.gobo ? 'Moving gobo spotlight' : 'Moving spotlight') : ob.opts.gobo ? 'Gobo spotlight' : 'Spotlight') : FX.TYPES[ob.type].label;
+  const fxIcon = ob => ob.type === 'spot' ? (ob.opts.moving ? (ob.opts.gobo ? '🌀' : '🔄') : ob.opts.gobo ? '✴️' : '🔦') : FX.TYPES[ob.type].icon;
+  function drawFx() {
+    const box = $('fxList'); box.innerHTML = '';
+    fx.objects.forEach((ob, i) => {
+      const card = document.createElement('div'); card.className = 'mp-mus'; card.style.setProperty('--c', '#888'); card.setAttribute('aria-current', String(ob === selFx));
+      card.onclick = e => { if (e.target === card || e.target.classList.contains('nm')) chooseFx(ob); };
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = fxIcon(ob) + ' ' + fxName(ob); card.append(nm);
+      const seg = (pairs, key) => { const sp = document.createElement('span'); sp.className = 'seg'; for (const [v, t] of pairs) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', String(!!ob.opts[key] === v));
+        b.onclick = () => { ob.opts[key] = v; drawFx(); chooseFx(ob); }; sp.append(b); } card.append(sp); };
+      const sel2 = (list, key, aria) => { const s = document.createElement('select'); s.setAttribute('aria-label', aria); for (const [v, t] of list) opt(s, v, t); s.value = String(ob.opts[key]); s.onchange = () => { ob.opts[key] = isNaN(+s.value) || s.value.startsWith('#') || s.value === 'mood' || s.value === 'rainbow' ? s.value : +s.value; chooseFx(ob); }; card.append(s); };
+      const rng = (lab, key, lo, hi, st) => { const l = document.createElement('label'); l.className = 'lb'; l.style.cssText = 'display:inline-flex; gap:4px; align-items:center'; l.append(lab); const r = document.createElement('input'); r.type = 'range'; r.min = lo; r.max = hi; r.step = st; r.value = ob.opts[key]; r.style.width = '90px'; r.oninput = () => { ob.opts[key] = +r.value; }; l.append(r); card.append(l); };
+      if (['spot', 'strobe', 'laser'].includes(ob.type)) { const sp2 = document.createElement('span'); sp2.className = 'seg';
+        for (const [v, t] of [['stand', '🦵 Tripod'], ['truss', '🏗️ Truss']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', String((ob.opts.mount || 'stand') === v));
+          b.onclick = () => { ob.mount(v); drawFx(); chooseFx(ob); }; sp2.append(b); } card.append(sp2); }
+      if (ob.canLift) { const l = document.createElement('label'); l.className = 'lb'; l.style.cssText = 'display:inline-flex; gap:4px; align-items:center'; const r = ob.range(), out = document.createElement('span');
+        l.append(ob.opts.mount === 'truss' ? 'Truss height' : 'Height'); const inp = document.createElement('input'); inp.type = 'range'; inp.min = r[0]; inp.max = r[1]; inp.step = 0.05; inp.value = ob.height(); inp.style.width = '80px';
+        out.textContent = ob.height().toFixed(2) + ' m'; inp.oninput = () => { ob.setHeight(+inp.value); out.textContent = (+inp.value).toFixed(2) + ' m'; chooseFx(ob); }; l.append(inp, out); card.append(l); ob._hInput = [inp, out]; }
+      if (ob.type === 'spot') { seg([[false, '📌 Fixed'], [true, '🔄 Moving']], 'moving'); seg([[false, '○ Plain'], [true, '✴️ Gobo']], 'gobo'); sel2(LCOLS, 'color', 'Colour'); }
+      if (ob.canTilt) { rng('Tilt', 'tilt', ob.tiltRange[0], ob.tiltRange[1], 1); ob._tInput = card.lastChild.querySelector('input'); }
+      if (ob.type === 'discoball') { sel2(LCOLS, 'color', 'Colour'); sel2([[0.06, 'Slow'], [0.12, 'Medium'], [0.25, 'Fast']], 'speed', 'Speed'); }
+      if (ob.type === 'fog') rng('Amount', 'amount', 0.1, 1.5, 0.1);
+      if (ob.type === 'strobe') seg([[true, '🎭 Lively parts only'], [false, '♾️ All the time']], 'follow');
+      if (ob.type === 'laser') { sel2(LCOLS.concat([['rainbow', '🌈 Rainbow']]), 'color', 'Colour'); sel2([[4, '4 beams'], [8, '8 beams'], [12, '12 beams'], [16, '16 beams']], 'beams', 'Beams'); }
+      const sp = document.createElement('span'); sp.className = 'sp'; card.append(sp);
+      for (const [d, t] of [[-15, '↺'], [15, '↻']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = 'Turn it'; b.onclick = () => { turnTo(ob, (ob.facing + d + 360) % 360); chooseFx(ob); }; card.append(b); }
+      const xb = document.createElement('button'); xb.type = 'button'; xb.textContent = '✕'; xb.title = 'Remove it'; xb.onclick = () => { fx.remove(ob); if (selFx === ob) selFx = null; drawFx(); if (!fx.objects.some(o => o.type !== 'fog')) { $('houseLights').value = 100; setHouse(1); } }; card.append(xb);
+      box.append(card);
+    });
+  }
+
+  /* ── the stage's shape: round or rectangular (the musicians and the lights kept on it) ── */
+  function setShape(sh) { stageShape = sh; ROUND.visible = sh === 'round'; RECT.visible = sh === 'rect'; fx.setStage(sh);
+    document.querySelectorAll('[data-shape]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.shape === sh)));
+    for (const m of things()) { const [x, z] = onStage(m.x, m.z); moveTo(m, x, z); } }
+  document.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => setShape(b.dataset.shape));
+
+  /* ── the setup: the musicians (instrument, track, hand, sitting or standing, place, look) and the stage (its shape, the house
+     lights, the truss's height, the lights and effects), saved to a file, loaded from one, or reset ── */
+  const SETUP = 'house-midi-stage/1';
+  function setupOf(what) {
+    const o = { schema: SETUP };
+    if (what !== 'stage') o.musicians = band.map(m => ({ inst: m.inst, track: m.track, pizz: m.pizz, vocal: m.vocal, choir: m.choir, mic: m.mic, left: !!m.left, stand: m.stand, x: +m.x.toFixed(3), z: +m.z.toFixed(3), facing: m.facing, look: m.ownLook ? m.look : undefined }));
+    if (what !== 'musicians') o.stage = { shape: stageShape, house: +$('houseLights').value, truss: +fx.truss.h.toFixed(2), fx: fx.objects.map(ob => ({ type: ob.type, x: +ob.x.toFixed(3), z: +ob.z.toFixed(3), facing: ob.facing, opts: Object.assign({}, ob.opts) })) };
+    return o; }
+  function applySetup(o, what) {
+    if (!o || o.schema !== SETUP) throw new Error('not a stage setup');
+    if (what !== 'musicians' && o.stage) { for (const ob of fx.objects.slice()) fx.remove(ob); selFx = null; setShape(o.stage.shape === 'rect' ? 'rect' : 'round');
+      fx.setTruss(o.stage.truss || 3.4); for (const f of o.stage.fx || []) if (FX.TYPES[f.type]) fx.add(f.type, Object.assign({}, f.opts, { x: f.x, z: f.z, facing: f.facing }));
+      $('houseLights').value = o.stage.house || 100; setHouse($('houseLights').value / 100); drawFx(); }
+    if (what !== 'stage' && o.musicians && o.musicians.length) { clearBand();
+      for (const q of o.musicians.slice(0, 6)) if (instOf(q.inst)) { const m = addMusician({ inst: q.inst, x: q.x, z: q.z, facing: q.facing, left: !!q.left, stand: q.stand, track: q.track != null ? String(q.track) : 'auto', pizz: q.pizz != null ? String(q.pizz) : 'auto', vocal: q.vocal != null ? String(q.vocal) : 'none', choir: q.choir || 1, mic: q.mic || null, look: q.look });
+        if (m && q.look) m.ownLook = true; }
+      sel = band[0]; autoTracks(); rebuildAll(); choose(band[0]); } }
+  function resetSetup(what) {
+    if (what !== 'musicians') { for (const ob of fx.objects.slice()) fx.remove(ob); selFx = null; setShape('round'); fx.setTruss(3.4); $('houseLights').value = 100; setHouse(1); drawFx(); }
+    if (what !== 'stage') { clearBand(); addMusician({ inst: 'piano', x: -2.6, z: 0.1 }); addMusician({ inst: 'guitar', x: 1.6, z: 0.5 }); sel = band[0]; autoTracks(); rebuildAll(); choose(band[0]); } }
+  $('setupSave').onclick = () => { const what = $('setupWhat').value, blob = new Blob([JSON.stringify(setupOf(what), null, 1)], { type: 'application/json' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'midi-performer-' + (what === 'both' ? 'setup' : what) + '.json'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+  $('setupLoad').onclick = () => { $('setupFile').value = ''; $('setupFile').click(); };
+  $('setupFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { applySetup(JSON.parse(await f.text()), $('setupWhat').value); $('info').textContent = '🗂️ Loaded ' + f.name + '.'; } catch (err) { $('info').textContent = '⚠️ That file is not a stage setup (' + err.message + ').'; } };
+  $('setupReset').onclick = () => resetSetup($('setupWhat').value);
+
+  /* ── full screen: the stage and its controls fill the screen (where the browser can't, the page fills the window) ── */
+  const left = document.querySelector('.mp-left');
+  $('fullBtn').onclick = () => { const on = document.fullscreenElement || left.classList.contains('mp-full');
+    if (on) { if (document.fullscreenElement) document.exitFullscreen(); left.classList.remove('mp-full'); }
+    else if (left.requestFullscreen) left.requestFullscreen().catch(() => left.classList.add('mp-full')); else left.classList.add('mp-full'); };
+  document.addEventListener('fullscreenchange', () => { $('fullBtn').textContent = document.fullscreenElement ? '⤫ Leave full screen' : '⛶ Full screen'; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && left.classList.contains('mp-full')) left.classList.remove('mp-full'); });
+
+  /* the texts that follow the chosen musician's instrument */
+  const TEXT = {
+    piano: { lab: ['Left hand', 'Right hand'],
+      leg: 'The hand stays close over the keys, presses slowly and sinks into the key while it sounds, the wrist low; the body sways.',
+      sta: 'The hand drops from a little height, quickly, and springs straight back up, the wrist flicking.',
+      acc: 'The arm lifts high and drops its weight into the key, the body leaning into it and the head nodding.' },
+    guitar: { lab: ['Fretting hand', 'Strumming hand'],
+      leg: 'A gentle stroke, the strumming hand close over the strings; the fretting hand stays pressed until the note ends.',
+      sta: 'A quick, short stroke, then the palm comes down on the strings by the bridge to stop them; the fretting hand lets go at once.',
+      acc: 'A big stroke from high over the strings, the arm swinging through; the fretting hand shakes the note (vibrato), the body leans in.' },
+    winds: { lab: ['Fingers', 'Breath'],
+      leg: 'Legato: the notes joined in one breath, the tongue soft, the fingers changing just ahead of each note; the body sways a little.',
+      sta: 'Staccato: each note tongued short, with a small nod of the head.',
+      acc: 'Accents: a strong push of air, the body leaning in and the bell lifting. In the gaps, a breath: the chest and head rise and the lips leave the mouthpiece.' },
+    vocals: { lab: ['Singing', 'The microphone'],
+      leg: 'Legato: the vowels held and joined, the head lifting for the high notes, the hand gesturing as the mood has it; long notes with vibrato (the head and hand trembling with it).',
+      sta: 'Staccato: short notes, the consonants quick between them, a nod on the beat.',
+      acc: 'Accents and money notes: the long, high, loud notes get the big gestures (arms out wide, the head back, the eyes closed). After a verse the lips close; a breath before the next. For intense passages the microphone comes off its stand.' },
+    drums: { lab: ['Left hand', 'Right hand'],
+      leg: 'Full strokes: the stick comes down into the drum or cymbal from over it and bounces back up, then back to the ready position over the snare when there is time.',
+      sta: 'Ghost notes: quiet taps from just over the head.',
+      acc: 'Loud hits: the stick comes down from high up, the body leaning in; the cymbal swings.' },
+    bowed: { lab: ['Fingering hand', 'Bow hand'],
+      leg: 'Smooth bows, down and up in turn, notes that follow closely slurred in one bow; long notes get vibrato.',
+      sta: 'A short stroke in the middle of the bow, stopped on the string. (Pizzicato: the bow held up, a finger plucks the string at the end of the fingerboard.)',
+      acc: 'A fast, heavy stroke from the frog that bites into the string, the body leaning in.' } };
+  function updateTexts() { if (!sel) return; const T = TEXT[famOf(sel.inst)]; $('labL').textContent = T.lab[0]; $('labR').textContent = T.lab[1];
+    $('dLeg').textContent = T.leg; $('dSta').textContent = T.sta; $('dAcc').textContent = T.acc;
+    if (sel.plan) { $('cLeg').textContent = sel.plan.counts.legato + ' notes'; $('cSta').textContent = sel.plan.counts.staccato + ' notes'; $('cAcc').textContent = sel.plan.counts.accent + ' notes'; } }
+
+  /* ── the camera: the chosen musician's views (in their own frame, turned and moved with them), or the whole stage ── */
   const CAMS = {
     piano: { audience: { yaw: -110, pitch: 22, dist: 3.0, at: [0, 0.78, 0.3] }, hands: { yaw: -140, pitch: 46, dist: 1.3, at: [-0.04, 0.74, 0.42] },
       above: { yaw: -90, pitch: 70, dist: 1.6, at: [0, 0.72, 0.35] }, behind: { yaw: 180, pitch: 30, dist: 1.5, at: [0, 0.8, 0.3] }, face: { yaw: 30, pitch: 24, dist: 2.6, at: [0, 0.9, 0.2] } },
     guitar: { audience: { yaw: 18, pitch: 12, dist: 2.7, at: [0.05, 0.72, 0.1] }, hands: { yaw: 8, pitch: 14, dist: 1.35, at: [0.06, 0.72, 0.15] },
-      above: { yaw: 10, pitch: 62, dist: 1.5, at: [0.05, 0.7, 0.12] }, behind: { yaw: 150, pitch: 28, dist: 1.6, at: [0, 0.8, 0.1] }, face: { yaw: 45, pitch: 8, dist: 1.7, at: [0.08, 0.9, 0.1] } } };
-  let who = 'piano';
-  let view = Object.assign({}, CAMS.piano.audience, { at: CAMS.piano.audience.at.slice() }), goal = null;
+      above: { yaw: 10, pitch: 62, dist: 1.5, at: [0.05, 0.7, 0.12] }, behind: { yaw: 150, pitch: 28, dist: 1.6, at: [0, 0.8, 0.1] }, face: { yaw: 45, pitch: 8, dist: 1.7, at: [0.08, 0.9, 0.1] } },
+    winds: { audience: { yaw: 25, pitch: 10, dist: 2.8, at: [0, 0.95, 0.15] }, hands: { yaw: 50, pitch: 12, dist: 1.2, at: [0, 1.0, 0.25] },
+      above: { yaw: 20, pitch: 60, dist: 1.6, at: [0, 0.9, 0.2] }, behind: { yaw: 150, pitch: 24, dist: 1.7, at: [0, 1.0, 0.1] }, face: { yaw: 60, pitch: 6, dist: 1.2, at: [0, 1.1, 0.2] } },
+    vocals: { audience: { yaw: 15, pitch: 8, dist: 3.0, at: [0, 0.95, 0.2] }, hands: { yaw: 35, pitch: 10, dist: 1.7, at: [0, 1.0, 0.2] },
+      above: { yaw: 20, pitch: 55, dist: 2.2, at: [0, 1.0, 0.2] }, behind: { yaw: 160, pitch: 18, dist: 2.2, at: [0, 1.1, 0.1] }, face: { yaw: 25, pitch: 4, dist: 1.3, at: [0, 1.12, 0.1] } },
+    drums: { audience: { yaw: 0, pitch: 16, dist: 3.4, at: [0, 0.8, 0.35] }, hands: { yaw: 155, pitch: 38, dist: 1.9, at: [0, 0.85, 0.35] },
+      above: { yaw: 180, pitch: 72, dist: 2.2, at: [0, 0.75, 0.3] }, behind: { yaw: 180, pitch: 24, dist: 2.2, at: [0, 0.9, 0.3] }, face: { yaw: 25, pitch: 10, dist: 2.2, at: [0, 1.05, 0.2] } },
+    bowed: { audience: { yaw: 10, pitch: 12, dist: 3.0, at: [0.05, 0.85, 0.15] }, hands: { yaw: -15, pitch: 16, dist: 1.5, at: [0.0, 0.95, 0.2] },
+      above: { yaw: 0, pitch: 62, dist: 1.8, at: [0.05, 0.8, 0.15] }, behind: { yaw: 150, pitch: 26, dist: 1.8, at: [0, 0.95, 0.1] }, face: { yaw: 40, pitch: 8, dist: 1.8, at: [0.08, 1.0, 0.1] } } };
+  const STAGE_CAM = { yaw: 0, pitch: 15, dist: 10.5, at: [0, 1.25, 0] };
+  let view = Object.assign({}, STAGE_CAM, { at: STAGE_CAM.at.slice() }), goal = null;
   const camBtns = [...document.querySelectorAll('[data-cam]')];
-  const toCam = id => { const c = CAMS[who][id]; goal = Object.assign({}, c, { at: c.at.slice() }); camBtns.forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cam === id))); };
+  function camFor(id) {
+    if (id === 'stage' || !sel) return Object.assign({}, STAGE_CAM, { at: STAGE_CAM.at.slice() });
+    const m = sel, c = Object.assign({}, CAMS[famOf(m.inst)][id]), at = c.at.slice(), up = stands(m);
+    if (up && famOf(m.inst) === 'piano') { at[1] += id === 'hands' ? 0.17 : 0.3; if (id === 'hands') Object.assign(c, { yaw: -128, pitch: 52, dist: 1.3 }); }
+    if (up && famOf(m.inst) !== 'piano') at[1] += 0.34;   // (standing: the hips 35 cm higher)
+    if (m.left && canLeft(m.inst)) { at[0] = -at[0]; c.yaw = -c.yaw; }
+    const f = m.facing * Math.PI / 180, cy = Math.cos(f), sy = Math.sin(f);
+    c.at = [m.x + at[0] * cy + at[2] * sy, at[1], m.z - at[0] * sy + at[2] * cy]; c.yaw = c.yaw + m.facing;
+    while (c.yaw - view.yaw > 180) c.yaw -= 360; while (c.yaw - view.yaw < -180) c.yaw += 360;
+    return c; }
+  const toCam = id => { goal = camFor(id); camBtns.forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cam === id))); };
   camBtns.forEach(b => b.onclick = () => toCam(b.dataset.cam));
   function placeCam() {
     if (goal) { const k = 0.12; for (const f of ['yaw', 'pitch', 'dist']) view[f] += (goal[f] - view[f]) * k; for (let i = 0; i < 3; i++) view.at[i] += (goal.at[i] - view.at[i]) * k;
-      if (Math.abs(goal.yaw - view.yaw) + Math.abs(goal.pitch - view.pitch) + Math.abs(goal.dist - view.dist) < 0.05) goal = null; }
+      if (Math.abs(goal.yaw - view.yaw) + Math.abs(goal.pitch - view.pitch) + Math.abs(goal.dist - view.dist) + Math.abs(goal.at[0] - view.at[0]) + Math.abs(goal.at[2] - view.at[2]) < 0.05) goal = null; }
     const y = view.yaw * Math.PI / 180, p = view.pitch * Math.PI / 180, a = view.at;
     cam.position.set(a[0] + view.dist * Math.sin(y) * Math.cos(p), a[1] + view.dist * Math.sin(p), a[2] + view.dist * Math.cos(y) * Math.cos(p)); cam.lookAt(a[0], a[1], a[2]);
   }
+  /* pointer: on a musician, drag them round the stage (and choose them); elsewhere orbit (drag), move (right-drag, Shift + drag), zoom (wheel, pinch) */
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(), v3 = new THREE.Vector3();
+  const floorAt = (cx, cy) => { const r = host.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam); return ray.ray.intersectPlane(plane, hit) ? [hit.x, hit.z] : null; };
+  function pickAt(cx, cy) { const r = host.getBoundingClientRect(); let best = null, bd = 70;
+    for (const m of things()) for (const hgt of (isFx(m) ? FX.TYPES[m.type].pick : [0.35, 0.8, 1.2])) { v3.set(m.x, hgt, m.z).project(cam); if (v3.z > 1) continue; const sx = (v3.x + 1) / 2 * r.width + r.left, sy = (1 - v3.y) / 2 * r.height + r.top, d = Math.hypot(sx - cx, sy - cy); if (d < bd) { bd = d; best = m; } }
+    return best; }
+  /* ── the turning gauge (as the keyframe editor's): a ring on the floor round the musician, a tick every 5°, a longer one
+     every 45°, the longest at 0° (facing the audience), and a needle the way they face. Two zones: the middle (✥) moves them,
+     the ring (↻) turns them (in 5° steps; Shift: 45°) ── */
+  const GBLUE = 0x2a7de1, GORANGE = 0xe8590c, gauge = new THREE.Group(); gauge.visible = false; scene.add(gauge);
+  const gmat = (c, o) => new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: o });
+  const gRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.016, 6, 120), gmat(GBLUE, 0.85)); gRing.rotation.x = Math.PI / 2;
+  const gBand = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.18, 96), gmat(GBLUE, 0)); gBand.rotation.x = -Math.PI / 2;   // (lit while the pointer is on the ring)
+  const gDisc = new THREE.Mesh(new THREE.CircleGeometry(0.7, 64), gmat(GBLUE, 0)); gDisc.rotation.x = -Math.PI / 2;      // (lit while it is in the middle)
+  const tickGeo = major => { const v = []; for (let a = 0; a < 360; a += 5) { const isM = a % 45 === 0; if (isM !== major) continue; const r0 = a === 0 ? 0.66 : isM ? 0.84 : 0.92, r1 = a === 0 ? 1.16 : 1, t = a * Math.PI / 180;
+      v.push(Math.sin(t) * r0, 0, Math.cos(t) * r0, Math.sin(t) * r1, 0, Math.cos(t) * r1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); return g; };
+  const lmat = (c, o) => new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: o });
+  const gTicks = new THREE.Group(); gTicks.add(new THREE.LineSegments(tickGeo(false), lmat(GBLUE, 0.55)), new THREE.LineSegments(tickGeo(true), lmat(GBLUE, 1)));
+  const gNeedle = new THREE.Group();
+  { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 1.22], 3)); gNeedle.add(new THREE.Line(g, lmat(GORANGE, 1)));
+    const tipM = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), gmat(GORANGE, 1)); tipM.position.z = 1.22; gNeedle.add(tipM);
+    const arr = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 3), gmat(GORANGE, 1)); arr.rotation.x = Math.PI / 2; arr.position.z = 1.22; gNeedle.add(arr); }
+  gauge.add(gBand, gDisc, gRing, gTicks, gNeedle); gauge.traverse(o => { o.renderOrder = 999; });
+  const gTip = document.createElement('div'); gTip.className = 'tag'; gTip.style.cssText = 'transform:translate(-50%,0); background:rgba(20,20,26,.82); font-size:.76rem; padding:3px 9px'; gTip.hidden = true; host.append(gTip);
+  const ringR = m => m.ringR || (famOf(m.inst) === 'piano' ? 0.95 : 0.8);   // (m) the ring's radius (a musician, or a light or effect)
+  const things = () => band.concat(fx.objects);
+  const isFx = m => !!m.type;
+  /* moving and turning a musician or a light */
+  const moveTo = (m, x, z) => { m.x = x; m.z = z; if (m.person) { m.person.x = x; m.person.z = z; } placeMembers(m); };
+  const turnTo = (m, f) => { m.facing = f; if (m.person) m.person.facing = f; placeMembers(m); };
+  const wrapA = a => ((a + 180) % 360 + 360) % 360 - 180;
+  /* which zone of which musician the pointer is over: 'turn' (on a ring), 'move' (in the middle, or on the musician) */
+  const scr = p => { const r = host.getBoundingClientRect(); v3.set(p[0], p[1], p[2]).project(cam); return v3.z < 1 ? [(v3.x + 1) / 2 * r.width + r.left, (1 - v3.y) / 2 * r.height + r.top] : null; };
+  function zoneAt(cx, cy) {
+    /* a light's tilt handle (out along where it aims): tip it up or down */
+    for (const ob of fx.objects) if (ob.canTilt && (ob === selFx || ob === gaugeFor)) { const q = scr(ob.aimHandle()); if (q && Math.hypot(q[0] - cx, q[1] - cy) < 14) return { m: ob, z: 'tilt', e: 0 }; }
+    /* a light's height handle (at the top of its stand, or on the truss above it): up and down */
+    for (const ob of fx.objects) if (ob.canLift) { const q = scr(ob.handle()); if (q && Math.hypot(q[0] - cx, q[1] - cy) < 16) return { m: ob, z: 'lift', e: 0 }; }
+    const f = floorAt(cx, cy); let best = null;
+    if (f) for (const m of things()) { const R = ringR(m), d = Math.hypot(f[0] - m.x, f[1] - m.z);
+      if (d > 0.8 * R && d < 1.2 * R && (!best || best.z !== 'turn' || Math.abs(d - R) < best.e)) best = { m, z: 'turn', e: Math.abs(d - R) };
+      else if (d <= 0.72 * R && (!best || (best.z === 'move' && d < best.e))) best = { m, z: 'move', e: d }; }
+    if (!best) { const m = pickAt(cx, cy); if (m) best = { m, z: 'move', e: 0 }; }
+    return best; }
+  let gaugeFor = null, gaugeZone = null, gaugeUntil = 0;
+  /* the height gauge: a line from the floor up to the handle, a tick every 50 cm (longer every metre), and the handle (a ball) */
+  const lift = new THREE.Group(); lift.visible = false; scene.add(lift);
+  const liftLine = new THREE.LineSegments(new THREE.BufferGeometry(), lmat(GBLUE, 0.9)), liftBall = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), gmat(GORANGE, 1));
+  lift.add(liftLine, liftBall); lift.traverse(o => { o.renderOrder = 999; }); let liftH = -1;
+  const tiltLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]), lmat(GORANGE, 0.9)), tiltBall = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), gmat(0x2ecc71, 1));
+  scene.add(tiltLine, tiltBall); tiltLine.renderOrder = tiltBall.renderOrder = 999; tiltLine.visible = tiltBall.visible = false;
+  function drawTilt(ob, on) {
+    if (!ob || !ob.canTilt) { tiltLine.visible = tiltBall.visible = false; return; }
+    const h = ob.head(), a = ob.aimHandle(); tiltBall.visible = true; tiltBall.position.set(...a); tiltBall.scale.setScalar(on ? 1.4 : 1);
+    tiltLine.visible = true; tiltLine.geometry.setFromPoints([new THREE.Vector3(...h), new THREE.Vector3(...a)]); }
+  function drawLift(ob, on) {
+    if (!ob || !ob.canLift) { lift.visible = false; return; }
+    const hp = ob.handle(); lift.visible = true; lift.position.set(hp[0], 0, hp[2]); liftBall.position.y = hp[1]; liftBall.scale.setScalar(on ? 1.4 : 1); liftBall.material.color.setHex(on ? GORANGE : GBLUE);
+    liftLine.visible = !!on;
+    if (on && Math.abs(liftH - hp[1]) > 1e-3) { liftH = hp[1]; const v = [0, 0, 0, 0, hp[1], 0]; for (let y = 0.5; y < hp[1]; y += 0.5) { const w = Math.abs(y % 1) < 0.01 ? 0.12 : 0.07; v.push(-w, y, 0, w, y, 0, 0, y, -w, 0, y, w); }
+      liftLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); liftLine.geometry.computeBoundingSphere(); } }
+  function drawGauge() {
+    const m = gaugeFor && things().includes(gaugeFor) ? gaugeFor : performance.now() < gaugeUntil ? (selFx || sel) : null;
+    drawLift(m && m.type ? m : null, gaugeZone === 'lift' && m === gaugeFor); drawTilt(m && m.type ? m : selFx, gaugeZone === 'tilt' && m === gaugeFor);
+    if (gaugeZone === 'tilt' && m && m === gaugeFor) { gauge.visible = false; const q = scr(m.aimHandle()), r = host.getBoundingClientRect();
+      if (q) { gTip.hidden = false; gTip.style.left = Math.max(gTip.offsetWidth / 2 + 4, Math.min(r.width - gTip.offsetWidth / 2 - 4, q[0] - r.left)) + 'px'; gTip.style.top = Math.max(4, q[1] - r.top - 34) + 'px'; gTip.textContent = `↘ Tilt ${m.opts.tilt}° ${m.opts.tilt >= 0 ? 'down' : 'up'} — drag to aim`; } return; }
+    if (!m) { gauge.visible = false; gTip.hidden = true; return; }
+    if (gaugeZone === 'lift' && m === gaugeFor) { gauge.visible = false; const q = scr(m.handle()), r = host.getBoundingClientRect();
+      if (q) { gTip.hidden = false; gTip.style.left = Math.max(gTip.offsetWidth / 2 + 4, Math.min(r.width - gTip.offsetWidth / 2 - 4, q[0] - r.left)) + 'px'; gTip.style.top = Math.max(4, q[1] - r.top - 34) + 'px'; gTip.textContent = `↕ ${m.opts.mount === 'truss' ? 'Truss' : 'Height'} ${m.height().toFixed(2)} m — drag up or down`; } else gTip.hidden = true; return; }
+    const R = ringR(m); gauge.visible = true; gauge.position.set(m.x, 0.012, m.z); gauge.scale.setScalar(R);
+    gNeedle.rotation.y = m.facing * Math.PI / 180;
+    gBand.material.opacity = gaugeZone === 'turn' ? 0.22 : 0; gDisc.material.opacity = gaugeZone === 'move' ? 0.16 : 0;
+    gRing.material.color.setHex(gaugeZone === 'turn' ? GORANGE : GBLUE);
+    const r = host.getBoundingClientRect(); v3.set(m.x, 0, m.z + R * 1.3).project(cam);
+    if (v3.z < 1) { gTip.hidden = false; gTip.style.left = ((v3.x + 1) / 2 * r.width) + 'px'; gTip.style.top = Math.min(r.height - 26, (1 - v3.y) / 2 * r.height + 4) + 'px';
+      const deg = Math.round(wrapA(m.facing));
+      gTip.textContent = gaugeZone === 'turn' ? `↻ ${deg}° — drag round the ring to turn (Shift: 45° steps)` : gaugeZone === 'move' ? `✥ drag to move · ${deg}° (0° faces the audience)` : `🧭 ${deg}°`; }
+    else gTip.hidden = true;
+  }
   { let drag = null; const ptrs = new Map();
-    host.addEventListener('pointerdown', e => { host.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; goal = null; host.classList.add('grabbing'); });
-    host.addEventListener('pointermove', e => { if (!drag || !ptrs.has(e.pointerId)) return;
-      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); ptrs.set(e.pointerId, [e.clientX, e.clientY]); const [c, d] = [...ptrs.values()], d1 = Math.hypot(c[0] - d[0], c[1] - d[1]); if (d0 > 0) view.dist = Math.max(0.5, Math.min(9, view.dist * d0 / d1)); return; }
+    const angleAt = (m, f) => Math.atan2(f[0] - m.x, f[1] - m.z) * 180 / Math.PI;
+    host.addEventListener('pointerdown', e => { host.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      const zn = e.button === 0 && !e.shiftKey && ptrs.size === 1 ? zoneAt(e.clientX, e.clientY) : null, f = zn && floorAt(e.clientX, e.clientY);
+      if (zn && zn.z === 'tilt') { drag = { m: zn.m, tilt: true }; chooseFx(zn.m); gaugeFor = zn.m; gaugeZone = 'tilt'; host.classList.add('grabbing'); return; }
+      if (zn && zn.z === 'lift') { drag = { m: zn.m, lift: true }; chooseFx(zn.m); gaugeFor = zn.m; gaugeZone = 'lift'; host.classList.add('grabbing'); return; }
+      if (zn && f) { const m = zn.m; drag = zn.z === 'turn' ? { m, turn: true, a0: angleAt(m, f), f0: m.facing } : { m, dx: m.x - f[0], dz: m.z - f[1], moved: false };
+        if (isFx(m)) chooseFx(m); else if (sel !== m) choose(m); gaugeFor = m; gaugeZone = zn.z; host.classList.add('grabbing'); return; }
+      drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; goal = null; host.classList.add('grabbing'); });
+    host.addEventListener('pointermove', e => {
+      if (!drag || !ptrs.has(e.pointerId)) { if (!drag) { const zn = zoneAt(e.clientX, e.clientY); gaugeFor = zn ? zn.m : null; gaugeZone = zn ? zn.z : null; host.style.cursor = zn ? (zn.z === 'turn' ? 'grab' : zn.z === 'lift' ? 'ns-resize' : zn.z === 'tilt' ? 'row-resize' : 'move') : ''; } return; }
+      if (drag.tilt) { const m = drag.m, hp = m.head(), f0 = m.facing * Math.PI / 180, fw = new THREE.Vector3(Math.sin(f0), 0, Math.cos(f0)), r = host.getBoundingClientRect();
+        ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+        const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(Math.cos(f0), 0, -Math.sin(f0)), new THREE.Vector3(...hp));   // (the upright plane it aims in)
+        if (ray.ray.intersectPlane(pl, hit)) { const dx = (hit.x - hp[0]) * fw.x + (hit.z - hp[2]) * fw.z, dy = hit.y - hp[1]; m.setTilt(Math.atan2(-dy, Math.max(0.02, dx)) * 180 / Math.PI); if (m._tInput) m._tInput.value = m.opts.tilt; }
+        drag.moved = true; return; }
+      if (drag.lift) { const m = drag.m, hp = m.handle(), r = host.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+        const nrm = new THREE.Vector3(cam.position.x - hp[0], 0, cam.position.z - hp[2]).normalize(), pl = new THREE.Plane().setFromNormalAndCoplanarPoint(nrm, new THREE.Vector3(hp[0], hp[1], hp[2]));
+        if (ray.ray.intersectPlane(pl, hit)) { m.setHeight(hit.y - (hp[1] - m.height())); if (m._hInput) { m._hInput[0].value = m.height(); m._hInput[1].textContent = m.height().toFixed(2) + ' m'; } } drag.moved = true; return; }
+      if (drag.m) { const f = floorAt(e.clientX, e.clientY); if (!f) return; const m = drag.m;
+        if (drag.turn) { const st = e.shiftKey ? 45 : 5; turnTo(m, ((Math.round((drag.f0 + wrapA(angleAt(m, f) - drag.a0)) / st) * st) % 360 + 360) % 360); drag.moved = true; return; }
+        const [x, z] = onStage(f[0] + drag.dx, f[1] + drag.dz);
+        moveTo(m, x, z); drag.moved = true; return; }
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); ptrs.set(e.pointerId, [e.clientX, e.clientY]); const [c, d] = [...ptrs.values()], d1 = Math.hypot(c[0] - d[0], c[1] - d[1]); if (d0 > 0) view.dist = Math.max(0.5, Math.min(14, view.dist * d0 / d1)); return; }
       ptrs.set(e.pointerId, [e.clientX, e.clientY]); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
       if (drag.pan) { const s = view.dist * 0.0016, y = view.yaw * Math.PI / 180; view.at[0] -= Math.cos(y) * dx * s; view.at[2] += Math.sin(y) * dx * s; view.at[1] += dy * s; }
       else { view.yaw -= dx * 0.35; view.pitch = Math.max(-5, Math.min(85, view.pitch + dy * 0.3)); } });
-    const end = e => { ptrs.delete(e.pointerId); if (!ptrs.size) { drag = null; host.classList.remove('grabbing'); } };
+    const end = e => { ptrs.delete(e.pointerId); if (!ptrs.size) { if (drag && drag.m && drag.moved && !isFx(drag.m)) { const cur = camBtns.find(b => b.getAttribute('aria-pressed') === 'true'); if (cur && cur.dataset.cam !== 'stage') toCam(cur.dataset.cam); }
+        if (drag && drag.m) { gaugeUntil = performance.now() + 1200; } drag = null; host.classList.remove('grabbing'); } };
     host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
+    host.addEventListener('pointerleave', () => { if (!drag) { gaugeFor = null; gaugeZone = null; } });
     host.addEventListener('contextmenu', e => e.preventDefault());
-    host.addEventListener('wheel', e => { e.preventDefault(); goal = null; view.dist = Math.max(0.5, Math.min(9, view.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
-    host.addEventListener('dblclick', () => camBtns.find(b => b.getAttribute('aria-pressed') === 'true').click()); }
+    host.addEventListener('wheel', e => { e.preventDefault(); goal = null; view.dist = Math.max(0.5, Math.min(14, view.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+    host.addEventListener('dblclick', () => { const b = camBtns.find(b => b.getAttribute('aria-pressed') === 'true'); if (b) b.click(); }); }
+  /* each musician's name tag over their head */
+  const tags = new Map();
+  function drawTags() { const r = host.getBoundingClientRect(), many = band.length > 1;
+    for (const m of band) { let el = tags.get(m.uid); if (!el) { el = document.createElement('div'); el.className = 'tag'; host.append(el); tags.set(m.uid, el); }
+      el.style.setProperty('--c', m.col); const tp = m.person && m.person.placed ? HCT.toWorld(m.person.placed, m.person.placed.g.pts.crown) : [m.x, 1.7, m.z];
+      v3.set(tp[0], tp[1] + 0.12, tp[2]).project(cam); const on = many && v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
+      el.hidden = !on; if (on) { el.style.left = ((v3.x + 1) / 2 * r.width) + 'px'; el.style.top = ((1 - v3.y) / 2 * r.height) + 'px'; el.textContent = FICON[famOf(m.inst)] + ' ' + (band.indexOf(m) + 1) + (m === sel ? ' ●' : ''); } }
+    for (const [k, el] of tags) if (!band.some(m => m.uid === k)) { el.remove(); tags.delete(k); } }
 
-  let ready = false;
-  /* ── the musician: the pianist at the piano, or the guitarist on a stool with the guitar (its prop: house-items-three.js) ── */
-  const LOOKS = { piano: JSON.parse($('pianistJSON').textContent), guitar: JSON.parse($('guitaristJSON').textContent) };
-  const PROP = { piano: 'piano', guitar: 'guitarist' };
-  const asPlayer = c => Object.assign({}, c, { prop: PROP[who], propColor: c.prop === PROP[who] ? c.propColor : null, held: { left: null, right: null }, head: 'left', torsoOrientation: -90, pelvisOrientation: 0 });
-  let person = crowd.add(HC.normalize(asPlayer(LOOKS[who])), { x: 0, z: 0, facing: 0, action: null });
-  const TEXT = {
-    piano: { lab: ['Left hand', 'Right hand'], plays: 'The pianist plays', change: '🧑‍🎤 Change the pianist…',
-      leg: 'The hand stays close over the keys, presses slowly and sinks into the key while it sounds, the wrist low; the body sways.',
-      sta: 'The hand drops from a little height, quickly, and springs straight back up, the wrist flicking.',
-      acc: 'The arm lifts high and drops its weight into the key, the body leaning into it and the head nodding.' },
-    guitar: { lab: ['Left hand · frets', 'Right hand · strings'], plays: 'The guitarist plays', change: '🧑‍🎤 Change the guitarist…',
-      leg: 'A gentle stroke, the right hand close over the strings; the left hand stays pressed until the note ends.',
-      sta: 'A quick, short stroke, then the palm comes down on the strings by the bridge to stop them; the left hand lets go at once.',
-      acc: 'A big stroke from high over the strings, the arm swinging through; the left hand shakes the note (vibrato), the body leans in.' } };
-  /* ── the music ── */
-  let song = null, plan = null, piano = null, name = '', only = null;
-  let actx = null, synth = null, playing = false, t0 = 0, rate = 1, pos = 0;
-  const fmt = s => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
-  const total = () => plan ? Math.max(plan.end + 1.5, 1) : 0;
-  const start = () => plan ? Math.min(0, plan.start - 1.5) : 0;   // (a moment before the first note, for the hands to come up to the keys)
-  function setPlan() {
-    plan = who === 'guitar' ? HM.analyzeGuitar(song, { only }) : HM.analyze(song, { only });
-    if (piano) piano.dispose();
-    piano = (who === 'guitar' ? HM.guitarist : HM.pianist)(THREE, crowd, person, plan, { scene });
-    $('cLeg').textContent = plan.counts.legato + ' notes'; $('cSta').textContent = plan.counts.staccato + ' notes'; $('cAcc').textContent = plan.counts.accent + ' notes';
+  /* ── the mood card: how the music feels (for the chosen musician's part), why, and section by section ── */
+  const MCOL = { joyful: '#d99a0b', energetic: '#d9541e', triumphant: '#a87a12', tender: '#c76a9b', wistful: '#6273b3', melancholic: '#3d6c9e', tense: '#76589a', aggressive: '#b0302a' };
+  for (const id in HM.MOODS) opt($('moodSel'), id, HM.MOODS[id].emoji + ' ' + HM.MOODS[id].label);
+  const pct = v => Math.round(v * 100) / 100;
+  function showMood() {
+    md = sel && sel.md; if (!md) return;
+    const M = HM.MOODS[md.mood], loudW = md.loud > 95 ? 'loud' : md.loud > 70 ? 'moderately loud' : md.loud > 50 ? 'soft' : 'very soft';
+    $('moodBig').innerHTML = `🎭 The music feels <b>${M.label}</b> ${M.emoji} <span style="color:var(--text-secondary,#555)">(${M.words})</span>`;
+    $('moodFacts').textContent = `${md.key.name}${md.key.fromSig ? ' (the file’s key signature)' : ''} · ${Math.round(md.bpm)} bpm · ${md.density.toFixed(1)} notes a second · ${loudW} · ${md.instruments.join(', ') || '—'}`;
+    const bar = (a, b, x) => `<span>${a} <i style="--x:${pct(Math.max(0, Math.min(1, x)))}"></i> ${b}</span>`;
+    $('moodVA').innerHTML = bar('sad', 'happy', (md.V + 1) / 2) + bar('calm', 'excited', (md.A + 1) / 2) + bar('relaxed', 'tense', md.T);
+    const tl = $('moodTL'), T = Math.max(1, total()); tl.innerHTML = '';
+    for (const sc of md.sections) { const d = document.createElement('div'), a = Math.max(0, sc.t0), b = Math.min(T, sc.t1); if (b <= a) continue; const m = HM.MOODS[sc.mood];
+      d.style.flex = String(b - a); d.style.background = MCOL[sc.mood]; d.textContent = m.emoji + ' ' + m.label; d.title = `${fmt(a)}–${fmt(b)}: ${m.label} (${m.words})`; d.onclick = () => { const was = playing; pause(); pos = a; if (was) play(); }; tl.append(d); }
+    const now = document.createElement('div'); now.className = 'now'; now.id = 'tlNow'; tl.append(now);
+    updateTexts();
   }
-  function load(buf, nm) {
-    try { song = HM.parse(buf); } catch (e) { $('info').textContent = '⚠️ That file could not be read as MIDI (' + e.message + ').'; return; }
-    name = nm; stop(); fillTracks(true);
-    setPlan();
-    const bpm = song.tempos.length > 1 ? song.tempos[1].bpm : song.tempos[0].bpm;
-    $('info').textContent = `🎼 ${nm}: ${song.notes.length} notes on ${song.tracks.filter(t => t.notes).length} track(s), ${fmt(song.duration)}, ${Math.round(bpm)} bpm${song.tempos.length > 2 ? ' (the tempo changes)' : ''}.`;
-    pos = start(); drawUI();
-  }
-  /* the track selector: all the tracks together, or one of them (its name, its General MIDI instrument family, its notes) */
-  const FAM = ['Piano', 'Chromatic percussion', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble', 'Brass', 'Reed', 'Pipe', 'Synth lead', 'Synth pad', 'Synth effects', 'Ethnic', 'Percussive', 'Sound effects'];
-  function fillTracks(auto) {
-    const sel = $('trk'), ts = song.tracks.filter(t => t.notes && !t.drums);
-    sel.innerHTML = ''; const add = (v, txt) => { const o = document.createElement('option'); o.value = v; o.textContent = txt; sel.append(o); };
-    add('all', 'All the tracks together' + (ts.length > 1 ? ' (' + ts.length + ')' : ''));
-    for (const t of ts) add(String(t.n), (t.name || 'Track ' + (t.n + 1)) + (t.programs.length ? ' · ' + FAM[t.programs[0] >> 3] : '') + ' · ' + t.notes + ' notes');
-    const drums = song.tracks.filter(t => t.notes && t.drums).length; sel.title = drums ? 'Drum tracks are left out.' : '';
-    /* the first time: the guitarist takes a guitar track if there is one, the pianist a piano one; else all of them together */
-    if (auto) { const want = who === 'guitar' ? [24, 31] : [0, 7], t = ts.length > 1 && ts.find(t => t.programs.some(p => p >= want[0] && p <= want[1]));
-      sel.value = t ? String(t.n) : 'all'; }
-    else if (only && [...sel.options].some(o => o.value === String([...only][0]))) sel.value = String([...only][0]); else sel.value = 'all';
-    only = sel.value === 'all' ? null : new Set([+sel.value]);
-  }
-  $('trk').onchange = () => { only = $('trk').value === 'all' ? null : new Set([+$('trk').value]); const was = playing; pause(); setPlan(); pos = Math.max(pos, start()); if (was) play(); };
+  $('faces').onchange = () => { for (const m of band) if (m.express) m.express.off = !$('faces').checked; };
+  $('moodSel').onchange = () => { for (const m of band) if (m.express) m.express.mood = $('moodSel').value || null; };
   $('others').onchange = () => { if (playing) { pause(); play(); } };
   const fromB64 = s => { const b = atob(s.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+
   /* ── playing ── */
   function now() { return playing ? Math.max(start(), (actx.currentTime - (actx.outputLatency || 0) - t0) * rate) : pos; }
   function play() {
-    if (!plan) return;
+    if (!plans().length) return;
     if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); synth = HM.synth(actx, { volume: $('vol').value / 100 }); }
     actx.resume();
     if (pos >= total() - 0.05) pos = start();
-    rate = +$('rate').value; t0 = synth.play(plan, pos, rate, $('others').checked); playing = true; $('play').textContent = '⏸️ Pause';
+    rate = +$('rate').value; t0 = synth.playMany(plans(), $('others').checked ? rest : [], pos, rate); playing = true; $('play').textContent = '⏸️ Pause';
   }
   function pause() { if (playing) { pos = now(); synth.stop(); } playing = false; $('play').textContent = '▶️ Play'; }
   function stop() { pause(); pos = start(); }
@@ -254,12 +829,19 @@ if (THREE) {
   $('seek').addEventListener('change', () => { seeking = false; if (wasPlaying) play(); });
   document.addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $('play').click(); } });
   /* ── files ── */
-  const pick = id => { $(id).value = ''; $(id).click(); };
-  $('open').onclick = () => pick('file'); $('who').onclick = () => pick('cfile');
-  const demo = () => load(fromB64($(who === 'guitar' ? 'demoGuitarMIDI' : 'demoMIDI').textContent), who === 'guitar' ? 'the guitar demo' : 'the piano demo');
-  $('demo').onclick = demo;
+  $('open').onclick = () => { $('file').value = ''; $('file').click(); };
+  const DEMOS = { band: ['demoBandMIDI', 'the band demo'], piano: ['demoMIDI', 'the piano demo'], guitar: ['demoGuitarMIDI', 'the guitar demo'], vocal: ['demoVocalMIDI', 'a song for a singer and a choir, with piano, bass and drums (the bass player sings along)'], winds: ['demoWindsMIDI', 'a little march for wind band (flute, clarinet, alto sax, trumpet, trombone, tuba)'], drums: ['demoDrumsMIDI', 'the drum demo (rock, then Latin, with percussion)'], quartet: ['demoQuartetMIDI', 'a canon for string quartet (after Pachelbel)'] };
+  /* the string quartet demo brings its own players: two violins, a viola and a cello, sitting in a curve facing the audience */
+  function quartet() { clearBand(); for (const [inst, x, z, f] of [['violin', -2.4, 0.4, 25], ['violin', -0.85, 1.3, 10], ['viola', 0.85, 1.3, -10], ['cello', 2.4, 0.4, -25]]) addMusician({ inst, x, z, facing: f }); sel = band[0]; drawBand(); }
+  function drumBand() { clearBand(); for (const [inst, x, z, f] of [['drumkit', 0, -1.4, 0], ['bass', 2.3, 0.6, -20], ['electricguitar', -2.3, 0.6, 20]]) addMusician({ inst, x, z, facing: f }); sel = band[0]; drawBand(); }
+  function windBand() { clearBand(); for (const [inst, x, z, f] of [['flute', -3.0, 1.2, 30], ['clarinet', -1.5, 1.9, 15], ['altosax', 0, 2.2, 0], ['trumpet', 1.5, 1.9, -15], ['trombone', 3.0, 1.0, -30], ['tuba', 0, -0.6, 0]]) addMusician({ inst, x, z, facing: f }); sel = band[3]; drawBand(); }
+  function vocalBand() { clearBand(); addMusician({ inst: 'vocalist', x: 0, z: 1.9, facing: 0 }); addMusician({ inst: 'vocalist', x: 0, z: -1.2, facing: 0, choir: 6 });
+    addMusician({ inst: 'piano', x: -3.0, z: 0.2, facing: 60 }); addMusician({ inst: 'bass', x: 2.6, z: 0.6, facing: -25, vocal: 'auto' }); addMusician({ inst: 'drumkit', x: 2.4, z: -2.0, facing: -20 }); sel = band[0]; drawBand(); }
+  const demo = k => { if (k === 'quartet') quartet(); if (k === 'vocal') vocalBand(); if (k === 'drums') drumBand(); if (k === 'winds') windBand(); load(fromB64($(DEMOS[k][0]).textContent), DEMOS[k][1]); choose(sel || band[0]); };
+  document.querySelectorAll('[data-demo]').forEach(b => b.onclick = () => demo(b.dataset.demo));
   const useFile = async f => {
-    if (/\.json$/i.test(f.name) || f.type === 'application/json') { try { const c = JSON.parse(await f.text()); if (!c || typeof c !== 'object') throw 0; setLook(c); $('info').textContent = '🧑‍🎤 The ' + (who === 'guitar' ? 'guitarist' : 'pianist') + ' is now ' + (c.name || 'your character') + '.'; } catch (e) { $('info').textContent = '⚠️ That JSON is not a house character.'; } return; }
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') { try { const c = JSON.parse(await f.text()); if (!c || typeof c !== 'object' || !('bodyType' in c || 'skin' in c)) throw 0;
+        if (!sel) return; sel.look = c; sel.ownLook = true; spawn(sel); rebuildAll(); $('info').textContent = '🧑‍🎤 Musician ' + (band.indexOf(sel) + 1) + ' is now ' + (c.name || 'your character') + '.'; } catch (e) { $('info').textContent = '⚠️ That JSON is not a house character.'; } return; }
     load(await f.arrayBuffer(), f.name);
   };
   $('file').onchange = e => e.target.files[0] && useFile(e.target.files[0]);
@@ -268,49 +850,92 @@ if (THREE) {
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) useFile(f); });
-  function setLook(c) {
-    if (c && !('bodyType' in c || 'skin' in c)) throw new Error('not a character');
-    if (c) LOOKS[who] = c;
-    crowd.remove(person); person = crowd.add(HC.normalize(asPlayer(LOOKS[who])), { x: 0, z: 0, facing: 0, action: null }); ready = false;
-    if (song) setPlan();
-  }
-  /* ── the musician buttons: the stage, the cameras, the texts and the demo follow ── */
-  const whoBtns = [...document.querySelectorAll('[data-who]')];
-  function setWho(w) {
-    if (w === who && piano) return; const was = playing; pause(); who = w;
-    whoBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.who === w)));
-    const T = TEXT[w]; $('labL').textContent = T.lab[0]; $('labR').textContent = T.lab[1]; $('trkLab').textContent = T.plays; $('who').textContent = T.change;
-    $('dLeg').textContent = T.leg; $('dSta').textContent = T.sta; $('dAcc').textContent = T.acc;
-    setLook(null);
-    if (!song || /demo/.test(name)) demo(); else { fillTracks(true); setPlan(); pos = start(); }
-    const cur = camBtns.find(b => b.getAttribute('aria-pressed') === 'true'); toCam(cur ? cur.dataset.cam : 'audience'); view = Object.assign({}, goal, { at: goal.at.slice() }); goal = null;
-    if (was) play();
-  }
-  whoBtns.forEach(b => b.onclick = () => setWho(b.dataset.who));
+
   /* ── every frame ── */
-  const ART = { legato: 'legato', staccato: 'staccato', accent: 'accent' }, NN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const ART = { legato: 'legato', staccato: 'staccato', accent: 'accent', pizz: 'pizzicato' }, NN = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const noteName = n => NN[n % 12] + (Math.floor(n / 12) - 1);
   const lastUI = {};
+  const PED = { kick: 'bass drum', hhpedal: 'hi-hat pedal', sustain: 'sustain', soft: 'soft', sostenuto: 'sostenuto', swell: 'swell', treadle: 'treadle' }, BROWS = { neutral: 'brows relaxed', raised: 'brows up', sad: 'brows sad', angry: 'brows frowning', flat: 'brows flat', skeptical: 'one brow up' };
   function drawUI() {
-    const t = now(), T = total();
+    const t = now(), T = total(); drawKara(t);
     if (!seeking) $('seek').value = T ? Math.round((t - start()) / (T - start()) * 1000) : 0;
     $('clock').textContent = fmt(t) + ' / ' + fmt(T);
-    if (piano) for (const H of ['L', 'R']) { const s = piano.now[H], a = s.art, ui = H + a + s.notes.map(n => n.key).join();
-      if (ui === lastUI[H]) continue; lastUI[H] = ui;
-      const el = $('art' + H); el.dataset.a = a || ''; el.textContent = a ? ART[a] : '—'; $('nt' + H).textContent = s.notes.map(n => noteName(n.key) + (who === 'guitar' && H === 'L' && n.s != null ? ' s' + (6 - n.s) + '·f' + n.f : '')).join('  '); }   // (a guitar's string: 1 the high E … 6 the low E)
+    const m = sel; if (!m) return;
+    if (m.express) { const e = m.express.now, M = HM.MOODS[e.mood], ui = m.uid + e.mood + e.rest + e.face.eyebrows + e.face.eyes + e.face.mouth;
+      if (ui !== lastUI.face) { lastUI.face = ui; $('moodNow').textContent = M ? M.emoji + ' ' + M.label + (e.rest ? ' (resting)' : '') : '—'; $('faceNow').textContent = $('faces').checked ? (BROWS[e.face.eyebrows] || e.face.eyebrows) + ' · eyes ' + e.face.eyes + ' · mouth ' + e.face.mouth : 'faces off'; }
+      const nw = $('tlNow'); if (nw) nw.style.left = Math.max(0, Math.min(100, t / Math.max(1, T) * 100)) + '%'; }
+    { const F = m.perf && m.perf.feet, fb = $('feetBox'); fb.hidden = !F;
+      if (F) { const hipH = Math.max(0, Math.round(-(m.person.lowPin || 0) / 8) * 8), G = I3.FEET[m.plan.inst](hipH), parts = G.pedals.map((pd, i) => (pd.id === 'swell' ? 'swell ' + Math.round((1 - F.pedals[i]) * 100) + '%' : pd.id === 'treadle' ? '' : (F.pedals[i] > 0.5 ? '▼ ' : '· ') + PED[pd.id])).filter(Boolean);
+        if (G.pedals.some(pd => pd.id === 'treadle')) parts.push('pumping the treadles');
+        if (G.pedals.some(pd => pd.id === 'hhpedal')) { parts.length = 0; parts.push((F.pedals[0] > 0.5 ? '▼ ' : '· ') + 'bass drum', (F.pedals[1] > 0.5 ? '· hi-hat closed' : '▲ hi-hat open')); if (m.perf.now.M) parts.push('🎶 whistle'); }
+        for (const [k, v] of F.board) if (v[0] > 0.5) parts.push((v[1] === 'L' ? 'left' : 'right') + ' foot ' + noteName(k));
+        const ui = parts.join('  '); if (ui !== lastUI.feet) { lastUI.feet = ui; $('ntF').textContent = ui; } } }
+    if (m.perf) { const lute = famOf(m.inst) === 'guitar', lh = lute && m.left;
+      for (const [box, H0] of [['L', 'L'], ['R', 'R']]) { const H = lh ? (H0 === 'L' ? 'R' : 'L') : H0, s = m.perf.now[H0], a = s.art, ui = m.uid + box + a + s.notes.map(n => n.key + (n.label || '')).join();   // (the fretting hand's box shows the fretting hand, whichever it is)
+        if (ui === lastUI[box]) continue; lastUI[box] = ui;
+        const el = $('art' + box); el.dataset.a = a || ''; el.textContent = a ? ART[a] : '—'; $('nt' + box).textContent = s.notes.map(n => n.label ? n.label : noteName(n.key) + (lute && box === 'L' && n.s != null ? ' s' + ((m.plan.strings || 6) - n.s) + '·f' + n.f : '')).join('  '); } }
+    if (lastUI.who !== m.uid + String(m.left)) { lastUI.who = m.uid + String(m.left); const lute = famOf(m.inst) === 'guitar';
+      $('labL').textContent = lute ? 'Fretting hand' + (m.left ? ' (right)' : ' (left)') : TEXT[famOf(m.inst)].lab[0]; $('labR').textContent = lute ? 'Strumming hand' + (m.left ? ' (left)' : ' (right)') : TEXT[famOf(m.inst)].lab[1]; }
   }
+  /* ── karaoke: the lyrics in lines of syllables (t: when each is sung, to: until the next one) ── */
+  let kara = null;
+  function karaLines() {
+    kara = null; if (!song || !song.lyrics || !song.lyrics.length) return;
+    const voc = band.find(m => famOf(m.inst) === 'vocals' && (m.choir || 1) < 2 && onlyOf(m)), mine = voc ? song.lyrics.filter(l => onlyOf(voc).has(l.tr)) : [];
+    let L = mine.length ? mine : song.lyrics; const byTr = new Map(); if (!mine.length) { for (const l of L) byTr.set(l.tr, (byTr.get(l.tr) || 0) + 1); const best = [...byTr].sort((a, b) => b[1] - a[1])[0]; if (best) L = L.filter(l => l.tr === best[0]); }
+    L = L.slice().sort((a, b) => a.t - b.t); const lines = []; let cur = null, len = 0;
+    /* when each syllable's singing ends (its note, and any notes it is held on through), from a singer's notes if there is one */
+    const N = voc && voc.plan && voc.plan.notes || [], endOf = l => { const i = N.findIndex(n => Math.abs(n.t - l.t) < 0.12); if (i < 0) return null; let e = N[i].t + N[i].d; for (let k = i + 1; k < N.length && N[k].lyric === '~'; k++) e = N[k].t + N[k].d; return e; };
+    L.forEach((l, i) => { let tx = l.text; const brk = /^[\\/]/.test(tx) || /[\r\n]/.test(tx); tx = tx.replace(/^[\\/]+/, '').replace(/[\r\n]+/g, ' ');
+      const pv = L[i - 1], pe = pv && endOf(pv), gap = !pv ? 9 : pe != null ? l.t - pe : l.t - pv.t - 0.6;   // (the silence before it: over half a second starts a new line)
+      const held = pe != null && pe - pv.t >= 0.9;   // (a long note before it: the end of a line)
+      if (!cur || brk || gap > 0.5 || (held && gap > 0.15) || (len > 38 && /\s$/.test(pv.text))) { cur = { t0: l.t, sy: [] }; lines.push(cur); len = 0; }
+      const join = /-$/.test(tx); tx = tx.replace(/-$/, ''); if (!join && !/\s$/.test(tx)) tx += ' ';
+      cur.sy.push({ t: l.t, tx }); len += tx.length; });
+    for (const ln of lines) { ln.sy.forEach((y, i) => { const nx = ln.sy[i + 1]; y.to = nx ? nx.t : y.t + 0.8; }); ln.t1 = ln.sy[ln.sy.length - 1].to; }
+    kara = { lines, shown: -1 };
+  }
+  function drawKara(t) {
+    const box = $('kara'); if (!$('karaOn').checked || !kara || !kara.lines.length) { box.hidden = true; return; } box.hidden = false;
+    const ls = kara.lines; let i = ls.findIndex(l => t < l.t1 + 0.6); if (i < 0) i = ls.length - 1;
+    if (t < ls[i].t0 - 4 && i > 0 && t < ls[i - 1].t1 + 1.5) i--;   // (a long gap: the last line stays a moment, then the next one comes up ahead of time)
+    if (kara.shown !== i) { kara.shown = i; const mk = (ln, el) => { el.innerHTML = ''; if (!ln) return; ln.els = ln.sy.map(y => { const s = document.createElement('span'); s.className = 'sy'; s.textContent = y.tx; const f = document.createElement('span'); f.className = 'fill'; f.textContent = y.tx; s.append(f); el.append(s); return s; }); };
+      mk(ls[i], $('karaNow')); mk(ls[i + 1], $('karaNext')); }
+    const ln = ls[i]; if (!ln.els) return;
+    ln.sy.forEach((y, k) => { const el = ln.els[k], d = Math.min(0.9, Math.max(0.12, y.to - y.t)), f = Math.max(0, Math.min(1, (t - y.t) / d));
+      if (f >= 1) { if (!el.classList.contains('done')) el.classList.add('done'); }
+      else { if (el.classList.contains('done')) el.classList.remove('done'); el.firstElementChild.style.width = (f * 100).toFixed(1) + '%'; } });
+  }
+  { const K = $('kara'), set = () => { K.style.setProperty('--kf', $('karaFont').value); K.style.setProperty('--kz', $('karaSize').value + 'px'); K.style.setProperty('--kt', $('karaText').value);
+      K.style.setProperty('--ks', $('karaSung').value); K.style.setProperty('--ko', $('karaOut').value); K.style.top = $('karaPos').value; };
+    for (const id of ['karaFont', 'karaSize', 'karaText', 'karaSung', 'karaOut', 'karaPos']) $(id).addEventListener('input', set);
+    $('karaOn').onchange = () => { if (kara) kara.shown = -1; drawUI(); }; set(); }
+  function singAlong(m, t) { if (!m.vplan || !m.person) return; const v = HM.voiceAt(m.vplan, t), pose = m.person.action && m.person.action();
+    if (pose && (v.sing || v.breath > 0.2 || !v.idle)) { HM.setMouth(m.person, v.mouth, t); if (v.sing) { pose.j.neck = (pose.j.neck || 0) + 5 * (v.h - 0.4); pose.x3 = Object.assign({}, pose.x3); pose.x3.headTilt = (pose.x3.headTilt || 0) + 1.2 * v.vib * Math.sin(t * 34.5); } }
+    if (m.headset && pose) m.headset.update(m.person, crowd.probe(m.person, pose).g);
+    if (m.vmic) m.vmic.update({ x: m.x, z: m.z, facing: m.facing, y: 0 }); }
   function frame() {
     requestAnimationFrame(frame);
     let t = now();
     if (playing && t >= total()) { pause(); pos = total(); t = pos; }
-    if (piano) piano.at(t);
-    placeCam(); crowd.update(cam, t); renderer.render(scene, cam); drawUI();
-    if (!ready && person.head && person.head.ready && crowd.stats().pending === 0) { ready = true; if (wait.isConnected) wait.remove(); }
+    for (const m of band) if (m.perf) { m.perf.at(t); singAlong(m, t); }
+    { /* the lights and effects, in time with the music: its beat, how lively it is and the mood's colour now */
+      const real = performance.now() / 1000, dt = Math.min(0.1, real - (frame.last || real)); frame.last = real;
+      const B = song ? HM.beatAt(song, t) : { beat: real * 2, inBar: 0, num: 4 }, src = sel && sel.md ? sel : band.find(m => m.md), sec = src ? src.md.at(t) : null, mood = $('moodSel').value || (sec ? sec.mood : 'joyful');
+      let bpm = 120; if (song) for (const e of song.tempos) if (e.t <= t) bpm = e.bpm;
+      fx.update(t, { playing, beat: B.beat, inBar: B.inBar, num: B.num, bpm, A: sec ? sec.A : 0, mood: MOODLIGHT[mood] || '#ffffff', dt }); }
+    drawGauge(); placeCam(); crowd.update(cam, t); renderer.render(scene, cam); drawUI(); drawTags();
+    if (wait.isConnected && band.every(m => m.person.head && m.person.head.ready) && crowd.stats().pending === 0) wait.remove();
   }
-  setWho('piano');
+  /* at first: a pianist and a guitarist, playing the band demo */
+  addMusician({ inst: 'piano', x: -2.6, z: 0.1 }); addMusician({ inst: 'guitar', x: 1.6, z: 0.5 });
+  sel = band[0]; drawBand(); demo('band'); choose(band[0]);
+  toCam('stage'); view = Object.assign({}, goal, { at: goal.at.slice() }); goal = null;
   requestAnimationFrame(frame);
-  setTimeout(() => { if (wait.isConnected) wait.remove(); }, 6000);
-  window.midiPerformer = { setWho, get who() { return who; }, get piano() { return piano; }, get plan() { return plan; }, seek: s => { pause(); pos = s; }, get person() { return person; }, crowd, view, cam, renderer, scene, render() { if (piano) piano.at(now()); placeCam(); crowd.update(cam, now()); renderer.render(scene, cam); }, setView(v) { Object.assign(view, v); goal = null; } };
+  setTimeout(() => { if (wait.isConnected) wait.remove(); }, 8000);
+  window.midiPerformer = { fx, addFx, setHouse, band, clearBand, spawn, get sel() { return sel; }, choose, addMusician: o => { const m = addMusician(o); if (m) { autoTracks(); rebuildAll(); } return m; }, rebuildAll, drawBand,
+    get plan() { return sel && sel.plan; }, get piano() { return sel && sel.perf; }, get person() { return sel && sel.person; }, seek: s => { pause(); pos = s; }, setView(v) { Object.assign(view, v); goal = null; },
+    crowd, view, cam, renderer, scene, render() { const t = now(); for (const m of band) if (m.perf) m.perf.at(t); placeCam(); crowd.update(cam, t); renderer.render(scene, cam); } };
 }
 </script>
 </body>

@@ -258,25 +258,24 @@
        outline, so it reads as the lid's curve and not as a ring round the eye.
        Per eye type: z sets it back or forward in the socket (the socket itself is deeper or shallower: skull()), rz how far
        it bulges; a hooded eye has a fold of skin over its upper lid, a protruding one a bulge under it.
-       Per eye shape (the expression, d.eyes, as the 2D eyeAt draws it): wide eyes are bigger, narrow ones lower, closed
-       (and happy: closed in a smile) ones a flat lid set back; a wink closes the person's left eye. */
+       The ball is the same whatever the expression (d.eyes): only the markings on it change, so a face can change its eyes
+       (and blink) by repainting its markings, without building the head again. It is the open eye's ball: the open eye's
+       white (5 × 4.2) and its lids (to 6.2 across) lie well inside it; the wide eye's white is drawn a little smaller in
+       3D than in 2D (features(): 0.88 of its height) so it stays off the ball's steep rim; narrow, sad and angry eyes are
+       lids (masks) over the same white; closed and happy ones are a lid line on the ball, which reads as the lid over it. */
     const G = { round: { sx: 0.92, sy: 1.15, rz: 7 }, deepset: { sy: 0.9, z: -1.8, rz: 5.4 }, upturned: { tilt: 9 }, downturned: { tilt: -9 },
       monolid: { sy: 0.85, rz: 4.6, z: -0.3 }, protruding: { sx: 1.05, sy: 1.2, z: 1.3, rz: 7 }, hooded: { sy: 0.95, z: -0.5 } }[d.eyeType] || {};
-    const SH = { wide: { sx: 1.12, sy: 1.33, z: 0.3 }, narrow: { sy: 0.78, z: -0.3 }, closed: { sy: 0.62, rz: 0.55, z: -0.9 }, happy: { sy: 0.62, rz: 0.55, z: -0.9 },
-      sad: { sy: 0.95 }, angry: { sy: 0.92 } };
     const out = [], Y = -2;
     for (const k of [1, -1]) {
-      const kind = d.eyes === 'wink' ? (k > 0 ? 'happy' : 'open') : d.eyes, E = SH[kind] || {};
-      const sx = (G.sx || 1) * (E.sx || 1), sy = (G.sy || 1) * (E.sy || 1);
-      const rx = 6.6 * sx, ry = 5.6 * sy, rz = (G.rz || 6) * (E.rz || 1);   // a gentle curve, so it reads as the lid over the eye, not a ball
-      const x = k * S.ex, zf = S.front(x, Y) - 1.1 + (G.z || 0) + (E.z || 0);   // the front of the ball, just behind the face's front
+      const sx = G.sx || 1, sy = G.sy || 1;
+      const rx = 6.6 * sx, ry = 5.6 * sy, rz = G.rz || 6;   // a gentle curve, so it reads as the lid over the eye, not a ball
+      const x = k * S.ex, zf = S.front(x, Y) - 1.1 + (G.z || 0);   // the front of the ball, just behind the face's front
       const P = ellipsoid([x, -Y, zf - rz], [rx, ry, rz], skin, 0, 0, null, null, k * (G.tilt || 0) * Math.PI / 180);
       P.decal = 1; P.noHull = 1; P.shine = 1;   // (a glint where the eye's white and iris are drawn: house-character-three.js)
       out.push(P);
-      const open = !E.rz;
-      if (d.eyeType === 'hooded' && open) {   // the fold of skin over the upper lid, just under the brow
+      if (d.eyeType === 'hooded') {   // the fold of skin over the upper lid, just under the brow
         const F = ellipsoid([x, -Y + ry * 0.78, zf - 2.2], [rx * 1.04, 1.9, 3.2], skin, 0, 0, null, null, k * (G.tilt || 0) * Math.PI / 180); F.decal = 1; F.noHull = 1; out.push(F); }
-      if (d.eyeType === 'protruding' && open) {   // the bulge under the lower lid
+      if (d.eyeType === 'protruding') {   // the bulge under the lower lid
         const B = ellipsoid([x, -Y - ry * 0.95, zf - 2.4], [rx * 0.85, 1.7, 2.8], skin); B.decal = 1; B.noHull = 1; out.push(B); }
     }
     return out;
@@ -808,7 +807,11 @@
     d.eyewear = null;   // (modelled: eyewear())
     const masked = d0.headwear === 'skimask';
     Object.assign(d, { hairStyle: 'bald', headwear: masked ? 'skimask' : null, upperGarment: null, torsoOrientation: 0, pelvisOrientation: 0, back: false, head: 'front', held: { left: null, right: null }, prop: null, headNod: 0, flipped: false });
-    const svg = HC.render(d), pv = HC.pivots(d).neck, HS = d.height === 0 ? 0.9 : [0.96, 0.98, 1, 1.02, 1.04][d.height - 1], cx = pv.x, cy = pv.y - 50 * HS;
+    let svg = HC.render(d);
+    /* a wide eye's white (and iris) a little smaller than in 2D, to stay inside the one eyeball (eyeballs()) */
+    if (d.eyes === 'wide') svg = svg.replace(/(<ellipse cx="([-\d.]+)" cy="-2" rx=")([\d.]+)(" ry=")([\d.]+)(" fill="#fff")/g, (m, a, cx, rx, b, ry, c) => a + (+rx * 0.94).toFixed(2) + b + (+ry * 0.88).toFixed(2) + c)
+      .replace(/(<circle cx="[-\d.]+" cy="-2" r=")2\.7(" fill="#[0-9a-fA-F]{6}")/g, '$12.5$2');
+    const pv = HC.pivots(d).neck, HS = d.height === 0 ? 0.9 : [0.96, 0.98, 1, 1.02, 1.04][d.height - 1], cx = pv.x, cy = pv.y - 50 * HS;
     const skinHex = (HC.SKIN.find(s => s.id === d.skin) || HC.SKIN[2]).hex;
     const open = svg.search(/<g transform="translate\([^)]*\)" stroke-width/), defs = svg.slice(svg.indexOf('</title>') + 8, open);
     const openTag = svg.slice(open, svg.indexOf('>', open) + 1);
