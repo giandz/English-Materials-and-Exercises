@@ -1275,7 +1275,8 @@ if (vHull < 0.5 && lvl > 2.5) {
       const len = S.TH * Math.min(sk.len, 1.9) + startY;
       const at = mv(Rp, [0, startY, 0]), dn = neg(Rp[1]);
       const top = Math.max(S.hw + sk.off, tails ? S.ww + S.ao + 1 : 0, tails ? S.hw + S.lo + 1.5 : 0) + 2, topz = top * DR * (S.td || 1);
-      let rx = top + sk.flare, rz = topz + sk.flare * 0.6;
+      const coatT = tails && !sk.dress;   // (a coat's tails hang close: barely flared, a smaller margin round the legs, and no wider than a little past the hips)
+      let rx = top + (coatT ? 1 : sk.flare), rz = topz + (coatT ? 0.6 : sk.flare * 0.6);
       /* the thighs' way: hanging (standing, walking) the skirt is one flared tube down from the hips, as below. With the
          thighs up (sitting, a kick: the thighs more than about 32° from the hips' down on average) it follows them instead:
          down over the hips, out along the thighs over both of them to the knees, and the rest hanging from the knees,
@@ -1316,7 +1317,7 @@ if (vHull < 0.5 && lvl > 2.5) {
         for (const [p0, p1, r0, r1] of segs) for (let t = 0; t <= 1; t += 0.2) {
           const p = [p0[0] + (p1[0] - p0[0]) * t - at[0], p0[1] + (p1[1] - p0[1]) * t - at[1], p0[2] + (p1[2] - p0[2]) * t - at[2]];
           const f = (p[0] * dn[0] + p[1] * dn[1] + p[2] * dn[2]) / len;
-          if (f > 0.02 && f <= 1) smp.push([Math.abs(p[0] * Rp[0][0] + p[1] * Rp[0][1] + p[2] * Rp[0][2]), Math.abs(p[0] * Rp[2][0] + p[1] * Rp[2][1] + p[2] * Rp[2][2]), f, r0 + (r1 - r0) * t + 2]);
+          if (f > 0.02 && f <= 1) smp.push([Math.abs(p[0] * Rp[0][0] + p[1] * Rp[0][1] + p[2] * Rp[0][2]), Math.abs(p[0] * Rp[2][0] + p[1] * Rp[2][1] + p[2] * Rp[2][2]), f, r0 + (r1 - r0) * t + (coatT ? 0.5 : 2)]);
         }
       }
       // widen the hem a little at a time, along whichever axis the worst-poking point of a leg pokes out
@@ -1334,6 +1335,7 @@ if (vHull < 0.5 && lvl > 2.5) {
          than that, running in a gown or kicking, the leg comes out of it */
       const reach = Math.tan(45 * Math.PI / 180) * len + S.leg[1] + S.lo + 2;
       rx = Math.min(rx, Math.max(top + sk.flare, reach)); rz = Math.min(rz, Math.max(topz + sk.flare * 0.6, reach));
+      if (coatT) { rx = Math.min(rx, top + 5); rz = Math.min(rz, topz + 4); }
       parts.push({ tube: 1, X: Rp[0], Y: dn, Z: neg(Rp[2]), at, len, r: top, t1: rx / top, t2: rz / topz, dr: DR * (S.td || 1), col: sk.col });   // as deep as the hips it covers (heavier people are deeper)
       // the join: a short tube from inside the trunk down to the hem's top, so seen from above there is no
       // open ring between the body and the skirt (where trousers under a coat would show)

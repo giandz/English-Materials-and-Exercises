@@ -97,9 +97,22 @@
     for (const n of notes) if (n.d == null) n.d = 0.5;
     const duration = notes.reduce((m, n) => Math.max(m, n.t + n.d), 0);
     for (const ti of trackInfo) { ti.drums = ti.channels.size > 0 && [...ti.channels].every(c => c === 9); ti.channels = [...ti.channels]; ti.programs = [...ti.programs]; }
+    /* a track holding several instruments, each on its own channel (a type-0 file, or a track carrying a whole section):
+       a part for each channel, numbered after the tracks and named for the track, the channel and its instrument, its
+       notes, pedals, controllers and pitch bends moved to it (each note keeps its track as tr0); the track keeps the list of
+       its parts (choosing it chooses them all) and lists no notes of its own */
+    for (const ti of trackInfo.slice()) { if (ti.channels.length < 2) continue; ti.parts = [];
+      for (const ch of ti.channels.slice().sort((a, b) => a - b)) { const mine = notes.filter(n => n.tr === ti.n && n.ch === ch); if (!mine.length) continue;
+        const k = trackInfo.length, cnt = {}; for (const n of mine) cnt[n.prog] = (cnt[n.prog] || 0) + 1; const main = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+        trackInfo.push({ n: k, name: (ti.name ? ti.name + ' · ' : '') + 'channel ' + (ch + 1) + ' (' + (ch === 9 ? 'drums' : GM_NAMES[main]) + ')', programs: Object.keys(cnt).map(Number), channels: [ch], notes: mine.length, drums: ch === 9, of: ti.n });
+        ti.parts.push(k); for (const n of mine) { n.tr0 = ti.n; n.tr = k; }
+        for (const L of [pedals, bends, cc[64], cc[66], cc[67], cc[11]]) for (const e of L) if (e.tr === ti.n && e.ch === ch) e.tr = k; }
+      if (ti.parts.length) ti.notes = 0; }
     return { format, ppq, tracks: trackInfo, notes, pedals, cc, keySigs, timeSigs, tempos, duration, lyrics, bends };
   }
 
+  /* the General MIDI instruments, by program (0–127) */
+  const GM_NAMES = ["Acoustic Grand Piano", "Bright Piano", "Electric Grand", "Honky-tonk Piano", "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavinet", "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba", "Xylophone", "Tubular Bells", "Dulcimer", "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ", "Reed Organ", "Accordion", "Harmonica", "Bandoneon", "Nylon Guitar", "Steel Guitar", "Jazz Guitar", "Clean Guitar", "Muted Guitar", "Overdrive Guitar", "Distortion Guitar", "Guitar Harmonics", "Acoustic Bass", "Fingered Bass", "Picked Bass", "Fretless Bass", "Slap Bass 1", "Slap Bass 2", "Synth Bass 1", "Synth Bass 2", "Violin", "Viola", "Cello", "Contrabass", "Tremolo Strings", "Pizzicato Strings", "Harp", "Timpani", "String Ensemble 1", "String Ensemble 2", "Synth Strings 1", "Synth Strings 2", "Choir Aahs", "Voice Oohs", "Synth Voice", "Orchestra Hit", "Trumpet", "Trombone", "Tuba", "Muted Trumpet", "French Horn", "Brass Section", "Synth Brass 1", "Synth Brass 2", "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Oboe", "English Horn", "Bassoon", "Clarinet", "Piccolo", "Flute", "Recorder", "Pan Flute", "Blown Bottle", "Shakuhachi", "Whistle", "Ocarina", "Square Lead", "Sawtooth Lead", "Calliope Lead", "Chiff Lead", "Charang Lead", "Voice Lead", "Fifths Lead", "Bass + Lead", "New Age Pad", "Warm Pad", "Polysynth Pad", "Choir Pad", "Bowed Pad", "Metallic Pad", "Halo Pad", "Sweep Pad", "Rain", "Soundtrack", "Crystal", "Atmosphere", "Brightness", "Goblins", "Echoes", "Sci-fi", "Sitar", "Banjo", "Shamisen", "Koto", "Kalimba", "Bagpipe", "Fiddle", "Shanai", "Tinkle Bell", "Agogo", "Steel Drums", "Woodblock", "Taiko Drum", "Melodic Tom", "Synth Drum", "Reverse Cymbal", "Guitar Fret Noise", "Breath Noise", "Seashore", "Bird Tweet", "Telephone Ring", "Helicopter", "Applause", "Gunshot"];
   /* transpose(song, shifts): the song with each channel's notes moved by shifts[channel] octaves (−3 … +3; drums stay) */
   function transpose(song, shifts) {
     if (!shifts || !Object.keys(shifts).some(c => shifts[c])) return song;
@@ -221,7 +234,36 @@
       if (!imp) for (let k = 0; k < step.length; k++) step[k] *= 0.5; }
     return v; }
   /* the arm onto a wrist point Wt and a hand point Ht (person-local px), its elbow out and down, the palm down */
-  function solveArm(S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo) {
+  /* ══ precomputed arms: every arm solution a musician needs, kept per frame (60 a second) of the song, so a frame already
+     worked out — ahead of time, in the background (bakeable), or the last time it played — costs no solving. A stored
+     solution is used when its call (the same solver, side and order within the frame) has its targets within 4 px of now;
+     else it is solved again and kept. BAKING: true while frames are worked out ahead (what changes as time passes — the
+     face, the walked distance — is left alone) ══ */
+  let SOLVE = null, BAKING = false; const BAKE_FPS = 60, SLOT = 15, MAXC = 16;
+  function memoArm(kind, sd, A3, B3, fn) {
+    const M = SOLVE; if (!M) return fn(); const f = M.f, i = M.i++; if (f < 0 || f >= M.n || i >= MAXC) return fn();
+    const o = (f * MAXC + i) * SLOT, b = M.buf, near = (q, P) => Math.abs(b[q] - P[0]) < 4 && Math.abs(b[q + 1] - P[1]) < 4 && Math.abs(b[q + 2] - P[2]) < 4;
+    if (i < M.cnt[f] && b[o] === kind && b[o + 1] === sd && near(o + 2, A3) && near(o + 5, B3)) { M.hit++; return { A: b[o + 8], sw: b[o + 9], rl: b[o + 10], E: b[o + 11], W: b[o + 12], wr: b[o + 13], ws: b[o + 14] }; }
+    M.miss++; const v = fn(); b[o] = kind; b[o + 1] = sd; b[o + 2] = A3[0]; b[o + 3] = A3[1]; b[o + 4] = A3[2]; b[o + 5] = B3[0]; b[o + 6] = B3[1]; b[o + 7] = B3[2];
+    b[o + 8] = v.A; b[o + 9] = v.sw; b[o + 10] = v.rl; b[o + 11] = v.E; b[o + 12] = v.W; b[o + 13] = v.wr; b[o + 14] = v.ws || 0; if (M.cnt[f] <= i) M.cnt[f] = i + 1; return v; }
+  /* bakeable(perf, person, duration): perf.at goes through the store; perf.bake(ms, from) works frames out ahead (from the
+     time given on, then round to the start) for at most ms; perf.baked: the share worked out */
+  function bakeable(perf, person, duration) {
+    if (!perf || perf.bake) return perf; const n = Math.min(BAKE_FPS * 60 * 30, Math.ceil(Math.max(1, duration || 1) * BAKE_FPS) + 1);
+    const M = { n, f: 0, i: 0, buf: new Float32Array(n * MAXC * SLOT), cnt: new Uint8Array(n), done: new Uint8Array(n), hit: 0, miss: 0, left: n, cur: 0 }, at0 = perf.at.bind(perf);
+    const run = (t, f) => { const was = SOLVE; SOLVE = M; M.f = f; M.i = 0; try { return at0(t); } finally { SOLVE = was; } };
+    perf.at = t => { const f = Math.round(t * BAKE_FPS); const r = run(t, f); if (f >= 0 && f < n && !M.done[f]) { M.done[f] = 1; M.left--; } return r; };
+    perf.bake = (ms, from) => { if (!M.left) return 0; const t0 = performance.now(), d = person && person.data, keep = d ? { mouth: d.mouth, eyebrows: d.eyebrows, eyes: d.eyes, x: person.x, z: person.z, facing: person.facing } : null;
+      if (from != null) { const ff = Math.max(0, Math.min(n - 1, Math.round(from * BAKE_FPS))); if (ff > M.cur || M.cur - ff > BAKE_FPS * 60) M.cur = ff; }   // (the playhead passed it, or it is far ahead after a jump back: on from the playhead)
+      BAKING = true;
+      try { let guard = n; while (M.left && performance.now() - t0 < ms && guard-- > 0) { if (M.cur >= n) M.cur = 0; const f = M.cur++; if (M.done[f]) continue; run(f / BAKE_FPS, f); M.done[f] = 1; M.left--; } }
+      finally { BAKING = false; if (keep) { d.mouth = keep.mouth; d.eyebrows = keep.eyebrows; d.eyes = keep.eyes; person.x = keep.x; person.z = keep.z; person.facing = keep.facing; } }
+      return M.left; };
+    Object.defineProperty(perf, 'baked', { get: () => 1 - M.left / n });
+    Object.defineProperty(perf, 'bakeStats', { get: () => ({ frames: n, left: M.left, hit: M.hit, miss: M.miss }) });
+    return perf; }
+  const solveArm = (S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo) => memoArm(1, sd, Wt, Ht, () => solveArm0(S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo));
+  function solveArm0(S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo) {
     const UA = S.UA, FA = S.FA;
     let dW = sub(Wt, sh), D = len(dW); const Dc = Math.max(Math.abs(UA - FA) + 2, Math.min(D, UA + FA - 0.5)); if (Dc !== D) { Wt = add(sh, mul(dW, Dc / D)); dW = sub(Wt, sh); D = Dc; }
     const u = nrm(dW), a = (UA * UA - FA * FA + D * D) / (2 * D), r = Math.sqrt(Math.max(0, UA * UA - a * a));
@@ -640,32 +682,49 @@
         case 'fret': return [null, { type: 'bandpass', f: Math.max(1200, Math.min(4500, f * 8)), Q: 4, dec: 0.12, lvl: 0.55, hold: 0.06, sweep: 1 }];   // (fingers sliding along wound strings)
         /* the Venezuelan folk percussion, each always its own sound, whatever the note (d: how long the stroke lasts) */
         case 'charrasca': { const d = Math.max(0.05, nt ? nt.d : 0.2); return [{ f: 5400, f2: 7900, type: 'square', dec: 0.05, lvl: 0.025, hold: d * 0.85, bp: 6500 }, { type: 'bandpass', f: 3700, Q: 1.3, dec: 0.05, lvl: 1.1, am: Math.max(24, Math.min(110, 15 / d)), hold: d }]; }   // (steel teeth under the scraper's wires)
-        case 'furruco': { const d = Math.max(0.06, nt ? nt.d : 0.3); return [{ f: 66, type: 'sawtooth', dec: 0.14, lvl: 0.95, hold: d, vib: 12, bp: 180 }, { type: 'lowpass', f: 480, dec: 0.1, lvl: 0.55, am: 27, hold: d }]; }   // (the head's low growl as the hands slide)
+        case 'furruco': { const d = Math.max(0.06, nt ? nt.d : 0.3); return [{ f: 49, type: 'sawtooth', dec: 0.14, lvl: 1.05, hold: d, vib: 12, bp: 135 }, { type: 'lowpass', f: 360, dec: 0.1, lvl: 0.55, am: 22, hold: d }]; }   // (the head's low growl as the hands slide)
         case 'tambora': return [{ f: 96, f0: 150, dec: 0.34, lvl: 1.3, sw: 0.05 }, { type: 'lowpass', f: 1100, dec: 0.035, lvl: 0.4 }];   // (the head)
         case 'tamboraplate': return [{ f: 1250, dec: 0.025, lvl: 0.35, type: 'triangle' }, { type: 'bandpass', f: 1600, Q: 1.1, dec: 0.09, lvl: 1.25, claps: 1 }];   // (the plate on top: a clap)
       } return null; };
-    function drumVoice(n, v, when, gain, spec) {
-      const S2 = spec || DRUMSND(n), vel = Math.pow(v / 127, 1.4), out = ctx.createGain(); out.gain.value = (gain || 1) * 0.3 * vel; out.connect(master);
+    function buildDrum(c, out, when, S2, off) {
       const srcs = []; let end = when + 0.05;
       const env = (g, lvl, dec, hold) => { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(lvl, when + 0.002); g.gain.setValueAtTime(lvl, when + 0.002 + (hold || 0)); g.gain.setTargetAtTime(0.0001, when + 0.002 + (hold || 0), dec / 3); end = Math.max(end, when + (hold || 0) + dec * 2.2); };
       const T = S2[0], N = S2[1];
       if (T) { const parts = T.tree ? [0, 1, 2, 3, 4, 5, 6, 7].map(k => ({ f: T.f * Math.pow(0.93, k), at: k * 0.045 })) : [{ f: T.f, at: 0 }].concat(T.f2 ? [{ f: T.f2, at: 0, lv: 0.6 }] : [], T.f3 ? [{ f: T.f3, at: 0, lv: 0.35 }] : []);
-        for (const p of parts) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = T.type || 'sine'; const w0 = when + p.at;
+        for (const p of parts) { const o = c.createOscillator(), g = c.createGain(); o.type = T.type || 'sine'; const w0 = when + p.at;
           if (T.f0) { o.frequency.setValueAtTime(T.f0, w0); o.frequency.exponentialRampToValueAtTime(T.f, w0 + (T.sw || 0.06)); } else o.frequency.setValueAtTime(p.f, w0);
-          if (T.vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = T.vib; lg.gain.value = T.f * 0.04; l.connect(lg); lg.connect(o.frequency); l.start(w0); l.stop(w0 + (T.hold || 0) + T.dec * 3); srcs.push(l); }
-          let node = o; if (T.bp) { const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = T.bp; f.Q.value = 1.2; o.connect(f); node = f; }
+          if (T.vib) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = T.vib; lg.gain.value = T.f * 0.04; l.connect(lg); lg.connect(o.frequency); l.start(w0); l.stop(w0 + (T.hold || 0) + T.dec * 3); srcs.push(l); }
+          let node = o; if (T.bp) { const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = T.bp; f.Q.value = 1.2; o.connect(f); node = f; }
           node.connect(g); g.connect(out); g.gain.setValueAtTime(0, w0); g.gain.linearRampToValueAtTime(T.lvl * (p.lv || 1), w0 + 0.002); g.gain.setValueAtTime(T.lvl * (p.lv || 1), w0 + 0.002 + (T.hold || 0)); g.gain.setTargetAtTime(0.0001, w0 + 0.002 + (T.hold || 0), T.dec / 3);
           end = Math.max(end, w0 + (T.hold || 0) + T.dec * 2.2); o.start(w0); srcs.push(o); } }
-      if (N) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise(); s.loop = true; f.type = N.type; f.frequency.value = N.f; f.Q.value = N.Q || 0.8;
+      if (N) { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = noise(); s.loop = true; f.type = N.type; f.frequency.value = N.f; f.Q.value = N.Q || 0.8;
         s.connect(f); f.connect(g); g.connect(out);
         if (N.claps) { g.gain.setValueAtTime(0, when); for (let k = 0; k < 3; k++) { g.gain.linearRampToValueAtTime(N.lvl, when + k * 0.011 + 0.001); g.gain.linearRampToValueAtTime(N.lvl * 0.2, when + k * 0.011 + 0.009); } g.gain.setTargetAtTime(0.0001, when + 0.035, N.dec / 3); end = Math.max(end, when + N.dec * 2.5); }
         else env(g, N.lvl, N.dec, N.hold);
         if (N.sweep) { f.frequency.setValueAtTime(N.f * 0.6, when); f.frequency.exponentialRampToValueAtTime(N.f * 1.4, when + (N.hold || 0) + N.dec); }
-        if (N.am) { const l = ctx.createOscillator(), lg = ctx.createGain(), am = ctx.createGain(); l.type = 'square'; l.frequency.value = N.am; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg); lg.connect(am.gain); g.disconnect(); g.connect(am); am.connect(out); l.start(when); l.stop(end + 0.1); srcs.push(l); }
-        s.start(when, Math.random() * 0.8); srcs.push(s); }
+        if (N.am) { const l = c.createOscillator(), lg = c.createGain(), am = c.createGain(); l.type = 'square'; l.frequency.value = N.am; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg); lg.connect(am.gain); g.disconnect(); g.connect(am); am.connect(out); l.start(when); l.stop(end + 0.1); srcs.push(l); }
+        s.start(when, off); srcs.push(s); }
       for (const s of srcs) s.stop(end + 0.05);
+      return { srcs, end };
+    }
+    /* each kind of hit (its sound's recipe) rendered once, offline, and played back as a recording at its loudness: three takes
+       of those with noise in them, played in turn. The first hits of a kind, while it renders, are made as before */
+    const DRUMBUF = new Map();
+    const drumLen = S2 => { const T = S2[0], N = S2[1]; let e = 0.05; if (T) e = Math.max(e, (T.tree ? 7 * 0.045 : 0) + (T.hold || 0) + T.dec * 2.2); if (N) e = Math.max(e, N.claps ? N.dec * 2.5 : (N.hold || 0) + N.dec * 2.2); return e + 0.12; };
+    function renderDrum(key, S2) { const E = { bufs: [], k: 0 }; DRUMBUF.set(key, E); if (typeof OfflineAudioContext === 'undefined') return E;
+      const sr = ctx.sampleRate, len = Math.max(64, Math.ceil(drumLen(S2) * sr)); let p = Promise.resolve();
+      for (let k = 0; k < (S2[1] ? 3 : 1); k++) p = p.then(() => { const oc = new OfflineAudioContext(1, len, sr), g = oc.createGain(); g.connect(oc.destination); buildDrum(oc, g, 0, S2, Math.random() * 0.8); return oc.startRendering(); }).then(buf => { E.bufs.push(buf); });
+      p.catch(() => {}); return E; }
+    const drumKey = S2 => JSON.stringify(S2);
+    function drumVoice(n, v, when, gain, spec) {
+      const S2 = spec || DRUMSND(n), vel = Math.pow(v / 127, 1.4), out = ctx.createGain(); out.gain.value = (gain || 1) * 0.3 * vel; out.connect(master);
+      const key = drumKey(S2), E = DRUMBUF.get(key) || renderDrum(key, S2); let srcs, end;
+      if (E.bufs.length) { const s = ctx.createBufferSource(); s.buffer = E.bufs[E.k = (E.k + 1) % E.bufs.length]; s.connect(out); s.start(when); end = when + s.buffer.duration; s.stop(end + 0.02); srcs = [s]; }
+      else ({ srcs, end } = buildDrum(ctx, out, when, S2, Math.random() * 0.8));
       const vo = { os: srcs[0], o2: srcs[srcs.length - 1], g: out, stopAt: end }; voices.push(vo); srcs[0].onended = () => { voices = voices.filter(x => x !== vo); out.disconnect(); };
     }
+    /* a percussion note's sound recipe (a folk stroke's length to the hundredth of a second, so its recipes stay few) */
+    const drumSpec = nt => nt.fret ? PITCHED('fret', nt.n) : nt.tone ? PITCHED(nt.tone, nt.n, nt.folk ? { d: Math.round(nt.d / rate * 100) / 100 } : null) : null;
     /* how long a note really sounds: held on by the sustain pedal until it lifts */
     const heldBy = (ev, end) => { let on = false; for (const e of ev) { if (e.t <= end) { on = e.on; continue; } if (on && !e.on) return e.t; if (!on) break; on = e.on; } return on ? end + 4 : end; };
     /* the sostenuto: holds only the notes already down when it was pressed, until it lifts */
@@ -686,7 +745,7 @@
       const now = ctx.currentTime, horizon = now + 0.6;
       for (const q of parts) while (q.i < q.notes.length) { const nt = q.notes[q.i], at = nt.t + (nt.off || 0), when = t0 + at / rate; if (when > horizon) break;
         if (when >= now - 0.02 && (q.drums || nt.fret)) { if (nt.tone && TONE[nt.tone]) voice(nt.n, nt.v, Math.max(now, when), Math.min(nt.d, 1.2) / rate, nt.tone, q.gain);   // (a tinkle bell, a steel drum: pitched notes on their own tone)
-          else drumVoice(nt.n, nt.v, Math.max(now, when), q.gain, nt.fret ? PITCHED('fret', nt.n) : nt.tone ? PITCHED(nt.tone, nt.n, nt.folk ? { d: nt.d / rate } : null) : null); }
+          else drumVoice(nt.n, nt.v, Math.max(now, when), q.gain, drumSpec(nt)); }
         else if (when >= now - 0.02) { const g = q.swell ? q.gain * (0.3 + 0.7 * lineAt(q.swell, nt.t)) : q.gain, dim = q.soft && q.soft.length ? curveAt(q.soft, nt.t, 0.05, 0.05) : 0;
           const bends = q.bends && q.bends[nt.tr + ':' + nt.ch], fx = nt.dist || bends ? { drive: !!nt.dist, bends, t: at, rate } : null;
           voice(nt.n, nt.v, Math.max(now, when), nt.pizz ? Math.min(nt.d, 0.6) / rate : ((q.ped ? heldTo(q, nt) : nt.t + nt.d) - nt.t) / rate, nt.pizz ? 'pizz' : nt.harm ? 'harm' : nt.slap ? 'slap' : nt.muted ? 'mutedtrumpet' : q.inst, nt.dist ? g * 0.8 : g, dim, fx); } q.i++; }
@@ -696,6 +755,8 @@
     function start(list, from, r) {
       stop(); rate = r || 1; t0 = ctx.currentTime + 0.12 - (from || 0) / rate; parts = list;
       for (const q of parts) while (q.i < q.notes.length && q.notes[q.i].t + (q.notes[q.i].off || 0) < (from || 0) - 0.001) q.i++;
+      /* the percussion's kinds of hit rendered ahead, as the music starts (each once) */
+      for (const q of parts) if (q.drums) for (const nt of q.notes) { if (nt.tone && TONE[nt.tone]) continue; const S2 = drumSpec(nt) || DRUMSND(nt.n), key = drumKey(S2); if (!DRUMBUF.has(key)) renderDrum(key, S2); }
       pump(); timer = setInterval(pump, 120); return t0;
     }
     function play(p, from, r, withRest) { plan = p;
@@ -704,7 +765,7 @@
       return start(plans.map(p => partOf(p, g)).concat(rest && rest.length ? [{ notes: rest, inst: 'piano', ped: false, gain: 0.6 * g, i: 0 }] : []), from, r); }
     function stop() { if (timer) clearInterval(timer); timer = null; const now = ctx.currentTime;
       for (const v of voices) { try { v.g.gain.cancelScheduledValues(now); v.g.gain.setTargetAtTime(0, now, 0.03); v.os.stop(now + 0.15); v.o2.stop(now + 0.15); } catch (e) {} } }
-    return { play, playMany, stop, master, set volume(v) { master.gain.value = v; }, get volume() { return master.gain.value; } };
+    return { play, playMany, stop, master, set volume(v) { master.gain.value = v; }, get volume() { return master.gain.value; }, get drumKinds() { let n = 0; for (const E of DRUMBUF.values()) if (E.bufs.length) n++; return { kinds: DRUMBUF.size, recorded: n }; } };
   }
 
 
@@ -1760,7 +1821,7 @@
       const bt = song ? beatAt(song, t) : { beat: t * 2 }, ph = bt.beat % 1, pulse = Math.exp(-ph / 0.18) * (v.idle ? 0.3 : 1);
       /* walking: where along the way, the legs' stride, the body turned partly toward where it goes, the head to the audience */
       const A = anchor(), wk = stand ? walkAt(t) : { p: [0, 0], v: 0, dir: 0 }, ww = Math.min(1, wk.v / 0.35);
-      if (lastT != null && Math.abs(t - lastT) < 0.2) dist += wk.v * (t - lastT); lastT = t;
+      if (!BAKING) { if (lastT != null && Math.abs(t - lastT) < 0.2) dist += wk.v * (t - lastT); lastT = t; }
       const yaw = ww > 0.02 ? Math.max(-55, Math.min(55, wk.dir * 180 / Math.PI)) * Math.min(1, ww * 1.5) : 0, f = A.facing * Math.PI / 180, cy = Math.cos(f), sy = Math.sin(f);
       person.x = A.x + wk.p[1] * sy + wk.p[0] * cy; person.z = A.z + wk.p[1] * cy - wk.p[0] * sy; person.facing = A.facing + yaw;
       /* the body: the sway, the bob of the knees, the lean (back for a money note) */
@@ -2137,7 +2198,7 @@
     }
     function at(t) {
       const w = want(t); st.mood = w.id; st.art = w.art; st.rest = !!(w.rest >= 1);
-      if (!o.off) {   // (at most a new face every 0.14 s and new eyes every 2.5 s, of real time; at once when the mood changes or on a jump)
+      if (!o.off && !BAKING) {   // (at most a new face every 0.14 s and new eyes every 2.5 s, of real time; at once when the mood changes or on a jump)
         const real = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000, jump = Math.abs(t - st.lastT) > 0.5 || w.id !== st.lastMood;
         st.lastT = t; st.lastMood = w.id;
         if (w.eyes !== st.eyes && (jump || real - st.eyesT > 0.3)) { st.eyes = w.eyes; st.eyesT = real; }   // (the eyes are only markings now: house-head-3d.js)
@@ -2164,6 +2225,8 @@
       if (!HC.PROPS.clavichord) HC.PROPS.clavichord = { label: 'Clavichord and bench (3D)', col: '#8b5a2b', only3d: true };
       /* the Venezuelan folk percussion: the furruco's drum without its rod (drawn by the player, pivoting on the head), seated
          with its stool; the charrasca (a steel güiro) and its scraper, drawn in 2D as the güiro */
+      if (!HC.PROPS.podium) HC.PROPS.podium = { label: 'Conductor’s podium (3D)', col: '#3b2a1a', only3d: true };
+      if (HC.ITEMS && HC.ITEMS.guirostick && !HC.ITEMS.baton) HC.ITEMS.baton = Object.assign({}, HC.ITEMS.guirostick, { label: 'Baton', noun: 'baton', col: '#F4F1EA', only3d: true });
       if (!HC.PROPS['furruco-drum']) HC.PROPS['furruco-drum'] = { label: 'Furruco drum (3D)', col: '#8B4513', only3d: true };
       if (!HC.PROPS['furruco-sit']) HC.PROPS['furruco-sit'] = { label: 'Stool and furruco drum (3D)', col: '#8B4513', only3d: true };
       if (HC.ITEMS && HC.ITEMS.guiro && !HC.ITEMS.charrasca) HC.ITEMS.charrasca = Object.assign({}, HC.ITEMS.guiro, { label: 'Charrasca (Venezuelan steel güiro)', noun: 'charrasca', col: '#B8BEC6', only3d: true });
@@ -2362,8 +2425,8 @@
         else strokes.push({ t: n.t, hands: [!prev || n.t - prev.t > 0.8 ? 'R' : prev.hands[prev.hands.length - 1] === 'R' ? 'L' : 'R'], v: n.v, art });
         sound.push({ t: n.t, d: 0.1, n: 70, v: n.v, tr: n.tr, ch: n.ch }); }
       else if (id === 'furruco') {   // a rub down the rod as long as the note (the hands back up between), shorter strokes when they come fast
-        let d = clampN(n.d, 0.12, 0.6); if (gap < d + 0.12) d = Math.max(0.06, gap * 0.62);
-        strokes.push({ t: n.t, d, gap, v: n.v, art, amp: clampN(gap / 0.5, 0.35, 1) }); sound.push({ t: n.t, d, n: 78, v: n.v, tone: 'furruco', folk: 1, tr: n.tr, ch: n.ch }); }
+        let d = clampN(n.d / 1.5, 0.08, 0.4); if (gap < d + 0.08) d = Math.max(0.04, gap * 0.62);   // (a quick rub: 50% faster than the note's length, at most 0.4 s)
+        strokes.push({ t: n.t, d, gap, v: n.v, art, amp: clampN(gap / 0.33, 0.35, 1) }); sound.push({ t: n.t, d, n: 78, v: n.v, tone: 'furruco', folk: 1, tr: n.tr, ch: n.ch }); }
       else {   /* the tambora: one stick over the top by the plate (the wood), the other in front of the head (the leather); the
            hands strike in turn, and when the next stroke would be for the hand that just struck, the arms switch places. So
            the golpe nuevo — right wood, left leather, right wood, (switch) left wood, right leather, left wood, (switch) —
@@ -2391,14 +2454,16 @@
     return { elbow, wrist, hand: add(wrist, mv(Rh, [0, -20, 0])), palm: mul(Rh[0], -sd), grip: add(wrist, mv(Rh, [0, -10, 0])), R0: Rh[0] }; }
   /* a fist round a bar: its grip point (house-character-three.js: 10 px down the hand) at G, the bar through the fist (the
      hand's x axis) along ax (sign: which way round, ±1; 0 either), the arm from v0 (front-view params) */
-  function solveGrip(S, Rc, sh, sd, G, ax, sign, v0, ws, elbowCost, maxW) {   // (elbowCost(unit vector shoulder → elbow): a cost for where the elbow goes; maxW: how far the hand may bend from the forearm)
+  const solveGrip = (S, Rc, sh, sd, G, ax, sign, v0, ws, elbowCost, maxW) => memoArm(3, sd, G, mul(ax, 20), () => solveGrip0(S, Rc, sh, sd, G, ax, sign, v0, ws, elbowCost, maxW));
+  function solveGrip0(S, Rc, sh, sd, G, ax, sign, v0, ws, elbowCost, maxW) {   // (elbowCost(unit vector shoulder → elbow): a cost for where the elbow goes; maxW: how far the hand may bend from the forearm)
     const f = v => { const F = armFKf(S, Rc, sh, { A: v[0], sw: v[1], rl: v[2], E: v[3], W: v[4], wr: v[5], ws: ws || 0 }, sd), d = sub(F.grip, G), c = dot(F.R0, ax);
       return dot(d, d) + 400 * (1 - (sign ? sign * c : Math.abs(c))) ** 2 + 0.002 * ((v[3] - v0.E) ** 2 + (v[2] - v0.rl) ** 2) + (elbowCost ? elbowCost(nrm(sub(F.elbow, sh))) : 0) + (maxW ? 60 * Math.max(0, Math.abs(((v[4] + 180) % 360 + 360) % 360 - 180) - maxW) ** 2 : 0); };
     const r = descend(f, [v0.A, v0.sw, v0.rl, v0.E, v0.W, v0.wr], [4, 4, 6, 4, 6, 6], 80);
     return { A: r[0], sw: r[1], rl: r[2], E: r[3], W: r[4], wr: r[5], ws: ws || 0 }; }
   const setArm = (Q, k, v) => { Q.j['shoulder' + k] = v.A; Q.j['elbow' + k] = v.E; Q.j['wrist' + k] = v.W; Q.x3['shoulder' + k + 'Swing'] = v.sw; Q.x3['arm' + k + 'Roll'] = v.rl; Q.x3['wrist' + k + 'Roll'] = v.wr; Q.x3['wrist' + k + 'Swing'] = v.ws || 0; };
   const armIn = (Q, k) => ({ A: Q.j['shoulder' + k] || 0, E: Q.j['elbow' + k] || 0, W: Q.j['wrist' + k] || 0, sw: Q.x3['shoulder' + k + 'Swing'] || 0, rl: Q.x3['arm' + k + 'Roll'] || 0, wr: Q.x3['wrist' + k + 'Roll'] || 0, ws: Q.x3['wrist' + k + 'Swing'] || 0 });
-  function solveArmF(S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo) {
+  const solveArmF = (S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo) => memoArm(2, sd, Wt, Ht, () => solveArmF0(S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo));
+  function solveArmF0(S, Rc, sh, sd, Wt, Ht, pv, palmTo, elbowTo) {
     const UA = S.UA, FA = S.FA; let dW = sub(Wt, sh), D = len(dW); const Dc = Math.max(Math.abs(UA - FA) + 2, Math.min(D, UA + FA - 0.5)); if (Dc !== D) { Wt = add(sh, mul(dW, Dc / D)); dW = sub(Wt, sh); D = Dc; }
     const u = nrm(dW), a = (UA * UA - FA * FA + D * D) / (2 * D), r = Math.sqrt(Math.max(0, UA * UA - a * a));
     let pref = nrm([sd * elbowTo[0], elbowTo[1], elbowTo[2]]); pref = nrm(sub(pref, mul(u, dot(pref, u)))); const Ep = add(add(sh, mul(u, a)), mul(pref, r));
@@ -2525,14 +2590,14 @@
        back up between; standing from head height down to the sternum, sitting lower down (from a little over the shoulders),
        never down into the head. The rod pivots on the head after the hands, at most 5° any way (the keyframed hands' drift) */
     const Z = stand ? FURRUCO.z : FURRUCO.zSit, Pv = [0, FURRUCO.H, Z], K = [{ t: -99, p: [0, 0, 0] }];
-    plan.strokes.forEach((s, i) => { const nx = plan.strokes[i + 1], top = 1 - s.amp, ret = Math.min(0.25, Math.max(0.06, (s.gap - s.d) * 0.8)), nextTop = nx && nx.t - s.t < 1.2 ? 1 - nx.amp : 0;
+    plan.strokes.forEach((s, i) => { const nx = plan.strokes[i + 1], top = 1 - s.amp, ret = Math.min(0.17, Math.max(0.04, (s.gap - s.d) * 0.8)), nextTop = nx && nx.t - s.t < 1.2 ? 1 - nx.amp : 0;
       K.push({ t: s.t - 0.002, p: [top, 0, 0], e: 'io' }, { t: s.t + s.d, p: [1, 0, 0], e: 'lin', hit: s }, { t: s.t + s.d + ret, p: [nextTop, 0, 0], e: 'io' }); });
     order3(K);
     /* the keyframed hands' drift from the rod's line, as angles (degrees) about the pivot, at each frame */
     const drift = []; { const pin = person.lowPin; person.lowPin = null; for (let f = 0; f <= 18; f++) { const g = crowd.probe(person, folkPose('furruco', f)).g, m = mul(add(g.pts.handL, g.pts.handR), 0.5), y = m[1] - g.low - FURRUCO.H;
       drift.push([Math.atan2(m[0], y) * 180 / Math.PI, Math.atan2(m[2] - FURRUCO.z, y) * 180 / Math.PI]); } person.lowPin = pin; }
     const g00 = crowd.probe(person, seat(folkPose('furruco', 0))).g, shY = g00.pts.shoulderL[1] - g00.low, hipY = -g00.low;
-    const stY = g00.pts.sternum[1] - g00.low, TOP = stand ? shY + 16 : shY + 30, BOT = stand ? stY - 22 : Math.max(FURRUCO.H + 30, hipY + 44);   // (standing: the stroke ends at about the sternum; the right fist 22 px over the left)
+    const stY = g00.pts.sternum[1] - g00.low, BOT = stand ? stY - 22 : Math.max(FURRUCO.H + 30, hipY + 44), TOP = BOT + ((stand ? shY + 16 : shY + 30) - BOT) * 0.6;   // (standing: the stroke ends at about the sternum, the right fist 22 px over the left; a short stroke: 60% of the way up to head height)
     /* standing, the elbows: tucked down, out to the side only as the hands come up near the head, never in across the body
        or up (sd: the side; hy: the hand's height) */
     const elbowRule = elbowTuck(shY);
@@ -2555,6 +2620,131 @@
       st.tilt = Math.acos(Math.max(-1, Math.min(1, u[1]))) * 180 / Math.PI; st.pose = Q; return Q; }
     person.action = () => st.pose || at(0); at(0);
     return { at, get now() { return st.now; }, get feet() { return null; }, get tilt() { return st.tilt; }, dispose() { if (kit) kit.dispose(); person.lowPin = null; } };
+  }
+
+  /* ══ the conductor: beats the time with a baton in the right hand, the left hand giving the cues, the swells and the hushes;
+     the body and the face with the music's mood.
+     analyzeConductor(song, o) → the plan: the beats (from the tempo map and the time signatures: how many a bar and of what
+     length — in one when a bar of three goes by fast, in two or three or four for a fast 6/8, 9/8 or 12/8, 5/8 as 2 + 3 and
+     7/8 as 2 + 2 + 3, an eighth-note bar in its eighths when slow — and a small bounce between beats when they are slow),
+     how loud the music is round each moment (the beat's size), how detached it is (the ictus's sharpness), the entries to
+     cue (a part coming in after a rest of 3 s or more) and the end (the cut-off).
+     conductor(THREE, crowd, person, plan, o): o.stand (always), o.podium (on its podium), o.cueAt(track) → where the
+     musician playing that track is ({ x, z } on the stage) or null, o.express ══ */
+  /* the beat patterns: each beat's ictus (where the baton lands), x inward (toward the left hand), y up, in pattern sizes */
+  const PATTERNS = {
+    1: [[0, 0]],
+    2: [[0, 0], [0.22, 0.12]],
+    3: [[0, 0], [-0.75, 0.04], [-0.22, 0.24]],
+    4: [[0, 0], [0.62, 0.04], [-0.82, 0.04], [-0.2, 0.26]],
+    5: [[0, 0], [0.45, 0.04], [0.85, 0.08], [-0.8, 0.04], [-0.2, 0.26]],
+    6: [[0, 0], [0.38, 0.04], [0.78, 0.08], [-0.5, 0.04], [-0.9, 0.08], [-0.22, 0.26]] };
+  /* the beats of a bar of num/den at bpm (quarter notes a minute): their lengths in quarters */
+  function barBeats(num, den, bpm) {
+    const q = 4 / den, beatSec = q * 60 / bpm, barQ = num * q, barSec = barQ * 60 / bpm, eq = n => Array(n).fill(barQ / n);
+    if (den >= 8) {
+      if (num % 3 === 0 && num > 3) return beatSec < 0.3 ? eq(num / 3) : num === 6 ? eq(6) : eq(num / 3);   // (compound: in its dotted beats unless slow 6/8, in six)
+      if (num === 5) return [2 * q, 3 * q]; if (num === 7) return [2 * q, 2 * q, 3 * q];
+      if (num === 3) return barSec < 0.9 ? eq(1) : eq(3); if (num === 2 || num === 4) return beatSec < 0.3 ? eq(num / 2) : eq(num);
+    }
+    if (num === 3) return barSec < 1.05 ? eq(1) : eq(3);
+    if (num === 6) return beatSec < 0.42 ? eq(2) : eq(6);
+    if (num === 4 && beatSec < 0.3) return eq(2);
+    if (num === 7) return [2 * q, 2 * q, 3 * q];
+    if (num <= 6) return eq(Math.max(1, num));
+    const g = []; let left = num; while (left > 0) { const k = left === 4 ? 2 : left % 3 === 0 || left > 4 ? 3 : 2; g.push(k * q); left -= k; } return g;
+  }
+  function analyzeConductor(song, o) {
+    o = o || {}; const T = song.tempos.length ? song.tempos : [{ t: 0, bpm: 120 }], TS = (song.timeSigs && song.timeSigs.length ? song.timeSigs : [{ t: 0, num: 4, den: 4 }]).slice().sort((a, b) => a.t - b.t);
+    const notes = song.notes, first = notes.length ? notes.reduce((m, n) => Math.min(m, n.t), 1e9) : 0, last = notes.reduce((m, n) => Math.max(m, n.t + n.d), 0);
+    /* seconds ↔ quarter notes, through the tempo map */
+    const qAt = t => { let b = 0; for (let i = 0; i < T.length; i++) { const a = T[i], e = T[i + 1], to = e ? Math.min(e.t, t) : t; if (a.t >= t) break; if (to > a.t) b += (to - a.t) * a.bpm / 60; } return b; };
+    const tAt = q => { let b = 0; for (let i = 0; i < T.length; i++) { const a = T[i], e = T[i + 1], span = e ? (e.t - a.t) * a.bpm / 60 : Infinity; if (q <= b + span) return a.t + (q - b) * 60 / a.bpm; b += span; } return 0; };
+    const bpmAt = t => { let b = T[0].bpm; for (const a of T) if (a.t <= t + 1e-6) b = a.bpm; return b; };
+    /* the beats, bar by bar, to a little after the end */
+    const beats = [], bars = [], endQ = qAt(last + 2.5);
+    for (let s = 0; s < TS.length; s++) { const ts = TS[s], q0 = qAt(ts.t), q1 = s + 1 < TS.length ? qAt(TS[s + 1].t) : endQ + 8, barQ = ts.num * 4 / ts.den;
+      for (let qb = q0; qb < q1 - 1e-6 && qb < endQ + barQ; qb += barQ) { const t0 = tAt(qb), L = barBeats(ts.num, ts.den, bpmAt(t0)), n = L.length; let qq = qb;
+        bars.push({ t: t0, num: ts.num, den: ts.den, n });
+        L.forEach((lq, k) => { const tb = tAt(qq), te = tAt(qq + lq); beats.push({ t: tb, d: te - tb, k, n, bar: bars.length - 1, sub: te - tb > 1.25 ? 2 : 1 }); qq += lq; }); } }
+    /* how loud, round each moment (10 a second): the notes starting in the last 0.4 s and those still sounding, scaled so the
+       loud passages come near 1; and how detached (the short notes' share) */
+    const N = Math.ceil((last + 3) * 10) + 1, raw = new Float32Array(N), det = new Float32Array(N), cnt = new Float32Array(N);
+    for (const n of notes) { const v = n.v / 127, i0 = Math.max(0, Math.floor(n.t * 10)), i1 = Math.min(N - 1, Math.ceil((n.t + n.d) * 10));
+      for (let i = i0; i < Math.min(N, i0 + 4); i++) raw[i] += v; for (let i = i0; i <= i1; i++) raw[i] += 0.25 * v; const k = Math.min(N - 1, i0); det[k] += n.d < 0.16 ? 1 : 0; cnt[k] += 1; }
+    const sorted = Array.from(raw).filter(x => x > 0).sort((a, b) => a - b), ref = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : 1;
+    const loud = new Float32Array(N), sharp = new Float32Array(N);
+    { let a = 0; for (let i = 0; i < N; i++) { a += (Math.min(1.2, raw[i] / ref) - a) * 0.25; loud[i] = a; } for (let i = N - 2; i >= 0; i--) loud[i] = Math.max(loud[i], loud[i + 1] * 0.93); }   // (smoothed; rising a little ahead of a loud passage)
+    { for (let i = 0; i < N; i++) { let d = 0, c = 0; for (let k = Math.max(0, i - 15); k <= Math.min(N - 1, i + 15); k++) { d += det[k]; c += cnt[k]; } sharp[i] = c ? d / c : 0; } }
+    /* the entries to cue: a track (or channel part) coming in after 3 s or more of rest */
+    const entries = [], lastBy = new Map();
+    for (const n of notes.slice().sort((a, b) => a.t - b.t)) { const p = lastBy.get(n.tr); if ((p == null && n.t > first + 1) || (p != null && n.t - p > 3)) { if (!entries.length || n.t - entries[entries.length - 1].t > 1.2) entries.push({ t: n.t, tr: n.tr }); }
+      lastBy.set(n.tr, Math.max(p == null ? -9 : p, n.t + n.d)); }
+    const at10 = (A, t) => { const x = Math.max(0, Math.min(N - 1.001, t * 10)), i = Math.floor(x), f = x - i; return A[i] * (1 - f) + A[i + 1] * f; };
+    const accentV = 96, strikes = beats.filter(b => b.t >= first - 0.1 && b.t <= last + 0.2).map(b => { const L = at10(loud, b.t); return { t: b.t, d: b.d, art: b.k === 0 && L > 0.75 ? 'accent' : at10(sharp, b.t) > 0.5 ? 'staccato' : 'legato', v: Math.round(50 + 70 * Math.min(1, L)) }; });
+    const counts = { legato: 0, staccato: 0, accent: 0 }; for (const s of strikes) counts[s.art]++;
+    return { inst: 'conductor', family: 'conductor', notes: [], beats, bars, entries, loud, sharp, loudAt: t => at10(loud, t), sharpAt: t => at10(sharp, t),
+      strikes, counts, accentV, first, start: first, last, end: last + 1.5, rest: [], pedals: [], cc: { 11: [], 64: [], 66: [], 67: [] }, duration: song.duration, tempos: song.tempos };
+  }
+  function conductor(THREE, crowd, person, plan, o) {
+    o = o || {}; const S = person.spec, B = plan.beats, PODIUM = o.podium ? 44 : 0;
+    const MOODSIZE = { joyful: 1, energetic: 1.12, triumphant: 1.2, tender: 0.72, wistful: 0.7, melancholic: 0.75, tense: 0.85, aggressive: 1.22 };
+    const base = () => ({ j: Object.assign({}, FOLK_ANIMS.charrasca.base, { hipL: -3, hipR: 3 }), turn: 0, x3: { noArmFix: 1 }, head: 'front' });
+    person.lowPin = null; { const g = crowd.probe(person, base()).g; person.lowPin = g.low - PODIUM; }   // (standing on the podium: lifted onto it)
+    const g00 = crowd.probe(person, base()).g, shY = g00.pts.shoulderR[1], st = { pose: null, now: { L: { art: null, notes: [] }, R: { art: null, notes: [] } } }, prev = { L: null, R: null };
+    const beatIx = t => { let lo = 0, hi = B.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (B[m].t <= t) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
+    const ictus = (b, S0) => { const P = PATTERNS[b.n] || PATTERNS[4], q = P[b.k % P.length]; return [q[0] * S0, q[1] * S0]; };
+    const bez = (a, b, c, d, u) => { const v = 1 - u; return a.map((_, i) => v * v * v * a[i] + 3 * v * v * u * b[i] + 3 * v * u * u * c[i] + u * u * u * d[i]); };
+    const t0 = plan.first, tEnd = plan.last, mdAt = t => (o.md && o.md.at ? o.md.at(t) : { mood: 'joyful', A: 0 });
+    /* where the baton hand is in its pattern at t (x inward, y up, px about the pattern's middle), and the size used */
+    function batonAt(t) {
+      const i = beatIx(t); if (i < 0) return { p: [0, 0.3], S0: 20, b: null };
+      const b = B[i], nb = B[i + 1] || b, u = Math.max(0, Math.min(1, (t - b.t) / Math.max(0.05, b.d))), L = plan.loudAt(t), md = mdAt(t), sh = plan.sharpAt(t);
+      const S0 = (16 + 44 * Math.min(1, L)) * (MOODSIZE[md.mood] || 1), S1 = (16 + 44 * Math.min(1, plan.loudAt(nb.t))) * (MOODSIZE[mdAt(nb.t).mood] || 1);
+      const a = ictus(b, S0), d = ictus(nb, S1), R = S0 * (0.5 + 0.3 * (1 - sh)) * (b.k === b.n - 1 ? 1.5 : 1), lat = (d[0] - a[0]) * 0.25;
+      let p = bez(a, [a[0] + lat, a[1] + R], [d[0] - lat * 0.5, d[1] + R * (0.55 - 0.25 * sh)], d, u);
+      if (b.sub > 1) p = [p[0], p[1] - S0 * 0.1 * Math.max(0, Math.sin(Math.PI * 2 * u)) * (u > 0.4 && u < 0.6 ? 1 : 0.3)];   // (slow: a small bounce at the half-beat)
+      return { p, S0, b, u, L, sh };
+    }
+    function at(t) {
+      const Q = base(), ex = o.express ? o.express.at(t) : null, md = mdAt(t), L = plan.loudAt(t);
+      /* how far into the music: resting before (the hands lowered), raised to ready a beat and a half before the first note,
+         beating, the cut-off at the end (a small loop closing into a stop), lowered after */
+      const bi = beatIx(t0), beat0 = bi >= 0 ? B[bi].d : 0.5, ready = smooth((t - (t0 - beat0 * 2.2)) / (beat0 * 0.9)), done = smooth((t - (tEnd + 0.9)) / 0.8), on = Math.min(ready, 1 - done);
+      const g = crowd.probe(person, Q).g, Rc = g.frames.chest, low = g.low;
+      const BC = [-20, shY - 20 + 10 * Math.min(1, L), 62];   // (the pattern's middle: well out in front of the right side of the chest)
+      let bt = batonAt(t); if (t < t0 - beat0 * 1.05) bt = { p: [0, (bt.S0 || 20) * 0.55], S0: bt.S0 || 20, b: null };   // (ready: the baton up, still)
+      const cut = smooth((t - tEnd) / 0.35), loop = Math.max(0, Math.min(1, (t - tEnd) / 0.6));
+      let bp = bt.p; if (cut > 0) bp = [bp[0] * (1 - cut) + Math.sin(loop * Math.PI * 2) * 10 * cut, bp[1] * (1 - cut) + (Math.cos(loop * Math.PI * 2) - 1) * 8 * cut];
+      const restR = [-20, shY - 118, 22], HR = [BC[0] + bp[0], BC[1] + bp[1], BC[2] + 4 * Math.min(1, L)].map((v, k) => restR[k] + (v - restR[k]) * on);
+      /* the baton hand: the baton pointing forward and a little in and up, the hand in line with it */
+      const dirR = nrm([0.25, 0.22 + 0.1 * (bp[1] / Math.max(10, bt.S0 || 20)), 1]), HtR = HR, WtR = add(HtR, mul(dirR, -19));   // (person-local, as the shoulders)
+      const vR = solveArmF(S, Rc, g.pts.shoulderR, -1, WtR, HtR, prev.R, [-0.6, 0.6, 0.4], [0.75, -0.6, -0.15]); vR.ws = 0; prev.R = vR; setArm(Q, 'R', vR);
+      /* the left hand: a cue (pointing to the musician coming in), else mirroring the beat when loud, else palm up for a
+         swell or palm down for a hush, else resting by the waist */
+      let cue = null, cw = 0; for (const e of plan.entries) { if (e.t - 0.75 > t) break; const w = smooth((t - (e.t - 0.75)) / 0.35) * (1 - smooth((t - (e.t + 0.2)) / 0.4)); if (w > cw) { const at = o.cueAt ? o.cueAt(e.tr) : null; if (at) { cw = w; cue = at; } } }
+      const dL = plan.loudAt(t + 0.8) - plan.loudAt(t - 0.4), mir = smooth((L - 0.62) / 0.25) * on, swell = smooth((dL - 0.18) / 0.15) * on, hush = smooth((-dL - 0.2) / 0.15) * on * (1 - mir);
+      const restL = [20, shY - 118, 22], mirP = [-BC[0] - bp[0] * 0.9, BC[1] + bp[1] * 0.9, BC[2]], swellP = [24, shY - 36 + 44 * smooth((t * 0.7) % 1), 58], hushP = [22, shY - 22 - 32 * smooth((t * 0.8) % 1), 60];
+      let cueP = null; if (cue) { const f = person.facing * Math.PI / 180, dx = cue.x - person.x, dz = cue.z - person.z, lx = dx * Math.cos(f) - dz * Math.sin(f), lz = dx * Math.sin(f) + dz * Math.cos(f), dd = nrm([lx, 0.15, Math.max(0.2, lz)]);
+        cueP = add(g.pts.shoulderL, mul(dd, 58)); }
+      const W = [['rest', Math.max(0.05, 1 - mir - swell - hush - cw), restL], ['mirror', mir * (1 - cw), mirP], ['swell', swell * (1 - cw), swellP], ['hush', hush * (1 - cw), hushP], ['cue', cw, cueP]].filter(w => w[2] && w[1] > 0);
+      const sw = W.reduce((s, w) => s + w[1], 0), HL = [0, 1, 2].map(k => W.reduce((s, w) => s + w[2][k] * w[1], 0) / sw), top = W.reduce((m, w) => w[1] > m[1] ? w : m, W[0]);
+      const palmL = top[0] === 'swell' ? [0, 1, 0.2] : top[0] === 'hush' ? [0, -1, 0.3] : top[0] === 'cue' ? [0, -0.6, 0.6] : top[0] === 'mirror' ? [-0.5, -0.5, 0.5] : [-1, 0, 0.2];
+      const HtL = HL, fwd = top[0] === 'rest' ? [0, -1, 0.25] : top[0] === 'cue' && cueP ? nrm(sub(cueP, g.pts.shoulderL)) : [0.05, 0.25, 1], WtL = add(HtL, mul(nrm(fwd), -19));
+      const vL = solveArmF(S, Rc, g.pts.shoulderL, 1, WtL, HtL, prev.L, nrm(palmL), [0.6, -0.75, -0.2]); vL.ws = 0; prev.L = vL; setArm(Q, 'L', vL);
+      Q.held = { left: top[0] === 'cue' ? 'hand_point' : top[0] === 'rest' ? 'hand_rest' : 'hand_open', right: 'baton' };
+      /* the body: leaning in as it gets louder (more when the mood is fierce or triumphant, less when tender), turned a
+         little toward the beat's side and toward a cue, the head with the face's prosody and toward the cue */
+      const fierce = md.mood === 'aggressive' || md.mood === 'triumphant' ? 1.4 : md.mood === 'tender' || md.mood === 'wistful' ? 0.6 : 1;
+      Q.x3.torsoTilt = (2 + 7 * Math.min(1, L) * fierce) * on - (ex ? ex.torso * 0.5 : 0); Q.x3.bodyTilt = 0;
+      const cueYaw = cue ? Math.max(-35, Math.min(35, Math.atan2(cueP[0], cueP[2]) * 180 / Math.PI)) : 0;
+      Q.x3.torsoTwist = (-bp[0] * 0.08 * on + cueYaw * 0.35 * cw); Q.x3.headYaw = cueYaw * 0.55 * cw + (ex && ex.headYaw ? ex.headYaw : 0);
+      Q.x3.neckFlex = (ex ? -ex.neck * 0.7 : 0) - 3; Q.x3.headTilt = ex ? ex.headTilt : 0;
+      const b = bt.b; st.now = { R: { art: b && on > 0.5 ? (plan.sharpAt(t) > 0.5 ? 'staccato' : 'legato') : null, notes: b && on > 0.5 ? [{ key: 0, label: 'beat ' + (b.k + 1) + ' of ' + b.n + ' (' + (plan.bars[b.bar] ? plan.bars[b.bar].num + '/' + plan.bars[b.bar].den : '') + ')' }] : [] },
+        L: { art: null, notes: on > 0.5 ? [{ key: 0, label: top[0] === 'cue' ? 'a cue' : top[0] === 'mirror' ? 'with the beat (loud)' : top[0] === 'swell' ? 'palm up: louder' : top[0] === 'hush' ? 'palm down: softer' : 'resting' }] : [] } };
+      st.pose = Q; return Q; }
+    person.action = () => st.pose || at(0); at(0);
+    return { at, get now() { return st.now; }, get feet() { return null; }, dispose() { person.lowPin = null; } };
   }
 
   /* ══ the harp: a pedal harp, 47 strings, C1 to G7 (the C strings red, the F strings blue), standing on three little legs
@@ -2826,5 +3016,5 @@
     return { at, get now() { return st.now; }, dispose() { if (mesh) mesh.dispose(); person.lowPin = null; } };
   }
 
-  global.HouseMidi = { setMouth, analyzeVoice, voiceAt, singer, chorister, headset, standFor, boomFor, VPROF, VWALK, analyzeWinds, windist, windMesh, analyzeDrums, drummer, drumKit, analyzeBowed, bowist, transpose, mirrorPose, mood, expressor, MOODS, FACES, beatAt, keysOf, parse, analyze, pianist, analyzeGuitar, guitarist, synth, keyboard, GSTYLE, ARTS, STYLE, BASE, _armFK: armFK, _legFK: legFK, _solveArm: solveArm, propKit, folkPose, FOLK_ANIMS, FOLK_GM, analyzeFolk, folkTaken, folkPlayer, FURRUCO, analyzeTimpani, timpanist, TIMP, analyzeHarp, harpist, harpModel, ACCORDIONS, analyzeAccordion, accordionist, muteMesh, pickMesh };
+  global.HouseMidi = { setMouth, analyzeVoice, voiceAt, singer, chorister, headset, standFor, boomFor, VPROF, VWALK, analyzeWinds, windist, windMesh, analyzeDrums, drummer, drumKit, analyzeBowed, bowist, transpose, mirrorPose, mood, expressor, MOODS, FACES, beatAt, keysOf, parse, analyze, pianist, analyzeGuitar, guitarist, synth, keyboard, GSTYLE, ARTS, STYLE, BASE, _armFK: armFK, _legFK: legFK, _solveArm: solveArm, propKit, bakeable, GM_NAMES, analyzeConductor, conductor, PATTERNS, barBeats, folkPose, FOLK_ANIMS, FOLK_GM, analyzeFolk, folkTaken, folkPlayer, FURRUCO, analyzeTimpani, timpanist, TIMP, analyzeHarp, harpist, harpModel, ACCORDIONS, analyzeAccordion, accordionist, muteMesh, pickMesh };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -571,6 +571,9 @@
     fullbeard: { t: 4.6, front: 11, side: -8, drop: 12, grow: 0.45, y0: -4, edge: (wi, k) => `M${wi},-4C${wi - 1.5},8 ${18 * k},12 11,13.5Q0,9.5 -11,13.5C${-18 * k},12 ${-wi + 1.5},8 ${-wi},-4` },
     chinstrap: { t: 2.4, front: 27, side: 14, drop: 1 },
     chops: { t: 2.6, front: 99, side: -6, drop: 0, bottom: 21, ranges: [[-0.1, 0.3], [0.7, 1.1]] } };
+  /* where a point (2D x, y) is against the mouth: below 1 inside the ellipse round the lips (the widest mouth, the grin:
+     x ±9.5, y 17.5–28.5) */
+  const mouthE = (x, y) => (x / 10.2) ** 2 + ((y - 23) / 6.4) ** 2, smooth01 = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
   function beard(S, d, col) {
     const B = BEARDS[d.facialHair]; if (!B) return [];
     const P = new Piece(col, true);
@@ -581,13 +584,20 @@
     }
     for (const [r0, r1] of B.ranges || [[-0.04, 1.04]]) {
       const a0 = r0 * Math.PI, a1 = r1 * Math.PI, lo = B.bottom || S.chin - 0.6;
-      P.grid(B.ranges ? 10 : 36, 14, (u, v) => {
+      P.grid(B.ranges ? 10 : B.edge ? 64 : 36, B.edge ? 24 : 14, (u, v) => {
         const th = a0 + (a1 - a0) * u;
         const y0 = Math.min(top(th), lo - 1), y = y0 + (lo - y0) * v, p = S.point(th, y) || [0, -y, 0], q = S.slice(y) || { xc: 0, zf: 0, zb: 0 };
-        const dd = norm([p[0] - q.xc, 0, p[2] - (q.zf + q.zb) / 2]), k = (B.t + (B.grow ? Math.max(0, y - 8) * B.grow * Math.max(0, Math.sin(th)) : 0)) * Math.min(1, v * 6, B.ranges ? Math.min(u, 1 - u) * 5 : 1);   // thin at its edges
-        return [p[0] + dd[0] * k, p[1] - B.drop * v * v * Math.max(0, Math.sin(th)), p[2] + dd[2] * k];
+        const mo = B.edge && Math.sin(th) > 0 ? mouthE(p[0], y) : 9, mf = mo < 1 ? 0 : mo < 1.5 ? smooth01((mo - 1) / 0.5) : 1;   // (thinning to nothing round the mouth)
+        const dd = norm([p[0] - q.xc, 0, p[2] - (q.zf + q.zb) / 2]), k = (B.t + (B.grow ? Math.max(0, y - 8) * B.grow * Math.max(0, Math.sin(th)) : 0)) * Math.min(1, v * 6, B.ranges ? Math.min(u, 1 - u) * 5 : 1) * mf;   // thin at its edges
+        return [p[0] + dd[0] * k, p[1] - B.drop * v * v * Math.max(0, Math.sin(th)) * mf, p[2] + dd[2] * k];
       }, false, from(S.centre));
     }
+    /* the short and the full beard: a cutout for the mouth (the 2D mouths lie within x ±10.5, y 16.5–29.5), so the mouth
+       is seen on the face through the beard rather than painted on top of it */
+    if (B.edge) { const keep = [], I = P.idx, Q = P.pos;
+      for (let i = 0; i < I.length; i += 3) { let x = 0, y = 0, z = 0; for (let k = 0; k < 3; k++) { const j = I[i + k] * 3; x += Q[j]; y += Q[j + 1]; z += Q[j + 2]; } x /= 3; y = -y / 3; z /= 3;
+        if (z > 0 && mouthE(x, y) < 1.05) continue; keep.push(I[i], I[i + 1], I[i + 2]); }
+      P.idx = keep; }
     return [P];
   }
 

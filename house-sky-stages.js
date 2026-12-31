@@ -6,6 +6,9 @@
      stage.snow(true);          // snow on the ground and the trees (or not)
      stage.groundAt(x, z)       // the height of the ground, m
      stage.dispose();
+     // round something already built (a course, a lot): level ground for this many metres round the middle, the hills and the water
+     // that much further off, and nothing growing where keep(x, z, big) says no (big: a tree). x and z from the stage's middle
+     HouseSkyStages.build(THREE, scene, id, { made: false, level: 120, keep: (x, z, big) => … });
 
    The climate codes are the globe's (Köppen–Trewartha, as in world-cities.json and
    WeatherSim): the group and type letters choose the stage, the thermal letters (the
@@ -109,7 +112,9 @@
 
   function build(THREE, scene, id, opts) {
     opts = opts || {};
-    const L = LOOK[id] || LOOK.subtropical;
+    const L = Object.assign({}, LOOK[id] || LOOK.subtropical), LV0 = opts.level ? opts.level : 5, LV1 = opts.level ? opts.level + 40 : 26, OFF = LV1 - 26;   // (level out to LV0, as it is from LV1; OFF: how much further off everything is than round one person)
+    if (OFF) { L.hillAt += OFF; if (L.seaAt != null) L.seaAt -= OFF; }
+    const keep = opts.keep || (() => true), RX = 60 + OFF, LZ = 190 + OFF;
     const root = new THREE.Group(); root.name = 'HouseSkyStage ' + id;
     const lam = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
     const mats = [];   // [material, its own colour, its colour under snow]
@@ -129,16 +134,16 @@
         const y0 = L.seaY || 0, k = y0 ? -y0 / -L.seaAt : 0.045;   // (a sea far below: the land slopes gently down to it, so it shows over the fields)
         h = Math.max(y0 - 6, Math.min(h, sd >= 0 ? y0 + 0.35 + sd * k : y0 + 0.35 + sd * 0.6));
       }
-      if (L.lake) { const ld = Math.hypot(x - 40, z + 190); h = Math.min(h, (ld - 120) * 0.08); }
-      if (L.river) { const rx = x + 60 - Math.sin(z / 90) * 30; h = Math.min(h, (Math.abs(rx) - 14) * 0.25); }
+      if (L.lake) { const ld = Math.hypot(x - 40, z + LZ); h = Math.min(h, (ld - 120) * 0.08); }
+      if (L.river) { const rx = x + RX - Math.sin(z / 90) * 30; h = Math.min(h, (Math.abs(rx) - 14) * 0.25); }
       if (Math.abs(x - roadX) < 5 && L.road) h *= smooth(2.5, 5, Math.abs(x - roadX));   // the road runs level
       return h;
     }
-    const groundAt = (x, z) => rawAt(x, z) * smooth(5, 26, Math.hypot(x, z));
+    const groundAt = (x, z) => rawAt(x, z) * smooth(LV0, LV1, Math.hypot(x, z));
     const isWet = (x, z) =>   // in (or at the edge of) the sea, the lake or the river — judged from the water itself, not from the height of the land
       (L.sea && shore(x, z) < 8) ||
-      (L.lake && Math.hypot(x - 40, z + 190) < 128) ||
-      (L.river && Math.abs(x + 60 - Math.sin(z / 90) * 30) < 18);
+      (L.lake && Math.hypot(x - 40, z + LZ) < 128) ||
+      (L.river && Math.abs(x + RX - Math.sin(z / 90) * 30) < 18);
 
     /* the ground near (a faceted grid out to 3 km) and far (a flat ring to 40 km, lost in the haze) */
     const N = 150, S = 6000, g = new THREE.PlaneGeometry(S, S, N, N).rotateX(-Math.PI / 2).toNonIndexed();
@@ -250,7 +255,7 @@
       minR = Math.max(minR, big ? 24 : 7);   // a clearing round where you stand, so the trees don't fill the view
       for (let k = 0; k < n * 4 && list.length < n; k++) {
         const a = rnd() * Math.PI * 2, r = minR + Math.pow(rnd(), 1.6) * (maxR - minR), x = Math.cos(a) * r, z = Math.sin(a) * r;   // (more of them near)
-        if (!clear(x, z, minR)) continue;
+        if (!clear(x, z, minR) || !keep(x, z, big)) continue;
         if (kind === 'sheep' && Math.hypot(x, z) > 140) continue;
         list.push([x, surfaceAt(x, z), z, (kind === 'hedge' ? 1 : 0.7 + rnd() * 0.7), rnd() * 6.283]);
       }

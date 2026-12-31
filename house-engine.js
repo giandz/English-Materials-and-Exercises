@@ -1008,13 +1008,16 @@ ${pastelCSS()}
     // everything standing on (or hanging over) a floor: furniture and floor appliances
     const allRects = L => state.floors[L] ? [...state.floors[L].furniture.map(furnRect), ...(state.floors[L].appliances || []).filter(a => a.type !== 'rug').map(applRect)] : [];
     // a window glows at night when the room on either side of it has its light (or a lamp) on — and no closed curtains
-    function winLit(L, e) {
-      if (!(state.night > 0.35) || !state.floors[L]) return false;
+    function winLit(L, e, any) {      // (any: would it, after dark?)
+      if (!any && !(state.night > 0.35) || !state.floors[L]) return false;
       const k = key(e.o, e.r, e.c);
       if (state.floors[L].furniture.some(f => isDressing(f.type) && f.ek === k && f.closed)) return false;
       const [a, b] = e.o === 'h' ? [[e.c + 0.5, e.r - 0.5], [e.c + 0.5, e.r + 0.5]] : [[e.c - 0.5, e.r + 0.5], [e.c + 0.5, e.r + 0.5]];
       return [a, b].some(p => roomLit(L, ...p) || lampLitRoom(L, ...p));
     }
+    // a pane's material now, and (nm) by day and after dark, for a picture that changes only the colours (house-three.js: view.lit)
+    const pane = (L, e, o) => winLit(L, e, true) ? [state.night > 0.35 ? 'glasslit' : 'glass', { ...o, nm: ['glass', 'glasslit'] }] : ['glass', o];
+    const LANTERN = ['lantern', 'lanternon'];
     // a lamp that is on, in the room at (x, y)
     function lampLitRoom(L, x, y) {
       const cells = roomCellsAt(L, x, y), F = state.floors[L]; if (!cells || !F) return false;
@@ -1296,11 +1299,11 @@ ${pastelCSS()}
         // a dark post on a round foot, a glass lantern (lit after dark) and its cap
         const lit = on && state.night > 0.35;
         return [P_(-0.13, 0.13, -0.13, 0.13, 0, 0.12, 'lampost', { cyl: 'mat' }), P_(-0.035, 0.035, -0.035, 0.035, 0.12, 2.3, 'lampost', { cyl: 'mat' }),
-          P_(-0.1, 0.1, -0.1, 0.1, 2.3, 2.34, 'lampost'), P_(-0.085, 0.085, -0.085, 0.085, 2.34, 2.58, lit ? 'lanternon' : 'lantern'), P_(-0.12, 0.12, -0.12, 0.12, 2.58, 2.66, 'lampost')];
+          P_(-0.1, 0.1, -0.1, 0.1, 2.3, 2.34, 'lampost'), P_(-0.085, 0.085, -0.085, 0.085, 2.34, 2.58, lit ? 'lanternon' : 'lantern', on ? { nm: LANTERN } : undefined), P_(-0.12, 0.12, -0.12, 0.12, 2.58, 2.66, 'lampost')];
       }
       if (type === 'lawnlight') {
         const lit = on && state.night > 0.35;
-        return [P_(-0.04, 0.04, -0.04, 0.04, 0, 0.24, 'lampost', { cyl: 'mat' }), P_(-0.05, 0.05, -0.05, 0.05, 0.24, 0.31, lit ? 'lanternon' : 'lantern', { cyl: 'mat' }), P_(-0.06, 0.06, -0.06, 0.06, 0.31, 0.36, 'lampost', { cyl: 'mat' })];
+        return [P_(-0.04, 0.04, -0.04, 0.04, 0, 0.24, 'lampost', { cyl: 'mat' }), P_(-0.05, 0.05, -0.05, 0.05, 0.24, 0.31, lit ? 'lanternon' : 'lantern', { cyl: 'mat', ...(on && { nm: LANTERN }) }), P_(-0.06, 0.06, -0.06, 0.06, 0.31, 0.36, 'lampost', { cyl: 'mat' })];
       }
       if (type === 'standlamp') return [P_(-0.14, 0.14, -0.14, 0.14, 0, 0.04, 'lampbase'), P_(-0.018, 0.018, -0.018, 0.018, 0.04, 1.3, 'lampbase'), P_(-0.18, 0.18, -0.18, 0.18, 1.3, 1.5, on ? 'shadeon' : 'shade')];
       if (type === 'cushion') return [P_(-0.175, 0.175, -0.175, 0.175, 0, 0.12, 'cushion', { tp: 'cushion' })];
@@ -2790,7 +2793,7 @@ ${pastelCSS()}
             if (H < 0.5) items.push({ fp, cls, src: k, boxes: [box(fp, 0, H, 'alum')] });
             else {
               const sg = signOf('storefront', v.sign), top = Math.min(1.95, H);
-              const boxes = [box(fp, 0, 0.3, 'alum'), box(thinAcross(fp, e.o, 0.05), 0.3, top, winLit(L, e) ? 'glasslit' : 'glass', { deco: 'storefront' })];
+              const boxes = [box(fp, 0, 0.3, 'alum'), box(thinAcross(fp, e.o, 0.05), 0.3, top, ...pane(L, e, { deco: 'storefront' }))];
               if (H > 1.95) boxes.push(box(fp, 1.95, Math.min(2.0, H), 'alum'));
               if (H > 2.1) boxes.push(box(fp, 2.0, H, 'sign' + sg.color, { deco: 'sign', sign: sg }));
               else if (H > 2.0) boxes.push(box(fp, 2.0, H, 'alum'));
@@ -2802,7 +2805,7 @@ ${pastelCSS()}
             else {
               const top = Math.min(s1, H);
               const boxes = [box(fp, 0, s0, s0 > 0.1 ? 'wall' : 'sill', { fm: s0 > 0.1 ? fm : null }),
-                box(thinAcross(fp, e.o, 0.05), s0, top, winLit(L, e) ? 'glasslit' : 'glass', { deco: ws === 'casement' ? 'mullion' : ws === 'fullheight' ? 'transom' : null })];
+                box(thinAcross(fp, e.o, 0.05), s0, top, ...pane(L, e, { deco: ws === 'casement' ? 'mullion' : ws === 'fullheight' ? 'transom' : null }))];
               if (H > s1) boxes.push(box(fp, s1, H, 'wall', { fm }));
               items.push({ fp, cls, src: k, boxes });
             }

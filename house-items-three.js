@@ -1375,6 +1375,10 @@
       for (const y of [2, 50]) cyl(D, [0, Y(y), -8.2], [0, Y(y), -19], 1.1, 1.1, c, 8);   // (the loop deep enough for a hand to go through)
       cyl(D, [0, Y(2), -19], [0, Y(50), -19], 1.1, 1.1, c, 8); return [P, D]; },
     /* nothing to see: held, it closes the hand into a fist (a hand round something drawn by itself, or round nothing) */
+    /* a conductor's baton: a pear-shaped cork grip in the fist and a thin white shaft out past the fingers, tapering to its tip */
+    baton(TH, o) { const P = mk(), D = mk(1);
+      lathe(P, [[0.3, Y(-7)], [3.2, Y(-5.5)], [3.6, Y(-2)], [2.6, Y(3)], [1.2, Y(6)], [0.3, Y(6.5)]], 14, '#C8A27A', 0, 0, [0, Y(0), 0]);
+      cyl(D, [0, Y(5), 0], [0, Y(92), 0], 0.95, 0.35, o.col || '#F4F1EA', 8); return [P, D]; },
     fistgrip(TH, o) { const P = mk(); box(P, [0, 0, 0], [0.3, 0.3, 0.3], o.col); return [P]; },
     charrascastick(TH, o) { const P = mk(), D = mk(1); cyl(P, [0, Y(-6), 0], [0, Y(12), 0], 1.8, 1.6, '#6b3e1f', 10);
       box(D, [0, Y(13.5), 0], [7.4, 3, 2.2], o.col);
@@ -1407,6 +1411,11 @@
     furruco(TH, o) { const P = mk(), D = mk(1); furrucoDrum(P, D, o.col, 60);
       cyl(P, [0, 138, 60], [0, 138 + 322, 60], 2.4, 2.2, '#8b5a2b', 8);   // the plain wooden rod, rubbed with wet hands
       return [P, D]; },
+    /* a conductor's podium: a low dark platform with a rail behind (toward the audience) */
+    podium(TH, o) { const P = mk(), H = 44, c = o.col || '#3b2a1a';
+      box(P, [0, H / 2, 6], [128, H, 118], c); box(P, [0, H + 0.6, 6], [124, 1.6, 114], '#2a1d12');
+      for (const x of [-58, 58]) cyl(P, [x, H, -50], [x, H + 96, -50], 1.8, 1.8, '#8a8f96', 8);
+      cyl(P, [-58, H + 96, -50], [58, H + 96, -50], 1.8, 1.8, '#8a8f96', 8); cyl(P, [-58, H + 52, -50], [58, H + 52, -50], 1.4, 1.4, '#8a8f96', 8); return [P]; },
     'furruco-drum'(TH, o) { const P = mk(), D = mk(1); furrucoDrum(P, D, o.col, 60); return [P, D]; },
     'furruco-sit'(TH, o) { const P = mk(), D = mk(1), sy = Math.max(30, o.hipH - 13);
       cyl(P, [0, sy - 8, 0], [0, sy, 0], 20, 20, '#5a3d22', 22);
@@ -1717,9 +1726,9 @@
     harp: { col: '#C9955B' }, timpani: { col: '#B87333' }, koto: { col: '#8B5A2B' }, steeldrums: { col: '#b4bcc4' }, taiko: { col: '#8B4513' },
     /* folk instruments */
     agogo: { col: '#B4BCC4' }, bouzouki: { handed: 1, grip: 90, col: '#8B4513', neck: 4 }, charango: { handed: 1, grip: 90, col: '#C9955B', neck: 3.6 },
-    guitarron: { handed: 1, grip: 90, col: '#C9955B', neck: 8 }, erhu: { col: '#5a2e1a' }, erhubow: { col: '#C8A96A' }, guiro: { col: '#C9955B' }, guirostick: { col: '#B98A55' }, fistgrip: { col: '#C68642' }, charrasca: { col: '#B8BEC6' }, charrascastick: { col: '#B8BEC6' },
+    guitarron: { handed: 1, grip: 90, col: '#C9955B', neck: 8 }, erhu: { col: '#5a2e1a' }, erhubow: { col: '#C8A96A' }, guiro: { col: '#C9955B' }, guirostick: { col: '#B98A55' }, fistgrip: { col: '#C68642' }, baton: { col: '#F4F1EA' }, charrasca: { col: '#B8BEC6' }, charrascastick: { col: '#B8BEC6' },
     kotsuzumi: { col: '#1d1d1d' }, tamborastick: { col: '#B98A55' },
-    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, 'furruco-drum': { col: '#8B4513' }, 'furruco-sit': { col: '#8B4513' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, clavichord: { col: '#8b5a2b' }, guitarist: { col: '#D2A26A' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
+    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, 'furruco-drum': { col: '#8B4513' }, podium: { col: '#3b2a1a' }, 'furruco-sit': { col: '#8B4513' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, clavichord: { col: '#8b5a2b' }, guitarist: { col: '#D2A26A' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
   };
   /* the vehicles: their colour, label and seat height (px over the road: the sitter is lifted to it) */
   for (const id in VEHICLES) META[id] = Object.assign({ col: VEHICLES[id].col || '#CC0000', seat: VEHICLES[id].seat * U, vehicle: 1,

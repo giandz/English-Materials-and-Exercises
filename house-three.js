@@ -38,6 +38,8 @@
      view.pick(clientX, clientY) → the piece under a point, or null
      view.sky({ night, dusk })   how dark (0–1, as the SVG overlay's opacity) and how much sunset colour
      view.theme()            re-read the colours (after a theme change)
+     view.lit(on)            the windows and lanterns that glow after dark: on or off, without building again
+     view.pause(on)          stop drawing this picture while it can't be seen (a page showing the same scene in its own); the scene itself goes on
      view.onRender(fn)       fn(camera) just before each frame (house-three-people.js puts the people in this way)
      view.scene, view.THREE, view.renderer, view.skyNow
      view.dispose()
@@ -207,7 +209,9 @@
       else if (vSt > 1.5 && vSt < 2.5) c = vec4(gone, c.a * 0.7);
       else if (vSt > 2.5 && vSt < 3.5) c.rgb = mix(c.rgb, accent, 0.4);
       else if (vSt > 3.5) c.rgb = mix(c.rgb, accent, 0.22);
-      if (alphaPass < 0.5 && c.a < 0.99) discard;          // see-through: the second pass
+      #ifdef CUT
+      if (alphaPass < 0.5 && c.a < 0.99) discard;          // see-through: the second pass. (Only where a face can be either: without a discard the graphics card skips what is hidden)
+      #endif
       if (alphaPass > 0.5 && c.a >= 0.99) discard;
       if (abs(vPid - hover) < 0.5) c.rgb = mix(c.rgb, vec3(0.28, 0.6, 1.0), 0.35);
       c.rgb = night(c.rgb, n, c.a < 0.99 ? 1.0 : 0.0);
@@ -286,9 +290,9 @@
     const blank = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); blank.needsUpdate = true;
     nightU.roomTex.value = blank;
     // a face material: opaque or see-through pass, with or without a finish's texture
-    function faceMat(alpha, tex) {
+    function faceMat(alpha, tex, cut) {
       const u = Object.assign({}, faceU, { alphaPass: { value: alpha ? 1 : 0 }, map: { value: tex || blank }, hasMap: { value: tex ? 1 : 0 } });
-      return new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, side: T.DoubleSide,
+      return new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, defines: cut ? { CUT: 1 } : {}, side: T.DoubleSide,
         transparent: !!alpha, depthWrite: !alpha, polygonOffset: !alpha, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     }
     const haloMat = new T.ShaderMaterial({
@@ -311,7 +315,7 @@
       return m;
     }
     const dashOf = r => { const v = (r.dash || '').split(/[ ,]+/).map(parseFloat).filter(x => x > 0); return v.length ? [v[0] / 36, (v[1] || v[0]) / 36] : [0, 0]; };
-    let pieces = [], meshes = [], pickables = [];
+    let pieces = [], meshes = [], pickables = [], glows = [];
 
     /* ── textures ── */
     const tileTex = new Map();                       // key → THREE.Texture (filled in when its picture is ready)
@@ -434,7 +438,7 @@
     /* ── geometry ── */
     function build() {
       meshes.forEach(m => { scene.remove(m); m.geometry.dispose(); if (m.material && m.material._own) m.material.dispose(); });
-      meshes = []; pickables = [];
+      meshes = []; pickables = []; glows = [];
       const stBy = {}, rmBy = {};
       engine.LEVELS.forEach(L => { stBy[L] = engine.displayState(L); rmBy[L] = engine.computeAreas(stBy[L].edges); });
       pieces = engine.scene3D(stBy, rmBy);
@@ -445,14 +449,15 @@
       const buckets = new Map();
       const bucket = key => {
         let b = buckets.get(key);
-        if (!b) { b = { P: [], N: [], CL: [], CR: [], CT: [], ID: [], ST: [], UV: [] }; buckets.set(key, b); }
+        if (!b) { b = { P: [], N: [], CL: [], CR: [], CT: [], ID: [], ST: [], UV: [], NM: [] }; buckets.set(key, b); }
         return b;
       };
       const LP = [], LC = [], LD = [];               // lines
       const decals = [];                             // { key, art, vb, wpx, hpx, corners:[4 pts], n, st }
-      let curSt = 0, curId = 0;
+      let curSt = 0, curId = 0, curNm = null, curT = null;      // (curNm: a box with one material by day and another after dark, [day, night]; curT: the tones it has now)
       // a vertex: world point v=[x,y,z], normal n, tones t, texture coordinates uv
       const vtx = (b, v, n, t, uv) => {
+        if (curNm && t === curT) b.NM.push([b.ID.length, curNm]);
         b.P.push(v[0], v[2], v[1]); b.N.push(n[0], n[2], n[1]); b.CL.push(...t.l); b.CR.push(...t.r); b.CT.push(...t.t);
         b.ID.push(curId); b.ST.push(curSt); b.UV.push(uv ? uv[0] : 0, uv ? uv[1] : 0);
       };
@@ -498,7 +503,7 @@
           return;
         }
         if (pc.roof) { roofGeometry(pc.roof); return; }
-        pc.boxes.forEach(bx => boxGeometry(bx));
+        pc.boxes.forEach(bx => { curNm = bx.nm || null; curT = curNm && colours.tones(bx.m); boxGeometry(bx); curNm = null; });
       });
 
       function roofGeometry(rf) {
@@ -673,8 +678,23 @@
         }
       }
 
-      // the meshes: one opaque and one see-through per bucket
+      // the meshes: one opaque and one see-through per bucket, each with only its own faces. The faces are put in
+      // order (opaque, either, see-through), and the two meshes share the points, each drawing its part of them
       buckets.forEach((b, key) => {
+        const nv = b.ID.length, nt = nv / 3, sort = [[], [], []], night = new Map(b.NM);
+        for (let k = 0; k < nt; k++) {
+          const i = k * 3, up = Math.abs(b.N[i * 3 + 1]) > 0.97, A = [];
+          if (up) A.push(b.CT[i * 4 + 3]); else A.push(b.CL[i * 4 + 3], b.CR[i * 4 + 3]);
+          if (night.has(i)) night.get(i).forEach(m => { const t = colours.tones(m); if (up) A.push(t.t[3]); else A.push(t.l[3], t.r[3]); });
+          const clear = b.ST[i] === 1 || b.ST[i] === 2 ? A.length : A.filter(a => a < 0.99).length;
+          sort[clear === A.length ? 2 : clear ? 1 : 0].push(k);
+        }
+        const [n0, n1, n2] = sort.map(s => s.length * 3);
+        if (n1 || n2) {
+          const order = sort[0].concat(sort[1], sort[2]), put = (src, w) => { const out = new Array(src.length); let o = 0; for (const k of order) for (let j = k * 3 * w, e = j + 3 * w; j < e; j++) out[o++] = src[j]; return out; };
+          b.P = put(b.P, 3); b.N = put(b.N, 3); b.CL = put(b.CL, 4); b.CR = put(b.CR, 4); b.CT = put(b.CT, 4); b.ID = put(b.ID, 1); b.ST = put(b.ST, 1); b.UV = put(b.UV, 2);
+          if (b.NM.length) { const at = new Int32Array(nt); order.forEach((k, i) => { at[k] = i; }); b.NM.forEach(e => { const k = Math.floor(e[0] / 3); e[0] = at[k] * 3 + e[0] % 3; }); }
+        }
         const g = new T.BufferGeometry();
         g.setAttribute('position', new T.Float32BufferAttribute(b.P, 3));
         g.setAttribute('normal', new T.Float32BufferAttribute(b.N, 3));
@@ -686,9 +706,10 @@
         g.setAttribute('tuv', new T.Float32BufferAttribute(b.UV, 2));
         g.computeBoundingSphere(); g.computeBoundingBox();
         const tex = key ? tileTexture(tileDefs.get(key)) : null;
-        const solid = new T.Mesh(g, matFor(key, false, tex)), glass = new T.Mesh(g, matFor(key, true, tex));
-        glass.renderOrder = 3;
-        meshes.push(solid, glass); pickables.push(solid);
+        if (b.NM.length) glows.push({ g, at: b.NM.sort((p, q) => p[0] - q[0]) });
+        const part = (from, count) => { const h = new T.BufferGeometry(); for (const a in g.attributes) h.setAttribute(a, g.attributes[a]); h.boundingSphere = g.boundingSphere; h.boundingBox = g.boundingBox; h.setDrawRange(from, count); return h; };
+        if (n0 + n1) { const solid = new T.Mesh(part(0, n0 + n1), matFor(key, false, tex, n1 > 0)); meshes.push(solid); pickables.push(solid); }
+        if (n1 + n2) { const glass = new T.Mesh(part(n0, n1 + n2), matFor(key, true, tex)); glass.renderOrder = 3; meshes.push(glass); pickables.push(glass); }
       });
       if (LP.length) meshes.push(lineMesh(LP, LC, LD));
       // the grid, as the SVG draws it: on the ground round the house, and on the storey being
@@ -731,10 +752,20 @@
     }
     const tileDefs = new Map();
     const mats = new Map();                          // one material per bucket and pass, kept between builds
-    function matFor(key, alpha, tex) {
-      const k = key + (alpha ? '|a' : '|o');
-      if (!mats.has(k)) mats.set(k, faceMat(alpha, tex));
+    function matFor(key, alpha, tex, cut) {
+      const k = key + (alpha ? '|a' : cut ? '|x' : '|o');
+      if (!mats.has(k)) mats.set(k, faceMat(alpha, tex, cut));
       return mats.get(k);
+    }
+
+    /* the windows and lanterns that change after dark (a box's nm: [day, night]): their colours put in again, nothing else */
+    function lit(on) {
+      glows.forEach(({ g, at }) => {
+        const A = ['cL', 'cR', 'cT'].map(k => g.attributes[k]), lo = at[0][0] * 4, n = (at[at.length - 1][0] + 1) * 4 - lo;
+        at.forEach(([i, nm]) => { const t = colours.tones(nm[on ? 1 : 0]); [t.l, t.r, t.t].forEach((c, k) => A[k].array.set(c, i * 4)); });
+        A.forEach(a => { if (a.addUpdateRange) a.addUpdateRange(lo, n); a.needsUpdate = true; });
+      });
+      draw();
     }
 
     /* ── the decals: their pictures packed into one texture, then one mesh ── */
@@ -867,12 +898,12 @@
       renderer.setSize(view.w, view.h, false);
       draw();
     }
-    let raf = 0;
+    let raf = 0, paused = false;
     const hooks = [];                                // things drawn with the house (the people): told the camera each frame
     function draw() {
-      if (raf) return;
+      if (raf || paused) return;
       raf = requestAnimationFrame(() => {
-        raf = 0;
+        raf = 0; if (paused) return;
         if (Math.abs(view.turnTo - view.turn) > 1e-3) { view.turn += (view.turnTo - view.turn) * 0.18; draw(); }
         else view.turn = view.turnTo;
         const pr = renderer.getPixelRatio();
@@ -920,7 +951,8 @@
 
     build();
     return {
-      build, pick, draw, camera, renderer, fit, sky, scene, THREE: T,
+      build, pick, draw, camera, renderer, fit, sky, lit, scene, THREE: T,
+      pause(on) { paused = !!on; if (!paused) draw(); },
       // fn(camera) is called just before each frame is drawn (and can ask for another with draw()); → a function that stops it
       onRender(fn) { hooks.push(fn); draw(); return () => { const i = hooks.indexOf(fn); if (i >= 0) hooks.splice(i, 1); }; },
       get skyNow() { return { night: nightU.uNight.value, dusk: nightU.uDusk.value }; }, get lights() { return view3dLights; }, get halos() { return halos; },

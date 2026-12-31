@@ -37,6 +37,7 @@
   .pkg{ position:fixed; inset:0; z-index:2000; background:linear-gradient(#8fc3ea,#d9ecf7 62%); color:#fff; font-family:var(--font-sans, sans-serif); user-select:none; -webkit-user-select:none; touch-action:none; overflow:hidden; }
   .pkg[hidden]{ display:none; }
   .pkg .night-clock{ top:60px; right:12px; bottom:auto; z-index:1; }      /* the page's own clock, in the game while it is on */
+  .pkg-sky{ position:absolute; left:12px; top:84px; width:min(330px, calc(100vw - 24px)); max-height:calc(100vh - 150px); box-sizing:border-box; overflow:auto; touch-action:pan-y; padding:12px 14px; border-radius:14px; z-index:2; background:var(--color-background-primary, #fff); color:var(--color-text-primary, #111); box-shadow:0 6px 24px rgba(0,0,0,.35); user-select:text; } .pkg-sky[hidden]{ display:none; }
   .pkg canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; outline:none; }
   .pkg-top{ position:absolute; left:12px; right:12px; top:10px; display:flex; gap:8px; align-items:flex-start; pointer-events:none; }
   .pkg-box{ background:rgba(20,26,36,.72); border-radius:12px; padding:7px 13px; font-size:1rem; font-weight:700; line-height:1.3; }
@@ -81,6 +82,7 @@
     <tr><td>Z</td><td>Lie down and crawl, or get up. Crouching, <b>Space</b> on the move is a dive roll (with Shift) or a dive to the ground.</td></tr>
     <tr><td>X</td><td>At the edge of a drop: lower yourself to hang from it.</td></tr>
     <tr><td>N</td><td>The time of day: show or hide the clock. Drag its hands, or press ▶ to let the day go by.</td></tr>
+    <tr><td>L</td><td>The place whose sky and land are all round: a city, or a latitude, a longitude and an altitude, with the date and the weather. The clock sets the time there.</td></tr>
     <tr><td>V</td><td>Full screen, and back (or <b>Esc</b>).</td></tr>
     <tr><td>R · H · T</td><td><b>R</b> back to the last checkpoint · <b>H</b> wave to a taxi · <b>T</b> talk</td></tr></table><button type="button" class="go">Let’s go!</button>`;
 
@@ -93,6 +95,7 @@
     <tr><td>🚪 Door</td><td>Walk into a door to open it. Near one, the Back button becomes <b>Door</b>: open or close it.</td></tr>
     <tr><td>🧎 Crouch</td><td>Crouch, or slide while running.</td></tr>
     <tr><td>🌗 Time</td><td>Show or hide the clock. Drag its hands, or press ▶ to let the day go by.</td></tr>
+    <tr><td>🌍 Place</td><td>Whose sky it is: a city, or a latitude, a longitude and an altitude, with the date and the weather.</td></tr>
     <tr><td>✋ Let go</td><td>Let go, or lower yourself from the edge of a drop.</td></tr></table><button type="button" class="go">Let’s go!</button>`;
 
   function create(o) {
@@ -100,7 +103,7 @@
     const el = document.createElement('div'); el.className = 'pkg'; el.hidden = true; el.setAttribute('data-dict', 'off');
     el.innerHTML = `<canvas tabindex="0" aria-label="The course"></canvas>
       <div class="pkg-top"><div class="pkg-box"><div class="pkg-time">0.00</div><div class="pkg-sub"></div></div>
-        <div class="pkg-btns"><button type="button" data-a="time" title="Time of day (N)" aria-label="Time of day" hidden>🌗</button><button type="button" data-a="person" title="Someone new" aria-label="Someone new">🎲</button><button type="button" data-a="again" title="From the start" aria-label="From the start">🔄</button><button type="button" data-a="full" title="Full screen (V)" aria-label="Full screen" aria-pressed="false" hidden></button><button type="button" data-a="help" title="Controls" aria-label="Controls">❓</button><button type="button" data-a="close" title="Back to building" aria-label="Back to building">✕</button></div></div>
+        <div class="pkg-btns"><button type="button" data-a="time" title="Time of day (N)" aria-label="Time of day" hidden>🌗</button><button type="button" data-a="sky" title="The place and its sky (L)" aria-label="The place and its sky" aria-expanded="false" hidden>🌍</button><button type="button" data-a="person" title="Someone new" aria-label="Someone new">🎲</button><button type="button" data-a="again" title="From the start" aria-label="From the start">🔄</button><button type="button" data-a="full" title="Full screen (V)" aria-label="Full screen" aria-pressed="false" hidden></button><button type="button" data-a="help" title="Controls" aria-label="Controls">❓</button><button type="button" data-a="close" title="Back to building" aria-label="Back to building">✕</button></div></div>
       <div class="pkg-move" role="status" aria-live="polite"></div><div class="pkg-keys pkg-box"></div>
       <div class="pkg-touch"><div class="pkg-stick"><div class="pkg-knob"></div></div>
         <button type="button" class="pkg-tb" data-k="jump" style="right:22px;bottom:34px;width:84px;height:84px"><span>🦘</span>Jump</button>
@@ -108,6 +111,7 @@
         <button type="button" class="pkg-tb" data-k="crouch" style="right:108px;bottom:100px;width:58px;height:58px"><span>🧎</span>Crouch</button>
         <button type="button" class="pkg-tb" data-k="drop" style="right:20px;bottom:130px;width:58px;height:58px"><span>✋</span>Let go</button>
         <button type="button" class="pkg-tb" data-k="eject" style="right:92px;bottom:168px;width:58px;height:58px"><span>↩️</span>Back</button></div>
+      <div class="pkg-sky" role="dialog" aria-label="The place and its sky" hidden></div>
       <div class="pkg-help" hidden><div class="pkg-card" role="dialog" aria-label="Controls"></div></div>`;
     document.body.appendChild(el);
     const $ = q => el.querySelector(q), canvas = $('canvas'), timeEl = $('.pkg-time'), subEl = $('.pkg-sub'), moveEl = $('.pkg-move'), keysEl = $('.pkg-keys'), helpEl = $('.pkg-help');
@@ -119,14 +123,15 @@
     const PRESS = { Space: 'jump', KeyC: 'crouch', KeyZ: 'prone', KeyX: 'drop', KeyF: 'eject' };
     addEventListener('keydown', e => { if (open && !e.metaKey && !e.ctrlKey) padOff();
       if (!open || e.ctrlKey || e.metaKey || e.altKey) return; if (o.time && o.time.el.contains(e.target) && e.code !== 'KeyN' && e.code !== 'Escape') return;      // (the clock's own keys)
+      if (skyEl.contains(e.target)) { e.stopImmediatePropagation(); if (e.code === 'Escape') skyPanel(false); return; }      // (typing a place)
       e.stopImmediatePropagation();
       if (e.code === 'Escape') { if (document.pointerLockElement || fsNow() || performance.now() - fsAt < 400) return;      // (Esc leaves the full screen first, not the game)
-        if (!helpEl.hidden) showHelp(false); else close(); return; }
+        if (!helpEl.hidden) showHelp(false); else if (!skyEl.hidden) skyPanel(false); else close(); return; }
       if (!helpEl.hidden) { if (e.target.closest && e.target.closest('[data-in]')) return; if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); showHelp(false); } return; }
       if (KEYS[e.code]) { held[KEYS[e.code]] = 1; e.preventDefault(); }
       if (PRESS[e.code]) { if (!e.repeat) hit[PRESS[e.code]] = true; e.preventDefault(); }
       if (e.repeat) return;
-      if (e.code === 'KeyR') back(); else if (e.code === 'KeyN') time(); else if (e.code === 'KeyV') full(); else if (e.code === 'KeyH') hit.emote = 'hail'; else if (e.code === 'KeyT') hit.emote = 'talk';
+      if (e.code === 'KeyR') back(); else if (e.code === 'KeyN') time(); else if (e.code === 'KeyL') skyPanel(skyEl.hidden); else if (e.code === 'KeyV') full(); else if (e.code === 'KeyH') hit.emote = 'hail'; else if (e.code === 'KeyT') hit.emote = 'talk';
     }, true);
     addEventListener('keyup', e => { if (KEYS[e.code]) held[KEYS[e.code]] = 0; if (open) e.stopImmediatePropagation(); }, true);
     /* ── a gamepad (the standard layout: Xbox, PlayStation, Switch Pro and most others) ──
@@ -182,7 +187,7 @@
       const up = e => { if (e.pointerId !== id) return; id = null; stick.x = stick.y = 0; knob.style.transform = ''; }; st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up); }
     el.querySelectorAll('.pkg-tb').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); const k = b.dataset.k; if (k === 'run') { touchRun = !touchRun; b.classList.toggle('on', touchRun); } else { hit[k] = true; if (k in held) { held[k] = 1; try { b.setPointerCapture(e.pointerId); } catch (_) { /* fine */ } } } }));
     el.querySelectorAll('.pkg-tb').forEach(b => ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, () => { if (b.dataset.k in held && b.dataset.k !== 'run') held[b.dataset.k] = 0; })));
-    $('.pkg-btns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.blur(); const a = b.dataset.a; if (a === 'close') close(); else if (a === 'help') showHelp(true); else if (a === 'time') time(); else if (a === 'full') full(); else if (a === 'again') restart(); else if (a === 'person') { newPerson(); if (G) { const s = Object.assign({}, G.R.S); makeRunner(); G.R.place(s.x, s.y + 0.02, s.z, s.yaw); } } });
+    $('.pkg-btns').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; b.blur(); const a = b.dataset.a; if (a === 'close') close(); else if (a === 'help') showHelp(true); else if (a === 'time') time(); else if (a === 'sky') skyPanel(skyEl.hidden); else if (a === 'full') full(); else if (a === 'again') restart(); else if (a === 'person') { newPerson(); if (G) { const s = Object.assign({}, G.R.S); makeRunner(); G.R.place(s.x, s.y + 0.02, s.z, s.yaw); } } });
     helpEl.addEventListener('click', e => { const i = e.target.closest('[data-in]'); if (i) { setInput(i.dataset.in); showHelp(true); $(`[data-in="${input}"]`).focus({ preventScroll: true }); return; } if (e.target === helpEl || e.target.closest('.go')) showHelp(false); });
     function showHelp(on) { helpEl.hidden = !on; letGo(); $('.pkg-card').innerHTML = usePad() ? HELP_PAD() : el.classList.contains('touch') ? HELP_TOUCH : HELP; $('.pkg-card h2').insertAdjacentHTML('afterend', `<div class="pkg-input" role="group" aria-label="Play with">${INPUTS.map(([v, t]) => `<button type="button" data-in="${v}" aria-pressed="${v === input}">${t}</button>`).join('')}</div>`); $('.pkg-card').scrollTop = 0; if (on) { if (document.pointerLockElement) document.exitPointerLock(); $('.go').focus({ preventScroll: true }); } else { canvas.focus({ preventScroll: true }); try { localStorage.setItem('parkour-help', '1'); } catch (e) { /* private mode */ } } }
 
@@ -199,6 +204,9 @@
     let clockHome = null;
     function time() { if (!o.time) return; if (document.pointerLockElement) document.exitPointerLock(); o.time.toggle(); canvas.focus({ preventScroll: true }); }
     if (o.time) { $('[data-a="time"]').hidden = false; o.time.el.addEventListener('pointerup', () => { if (open) setTimeout(() => canvas.focus({ preventScroll: true }), 0); }); }
+    /* ── the place whose sky it is (o.sky: house-parkour-sky.js), with its selectors ── */
+    const skyEl = $('.pkg-sky'), SK = o.sky && o.sky.ready() ? o.sky : null; let place3d = null, lot = null; if (SK) { $('[data-a="sky"]').hidden = false; SK.panel(skyEl); }
+    function skyPanel(on) { if (!SK) return; skyEl.hidden = !on; $('[data-a="sky"]').setAttribute('aria-expanded', String(on)); letGo(); if (on) { if (document.pointerLockElement) document.exitPointerLock(); skyEl.querySelector('input').focus({ preventScroll: true }); } else canvas.focus({ preventScroll: true }); }
     const clockIn = () => { if (o.time) { clockHome = document.createComment('clock'); o.time.el.replaceWith(clockHome); el.insertBefore(o.time.el, helpEl); } };
     const clockOut = () => { if (clockHome) { clockHome.replaceWith(o.time.el); clockHome = null; } };
 
@@ -274,13 +282,13 @@
         }
         const e = 1 - Math.exp(-(dt || 0) * 7); near.dark += (near.to.dark - near.dark) * e; near.g += (near.to.g - near.g) * e;
         const d = n.night * near.dark * (1 - near.g), w = clamp(n.night * (near.g * 0.7 + (near.dark < 0.3 ? 0.3 : 0)), 0, 1), r = n.dusk, c = mix3(mix3(mix3([1, 1, 1], [0.5, 0.62, 1], clamp(d * 1.4, 0, 1)), [1, 0.85, 0.6], w), [1, 0.72, 0.5], r);
-        hemi.intensity = 1.7 * (1 - d * 0.95); sun.intensity = 1.6 * (1 - d * 1.15); hemi.color.setRGB(...c); sun.color.setRGB(...c); const p = k.dark > 0.5 ? k.moon : k.sun; sun.position.set(p[0] * 40, Math.max(0.35, p[1]) * 40, p[2] * 40 + 8);
+        hemi.intensity = 1.7 * (1 - d * 0.95); sun.intensity = 1.6 * (1 - d * 1.15); hemi.color.setRGB(...c); sun.color.setRGB(...c); const real = sunNow(); if (real) { sun.intensity *= 0.2 + 0.8 * (d > 0.5 ? 1 : real.k); sun.position.copy(real.p); sun.position.y = Math.max(8, sun.position.y); return; } const p = k.dark > 0.5 ? k.moon : k.sun; sun.position.set(p[0] * 40, Math.max(0.35, p[1]) * 40, p[2] * 40 + 8);
       };
       /* the doors: their leaves are part of the house's own picture. The points of each leaf are found in it, and turned about the hinge as it opens */
       let leaves = [], sig = ''; const own = m => m !== extra && m.geometry && m.geometry.attributes && m.geometry.attributes.position && !m.isPoints;
       const findLeaves = () => {
         const L = world.doors, seen = new Set(); leaves = []; if (!L.length) return;
-        scene.children.filter(own).forEach(m => { const g = m.geometry, p = g.attributes.position, A = p.array; if (seen.has(g)) return; seen.add(g); const n = g.attributes.normal;
+        scene.children.filter(own).forEach(m => { const g = m.geometry, p = g.attributes.position, A = p.array; if (seen.has(p)) return; seen.add(p); const n = g.attributes.normal;
           const at = L.map(() => []); for (let i = 0; i < p.count; i++) { const x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2]; for (let k = 0; k < L.length; k++) { const d = L[k]; if (d.rev) { const u = x - d.c[0], v = z - d.c[1]; if (y > d.y + 0.03 && y < d.y + 2.05 && u * u + v * v < 0.185) at[k].push(i); } else { const b = d.drawn; if (b && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y > b.y0 && y < b.y1) at[k].push(i); } } }
           at.forEach((I, k) => { if (!I.length) return; const d = L[k], P0 = world.doorAt(d, d.a0), q = []; I.forEach(i => { const x = A[i * 3] - P0.o[0], z = A[i * 3 + 2] - P0.o[1], nx = n ? n.array[i * 3] : 0, nz = n ? n.array[i * 3 + 2] : 0; q.push(x * P0.u[0] + z * P0.u[1], x * P0.w[0] + z * P0.w[1], nx * P0.u[0] + nz * P0.u[1], nx * P0.w[0] + nz * P0.w[1]); }); leaves.push({ d, p, n, I, q, a: d.a0, lo: I[0], hi: I[I.length - 1] }); }); });
       };
@@ -293,7 +301,7 @@
       /* curtains part and blinds roll up as their window opens: their points, moved to the side or to the top. (Three points at a time: which curtain a face belongs to is told by its middle) */
       let cloth = []; const findCloth = () => {
         const L = world.doors.flatMap(d => (d.cloth || []).map(b => ({ d, b }))), seen = new Set(); cloth = []; if (!L.length) return;
-        scene.children.filter(own).forEach(m => { const g = m.geometry, p = g.attributes.position, A = p.array, N = g.attributes.normal && g.attributes.normal.array; if (seen.has(g) || g.index) return; seen.add(g);
+        scene.children.filter(own).forEach(m => { const g = m.geometry, p = g.attributes.position, A = p.array, N = g.attributes.normal && g.attributes.normal.array; if (seen.has(p) || g.index) return; seen.add(p);
           L.forEach(({ d, b }) => { const I = [], q = [], ax = b.h ? 0 : 2; for (let i = 0; i + 2 < p.count; i += 3) { let ok = true, mid = 0, top = 0; for (let j = i; j < i + 3 && ok; j++) { const x = A[j * 3], y = A[j * 3 + 1], z = A[j * 3 + 2]; ok = x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y > b.y0 && y < b.y1; mid += A[j * 3 + ax] - b.mid; } if (!ok) continue;
               const sd = Math.abs(mid) > 0.02 ? Math.sign(mid) : N ? -Math.sign(N[i * 3 + ax]) : 0; for (let j = i; j < i + 3; j++) { I.push(j); q.push(A[j * 3 + ax], A[j * 3 + 1], sd); } }
             if (!I.length) return; let hi = -9; for (let k = 1; k < q.length; k += 3) hi = Math.max(hi, q[k]); for (let k = 0; k < q.length; k += 9) if (Math.min(q[k + 1], q[k + 4], q[k + 7]) > hi - 0.03) q[k + 2] = q[k + 5] = q[k + 8] = 0; cloth.push({ d, b, p, I, q, hi, ax, a: 0 }); }); });
@@ -304,6 +312,7 @@
       const crowd = HP().crowd(T, { scene: small, max: 2, height: 7 });
       scene.add(extra);
       G = { T, view, scene, world, extra, crowd, drawRopes, drawSky, drawDoors, doorsBack, gridOf, camera: new T.PerspectiveCamera(62, 1, 0.05, 260), cam: { yaw: 0, pitch: 0.3, dist: 4.4, x: 0, y: 0, z: 0, d: 4.4 }, clock: 0, run: 0, state: 'ready', got: new Set(), save: null, last: 0, acc: 0 };
+      G.dome = dome; G.field = gr; lot = { cols: S.COLS, rows: S.ROWS };
       G.start = world.pads.find(p => p.kind === 'start') || null; G.checks = world.pads.filter(p => p.kind === 'check'); G.finish = world.pads.some(p => p.kind === 'finish');
       makeRunner(); restart();
     }
@@ -334,10 +343,10 @@
       }
     }
     const HINT = { wallrope: '<b>W S</b> climb up, down · <b>Shift + S</b> rappel · <b>A D</b> run on the wall, one way and then the other, to swing higher · <b>Space</b> side eject · <b>S + Space</b> back eject · <b>X</b> drop', hang: '<b>A D</b> shimmy · <b>W</b> climb up · <b>S</b> climb down · <b>S + Space</b> or <b>F</b> back eject · <b>A D + Space</b> side eject · <b>X</b> let go', bar: '<b>A D</b> shimmy · <b>W</b> pull up / next bar · hold <b>Space</b> to swing, release to fly off · <b>X</b> let go', ropebar: '<b>A D</b> shimmy · <b>C</b> crawl under it · <b>W</b> pull up · hold <b>Space</b> to swing, release to fly off · <b>X</b> let go', rope: '<b>W S</b> climb · hold <b>Space</b> to swing, release to fly off · <b>A D</b> turn · <b>X</b> drop', barswing: 'hold <b>Space</b> to swing higher · release to fly off · <b>X</b> drop', under: '<b>W S</b> crawl along · <b>Space</b> up on top · <b>C</b> hang by the hands · <b>X</b> let go', climb: '<b>W A S D</b> climb · <b>Space</b> jump back · <b>X</b> let go', pole: '<b>W S</b> up, down · <b>A D</b> round it · <b>Space</b> jump off', balance: '<b>W S</b> walk along · <b>Space</b> jump · <b>X</b> hang from it · <b>C</b> crawl under it (ropes)', gap: '<b>W S</b> sidle on, back', flatover: '<b>C</b> crouch, to sidle on under it', flat: '<b>A D</b> sidle along, on round a corner · <b>C</b> crouch or stand · <b>F</b> turn round, or step away · <b>X</b> lower from a ledge · <b>S + Space</b> jump off', sidle: '<b>A D</b> along the ledge · <b>F</b> back to the wall · <b>S + Space</b> jump back · <b>X</b> hang from it', wallrun: '<b>Space</b> jump off the wall', air: '<b>Space</b> by a wall: bounce off · hold <b>C</b>: land in a roll', swim: '<b>W A S D</b> swim · <b>Shift</b> front crawl · swim at the side to climb out', winopen: '<b>F</b> open the window', winshut: '<b>Space</b> climb through the window, or run at it to jump through · <b>F</b> close it', open: '<b>F</b> open it, or just walk into it', shut: '<b>F</b> close it', stairs: '<b>W A S D</b> up and down the stairs · <b>Shift</b> two at a time', ground: '<b>W A S D</b> move · <b>Shift</b> run · <b>Space</b> jump · <b>C</b> crouch / slide · <b>X</b> lower from an edge · <b>F</b> by a wall: back to it' };
-    let hint = '';
+    let hint = ''; const quality = makeQuality();
     function frame(now) {
       if (!open || !G) return; G.raf = requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (now - (G.last || now)) / 1000); G.last = now; padRead(dt); if (!open || !G) return; if (helpEl.hidden) advance(dt); render(dt);
+      if (G.last) quality.tick(now - G.last); const dt = Math.min(0.05, (now - (G.last || now)) / 1000); G.last = now; padRead(dt); if (!open || !G) return; if (helpEl.hidden) advance(dt); render(dt);
       if (moveT && now > moveT) { moveEl.classList.remove('on'); moveT = 0; }
     }
     function advance(dt) {
@@ -346,8 +355,14 @@
       while (G.acc >= h && n++ < 8) { G.R.step(h, inp); G.acc -= h; inp.jump = inp.crouch = inp.prone = inp.drop = inp.eject = false; inp.emote = null; if (G.state === 'run') G.clock += h; }
       if (!n) Object.assign(hit, Object.fromEntries(['jump', 'crouch', 'prone', 'drop', 'eject'].filter(k => inp[k]).map(k => [k, true])));      // (no step this frame: kept for the next)
       if (G.acc > 0.1) G.acc = 0; pads(); if (G.state === 'run') timeEl.textContent = fmt(G.clock);
-      const s = G.R.S; if (s.y < -8 || Math.abs(s.x) > 120 || Math.abs(s.z) > 120) back();
+      const s = G.R.S; if (s.y < -8 || Math.hypot(s.x - lot.cols / 2, s.z - lot.rows / 2) > (skyOn() ? 45 : 95) + Math.hypot(lot.cols, lot.rows) / 2) back();
       const m = s.mode, k = m === 'hang' || m === 'reach' ? (e => e.bar ? e.m === 'pkrope' ? 'ropebar' : 'bar' : 'hang')(G.R.D.e || G.R.D.q.e) : m === 'ground' ? (q => q ? (q.d.win && !q.d.low ? 'win' : '') + (q.d.to > 0.5 ? 'shut' : 'open') : G.R.S.stair ? 'stairs' : 'ground')(G.R.doorNear()) : m === 'flat' && G.R.D.over ? 'flatover' : m === 'flat' && G.R.D.kind === 'gap' ? 'gap' : HINT[m] ? m : hint || 'ground'; if (k !== hint) { hint = k; keysEl.innerHTML = usePad() ? padHint(HINT[k]) : HINT[k]; const dr = /^(win)?(open|shut)$/.test(k) ? k.slice(0, 3) === 'win' ? 'win' : 'door' : '', b = $('[data-k="eject"]'); if (b.dataset.d !== String(dr)) { b.dataset.d = String(dr); b.innerHTML = dr === 'win' ? '<span>🪟</span>Window' : dr ? '<span>🚪</span>Door' : '<span>↩️</span>Back'; } }
+    }
+    /* with a real sky: the sky and the land first, then the course over them, then the rain. The game's own sky and field are for when it is off */
+    const skyOn = () => !!SK && SK.place.on, sunNow = () => skyOn() && place3d ? place3d.sun : null;
+    function skyFrame(dt) {
+      const on = skyOn(); if (G.dome.visible === on) { G.dome.visible = G.field.visible = !on; G.camera.near = on ? 0.08 : 0.05; G.camera.far = on ? 60000 : 260; G.camera.updateProjectionMatrix(); } if (!on) return null;
+      if (!place3d) place3d = SK.create(G.T, renderer); place3d.frame(G.camera, dt, o.time ? o.time.hour : 12, lot, (x, y, z) => G.world.room(x, z, 0.03, y) < 30); return place3d;
     }
     function render(dt) {
       const c = G.cam, s = G.R.S, T = G.T, tall = s.mode === 'swim' ? 1.75 : s.mode === 'under' ? 1.0 : s.mode === 'ground' && s.stance === 'prone' ? 0.6 : s.mode === 'flat' && s.stance === 'crouch' ? 1.05 : 1.35, idle = performance.now() - lookAt > 900;
@@ -358,22 +373,40 @@
       const cp = Math.cos(c.pitch), dx = -Math.cos(c.yaw) * cp, dy = Math.sin(c.pitch), dz = -Math.sin(c.yaw) * cp;
       const thin = b => b.x1 - b.x0 < 0.14 && b.z1 - b.z0 < 0.14 || b.y1 - b.y0 < 0.14 && (b.x1 - b.x0 < 0.14 || b.z1 - b.z0 < 0.14), hitB = G.world.ray(c.x, c.y, c.z, dx, dy, dz, c.dist + 0.3, thin);
       let d = hitB ? Math.max(0.7, hitB.t - 0.25) : c.dist; if (dy < 0) d = Math.min(d, Math.max(0.6, (c.y - 0.2) / -dy)); c.d += (d - c.d) * (d < c.d ? 1 - Math.exp(-dt * 25) : 1 - Math.exp(-dt * 4));
-      const W = el.clientWidth, H = el.clientHeight, pr = Math.min(2, devicePixelRatio || 1); if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr); const q = renderer.getSize(new T.Vector2()); if (q.x !== W || q.y !== H) renderer.setSize(W, H, false);
+      const W = el.clientWidth, H = el.clientHeight, pr = Math.max(0.6, Math.min(2, devicePixelRatio || 1) * quality.scale); if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr); const q = renderer.getSize(new T.Vector2()); if (q.x !== W || q.y !== H) renderer.setSize(W, H, false);
       const asp = W / Math.max(1, H); if (W && H && G.camera.aspect !== asp) { G.camera.aspect = asp; G.camera.updateProjectionMatrix(); }      // (each time it is played there is a new camera, the window the same)
-      G.camera.position.set(c.x + dx * c.d, Math.max(0.15, c.y + dy * c.d), c.z + dz * c.d); G.camera.lookAt(c.x, c.y, c.z); G.camera.updateMatrixWorld();
+      G.camera.position.set(c.x + dx * c.d, Math.max(0.15, c.y + dy * c.d), c.z + dz * c.d); G.camera.lookAt(c.x, c.y, c.z); G.camera.updateMatrixWorld(); const sky = skyFrame(dt);
       G.crowd.begin(); G.crowd.draw(G.look, G.R.draw()); G.crowd.end(G.camera, renderer); G.drawRopes(); G.drawDoors(); G.drawSky(G.camera, s, dt, H * pr);
-      const off = G.gridOf().concat(G.view.halos || []).filter(m => m.visible); off.forEach(m => { m.visible = false; }); renderer.render(G.scene, G.camera); off.forEach(m => { m.visible = true; });      // (the builder's own picture keeps them)
+      const off = G.gridOf().concat(G.view.halos || []).filter(m => m.visible); off.forEach(m => { m.visible = false; }); if (sky) sky.before(G.camera); renderer.render(G.scene, G.camera); if (sky) sky.after(G.camera); off.forEach(m => { m.visible = true; });      // (the builder's own picture keeps them)
     }
     async function play() {
       const view = o.getView(); if (!view) return false; if (open) return true;
       if (o.onOpen) await o.onOpen(); el.hidden = false; open = true; document.documentElement.style.overflow = 'hidden'; if (matchMedia('(pointer:coarse)').matches) el.classList.add('touch'); letGo(); hint = ''; clockIn();
-      build(view); if (!seenHelp) { showHelp(true); seenHelp = true; } else canvas.focus({ preventScroll: true }); G.last = 0; G.raf = requestAnimationFrame(frame); return true;
+      build(view); if (!seenHelp) { showHelp(true); seenHelp = true; } else canvas.focus({ preventScroll: true }); G.last = 0; quality.start(); G.raf = requestAnimationFrame(frame); return true;
     }
     function close() {
-      if (!open) return; if (fsNow()) full(); open = false; el.hidden = true; clockOut(); document.documentElement.style.overflow = ''; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(G.raf); helpEl.hidden = true;
+      if (!open) return; if (fsNow()) full(); open = false; el.hidden = true; clockOut(); skyEl.hidden = true; $('[data-a="sky"]').setAttribute('aria-expanded', 'false'); document.documentElement.style.overflow = ''; if (document.pointerLockElement) document.exitPointerLock(); cancelAnimationFrame(G.raf); helpEl.hidden = true;
       G.doorsBack(); G.scene.remove(G.extra); G.extra.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }); G = null; letGo(); if (o.onClose) o.onClose();
     }
-    return { play, close, el, inputs: INPUTS, get input() { return input; }, set input(v) { setInput(v); }, get padName() { const g = padFound(); return g ? g.id || 'Gamepad' : ''; }, get open() { return open; }, get game() { return G; }, _: { advance, render, held, hit, showHelp, padRead } };
+    return { play, close, el, inputs: INPUTS, get input() { return input; }, set input(v) { setInput(v); }, get padName() { const g = padFound(); return g ? g.id || 'Gamepad' : ''; }, get open() { return open; }, get game() { return G; }, get quality() { return quality; }, get sky() { return place3d; }, _: { advance, render, held, hit, showHelp, padRead } };
   }
-  global.HouseParkourGame = { create, person };
+  /* How finely the picture is drawn: as finely as the screen shows, or less when the frames come too slowly (under about 46 a second), and finer again
+     when they have been quick for a while. If it doesn't help (the slowness is somewhere else, or the screen itself is slow) it goes back and leaves it for half a minute, then for longer.
+     tick(ms since the last frame), about once a second it decides; scale: 1 to 0.5 */
+  function makeQuality() {
+    const STEPS = [1, 0.85, 0.7, 0.6, 0.5]; let i, W, sum, warm, good, wait, was, from, dull, hold, rest, trial;
+    const start = () => { i = 0; W = []; sum = 0; warm = 1200; good = 0; wait = 4000; was = 0; from = 0; dull = 0; hold = 0; rest = 30000; trial = false; }; start();
+    function tick(ms) {
+      if (ms > 250) { W = []; sum = 0; return; }      // (the page was away)
+      if (warm > 0) { warm -= ms; return; } if (hold > 0) { hold -= ms; return; }
+      W.push(ms); sum += ms; if (sum < 1000) return; W.sort((a, b) => a - b); W.length = Math.max(1, Math.ceil(W.length * 0.9)); const m = W.reduce((a, b) => a + b, 0) / W.length, T = sum; W = []; sum = 0;      // (without the odd long one)
+      if (m > 21.5) {
+        good = 0; if (trial) { trial = false; i++; wait = Math.min(60000, wait * 3); was = 0; return; }
+        if (was && m > was * 0.93) { if (++dull > 1) { i = from; hold = rest; rest = Math.min(240000, rest * 2); dull = was = 0; return; } } else { dull = 0; from = i; }
+        if (i < STEPS.length - 1) { was = m; i = Math.min(STEPS.length - 1, i + (m > 35 ? 2 : 1)); } else was = 0;
+      } else { trial = false; was = 0; dull = 0; if (m < 18.2 && i > 0) { good += T; if (good >= wait) { good = 0; i--; trial = true; } } else good = 0; }
+    }
+    return { tick, start, get scale() { return STEPS[i]; } };
+  }
+  global.HouseParkourGame = { create, person, makeQuality };
 })(window);

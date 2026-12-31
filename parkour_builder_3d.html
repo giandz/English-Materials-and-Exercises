@@ -659,6 +659,12 @@
     <p class="opt-note">Opening one replaces what is on the map (↩️ undo brings it back).</p>
   </section>
 
+  <section class="opt-section" aria-labelledby="optSkyTitle">
+    <h3 class="opt-title" id="optSkyTitle">The place and its sky</h3>
+    <div id="skyPick"></div>
+    <p class="opt-note">What is all round the course while you play. The clock (🌗) sets the time of day there. In the game: 🌍 or L.</p>
+  </section>
+
   <section class="opt-section" aria-labelledby="optInputTitle">
     <h3 class="opt-title" id="optInputTitle">Play with</h3>
     <div class="opt-row" id="inputPick" role="group" aria-labelledby="optInputTitle"></div>
@@ -709,6 +715,12 @@
 <script src="house-three.js"></script>
 <script src="house-people-three.js"></script>
 <script src="house-parkour-three.js"></script>
+<!-- the sky and the land of a real place (the same files as sky-3d.html). time-weather-kit.js gives each place its own weather -->
+<script src="time-weather-kit.js"></script>
+<script src="house-sky-stars.js"></script>
+<script src="house-sky-three.js"></script>
+<script src="house-sky-stages.js"></script>
+<script src="house-parkour-sky.js"></script>
 <script src="house-parkour-game.js"></script>
 <script src="parkour-courses.js"></script>
 <script>
@@ -2060,7 +2072,10 @@
   const NIGHT_DARK = 0.64, DUSK_TINT = 0.24;
   const smooth = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
   // how dark it is (0 day … 1 night) and how much sunrise / sunset colour there is, at h o'clock
+  // with a real place's sky, both come from where the Sun is there at that hour (house-parkour-sky.js)
+  const realSky = () => window.HouseParkourSky && HouseParkourSky.place.on ? HouseParkourSky.place : null;
   function skyAt(h) {
+    const real = realSky(); if (real) return real.light(h);
     const dark = h < 12 ? 1 - smooth(5, 7.2, h) : smooth(17.6, 20.2, h);
     const dusk = Math.max(0, 1 - Math.abs(h - 18.7) / 1.5) + 0.7 * Math.max(0, 1 - Math.abs(h - 6.1) / 1.1);
     return { dark, dusk: Math.min(1, dusk) };
@@ -2083,8 +2098,9 @@
     nightSvg.style.opacity = (sky.dark * NIGHT_DARK).toFixed(3);
     duskSvg.style.opacity = (sky.dusk * DUSK_TINT * (1 - sky.dark * 0.6)).toFixed(3);
     // with three.js, the night is in the 3D picture itself: the same darkness, lit by real lamps
-    const skyKey = [sky.dark.toFixed(3), sky.dusk.toFixed(3)].join();      // (at noon and at midnight nothing changes: nothing to draw again)
-    if (view3d && (skyKey !== nightTime.key || nightTime.view !== view3d)) { nightTime.key = skyKey; nightTime.view = view3d; view3d.sky({ night: sky.dark * NIGHT_DARK, dusk: sky.dusk * DUSK_TINT * (1 - sky.dark * 0.6) }); }
+    const gloom = HousePieces.playing && realSky() ? realSky().gloom : 0, dark3 = Math.max(sky.dark * NIGHT_DARK, gloom);      // (heavy weather, in the game)
+    const skyKey = [dark3.toFixed(3), sky.dusk.toFixed(3)].join();      // (at noon and at midnight nothing changes: nothing to draw again)
+    if (view3d && (skyKey !== nightTime.key || nightTime.view !== view3d)) { nightTime.key = skyKey; nightTime.view = view3d; view3d.sky({ night: dark3, dusk: sky.dusk * DUSK_TINT * (1 - sky.dark * 0.6) }); }
     state.night = sky.dark;
     // the hands: the hour hand creeps on with the minutes, as on a real clock
     const mins = Math.round(clock * 60) % 1440, ha = ((mins / 60) % 12) * 30, ma = (mins % 60) * 6;
@@ -2096,7 +2112,7 @@
     nightFloat.classList.toggle('is-night', sky.dark > 0.5);
     nightFace.setAttribute('aria-valuenow', clock.toFixed(2)); nightFace.setAttribute('aria-valuetext', nightVal.textContent);
     const lit = sky.dark > 0.35;
-    if (lit !== nightLitWas) { nightLitWas = lit; houseDirty = true; if (!walkRaf) render(); }   // windows start (or stop) glowing
+    if (lit !== nightLitWas) { nightLitWas = lit; houseDirty = true; if (HousePieces.playing && view3d && view3d.lit) view3d.lit(lit); else if (!walkRaf) render(); }   // windows start (or stop) glowing. (In the game only their colours change: building the house again would stop it for a moment)
   }
   /* what of a room the light falls on, as seen in the 3D view: its floor, and the inner faces of
      the walls round it that face the camera (the far ones), up to the top of the walls as drawn →
@@ -2209,7 +2225,7 @@
   function setClockRun(on) {
     clearInterval(clockRun); clockRun = 0;
     nightPlay.setAttribute('aria-pressed', String(on)); nightPlay.textContent = on ? '⏸' : '▶';
-    if (on) clockRun = setInterval(() => setClock(clock + 24 / (240 * 10)), 100);   // 24 hours in 240 s, ten steps a second
+    if (on) clockRun = setInterval(() => { const h = clock + 24 / (240 * 10); if (h >= 24 && window.HouseParkourSky) HouseParkourSky.place.nextDay(); setClock(h); }, 100);   // 24 hours in 240 s, ten steps a second
   }
   nightBtn.addEventListener('click', () => setNight(!nightShown));
   /* dragging the hands: near the middle (or nearer the hour hand's tip) the hour hand, otherwise the
@@ -4396,13 +4412,17 @@
     engine, getView: () => view3d, courseName: () => courseName + ' ' + state.COLS + '×' + state.ROWS,
     // the time of day is the builder's own: its clock (shown in the game too), the hour, and 🌗
     time: { el: nightFloat, get hour() { return clock; }, toggle: () => setNight(!nightShown) },
+    sky: window.HouseParkourSky,
     onOpen() {
       HousePieces.playing = true; cancelDrag(); clearHover(); if (looking) setLook(false); if (state.selection) selectTarget(null); state.hoverTarget = null;
       was = { level: state.level, wallsDown: state.wallsDown, cutout: state.cutout, showSlabs: state.showSlabs, showRoofs: state.showRoofs, showCeiling: state.showCeiling };
       Object.assign(state, { level: MAX_LEVEL, wallsDown: false, cutout: false, showSlabs: true, showRoofs: true, showCeiling: false }); view3d.link(null); render();
+      if (view3d.pause) view3d.pause(true);      // (the builder's own picture is behind the game: not drawn meanwhile)
     },
-    onClose() { HousePieces.playing = false; Object.assign(state, was); view3d.link(isoSvg); render(); }
+    onClose() { HousePieces.playing = false; if (view3d.pause) view3d.pause(false); Object.assign(state, was); view3d.link(isoSvg); render(); }
   });
+  if (window.HouseParkourSky) { HouseParkourSky.panel(document.getElementById('skyPick')); HouseParkourSky.place.setClock = h => { setClockRun(false); setClock(h); }; HouseParkourSky.place.on2(what => { if (what !== 'say') nightTime(); }); nightTime(); }      // (another place, another date: another light at this hour)
+  else document.getElementById('skyPick').closest('section').hidden = true;
   const playSlot = document.getElementById('playSlot');
   playSlot.addEventListener('click', () => { playSlot.blur(); if (!view3d) { document.getElementById('isoCaption').textContent = 'The 3D view is still loading…'; return; } game.play(); });
   document.getElementById('courseList').innerHTML = ParkourCourses.map((c, i) => `<button type="button" class="pk-course" data-i="${i}"><span aria-hidden="true">${c.emoji}</span><b>${c.name}</b><small>${c.text}</small></button>`).join('');
