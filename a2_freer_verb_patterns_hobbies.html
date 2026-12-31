@@ -25,6 +25,10 @@
 .cue-sub{ font-size:.95rem; color:var(--text-secondary); text-align:center; margin:0 0 4px; }
 .chip{ display:inline-block; padding:2px 10px; margin:2px; border-radius:999px; border:1px solid var(--color-border-tertiary); background:var(--surface-2); font-size:1rem; font-weight:700; }
 .chip-wh{ color:var(--pos-wh); border-color:var(--pos-wh); }
+.cue-act{ display:flex; justify-content:center; width:100%; margin:2px 0 10px; }
+.cue-act .act-say{ width:min(320px, 100%); }
+.cue-act .act3d{ max-width:none; --act-emoji:1.7rem; }
+.cue-act .act-words{ font-size:1.25rem; }
 /* two sides: what usually happens · what is different */
 .duo{ display:flex; align-items:stretch; justify-content:center; gap:10px; flex-wrap:wrap; margin:4px 0 6px; }
 .duo .side{ display:flex; flex-direction:column; align-items:center; gap:2px; min-width:9em; padding:6px 10px; border-radius:10px; border:1px solid var(--color-border-tertiary); background:var(--surface-2); font-weight:700; font-size:1rem; }
@@ -73,8 +77,14 @@
   </button>
 </div>
 <script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-acts-three.js"></script>
 <script src="house-interview.js"></script>
 <script>
+/* the moving 3D people (house-acts-three.js); the page still works without them */
+const ACT = window.HouseActs3D || { html: () => '', pics: () => '', say: t => t };
 const pick = HouseRandomGen.pickFrom;
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 /* one card: a topic line, the cue (hidden from B when it is a secret), what to do, and the 👀 examples */
@@ -88,18 +98,20 @@ const card = o =>
   (o.prompt ? '<span class="q-prompt">' + o.prompt + '</span>' : '') +
   (o.check ? '<details class="check"><summary>' + (o.checkLabel || '👀 Examples') + '</summary><div class="check-body">' +
     o.check.map(l => '<p>' + l + '</p>').join('') + '</div></details>' : '');
-/* [the verb as it starts the sentence, -ing or to] */
-const VERBS = [['I enjoy', 'ing'], ['I can’t stand', 'ing'], ['I don’t mind', 'ing'], ['I hate', 'both'], ['I love', 'both'], ['I want', 'to'],
-  ['I’d like', 'to'], ['This year I’ve decided', 'to'], ['One day I hope', 'to'], ['I need', 'to'], ['I’m learning', 'to'], ['I never finish', 'ing'],
-  ['I keep', 'ing'], ['I try to avoid', 'ing'], ['I miss', 'ing'], ['I promised my family', 'to'], ['When I was a child, I started', 'both'], ['I’d love', 'to']];
-const TOPICS = [['🍲', 'food'], ['🏖️', 'weekends'], ['💼', 'work'], ['✈️', 'travel'], ['⚽', 'sports'], ['🎵', 'music'], ['🧹', 'housework'],
-  ['📱', 'technology'], ['🇬🇧', 'English'], ['👨‍👩‍👧', 'family'], ['🎉', 'parties'], ['🌳', 'nature']];
+/* [the verb as it starts the sentence, -ing or to, the feeling (house-acts-three.js)] */
+const VERBS = [['I enjoy', 'ing', 'enjoy'], ['I can’t stand', 'ing', 'stand'], ['I don’t mind', 'ing', 'mind'], ['I hate', 'both', 'hate'], ['I love', 'both', 'love'], ['I want', 'to', 'want'],
+  ['I’d like', 'to', 'wish'], ['This year I’ve decided', 'to', 'decide'], ['One day I hope', 'to', 'hope'], ['I need', 'to', 'need'], ['I’m learning', 'to', 'learn'], ['I never finish', 'ing', 'finish'],
+  ['I keep', 'ing', 'keep'], ['I try to avoid', 'ing', 'avoid'], ['I miss', 'ing', 'miss'], ['I promised my family', 'to', 'promise'], ['When I was a child, I started', 'both', 'start'], ['I’d love', 'to', 'dreamlove']];
+/* [picture, topic, what the 3D person does] */
+const TOPICS = [['🍲', 'food', 'eat'], ['🏖️', 'weekends', 'beach'], ['💼', 'work', 'type'], ['✈️', 'travel', 'travel'], ['⚽', 'sports', 'kick'], ['🎵', 'music', 'guitar'], ['🧹', 'housework', 'clean'],
+  ['📱', 'technology', 'call'], ['🇬🇧', 'English', 'read:english'], ['👨‍👩‍👧', 'family', 'family'], ['🎉', 'parties', 'party'], ['🌳', 'nature', 'hike']];
+const WHO = ['priya', 'sam', 'ana', 'leo', 'may', 'uncle'];
 const RULE = { ing: '+ <b>-ing</b>: “… cooking”', to: '+ <b>to</b> + verb: “… to cook”', both: '+ <b>-ing</b> or <b>to</b> + verb — both OK' };
 HouseRandomGen.build({
-  pick: () => { const v = pick(VERBS), t = pick(TOPICS); return { v, t, text: v[0] + t[1] }; },
+  pick: () => { const v = pick(VERBS), t = pick(TOPICS); return { v, t, who: pick(WHO), text: v[0] + t[1] }; },
   key: it => it.text,
-  render: ({ v: [start, k], t: [pic, topic] }) => card({
-    topic: '💬 About ' + topic, pic, cue: '“' + start + ' …”',
+  render: ({ v: [start, k, feel], t: [pic, topic, act], who }) => card({
+    topic: pic + ' About ' + topic, body: '<div class="cue-act">' + ACT.say(start + ' …', { who, act, feel }) + '</div>',
     prompt: 'A: finish the sentence — the truth! B: ask one more question.',
     checkLabel: '👀 Check', check: [start + ' ' + RULE[k]]
   })
@@ -107,11 +119,11 @@ HouseRandomGen.build({
 HouseInterview.build({
   container: 'interview', storageKey: 'a2-verb-patterns-hobbies',
   fields: [
-    { icon: '😍', label: 'enjoys…', placeholder: 'dancing salsa…' },
+    { icon: '😄', label: 'enjoys…', placeholder: 'dancing salsa…' },
     { icon: '😖', label: 'can’t stand…', placeholder: 'waiting in lines…' },
-    { icon: '🙂', label: 'doesn’t mind…', placeholder: 'getting up early…' },
+    { icon: '😐', label: 'doesn’t mind…', placeholder: 'getting up early…' },
     { icon: '🎯', label: 'wants to… this year', placeholder: 'learn French…' },
-    { icon: '🌍', label: 'would love to… one day', placeholder: 'visit Japan…' }
+    { icon: '🤩', label: 'would love to… one day', placeholder: 'visit Japan…' }
   ]
 });
 </script>

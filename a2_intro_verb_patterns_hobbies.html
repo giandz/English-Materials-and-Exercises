@@ -64,9 +64,15 @@
   </button>
 </div>
 <script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-acts-three.js"></script>
 <script src="stick-character.js"></script>
 <script src="stick-sentence.js"></script>
 <script>
+/* the moving 3D people (house-acts-three.js); the page still works without them */
+const ACT = window.HouseActs3D || { html: () => '', pics: () => '', say: t => t };
 StickSentence.cast({
   priya: { base:'woman', colour:'#CC3366', label:'Priya' },
   sam:   { base:'man',   colour:'#3399CC', label:'Sam' }
@@ -86,20 +92,31 @@ const SPEAKERS = {
   Priya: { cast: 'priya', avatar: '👩', av: 'av-b', side: 'left' },
   Sam:   { cast: 'sam', avatar: '👨', av: 'av-a', side: 'right' }
 };
+/* [who speaks, the words, the 3D pictures in the bubble: who does what, and how they feel about it] */
 const LINES = [
   ['Priya', '[Hi/none], [Sam/noun]! [Are/verb] [you/subject] [here/adverb] [for a class/prep] [too/adverb]?'],
-  ['Sam', '[Yes/none]! [I/subject] [want/verb] [to learn/verb] [the guitar/object]. [I’ve/subject] [decided/verb] [to do/verb] [something new/object] [this year/time].'],
-  ['Priya', '[Cool/adj]! [I/subject] [enjoy/verb] [painting/verb], [so/conj] [I’m/subject] [taking/verb] [the art class/object].'],
+  ['Sam', '[Yes/none]! [I/subject] [want/verb] [to learn/verb] [the guitar/object]. [I’ve/subject] [decided/verb] [to do/verb] [something new/object] [this year/time].',
+    [{ who: 'sam', act: 'guitar', feel: 'want' }]],
+  ['Priya', '[Cool/adj]! [I/subject] [enjoy/verb] [painting/verb], [so/conj] [I’m/subject] [taking/verb] [the art class/object].',
+    [{ who: 'priya', act: 'paint', feel: 'enjoy' }]],
   ['Sam', '[Do/aux] [you/subject] [paint/verb] [a lot/adverb]?'],
-  ['Priya', '[Every weekend/time]. [I/subject] [love/verb] [painting/verb] [landscapes/object]. [But/conj] [I/subject] [hate/verb] [cleaning/verb] [the brushes/object]!'],
-  ['Sam', '[Ha/none]! [I/subject] [don’t/neg] [mind/verb] [cleaning/verb]. [But/conj] [I/subject] [can’t stand/verb] [waiting/verb] — [I’m/subject] [very impatient/adj].'],
-  ['Priya', '[Then/adverb] [the guitar/subject] [is/verb] [a good idea/complement]. [You/subject] [have to/aux] [keep/verb] [practicing/verb] [every day/time]!'],
-  ['Sam', '[I know/none]. [I/subject] [hope/verb] [to play/verb] [at my sister’s wedding/prep] [next year/time].'],
+  ['Priya', '[Every weekend/time]. [I/subject] [love/verb] [painting/verb] [landscapes/object]. [But/conj] [I/subject] [hate/verb] [cleaning/verb] [the brushes/object]!',
+    [{ who: 'priya', act: 'paint', feel: 'love' }, { who: 'priya', act: 'brushes', feel: 'hate' }]],
+  ['Sam', '[Ha/none]! [I/subject] [don’t/neg] [mind/verb] [cleaning/verb]. [But/conj] [I/subject] [can’t stand/verb] [waiting/verb] — [I’m/subject] [very impatient/adj].',
+    [{ who: 'sam', act: 'clean', feel: 'mind' }, { who: 'sam', act: 'wait:line', feel: 'stand' }]],
+  ['Priya', '[Then/adverb] [the guitar/subject] [is/verb] [a good idea/complement]. [You/subject] [have to/aux] [keep/verb] [practicing/verb] [every day/time]!',
+    [{ who: 'sam', act: 'guitar', feel: 'keep' }]],
+  ['Sam', '[I know/none]. [I/subject] [hope/verb] [to play/verb] [at my sister’s wedding/prep] [next year/time].',
+    [{ who: 'sam', act: 'guitar:wedding', feel: 'hope' }]],
   ['Priya', '[Wow/none]! [Do/aux] [you/subject] [need/verb] [to buy/verb] [a guitar/object]?'],
-  ['Sam', '[No/none], [my uncle/subject] [promised/verb] [to give/verb] [me/object] [his old one/object]. [He/subject] [stopped/verb] [playing/verb] [years ago/time].'],
-  ['Priya', '[That’s nice/none]. [I’d/subject] [like/verb] [to try/verb] [the guitar/object] [one day/time] [too/adverb].'],
-  ['Sam', '[Why don’t you come with me/none]? [I’d/subject] [love/verb] [to have/verb] [a friend/object] [in the class/prep]!'],
-  ['Priya', '[Maybe/adverb]! [But/conj] [first/adverb] [I/subject] [want/verb] [to finish/verb] [painting/verb] [my picture of the beach/object].']
+  ['Sam', '[No/none], [my uncle/subject] [promised/verb] [to give/verb] [me/object] [his old one/object]. [He/subject] [stopped/verb] [playing/verb] [years ago/time].',
+    [{ who: 'uncle', act: 'giveguitar', feel: 'promise' }, { who: 'uncle', act: 'guitar', feel: 'stop' }]],
+  ['Priya', '[That’s nice/none]. [I’d/subject] [like/verb] [to try/verb] [the guitar/object] [one day/time] [too/adverb].',
+    [{ who: 'priya', act: 'guitar', feel: 'wish' }]],
+  ['Sam', '[Why don’t you come with me/none]? [I’d/subject] [love/verb] [to have/verb] [a friend/object] [in the class/prep]!',
+    [{ who: 'sam', act: 'talk:priya', feel: 'dreamlove' }]],
+  ['Priya', '[Maybe/adverb]! [But/conj] [first/adverb] [I/subject] [want/verb] [to finish/verb] [painting/verb] [my picture of the beach/object].',
+    [{ who: 'priya', act: 'paint:beach', feel: 'want' }]]
 ];
 const CQ_ITEMS = [
   { q: 'What does Sam want to learn?', opts: ['The guitar', 'Painting', 'Dancing'], correct: 0 },
@@ -111,13 +128,13 @@ const CQ_ITEMS = [
 const avStyle = s => { const c = (StickSentence.cast()[s.cast] || {}).colour;
   return c ? 'background:' + c + '40;box-shadow:inset 0 0 0 2px ' + c : ''; };
 const conv = document.getElementById('conversation');
-LINES.forEach(([who, text]) => {
+LINES.forEach(([who, text, acts]) => {
   const s = SPEAKERS[who], right = s.side === 'right';
   conv.insertAdjacentHTML('beforeend',
     '<div class="bubble-wrap' + (right ? ' right' : '') + '">' +
       '<div class="avatar ' + s.av + '" style="' + avStyle(s) + '">' + s.avatar + '</div>' +
       '<div class="bubble-col"><div class="bname' + (right ? ' right' : '') + '">' + who + '</div>' +
-      '<div class="bubble ' + (right ? 'right' : 'left') + '">' + StickSentence.html(text) + '</div></div>' +
+      '<div class="bubble ' + (right ? 'right' : 'left') + '">' + (acts ? ACT.pics(acts) : '') + StickSentence.html(text) + '</div></div>' +
     '</div>');
 });
 

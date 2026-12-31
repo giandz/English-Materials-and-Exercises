@@ -809,7 +809,7 @@
      the stage round it, and a lacquered instrument's own colour (a piano's case, a guitar's or a violin's body) has a clear
      coat that does too (house-character-three.js: shine 3 and 4, per vertex: P.shineV) ── */
   const METALS = ['#b4bcc4', '#d7b54a', '#cfd4d8', '#d7dce0', '#c8ced4', '#9aa3ad', '#8a9299', '#e8e2d0', '#e2b23a', '#c9a04a', '#b5bcc2', '#d4af37'].map(h => LIN(h));
-  const BRASS = new Set(['trumpet', 'trombone', 'tuba', 'frenchhorn', 'sopranosax', 'altosax', 'tenorsax', 'barisax', 'flute', 'piccolo', 'handbell', 'harmonica', 'tubularbells', 'steeldrums', 'timpani', 'glockenspiel']);
+  const BRASS = new Set(['trumpet', 'trombone', 'tuba', 'frenchhorn', 'sopranosax', 'altosax', 'tenorsax', 'barisax', 'flute', 'piccolo', 'handbell', 'harmonica', 'tubularbells', 'steeldrums', 'timpani', 'glockenspiel', 'charrasca', 'charrascastick']);
   const LACQUER = new Set(['guitar', 'electricguitar', 'bass', 'violin', 'viola', 'cello', 'doublebass', 'mandolin', 'classicalguitar', 'jazzguitar', 'sitar', 'shamisen', 'bouzouki', 'charango', 'guitarron', 'cuatro',
     'accordion', 'bandoneon', 'clarinet', 'oboe', 'englishhorn', 'bassoon', 'piano', 'upright', 'egrand', 'celesta', 'harmonium', 'hammond', 'churchorgan', 'clavichord', 'harpsichord', 'rhodes', 'clavinet', 'keyboard',
     'drums', 'harp', 'marimba', 'xylophone', 'koto', 'guitarist', 'guitarist-lh']);
@@ -1186,6 +1186,21 @@
 
   /* the GM props, as their 2D drawings (house-character.js propSVG): the keyboards' keys toward the player (40–92 px in front
      of the hips, their tops 166 px up), the mallet instruments, drums and koto in front of a standing player (+z) */
+  /* a drumhead's steel ring and six braces (each from the ring to a lug a little way down the shell, with its nut); at(angle,
+     radius, depth in from the head) → a point, n the drum's axis, r the shell's radius at the head, a0 where the braces start */
+  const RING = '#c8ced4';
+  function headRing(P, D, at, n, r, a0) {
+    torus(P, at(0, 0, -1.2), n, r + 2.4, 2.2, RING, 28);
+    for (let i = 0; i < 6; i++) { const a = a0 + i / 6 * Math.PI * 2;
+      wire(D, at(a, r + 2.6, -0.5), at(a, r + 4.2, 26), 0.9, RING);
+      cyl(D, at(a, r + 0.6, 28), at(a, r + 5.4, 28), 2.6, 2.6, RING, 8); cyl(D, at(a, r + 4.4, 23.5), at(a, r + 4.4, 25.5), 1.9, 1.9, RING, 6); } }
+  /* the furruco's drum at z (forward of the hips): its shell, the head, a dark band near the floor, the ring and its braces */
+  const FURRUCO_SIT_Z = 90;
+  function furrucoDrum(P, D, c, z) { const H = 138, r = 42.5;
+    lathe(P, [[0.3, 4], [r, 4], [r + 6, H / 2], [r, H], [0.3, H]], 22, c, 0, z, [0, H / 2, z]);
+    cyl(P, [0, H - 0.5, z], [0, H + 1, z], r + 1, r + 1, '#e9dcc0', 22);
+    torus(P, [0, 14, z], [0, 1, 0], r + 2, 1.6, '#3a2418', 22);
+    headRing(P, D, (a, rad, dz) => [Math.cos(a) * rad, H + 0.4 - dz, z + Math.sin(a) * rad], [0, 1, 0], r, Math.PI / 6); }
   const bench3 = (P, seat, col) => { box(P, [0, seat - 4.5, 0], [100, 9, 36], '#7a1f1f'); for (const [x, z] of [[-44, -14], [44, -14], [-44, 14], [44, 14]]) box(P, [x, (seat - 9) / 2, z], [5, seat - 9, 5], col); };
   const keys3 = (D, w, y, z0, z1, n) => { box(D, [0, y + 4.5, (z0 + z1) / 2], [w, 9, z1 - z0], '#ffffff'); const m = n || Math.round(w / 8);
     for (let i = 0; i < m; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) box(D, [w / 2 - (i + 1) * w / m, y + 10.5, z0 + (z1 - z0) * 0.62], [w / m * 0.55, 3, (z1 - z0) * 0.5], DARK); };
@@ -1352,6 +1367,18 @@
       for (let i = 0; i < 14; i++) { const y = 14 + i * 2.8, r = 11 - Math.pow(i / 13, 2) * 4.2; torus(D, [0, Y(y), 0], [0, 1, 0], r, 0.35, shade(c, -0.4), 18, 180, 0); }
       cyl(D, [0, Y(2), 5.6], [0, Y(2), 6.2], 2.6, 2.6, '#2a1a0e', 10); return [P, D]; },
     guirostick(TH, o) { const P = mk(); cyl(P, [0, Y(-6), 0], [0, Y(44), 0], 0.8, 0.6, o.col, 8); return [P]; },
+    /* the Venezuelan charrasca: a güiro of steel (a ridged metal tube, closed at its ends, a loop handle along its back), and
+       its scraper: a wooden handle and a fork of four steel wires */
+    charrasca(TH, o) { const c = o.col, P = mk(), D = mk(1);
+      lathe(P, [[0.3, Y(-6)], [6.2, Y(-5.5)], [8.4, Y(-2)], [8.6, Y(6)], [8.6, Y(46)], [8.2, Y(52)], [6, Y(55.5)], [0.3, Y(56)]], 20, c, 0, 0, [0, Y(25), 0]);
+      for (let i = 0; i < 16; i++) torus(D, [0, Y(7 + i * 2.6), 0], [0, 1, 0], 8.6, 0.45, shade(c, -0.3), 20, 200, -10);   // (the ridges, round its front)
+      for (const y of [2, 50]) cyl(D, [0, Y(y), -8.2], [0, Y(y), -19], 1.1, 1.1, c, 8);   // (the loop deep enough for a hand to go through)
+      cyl(D, [0, Y(2), -19], [0, Y(50), -19], 1.1, 1.1, c, 8); return [P, D]; },
+    /* nothing to see: held, it closes the hand into a fist (a hand round something drawn by itself, or round nothing) */
+    fistgrip(TH, o) { const P = mk(); box(P, [0, 0, 0], [0.3, 0.3, 0.3], o.col); return [P]; },
+    charrascastick(TH, o) { const P = mk(), D = mk(1); cyl(P, [0, Y(-6), 0], [0, Y(12), 0], 1.8, 1.6, '#6b3e1f', 10);
+      box(D, [0, Y(13.5), 0], [7.4, 3, 2.2], o.col);
+      for (const x of [-2.7, -0.9, 0.9, 2.7]) wire(D, [x, Y(14), 0], [x * 1.25, Y(42), 0], 0.35, o.col); return [P, D]; },
     kotsuzumi(TH, o) { const c = o.col, P = mk(), D = mk(1), cy = Y(20);
       lathe(P, [[9, -12], [4, -4], [3, 0], [4, 4], [9, 12]], 18, c, 0, 0, [0, 0, 0]);   // the hourglass body, built round y and laid along x
       for (let i = 0; i < P.pos.length; i += 3) { const x = P.pos[i], y = P.pos[i + 1]; P.pos[i] = y * (14 / 12); P.pos[i + 1] = cy - x; }
@@ -1374,18 +1401,29 @@
       for (const x of [-W * 0.12, W * 0.12]) { cyl(D, [x, h + 10, z], [x, h + 10.4, z], 3.4, 3.4, '#2a1a0e', 12); torus(D, [x, h + 10.3, z], [0, 1, 0], 3.6, 0.4, GOLD, 12); }
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(P, [sx * (W - 28), h, z + sz * 14], [sx * (W - 24), 0, z + sz * 16], 2.4, 2.4, '#3a2418', 8);
       return [P, D]; },
-    furruco(TH, o) { const c = o.col, P = mk(), D = mk(1), H = 138, r = 42.5, z = 60;
-      lathe(P, [[0.3, 4], [r, 4], [r + 6, H / 2], [r, H], [0.3, H]], 22, c, 0, z, [0, H / 2, z]);
-      cyl(P, [0, H - 0.5, z], [0, H + 1, z], r + 1, r + 1, '#e9dcc0', 22);
-      for (const y of [14, H - 14]) torus(P, [0, y, z], [0, 1, 0], r + (y > 60 ? 2 : 2), 1.6, '#3a2418', 22);
-      for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, b = a + Math.PI / 14; wire(D, [Math.cos(a) * (r + 3), H - 16, z + Math.sin(a) * (r + 3)], [Math.cos(b) * (r + 3), 16, z + Math.sin(b) * (r + 3)], 0.6, '#e8dcc0'); }
-      cyl(P, [0, H, z], [0, H + 322, z], 2.4, 2.2, '#8b5a2b', 8);   // the plain wooden rod, rubbed with wet hands
+    /* the furruco: the drum, its head kept taut by a steel ring held down by six braces anchored near the top of the drum,
+       and the plain wooden rod standing on the head, rubbed with wet hands. furruco-drum: without the rod (a performer
+       draws it, pivoting a little on the head); furruco-sit: on the floor between a seated player's knees, with the stool */
+    furruco(TH, o) { const P = mk(), D = mk(1); furrucoDrum(P, D, o.col, 60);
+      cyl(P, [0, 138, 60], [0, 138 + 322, 60], 2.4, 2.2, '#8b5a2b', 8);   // the plain wooden rod, rubbed with wet hands
       return [P, D]; },
+    'furruco-drum'(TH, o) { const P = mk(), D = mk(1); furrucoDrum(P, D, o.col, 60); return [P, D]; },
+    'furruco-sit'(TH, o) { const P = mk(), D = mk(1), sy = Math.max(30, o.hipH - 13);
+      cyl(P, [0, sy - 8, 0], [0, sy, 0], 20, 20, '#5a3d22', 22);
+      for (let i = 0; i < 4; i++) { const a = (i + 0.5) / 4 * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a); cyl(P, [cs * 12, sy - 6, sn * 12], [cs * 21, 0, sn * 21], 2.4, 2.4, '#5a3d22', 8); }
+      furrucoDrum(P, D, o.col, FURRUCO_SIT_Z); return [P, D]; },
     tambora(TH, o) { const c = o.col, P = mk(), D = mk(1), seat = Math.max(40, o.hipH - 13), rr = Math.min(44, Math.max(26, seat / 2)), L = 150, z0 = -30, X = 0;
-      cyl(P, [X, rr, z0], [X, rr, z0 + L], rr, rr, c, 22);
-      for (const zz of [z0 - 0.5, z0 + L + 0.5]) cyl(P, [X, rr, zz], [X, rr, zz + (zz > 0 ? 0.6 : -0.6)], rr - 1, rr - 1, '#e9dcc0', 22);
-      for (const zz of [z0 + 6, z0 + L - 6]) torus(P, [X, rr, zz], [0, 0, 1], rr + 1, 1.6, '#3a2418', 22);
-      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, b = a + Math.PI / 16; wire(D, [X + Math.cos(a) * (rr + 1.4), rr + Math.sin(a) * (rr + 1.4), z0 + 8], [X + Math.cos(b) * (rr + 1.4), rr + Math.sin(b) * (rr + 1.4), z0 + L - 8], 0.6, '#e8dcc0'); }
+      /* one head, at the front (toward the audience); the back is open: the shell a tube, its inside dark, its rim showing */
+      { const C = LIN(c), Ci = LIN(shade(c, -0.5)), N = 28, th = 2.4, ro = [], ri = [];
+        for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+          ro.push([V(P, [X + cs * rr, rr + sn * rr, z0], C), V(P, [X + cs * rr, rr + sn * rr, z0 + L], C)]);
+          ri.push([V(P, [X + cs * (rr - th), rr + sn * (rr - th), z0], Ci), V(P, [X + cs * (rr - th), rr + sn * (rr - th), z0 + L - 1], Ci)]); }
+        for (let i = 0; i < N; i++) { const k = (i + 1) % N, mid = [X, rr, z0 + L / 2], a = i / N * Math.PI * 2, out = [X + Math.cos(a) * (rr + 20), rr + Math.sin(a) * (rr + 20), z0 + L / 2];
+          T(P, ro[i][0], ro[k][0], ro[k][1], mid); T(P, ro[i][0], ro[k][1], ro[i][1], mid);   // (the outside)
+          T(P, ri[i][0], ri[k][0], ri[k][1], out); T(P, ri[i][0], ri[k][1], ri[i][1], out);   // (the inside, facing in)
+          const bk = [X + Math.cos(a) * (rr - th / 2), rr + Math.sin(a) * (rr - th / 2), z0 + 10]; T(P, ro[i][0], ri[k][0], ro[k][0], bk); T(P, ro[i][0], ri[i][0], ri[k][0], bk); } }   // (the back rim) }
+      cyl(P, [X, rr, z0 + L + 0.5], [X, rr, z0 + L + 1.1], rr - 1, rr - 1, '#e9dcc0', 22);
+      headRing(P, D, (a, rad, dz) => [X + Math.cos(a) * rad, rr + Math.sin(a) * rad, z0 + L - dz], [0, 0, 1], rr, Math.PI / 2);   // (the head's steel ring and its six braces, anchored near the top of the drum)
       box(P, [X, 2 * rr + 2.5, z0 + L - 31], [42, 5, 42], WOOD);   // the square wooden pad on its top, before the player's knees, struck with the second stick
       return [P, D]; },
     tabla(TH, o) { const P = mk(), D = mk(1), z = 50;
@@ -1462,6 +1500,13 @@
     /* the drum kit: the bass drum's pedal under the right foot, the hi-hat's under the left (DRUMS) */
     drumkit: () => ({ pedals: [{ id: 'kick', foot: 'R', x: -20, w: 17, hinge: [46, 2], len: 64, dir: 1, ang0: 22, travel: 13, fz: 47, heelOn: 1, col: '#3a3a3a', t: 3 },
       { id: 'hhpedal', foot: 'L', x: 64, w: 17, hinge: [46, 2], len: 64, dir: 1, ang0: 22, travel: 11, fz: 47, heelOn: 1, col: '#3a3a3a', t: 3 }] }),
+    /* an electric guitar's or bass's effect pedal (a rocker treadle with a toe switch), under the right foot: sitting, in front
+       of it; standing, a step forward */
+    fxsit: () => ({ pedals: [{ id: 'whammy', foot: 'R', x: -24, w: 18, hinge: [84, 7], len: 40, dir: 1, ang0: 7, travel: 15, fz: 27, heelOn: 1, col: '#3a3d44', t: 2 }] }),
+    fxstand: () => ({ pedals: [{ id: 'whammy', foot: 'R', x: -26, w: 18, hinge: [14, 7], len: 40, dir: 1, ang0: 7, travel: 15, fz: 27, heelOn: 1, col: '#3a3d44', t: 2 }] }),
+    /* the timpani's tuning pedals, one in front of each drum (the low drum's to the left foot): toe down, the pitch up */
+    timp: () => ({ pedals: [{ id: 'tune', foot: 'L', x: 46, w: 20, hinge: [34, 3], len: 36, dir: 1, ang0: 24, travel: 30, fz: 27, heelOn: 1, col: '#3a3a3e', t: 3 },
+      { id: 'tune', foot: 'R', x: -42, w: 20, hinge: [32, 3], len: 36, dir: 1, ang0: 24, travel: 30, fz: 27, heelOn: 1, col: '#3a3a3e', t: 3 }] }),
     churchorgan: () => ({ pedals: [], board: { L: keyLayout(36, 67, 270), y: 8, z0: 46, z1: 136, sz0: 102, sh: 5, fz: [92, 114], travel: 2.6 }, rest: { L: [26, 10, 84], R: [-26, 10, 84] } }),
     rhodes: hipH => ({ pedals: [{ id: 'sustain', foot: 'R', x: -17, w: 14, hinge: [seatedK(hipH || 0) ? 106 : 16, 1.5], len: 36, dir: 1, ang0: 8, travel: 8, fz: 25, heelOn: 1, col: '#222222', t: 3 }] }),
     keyboard: hipH => ({ pedals: [{ id: 'sustain', foot: 'R', x: -17, w: 14, hinge: [seatedK(hipH || 0) ? 106 : 16, 1.5], len: 36, dir: 1, ang0: 8, travel: 8, fz: 25, heelOn: 1, col: '#222222', t: 3 }] })
@@ -1531,7 +1576,7 @@
     guitar: { tune: [40, 45, 50, 55, 59, 64], frets: 19, tilt: 25, pluck: 0.21 }, classicalguitar: { tune: [40, 45, 50, 55, 59, 64], frets: 19, tilt: 30, pluck: 0.21 },
     jazzguitar: { tune: [40, 45, 50, 55, 59, 64], frets: 20, tilt: 22, pluck: 0.18 }, electricguitar: { tune: [40, 45, 50, 55, 59, 64], frets: 22, tilt: 20, pluck: 0.14 },
     bass: { tune: [28, 33, 38, 43], frets: 20, tilt: 20, pluck: 0.16 }, mandolin: { tune: [55, 62, 69, 76], frets: 17, tilt: 15, pluck: 0.25, x: -6, py: 46 },
-    cuatro: { tune: [57, 62, 66, 59], frets: 17, tilt: 18, pluck: 0.26, x: -8, py: 44 }, charango: { tune: [67, 72, 76, 69, 76], frets: 15, tilt: 15, pluck: 0.27, x: -6, py: 48 },
+    cuatro: { tune: [57, 62, 66, 59], frets: 17, tilt: 18, pluck: 0.26, x: -8, py: 44, chest: 1 }, charango: { tune: [67, 72, 76, 69, 76], frets: 15, tilt: 15, pluck: 0.27, x: -6, py: 48 },
     banjo: { tune: [50, 55, 59, 62], frets: 22, tilt: 22, pluck: 0.16, py: 34 }, bouzouki: { tune: [48, 53, 57, 62], frets: 22, tilt: 20, pluck: 0.2 },
     guitarron: { tune: [33, 38, 43, 48, 40, 45], frets: 10, tilt: 18, pluck: 0.22, x: -18 }, sitar: { sitOnly: 1, tune: [48, 55, 60], frets: 18, tilt: 48, pluck: 0.3, x: -22, py: 34 },
     shamisen: { sitOnly: 1, tune: [48, 53, 60], frets: 20, tilt: 40, pluck: 0.1, x: -16, py: 30 }
@@ -1549,7 +1594,7 @@
   /* instrument id in playing position for a player whose hips are hipH up: its waist (or wherever it meets the thigh) on the
      right thigh, clear of the belly; .at([x, y, z]) its own units → prop units; .string(s, y) / .stringZ(s, y): string s
      (fractional: between strings) at the instrument's y; .fret(f): the y of fret f; .pluckY: where the right hand plays */
-  let LUTE_DBG = null; const lutePlaced = {};
+  let LUTE_DBG = null; const lutePlaced = {}, LUTE_SH = {};
   function lute(TH, id, hipH) { const ck = id + '@' + hipH; if (lutePlaced[ck]) return lutePlaced[ck]; return (lutePlaced[ck] = lute0(TH, id, hipH)); }
   function lute0(TH, id, hipH) {
     /* standing (the hips over 150 px up: a standing player), on a strap: the neck a little higher, the instrument higher
@@ -1568,6 +1613,12 @@
     if (LUTE_DBG) LUTE_DBG[id] = minY;
     for (const v of R) { const x = v[0] + O[0], y = v[1] + O[1]; if (Math.abs(x) < 32 && y > hipH - 4 && y < hipH + 95) minZ = Math.min(minZ, v[2]); }
     O[2] = isFinite(minZ) ? 18 - minZ : 34;
+    /* spec.chest (the cuatro), standing: carried high on the chest, the instrument's shoulder (where the neck leaves the body)
+       at the solar plexus, in the middle, clear of the chest */
+    if (stand && spec.chest) { let shY = -Infinity; for (const v of q.pts) if (Math.abs(v[0]) > 9) shY = Math.max(shY, v[1]);
+      const r = rot([0, shY, 0]); O[0] = 2 - r[0]; O[1] = Math.round(hipH * 1.37) - r[1]; minZ = Infinity;
+      for (const v of R) { const x = v[0] + O[0], y = v[1] + O[1]; if (Math.abs(x) < 36 && y > hipH - 4 && y < hipH + 130) minZ = Math.min(minZ, v[2]); }
+      O[2] = isFinite(minZ) ? 26 - minZ : 40; LUTE_SH[id] = shY; }
     const at = v => { const r = rot(v); return [O[0] + r[0], O[1] + r[1], O[2] + r[2]]; };
     const along = (s, y) => { const t = (s.a[1] - y) / ((s.a[1] - s.b[1]) || 1); return [s.a[0] + (s.b[0] - s.a[0]) * t, s.a[2] + (s.b[2] - s.a[2]) * t]; };
     const pickS = (s, y, k) => { const N = q.S.length, i = Math.max(0, Math.min(N - 1, s)), i0 = Math.floor(i), i1 = Math.min(N - 1, i0 + 1), f = i - i0, A = along(q.S[i0], y), B = along(q.S[i1], y);
@@ -1666,9 +1717,9 @@
     harp: { col: '#C9955B' }, timpani: { col: '#B87333' }, koto: { col: '#8B5A2B' }, steeldrums: { col: '#b4bcc4' }, taiko: { col: '#8B4513' },
     /* folk instruments */
     agogo: { col: '#B4BCC4' }, bouzouki: { handed: 1, grip: 90, col: '#8B4513', neck: 4 }, charango: { handed: 1, grip: 90, col: '#C9955B', neck: 3.6 },
-    guitarron: { handed: 1, grip: 90, col: '#C9955B', neck: 8 }, erhu: { col: '#5a2e1a' }, erhubow: { col: '#C8A96A' }, guiro: { col: '#C9955B' }, guirostick: { col: '#B98A55' },
+    guitarron: { handed: 1, grip: 90, col: '#C9955B', neck: 8 }, erhu: { col: '#5a2e1a' }, erhubow: { col: '#C8A96A' }, guiro: { col: '#C9955B' }, guirostick: { col: '#B98A55' }, fistgrip: { col: '#C68642' }, charrasca: { col: '#B8BEC6' }, charrascastick: { col: '#B8BEC6' },
     kotsuzumi: { col: '#1d1d1d' }, tamborastick: { col: '#B98A55' },
-    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, clavichord: { col: '#8b5a2b' }, guitarist: { col: '#D2A26A' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
+    santour: { col: '#8B5A2B' }, furruco: { col: '#8B4513' }, tambora: { col: '#6b3e1f' }, 'furruco-drum': { col: '#8B4513' }, 'furruco-sit': { col: '#8B4513' }, djembe: { col: '#7a4a24' }, tabla: { col: '#7a4a24' }, clavichord: { col: '#8b5a2b' }, guitarist: { col: '#D2A26A' }, cuatro: { handed: 1, grip: 90, col: '#D2A26A', neck: 3.6 }
   };
   /* the vehicles: their colour, label and seat height (px over the road: the sitter is lifted to it) */
   for (const id in VEHICLES) META[id] = Object.assign({ col: VEHICLES[id].col || '#CC0000', seat: VEHICLES[id].seat * U, vehicle: 1,
@@ -1701,7 +1752,7 @@
   const DRUM_CORE = ['kick', 'snare', 'hihat', 'tom1', 'tom2', 'floor', 'crash', 'ride'];
   /* the percussion table (on stands to the drummer's right, in an arc beyond the floor toms) and the trap table (a padded
      table to the left, beyond the hi-hat, its instruments laid in a row) */
-  const PERC_STANDS = ['timbales', 'woodblocks', 'agogo', 'triangle', 'belltree', 'bongos', 'congas', 'surdo'];
+  const PERC_STANDS = ['timbales', 'woodblocks', 'agogo', 'triangle', 'belltree', 'steelpan', 'bongos', 'congas', 'surdo'];
   const TRAPS = ['tambourine', 'cabasa', 'maracas', 'shaker', 'claves', 'guiro', 'castanets', 'jinglebell', 'cuica', 'vibraslap'];
   /* kind: drum (a shell with a head: r, depth, the head's tilt toward the drummer), cymbal (r; the hi-hat a pair), kick,
      block (a wood block, cowbell or agogo: w, h, d), pad, triangle, belltree, and the hand-held trap instruments */
@@ -1730,17 +1781,18 @@
     triangle: { kind: 'triangle', label: 'Triangle', h: 252, s: 34 },
     belltree: { kind: 'belltree', label: 'Bell tree', h: 300 },
     surdo: { kind: 'drum', label: 'Surdo', r: 52, depth: 120, tilt: 0, h: 128, floorDrum: 1 },
+    steelpan: { kind: 'drum', label: 'Steel pan', r: 46, depth: 18, tilt: 12, h: 196, pan: 1 },   // (General MIDI 115, steel drums: the notes round its bowl)
     /* the trap table */
-    tambourine: { kind: 'trap', label: 'Tambourine', shape: 'tambourine', s: 26 },
-    cabasa: { kind: 'trap', label: 'Cabasa', shape: 'cabasa', s: 18 },
-    maracas: { kind: 'trap', label: 'Maracas', shape: 'maracas', s: 14 },
+    tambourine: { kind: 'trap', label: 'Tambourine', shape: 'tambourine', s: 26, grip: [-26, 3, 0] },
+    cabasa: { kind: 'trap', label: 'Cabasa', shape: 'cabasa', s: 18, grip: [-23, 12.6, 0] },
+    maracas: { kind: 'trap', label: 'Maracas', shape: 'maracas', s: 14, grip: [-14, 8.4, 0] },
     shaker: { kind: 'trap', label: 'Shaker', shape: 'shaker', s: 12 },
     claves: { kind: 'trap', label: 'Claves', shape: 'claves', s: 10 },
     guiro: { kind: 'trap', label: 'Güiro', shape: 'guiro', s: 14, scrape: 1 },
     castanets: { kind: 'trap', label: 'Castanets', shape: 'castanets', s: 11 },
-    jinglebell: { kind: 'trap', label: 'Sleigh bells', shape: 'jingle', s: 14 },
+    jinglebell: { kind: 'trap', label: 'Sleigh bells', shape: 'jingle', s: 14, grip: [-10, 4, 0] },
     cuica: { kind: 'trap', label: 'Cuíca', shape: 'cuica', s: 18 },
-    vibraslap: { kind: 'trap', label: 'Vibraslap', shape: 'vibraslap', s: 16 },
+    vibraslap: { kind: 'trap', label: 'Vibraslap', shape: 'vibraslap', s: 16, grip: [-2, 6, 0] },
     whistle: { kind: 'whistle', label: 'Whistle' } };
   /* the kit for a set of pieces (ids, the core always in): each piece where it goes (more rack toms move the ride and the
      floor toms out; the percussion table's stands in an arc to the right, the trap table's instruments in a row on it).
@@ -1854,7 +1906,7 @@
         hands: { L: { at: A3(P(0.56 * Lb), [1, 0.2, 0.7], 7), w: N3([0.8, -0.2, -0.5]), palm: N3([-0.7, 0, -0.6]) }, R: { at: A3(P(0.24 * Lb), [-0.6, -0.2, 0.8], 7), w: N3([-0.7, -0.3, -0.5]), palm: N3([0.6, 0, -0.7]) } } }; }
     /* the brass: valves over the harmonics of F0 (none, 2, 1, 1+2, 2+3, 1+3, 1+2+3 for 0 … 6 semitones down) */
     { const d = N3([0, -0.12, 1]), P = s => A3([0, 0, 0.5], d, s), up = [0, 1, 0];
-      W.trumpet = { rest: { fwd: 16, down: 34, pitch: 24 }, label: 'Trumpet', gm: [56, 59, 61, 62, 63], range: [52, 84], F0: 46, mouth: 'mbp', tone: 'trumpet', pose: 'either', fam: 'brass', finger: 'valves', axis: d, parts: [
+      W.trumpet = { mute: 1, rest: { fwd: 16, down: 34, pitch: 24 }, label: 'Trumpet', gm: [56, 59, 61, 62, 63], range: [52, 84], F0: 46, mouth: 'mbp', tone: 'trumpet', pose: 'either', fam: 'brass', finger: 'valves', axis: d, parts: [
         { tube: [P(0), P(8)], r: [2.8, 1.4], mat: 'silver' },
         { tube: [A3(P(8), [1, 0, 0], 1.5), A3(P(64), [1, 0, 0], 1.5), A3(A3(P(72), up, -5.5), [1, 0, 0], 1), A3(A3(P(64), up, -11), [1, 0, 0], 0), A3(P(32), up, -11)], rs: [1.6, 2, 2, 2, 2], mat: 'brass' },
         { tube: [A3(A3(P(54), up, 1), [1, 0, 0], -2.2), A3(A3(P(80), up, 0.5), [1, 0, 0], -2.2), A3(P(114), [1, 0, 0], -2.2)], rs: [2.2, 2.6, 15], mat: 'brass', flare: 1 },
@@ -1896,5 +1948,5 @@
     return W;
   })();
 
-  const API = global.HouseItems3D = { _raw(TH, id) { REC = []; const pieces = ITEMS[id](TH, { col: '#888888', side: 1 }); const W = REC; REC = null; return { pieces, wires: W }; }, _luteDbg(d) { LUTE_DBG = d; }, liveKeys: false, BOWED, bowed, WINDS, PERC, DRUM_CORE, DRUMS, PERC_STANDS, TRAPS, drumLayout, FEET, pedalAt, boardKey, PIANO, GUITAR, KEYS, keyLayout, LUTES, lute, item, prop, META, VEHICLES: Object.keys(VEHICLES), ITEMS: Object.keys(ITEMS), PROPS: Object.keys(PROPS), has: id => !!ITEMS[id], hasProp: id => !!PROPS[id] };
+  const API = global.HouseItems3D = { _raw(TH, id) { REC = []; const pieces = ITEMS[id](TH, { col: '#888888', side: 1 }); const W = REC; REC = null; return { pieces, wires: W }; }, _luteDbg(d) { LUTE_DBG = d; }, liveKeys: false, BOWED, bowed, WINDS, PERC, DRUM_CORE, DRUMS, PERC_STANDS, TRAPS, drumLayout, FEET, pedalAt, boardKey, PIANO, GUITAR, KEYS, keyLayout, LUTES, lute, LUTE_SH, item, prop, META, VEHICLES: Object.keys(VEHICLES), ITEMS: Object.keys(ITEMS), PROPS: Object.keys(PROPS), has: id => !!ITEMS[id], hasProp: id => !!PROPS[id] };
 })(typeof window !== 'undefined' ? window : globalThis);

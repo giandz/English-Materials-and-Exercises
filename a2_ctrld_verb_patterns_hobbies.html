@@ -20,6 +20,14 @@
 <link rel="stylesheet" href="house.css">
 <style>
 
+/* the 3D pictures: beside the end of a sentence, and in a speech bubble over an exercise */
+#rightCol .match-card{ --act-emoji:1rem; }
+.half{ display:flex; align-items:center; gap:9px; min-width:0; flex:1; }
+.half .act3d{ flex:0 0 104px; width:104px; }
+.half .act3d + span{ min-width:0; }
+.ex-say{ display:block; margin:2px 0 14px; font-style:normal; }
+.ex-say .act-say{ width:min(230px, 100%); }
+@media (max-width:520px){ .half{ flex-direction:column; align-items:stretch; } .half .act3d{ flex:none; width:100%; } }
 </style>
 </head>
 <body>
@@ -58,36 +66,49 @@
   </button>
 </div>
 <script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-acts-three.js"></script>
 <script>
+/* the moving 3D people (house-acts-three.js); the page still works without them */
+const ACT = window.HouseActs3D || { html: () => '', pics: () => '', say: t => t };
+/* a speech bubble with the person in it; its spoken label names only the activity, not the answer */
+const bub = (text, pic) => { const [a] = pic.act.split(':'), l = ((window.HouseActs3D || {}).ACTS || {})[a]; return '<span class="ex-say">' + ACT.say(text, Object.assign({ label: l ? l.say : '' }, pic)) + '</span>'; };
+/* [the start, the end, the feeling of the first verb, the 3D picture of the end] */
 const HALVES = [
-  ['Shh! I’m trying to read. Please stop…', 'talking so loudly.'], ['My feet hurt. I hate…', 'wearing these shoes.'],
-  ['I need a job, so I’ve decided…', 'to send my CV to ten companies.'], ['It’s my mom’s birthday. I promised…', 'to call her at eight.'],
-  ['Have you finished…', 'washing the dishes? Then help me!'], ['I’m nervous about the test, but I hope…', 'to pass it.'],
-  ['I love the sea. I really enjoy…', 'swimming in the ocean.'], ['I want a car, so I’m learning…', 'to drive.']
+  ['Shh! I’m trying to read. Please stop…', 'talking so loudly.', '🛑', { who: 'leo', act: 'call:loud', feel: 'hate' }],
+  ['My feet hurt. I hate…', 'wearing these shoes.', '😠', { who: 'may', act: 'shoes', feel: 'stand' }],
+  ['I need a job, so I’ve decided…', 'to send my CV to ten companies.', '💡', { who: 'sam', act: 'type:cv', feel: 'like' }],
+  ['It’s my mom’s birthday. I promised…', 'to call her at eight.', '🤝', { who: 'ana', act: 'call', feel: 'like' }],
+  ['Have you finished…', 'washing the dishes? Then help me!', '🏁', { who: 'leo', act: 'dishes', feel: 'like' }],
+  ['I’m nervous about the test, but I hope…', 'to pass it.', '🤞', { who: 'may', act: 'write', feel: 'none' }],
+  ['I love the sea. I really enjoy…', 'swimming in the ocean.', '😄', { who: 'leo', act: 'swim', feel: 'enjoy' }],
+  ['I want a car, so I’m learning…', 'to drive.', '📚', { who: 'ana', act: 'drive', feel: 'like' }]
 ];
 const WO_ITEMS = [
-  { context: '🎨 A hobby', text: 'I / enjoy / painting / landscapes.', pos: ['subject', 'verb', 'verb', 'object'] },
-  { context: '🎸 A plan', text: 'She / wants / to learn / the guitar.', pos: ['subject', 'verb', 'verb', 'object'] },
-  { context: '💃 A decision', text: 'We / decided / to take / a dance class.', pos: ['subject', 'verb', 'verb', 'object'] },
-  { context: '⏰ Mornings', text: 'I / don’t / mind / getting up / early.', pos: ['subject', 'neg', 'verb', 'verb', 'adverb'] },
-  { context: '⏳ Lines', text: 'He / can’t stand / waiting / in lines.', pos: ['subject', 'verb', 'verb', 'prep'] },
-  { context: '❓ An invitation', text: 'Would / you / like / to try / the guitar?', pos: ['aux', 'subject', 'verb', 'verb', 'object'] }
+  { context: bub('🎨 A hobby', { who: 'priya', act: 'paint', feel: 'enjoy' }), text: 'I / enjoy / painting / landscapes.', pos: ['subject', 'verb', 'verb', 'object'] },
+  { context: bub('🎸 A plan', { who: 'ana', act: 'guitar', feel: 'want' }), text: 'She / wants / to learn / the guitar.', pos: ['subject', 'verb', 'verb', 'object'] },
+  { context: bub('💃 A decision', { who: 'may', act: 'dance:class', feel: 'decide' }), text: 'We / decided / to take / a dance class.', pos: ['subject', 'verb', 'verb', 'object'] },
+  { context: bub('⏰ Mornings', { who: 'leo', act: 'getup', feel: 'mind' }), text: 'I / don’t / mind / getting up / early.', pos: ['subject', 'neg', 'verb', 'verb', 'adverb'] },
+  { context: bub('⏳ Lines', { who: 'sam', act: 'wait:line', feel: 'stand' }), text: 'He / can’t stand / waiting / in lines.', pos: ['subject', 'verb', 'verb', 'prep'] },
+  { context: bub('❓ An invitation', { who: 'priya', act: 'guitar', feel: 'wish' }), text: 'Would / you / like / to try / the guitar?', pos: ['aux', 'subject', 'verb', 'verb', 'object'] }
 ];
 const GF_LABELS = { hobby: 'hobbies', plan: 'plans', feel: 'feelings' };
 const GF_ITEMS = [
-  { category: 'hobby', direct: 'Priya’s favorite free-time activity: pictures.', template: 'Priya enjoys {0} landscapes.', hints: [{ accepted: ['painting'] }] },
-  { category: 'plan', direct: 'Sam’s plan: music.', template: 'Sam wants {0} {1} the guitar.', hints: [{ accepted: ['to'] }, { accepted: ['learn', 'play'] }] },
-  { category: 'feel', direct: 'Housework is OK for him.', template: 'Sam doesn’t mind {0} the house.', hints: [{ accepted: ['cleaning'] }] },
-  { category: 'plan', direct: 'A new class this year.', template: 'I decided {0} {1} a dance class.', hints: [{ accepted: ['to'] }, { accepted: ['take', 'join'] }] },
-  { category: 'feel', direct: 'The bus is always late, and he hates it.', template: 'He can’t stand {0} for the bus.', hints: [{ accepted: ['waiting'] }] },
-  { category: 'plan', direct: 'A hope for the future: work.', template: 'She hopes {0} {1} a new job.', hints: [{ accepted: ['to'] }, { accepted: ['find', 'get'] }] },
-  { category: 'hobby', direct: 'Don’t stop! Every day!', template: 'Keep {0} every day!', hints: [{ accepted: ['practicing', 'practising'] }] },
-  { category: 'plan', direct: 'A promise from his uncle.', template: 'My uncle promised {0} {1} me his guitar.', hints: [{ accepted: ['to'] }, { accepted: ['give', 'lend'] }] }
+  { category: 'hobby', direct: bub('Priya’s favorite free-time activity: pictures.', { who: 'priya', act: 'paint', feel: 'enjoy' }), template: 'Priya enjoys {0} landscapes.', hints: [{ accepted: ['painting'] }] },
+  { category: 'plan', direct: bub('Sam’s plan: music.', { who: 'sam', act: 'guitar', feel: 'want' }), template: 'Sam wants {0} {1} the guitar.', hints: [{ accepted: ['to'] }, { accepted: ['learn', 'play'] }] },
+  { category: 'feel', direct: bub('Housework is OK for him.', { who: 'sam', act: 'clean', feel: 'mind' }), template: 'Sam doesn’t mind {0} the house.', hints: [{ accepted: ['cleaning'] }] },
+  { category: 'plan', direct: bub('A new class this year.', { who: 'may', act: 'dance:class', feel: 'decide' }), template: 'I decided {0} {1} a dance class.', hints: [{ accepted: ['to'] }, { accepted: ['take', 'join'] }] },
+  { category: 'feel', direct: bub('The bus is always late, and he hates it.', { who: 'leo', act: 'wait', feel: 'stand' }), template: 'He can’t stand {0} for the bus.', hints: [{ accepted: ['waiting'] }] },
+  { category: 'plan', direct: bub('A hope for the future: work.', { who: 'ana', act: 'type:cv', feel: 'hope' }), template: 'She hopes {0} {1} a new job.', hints: [{ accepted: ['to'] }, { accepted: ['find', 'get'] }] },
+  { category: 'hobby', direct: bub('Don’t stop! Every day!', { who: 'sam', act: 'guitar', feel: 'keep' }), template: 'Keep {0} every day!', hints: [{ accepted: ['practicing', 'practising'] }] },
+  { category: 'plan', direct: bub('A promise from his uncle.', { who: 'uncle', act: 'giveguitar', feel: 'promise' }), template: 'My uncle promised {0} {1} me his guitar.', hints: [{ accepted: ['to'] }, { accepted: ['give', 'lend'] }] }
 ];
 
 HouseMatching.build({
   left: 'leftCol', right: 'rightCol', scoreEl: 'mScore', totalEl: 'mTotal', winEl: 'mWin', resetBtn: 'mReset', feedbackEl: 'mFeedback',
-  pairs: HALVES.map(([a, b], i) => ({ id: 'h' + i, left: a, right: b }))
+  pairs: HALVES.map(([a, b, e, pic], i) => ({ id: 'h' + i, left: a + ' ' + e, right: '<span class="half">' + ACT.html(Object.assign({ hide: true }, pic)) + '<span>' + b + '</span></span>' }))
 });
 HouseWordOrder.build({ container: 'woItems', items: WO_ITEMS, scoreEl: 'woScore', totalEl: 'woTotal' });
 HouseGapFill.build({ container: 'gfItems', items: GF_ITEMS, labels: GF_LABELS });

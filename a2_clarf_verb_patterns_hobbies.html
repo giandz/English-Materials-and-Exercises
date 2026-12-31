@@ -42,6 +42,43 @@
 .prep-grid .rule{ font-size:.8rem; color:var(--text-secondary); margin-bottom:5px; }
 .prep-grid .ex{ font-size:.9rem; line-height:1.6; }
 .hl{ font-weight:700; color:var(--text-accent); }
+/* how much? from 😍 to 😖 */
+.feel-stage{ display:flex; justify-content:center; margin:0 0 14px; }
+.feel-stage .act-say{ width:min(340px, 100%); }
+.feel-stage .act3d{ max-width:none; }
+.feel-stage .act-words{ font-size:1.2rem; }
+.feel-scale{ position:relative; display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); margin:0 0 10px; }
+.feel-scale::before{ content:''; position:absolute; left:7.14%; right:7.14%; top:1.45rem; height:8px; margin-top:-4px; border-radius:99px; background:linear-gradient(90deg, #2fa36b, #8fc46a, #e8c94f, #ec9a4b, #d9534f); }
+.feel-step{ position:relative; display:flex; flex-direction:column; align-items:center; gap:4px; min-width:0; padding:0; border:0; background:none; color:var(--text-primary); font-family:inherit; font-size:.8667rem; font-weight:600; line-height:1.2; text-align:center; cursor:pointer; }
+.feel-step:hover{ background:none; }
+.feel-step .face{ width:2.9rem; height:2.9rem; max-width:100%; display:flex; align-items:center; justify-content:center; font-size:1.7rem; line-height:1; border-radius:50%; background:var(--surface-2); border:2px solid var(--color-border-primary); transition:transform .15s; }
+.feel-step[aria-pressed="true"] .face{ border-color:var(--text-accent); box-shadow:0 0 0 3px var(--color-background-info); transform:scale(1.16); }
+.feel-step[aria-pressed="true"]{ color:var(--text-accent); }
+.feel-acts{ display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:0 0 14px; }
+.feel-acts button{ font-size:.9rem; padding:5px 11px; border-radius:999px; }
+.feel-acts button[aria-pressed="true"]{ border-color:var(--text-accent); background:var(--color-background-info); color:var(--color-text-info); }
+/* matching: many verbs, three patterns */
+.tri{ position:relative; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); column-gap:clamp(24px, 9vw, 64px); margin:0 0 12px; }
+.tri .match-col-label{ text-align:center; }
+.tri > div{ display:flex; flex-direction:column; }
+.tri .match-col{ flex:1; }
+.tri .match-card{ padding:8px 9px; min-width:0; }
+.tri .tri-mid{ justify-content:space-around; gap:14px; }
+.tri .tri-mid .match-card{ flex-direction:column; gap:2px; justify-content:center; text-align:center; min-height:5.6rem; padding:10px 6px; cursor:pointer; }
+.tri .tri-mid b{ font-size:1.08rem; }
+.tri .tri-mid small{ font-size:.8rem; font-weight:500; line-height:1.3; }
+.tri .match-card:focus-visible{ outline:2px solid var(--text-accent); outline-offset:2px; }
+.tri-say{ display:flex; justify-content:center; margin:0 0 14px; }
+.tri-say .act-say{ width:min(260px, 100%); }
+#meaningRule{ margin-top:12px; }
+/* a picture beside the sentences */
+.look-row{ display:flex; flex-wrap:wrap; gap:14px; margin:0 0 12px; }
+.look-row .act-say{ flex:0 1 260px; }
+.mistake-row{ display:flex; gap:12px; align-items:center; }
+.mistake-row .act3d{ flex:0 0 118px; width:118px; --act-emoji:1rem; }
+.mistake-row .lines{ flex:1; min-width:0; }
+.ccq-pic{ display:block; } .ccq-pic .act-row{ justify-content:flex-start; } .ccq-pic .act3d{ flex:0 1 170px; }
+@media (max-width:520px){ .feel-step{ font-size:.75rem; } .feel-step .face{ width:2.4rem; height:2.4rem; font-size:1.4rem; } .feel-scale::before{ top:1.2rem; } .tri .match-card{ font-size:.8667rem; padding:8px 6px; gap:5px; } .tri .tri-mid b{ font-size:.95rem; } }
 </style>
 </head>
 <body>
@@ -54,8 +91,26 @@
   <p class="subtitle">From the conversation. Look at the highlighted words.</p>
   <div id="look"></div>
 
+  <div class="sec-div">How much do you like it?</div>
+  <p class="subtitle">Tap a face. Then tap an activity. Say the sentence.</p>
+  <div class="feel-stage" id="feelStage"></div>
+  <div class="feel-scale" id="feelScale"></div>
+  <p class="subtitle" id="feelNote" style="text-align:center" aria-live="polite"></p>
+  <div class="feel-acts" id="feelActs"></div>
+  <div class="rule-box"><p>All these verbs can take <b>-ing</b>: <i>I love danc<b>ing</b>. I don’t mind clean<b>ing</b>.</i></p></div>
+
   <div class="sec-div">Meaning</div>
-  <div class="rule-box" id="meaning"></div>
+  <p class="subtitle">What comes after each verb? Tap a verb, then tap <b>+ -ing</b>, <b>+ to + verb</b> or <b>both</b>.</p>
+  <div class="score-bar"><span>Matched: <strong id="triScore">0</strong> / <span id="triTotal">0</span></span><button id="triReset">↺ Reset</button></div>
+  <div class="tri" id="tri">
+    <div><div class="match-col-label">Verbs</div><div class="match-col" id="triLeft"></div></div>
+    <div><div class="match-col-label">Pattern</div><div class="match-col tri-mid" id="triMid"></div></div>
+    <div><div class="match-col-label">Verbs</div><div class="match-col" id="triRight"></div></div>
+  </div>
+  <div class="win-msg" id="triWin">🎉 Great! You know what comes after each verb.</div>
+  <div class="feedback" id="triFeedback" aria-live="polite"></div>
+  <div class="tri-say" id="triSay"></div>
+  <details id="meaningRule"><summary>📋 The rules and more verbs</summary><div class="rule-box" id="meaning"></div></details>
 
   <div class="sec-div">Check the meaning</div>
   <p class="subtitle">Answer the questions about each sentence.</p>
@@ -84,24 +139,52 @@
   </button>
 </div>
 <script src="house.js"></script>
+<script src="house-character.js"></script>
+<script src="house-head-3d.js"></script>
+<script src="house-character-three.js"></script>
+<script src="house-acts-three.js"></script>
 <script>
+/* the moving 3D people (house-acts-three.js); the page still works without them */
+const ACT = window.HouseActs3D || { html: () => '', pics: () => '', say: t => t };
+/* LOOK: [[the sentence, its 3D picture], …], a note */
 const LOOK = [
-  ['I <span class="hl">enjoy painting</span>.', '<div class="big-pic">🎨😊</div>', '<b>enjoy</b> + <b>-ing</b>.'],
-  ['I <span class="hl">want to learn</span> the guitar.', '<div class="big-pic">🎸🎯</div>', '<b>want</b> + <b>to</b> + verb.'],
-  ['I <span class="hl">love painting</span> landscapes. / I’d <span class="hl">love to have</span> a friend in the class.', '<div class="big-pic">❤️</div>', '<b>love</b> + -ing (in general). <b>would love</b> + to (a wish).']
+  [[['I <span class="hl">enjoy painting</span>.', { who: 'priya', act: 'paint', feel: 'enjoy' }]], '<b>enjoy</b> + <b>-ing</b>.'],
+  [[['I <span class="hl">want to learn</span> the guitar.', { who: 'sam', act: 'guitar', feel: 'want' }]], '<b>want</b> + <b>to</b> + verb.'],
+  [[['I <span class="hl">love painting</span> landscapes.', { who: 'priya', act: 'paint', feel: 'love' }], ['I’d <span class="hl">love to have</span> a friend in the class.', { who: 'sam', act: 'talk:priya', feel: 'dreamlove' }]], '<b>love</b> + -ing (in general). <b>would love</b> + to (a wish).']
+];
+/* HOW MUCH?: [feeling, on the scale, in the sentence, a note] */
+const SCALE = [
+  ['love', 'love', 'I love', 'It’s fantastic for me!'], ['enjoy', 'enjoy', 'I enjoy', 'I have a good time.'], ['like', 'like', 'I like', 'It’s good.'],
+  ['mind', 'don’t mind', 'I don’t mind', 'It’s OK. Not good, not bad.'], ['dislike', 'don’t like', 'I don’t like', 'It’s not good. (= I dislike it.)'],
+  ['hate', 'hate', 'I hate', 'It’s very bad for me!'], ['stand', 'can’t stand', 'I can’t stand', 'I hate it so much. Please stop!']
+];
+const SCALE_ACTS = [['💃', 'dancing', 'dance', 'may'], ['🎨', 'painting', 'paint', 'priya'], ['🎸', 'playing the guitar', 'guitar', 'sam'], ['🧹', 'cleaning', 'clean', 'leo'], ['🧍', 'waiting in lines', 'wait:line', 'sam'], ['⏰', 'getting up early', 'getup', 'ana']];
+/* MATCH: [verb, pattern, example, its 3D picture] */
+const TARGETS = [['ing', '+ -ing', 'paint<b>ing</b>'], ['to', '+ to + verb', 'infinitive:<br><b>to</b> paint'], ['both', 'both', 'paint<b>ing</b> / <b>to</b> paint']];
+const VERBS = [
+  ['enjoy', 'ing', 'I enjoy <b>painting</b>.', { who: 'priya', act: 'paint', feel: 'enjoy' }], ['don’t mind', 'ing', 'I don’t mind <b>cleaning</b>.', { who: 'sam', act: 'clean', feel: 'mind' }],
+  ['can’t stand', 'ing', 'I can’t stand <b>waiting</b>.', { who: 'sam', act: 'wait', feel: 'stand' }], ['finish', 'ing', 'Finish <b>washing</b> the dishes!', { who: 'leo', act: 'dishes', feel: 'finish' }],
+  ['keep', 'ing', 'Keep <b>practicing</b>!', { who: 'sam', act: 'guitar', feel: 'keep' }], ['stop', 'ing', 'He stopped <b>playing</b> years ago.', { who: 'uncle', act: 'guitar', feel: 'stop' }],
+  ['want', 'to', 'I want <b>to learn</b> the guitar.', { who: 'sam', act: 'guitar', feel: 'want' }], ['need', 'to', 'I need <b>to call</b> my mom.', { who: 'ana', act: 'call', feel: 'need' }],
+  ['would like', 'to', 'I’d like <b>to go</b> to the beach.', { who: 'may', act: 'beach', feel: 'wish' }], ['hope', 'to', 'I hope <b>to play</b> at the wedding.', { who: 'sam', act: 'guitar:wedding', feel: 'hope' }],
+  ['decide', 'to', 'We decided <b>to take</b> a dance class.', { who: 'may', act: 'dance:class', feel: 'decide' }], ['promise', 'to', 'He promised <b>to give</b> me his guitar.', { who: 'uncle', act: 'giveguitar', feel: 'promise' }],
+  ['learn', 'to', 'I’m learning <b>to drive</b>.', { who: 'ana', act: 'drive', feel: 'learn' }],
+  ['love', 'both', 'I love <b>dancing</b>. = I love <b>to dance</b>.', { who: 'may', act: 'dance', feel: 'love' }], ['like', 'both', 'I like <b>reading</b>. = I like <b>to read</b>.', { who: 'leo', act: 'read', feel: 'like' }],
+  ['hate', 'both', 'I hate <b>getting up</b> early. = I hate <b>to get up</b> early.', { who: 'ana', act: 'getup', feel: 'hate' }], ['start', 'both', 'I started <b>swimming</b>. = I started <b>to swim</b>.', { who: 'leo', act: 'swim', feel: 'start' }]
 ];
 const MEANING = '<div class="prep-grid">' +
   '<div><h4>+ -ing</h4><div class="rule">often: feelings and experiences</div><div class="ex">enjoy · don’t mind · can’t stand<br>finish · keep · stop · avoid<br>miss · practice · suggest</div></div>' +
   '<div><h4>+ to + verb</h4><div class="rule">often: plans, wishes, the future</div><div class="ex">want · need · would like · hope<br>decide · plan · promise · learn<br>agree · refuse · forget</div></div>' +
   '<div><h4>both, same meaning</h4><div class="rule">in general</div><div class="ex">like · love · hate · start · begin<br><i>I like cooking = I like to cook.</i></div></div></div>' +
   '<p><strong>Tip:</strong> <b>would like / would love</b> + <b>to</b>: <i>I’d like <s>going</s> to go.</i></p>';
+const ccqPic = p => '<span class="ccq-pic">' + ACT.pics(p) + '</span>';
 const CCQ = [
-  { sentence: 'I enjoy painting.', questions: [
+  { sentence: ccqPic({ who: 'priya', act: 'paint', feel: 'enjoy' }) + 'I enjoy painting.', questions: [
     { q: 'Can we say “I enjoy to paint”?', opts: ['Yes', 'No'], correct: 1, why: 'No. After <b>enjoy</b>, always <b>-ing</b>.' } ] },
-  { sentence: 'I’d like to try the guitar one day.', questions: [
+  { sentence: ccqPic({ who: 'priya', act: 'guitar', feel: 'wish' }) + 'I’d like to try the guitar one day.', questions: [
     { q: 'Is it about the future?', opts: ['Yes', 'No'], correct: 0, why: 'Yes — a wish for one day.' },
     { q: 'Can we say “I’d like trying the guitar”?', opts: ['Yes', 'No'], correct: 1, why: 'No. <b>would like</b> + <b>to</b> + verb.' } ] },
-  { sentence: 'He stopped playing years ago.', questions: [
+  { sentence: ccqPic({ who: 'uncle', act: 'guitar', feel: 'stop' }) + 'He stopped playing years ago.', questions: [
     { q: 'Does he play now?', opts: ['Yes', 'No'], correct: 1, why: 'No. <b>stop + -ing</b> = he doesn’t do it any more.' } ] }
 ];
 const FORM_POOL = ['subject', 'verb', 'neg', 'object', 'time'];
@@ -116,11 +199,11 @@ const FORM_RULE = '<table class="form-table"><tr><th>verb 1</th><th>verb 2</th><
   '<tr><td>want, need, hope, decide, would like…</td><td><b>to</b> + verb</td><td>I hope <b>to play</b> at the wedding.</td></tr></table>' +
   '<div class="rule-box"><p><strong>Negative:</strong> the first verb changes: <i>I <b>don’t want</b> to go.</i> — or <b>not</b> before the second verb: <i>I decided <b>not to go</b>.</i></p></div>';
 const MISTAKES = [
-  ['I enjoy to paint.', 'I enjoy painting.'],
-  ['I want learning the guitar.', 'I want to learn the guitar.'],
-  ['He decided taking a class.', 'He decided to take a class.'],
-  ['I don’t mind to clean.', 'I don’t mind cleaning.'],
-  ['I’d like going to the beach.', 'I’d like to go to the beach.']
+  ['I enjoy to paint.', 'I enjoy painting.', { who: 'priya', act: 'paint', feel: 'enjoy' }],
+  ['I want learning the guitar.', 'I want to learn the guitar.', { who: 'sam', act: 'guitar', feel: 'want' }],
+  ['He decided taking a class.', 'He decided to take a class.', { who: 'leo', act: 'dance:class', feel: 'decide' }],
+  ['I don’t mind to clean.', 'I don’t mind cleaning.', { who: 'sam', act: 'clean', feel: 'mind' }],
+  ['I’d like going to the beach.', 'I’d like to go to the beach.', { who: 'may', act: 'beach', feel: 'wish' }]
 ];
 const EH_ITEMS = [
   { words: ['I', 'enjoy', 'to paint', 'landscapes', '.'], error: { type: 'wrong', wordIndex: 2, options: ['painting', 'paint', 'painted'], correct: 'painting' } },
@@ -133,23 +216,88 @@ const EH_ITEMS = [
   { words: ['Keep', 'to practice', 'every', 'day', '!'], error: { type: 'wrong', wordIndex: 1, options: ['practicing', 'practice', 'practiced'], correct: 'practicing' } }
 ];
 
-/* LOOK: [the sentence, a picture (HTML) or { timeline: HouseTimeline options }, a note] */
-const look = document.getElementById('look');
-LOOK.forEach(([sent, vis, note], i) => {
-  const card = document.createElement('div');
-  card.className = 'flow-card';
-  card.innerHTML = '<div class="sent">' + sent + '</div>' +
-    (vis && vis.timeline ? '<div id="lookTl' + i + '"></div>' : (vis || '')) + (note ? '<div class="note">' + note + '</div>' : '');
-  look.appendChild(card);
-  if (vis && vis.timeline) HouseTimeline.build(Object.assign({ container: 'lookTl' + i }, vis.timeline));
-});
+document.getElementById('look').innerHTML = LOOK.map(([says, note]) =>
+  '<div class="flow-card"><div class="look-row">' + says.map(([sent, pic]) => ACT.say(sent, pic)).join('') + '</div><div class="note">' + note + '</div></div>').join('');
+
+/* HOW MUCH?: tap a face or an activity, and the person does it that way */
+(function () {
+  const $ = id => document.getElementById(id), faces = (window.HouseActs3D || {}).FEEL || {}, OWN = { love: '😍', enjoy: '😄', like: '🙂', mind: '😐', dislike: '🙁', hate: '😠', stand: '😖' };
+  let f = 0, a = 0;
+  $('feelScale').innerHTML = SCALE.map(([k, w], i) => '<button type="button" class="feel-step" data-i="' + i + '"><span class="face">' + ((faces[k] || {}).emoji || OWN[k]) + '</span><span>' + w + '</span></button>').join('');
+  $('feelActs').innerHTML = SCALE_ACTS.map(([e, w], i) => '<button type="button" data-i="' + i + '">' + e + ' ' + w + '</button>').join('');
+  function show() {
+    const [k, , start, note] = SCALE[f], [, words, act, who] = SCALE_ACTS[a];
+    $('feelStage').innerHTML = ACT.say(start + ' <span class="hl">' + words + '</span>.', { who, act, feel: k, aspect: 1.45 });
+    $('feelNote').textContent = note;
+    [['feelScale', f], ['feelActs', a]].forEach(([id, n]) => [...$(id).children].forEach((b, i) => b.setAttribute('aria-pressed', i === n)));
+  }
+  $('feelScale').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { f = +b.dataset.i; show(); } });
+  $('feelActs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { a = +b.dataset.i; show(); } });
+  show();
+})();
+
+/* MEANING: every verb goes to one of three patterns, so a pattern takes many lines */
+(function () {
+  const $ = id => document.getElementById(id), stage = $('tri'), NS = 'http://www.w3.org/2000/svg';
+  const mix = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const feel = (window.HouseActs3D || {}).FEEL || {};
+  let verb = null, target = null, links = [], svg;
+  const say = (t, k) => { const el = $('triFeedback'); el.innerHTML = t; el.className = 'feedback' + (k ? ' ' + k : ''); };
+  function card(cls, html, go) {
+    const c = document.createElement('div'); c.className = 'match-card ' + cls; c.innerHTML = html; c.tabIndex = 0; c.setAttribute('role', 'button');
+    c.addEventListener('click', () => go(c)); c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(c); } });
+    return c;
+  }
+  function lines() {
+    if (!svg) return;
+    const box = stage.getBoundingClientRect(); svg.innerHTML = '';
+    ['left', 'right'].forEach(side => TARGETS.forEach(([id]) => {
+      // the lines share out the side of the pattern card, top to bottom, so they don't cross there
+      const mine = links.filter(l => l.t.dataset.id === id && l.v.dataset.side === side).map(l => ({ l, r: l.v.getBoundingClientRect() })).sort((p, q) => p.r.top - q.r.top);
+      mine.forEach(({ l, r }, i) => {
+        const t = l.t.getBoundingClientRect(), x1 = (side === 'left' ? r.right : r.left) - box.left, y1 = r.top + r.height / 2 - box.top, x2 = (side === 'left' ? t.left : t.right) - box.left, y2 = t.top + t.height * (i + 1) / (mine.length + 1) - box.top;
+        const ln = document.createElementNS(NS, 'line'); ln.setAttribute('class', 'match-line'); [['x1', x1], ['y1', y1], ['x2', x2], ['y2', y2]].forEach(([k, v]) => ln.setAttribute(k, v)); svg.appendChild(ln);
+        [[x1, y1], [x2, y2]].forEach(([x, y]) => { const d = document.createElementNS(NS, 'circle'); d.setAttribute('class', 'match-dot'); d.setAttribute('cx', x); d.setAttribute('cy', y); d.setAttribute('r', 4); svg.appendChild(d); });
+      });
+    }));
+  }
+  function check() {
+    if (!verb || !target) return;
+    const v = verb, t = target, it = VERBS[+v.dataset.n]; verb = target = null;
+    v.classList.remove('selected'); t.classList.remove('selected');
+    if (it[1] === t.dataset.id) {
+      v.classList.add('matched'); v.removeAttribute('tabindex'); links.push({ v, t }); lines();
+      $('triScore').textContent = links.length;
+      $('triSay').innerHTML = ACT.say(it[2], it[3]);
+      if (links.length === VERBS.length) { say('🎉 All matched!', 'success'); $('triWin').classList.add('show'); $('meaningRule').open = true; }
+      else say('✓ <b>' + it[0] + '</b> ' + (it[1] === 'both' ? '+ -ing or to + verb: the same meaning.' : TARGETS.find(x => x[0] === it[1])[1]), 'success');
+    } else {
+      [v, t].forEach(c => { c.classList.add('wrong'); setTimeout(() => c.classList.remove('wrong'), 420); });
+      say('✗ Not this one — try again.', 'error');
+    }
+  }
+  function deal() {
+    verb = target = null; links = []; say(''); $('triSay').innerHTML = ''; $('triWin').classList.remove('show'); $('meaningRule').open = false;
+    $('triScore').textContent = 0; $('triTotal').textContent = VERBS.length;
+    const half = Math.ceil(VERBS.length / 2), L = $('triLeft'), R = $('triRight'), T = $('triMid'); L.innerHTML = R.innerHTML = T.innerHTML = '';
+    mix(VERBS.map((v, i) => i)).forEach((n, i) => {
+      const c = card('', '<span class="emoji">' + ((feel[VERBS[n][3].feel] || {}).emoji || '') + '</span><span>' + VERBS[n][0] + '</span>', c => { if (c.classList.contains('matched')) return; if (verb) verb.classList.remove('selected'); verb = verb === c ? null : c; if (verb) c.classList.add('selected'); check(); });
+      c.dataset.n = n; c.dataset.side = i < half ? 'left' : 'right'; (i < half ? L : R).appendChild(c);
+    });
+    TARGETS.forEach(([id, name, eg]) => { const c = card('', '<b>' + name + '</b><small>' + eg + '</small>', c => { if (target) target.classList.remove('selected'); target = target === c ? null : c; if (target) c.classList.add('selected'); check(); }); c.dataset.id = id; T.appendChild(c); });
+    lines();
+  }
+  svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'match-lines'); svg.setAttribute('aria-hidden', 'true'); stage.insertBefore(svg, stage.firstChild);
+  $('triReset').addEventListener('click', deal); deal();
+  if (window.ResizeObserver) new ResizeObserver(lines).observe(stage); else window.addEventListener('resize', lines);
+})();
 document.getElementById('meaning').innerHTML = MEANING;
 HouseCCQ.build({ container: 'ccq', items: CCQ });
 HouseFormClarf.build({ container: 'formClarf', scoreEl: 'fcScore', totalEl: 'fcTotal', pool: FORM_POOL, items: FORM });
 document.getElementById('formRule').innerHTML = FORM_RULE;
-document.getElementById('mistakes').innerHTML = MISTAKES.map(([no, yes]) =>
-  '<div class="pair-card"><div class="pair-line no"><span class="mark">✗</span>' + no + '</div>' +
-  '<div class="pair-line yes"><span class="mark">✓</span>' + yes + '</div></div>').join('');
+document.getElementById('mistakes').innerHTML = MISTAKES.map(([no, yes, pic]) =>
+  '<div class="pair-card"><div class="mistake-row">' + ACT.html(pic) + '<div class="lines"><div class="pair-line no"><span class="mark">✗</span>' + no + '</div>' +
+  '<div class="pair-line yes"><span class="mark">✓</span>' + yes + '</div></div></div></div>').join('');
 HouseErrorHunt.build({ container: 'errorHuntItems', items: EH_ITEMS, scoreEl: 'errorScore', totalEl: 'errorTotal' });
 </script>
 <script>HouseGrammar.init();</script>
